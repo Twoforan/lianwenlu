@@ -89,14 +89,6 @@ internal fun GeneralSettingsTab(
                 shape = shape
             )
         }
-        Spacer(Modifier.height(1.dp))
-        Text(
-            text = "炼文器 v0.1.0 · 基础框架\n数据保存在本机 Room 数据库，可在「数据备份」里打包迁移。",
-            modifier = Modifier.fillMaxWidth(),
-            color = secondary,
-            fontSize = 10.sp,
-            lineHeight = 14.sp
-        )
     }
 }
 

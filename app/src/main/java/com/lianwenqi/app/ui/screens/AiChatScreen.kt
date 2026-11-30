@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
+import java.io.File
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -90,7 +91,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -106,6 +106,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -127,11 +128,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -155,7 +157,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -164,6 +168,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.lianwenqi.app.R
+import com.lianwenqi.app.ui.components.DialogOutsideDismissLayer
+import com.lianwenqi.app.ui.components.dialogContentTouchShield
+import com.lianwenqi.app.ui.components.ChatToolOption
+import com.lianwenqi.app.ui.components.ChatToolsDialog
+import com.lianwenqi.app.ui.components.QuickPromptPanel
 import com.lianwenqi.app.agent.ui.AgentChatMode
 import com.lianwenqi.app.agent.ui.AgentChatScreen
 import com.lianwenqi.app.ai.CacheRateCalculator
@@ -191,12 +200,14 @@ import com.lianwenqi.app.data.isStructuredOutlineContent
 import com.lianwenqi.app.data.entity.OutlineItem
 import com.lianwenqi.app.data.entity.outlineCategoryLabel
 import com.lianwenqi.app.data.entity.Provider
+import com.lianwenqi.app.data.entity.ProviderKey
 import com.lianwenqi.app.data.entity.Volume
 import com.lianwenqi.app.data.entity.VolumeSummary
 import com.lianwenqi.app.data.style.StyleLibraryState
 import com.lianwenqi.app.ui.appViewModel
 import com.lianwenqi.app.ui.components.BookFormResult
 import com.lianwenqi.app.ui.components.BookFormDialog
+import com.lianwenqi.app.ui.components.BookCover
 import com.lianwenqi.app.ui.components.ChatToolbar
 import com.lianwenqi.app.ui.components.ChatToolbarAction
 import com.lianwenqi.app.ui.components.ModelSetupReminder
@@ -208,10 +219,8 @@ import com.lianwenqi.app.util.TextTool
 import com.lianwenqi.app.util.detectImportKindHint
 import com.lianwenqi.app.appContainer
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * AI 聊天页入口：按模式分发到普通聊天或 Agent 模式。
@@ -247,8 +256,12 @@ private fun NormalAiChatScreen(
     onModeChange: (String) -> Unit
 ) {
     val vm = appViewModel(key = "ai-main") { AiChatViewModel(it, initialBookId) }
+    LaunchedEffect(initialBookId) {
+        initialBookId?.let(vm::selectBook)
+    }
     val models by vm.models.collectAsState()
     val providers by vm.providers.collectAsState()
+    val providerKeys by vm.providerKeys.collectAsState()
     val books by vm.books.collectAsState()
     val sessions by vm.sessions.collectAsState()
     val messages by vm.messages.collectAsState()
@@ -302,11 +315,6 @@ private fun NormalAiChatScreen(
     // 手动导入的降级入口：选中的回答 + 弹窗里的导入类型选择
     var manualImportTarget by remember { mutableStateOf<ChatMessage?>(null) }
     var showSessions by remember { mutableStateOf(false) }
-    var renamingSession by remember { mutableStateOf<ChatSession?>(null) }
-    // 长按会话弹出的操作菜单（改名 / 换绑书籍）
-    var sessionMenu by remember { mutableStateOf<ChatSession?>(null) }
-    // 换绑书籍对话框的目标会话
-    var rebindingSession by remember { mutableStateOf<ChatSession?>(null) }
     var renamingChapterId by remember { mutableStateOf<Long?>(null) }
     // 长按未绑定章节的「第X轮对话」分组标题后改名：目标消息 id + 当前显示名
     var renamingRound by remember { mutableStateOf<Pair<Long, String>?>(null) }
@@ -320,6 +328,8 @@ private fun NormalAiChatScreen(
     var linkInput by remember { mutableStateOf("") }
     var previewAttachment by remember { mutableStateOf<ChatAttachment?>(null) }
     val attachContext = LocalContext.current
+    val aiChatBackgroundPath by attachContext.appContainer.prefs.aiChatBackgroundImage
+        .collectAsState(initial = null)
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -526,6 +536,14 @@ private fun NormalAiChatScreen(
                         ui.selectionReset++
                     }
             ) {
+                aiChatBackgroundPath?.let { path ->
+                    AsyncImage(
+                        model = File(path),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -750,45 +768,19 @@ private fun NormalAiChatScreen(
                 )
             }
 
-            // 常用提示词面板
+            // 与 Agent 共用快捷提示词回显，点选后追加到输入框。
             if (showPrompts) {
-                HorizontalDivider()
-                LazyColumn(
-                    Modifier.fillMaxWidth().heightIn(max = 200.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (prompts.isEmpty()) {
-                        item { Text("暂无常用提示词", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
-                    items(prompts, key = { it.id }) { p ->
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable {
-                                    focusManager.clearFocus()
-                                    keyboard?.hide()
-                                    showPrompts = false
-                                    vm.appendPrompt(p)
-                                }
-                                .padding(12.dp)
-                        ) {
-                            Text(p.title, fontWeight = FontWeight.SemiBold)
-                            if (p.content.isNotBlank()) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    p.content,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
+                QuickPromptPanel(
+                    prompts = prompts,
+                    onSelect = { prompt ->
+                        focusManager.clearFocus()
+                        keyboard?.hide()
+                        showPrompts = false
+                        vm.appendPrompt(prompt)
+                    },
+                    onDismiss = { showPrompts = false },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
             }
 
             if (editingUserMsgId > 0L) {
@@ -798,39 +790,11 @@ private fun NormalAiChatScreen(
                 )
             }
 
-            // 待发送附件：图片 / 文件 / 链接以可删除的小卡片展示在输入框上方
-            if (pendingAttachments.isNotEmpty()) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    pendingAttachments.forEach { attachment ->
-                        AssistChip(
-                            // 点击预览内容；只有点右侧 X 才删除
-                            onClick = { previewAttachment = attachment },
-                            label = { Text(attachmentLabel(attachment)) },
-                            leadingIcon = {
-                                Icon(attachmentIcon(attachment), null, Modifier.size(16.dp))
-                            },
-                            trailingIcon = {
-                                Box(
-                                    Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .clickable { vm.removeAttachment(attachment) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Filled.Close, "移除附件", Modifier.size(14.dp))
-                                }
-                            }
-                        )
-                    }
-                }
-            }
+            PendingAttachmentTray(
+                attachments = pendingAttachments,
+                onPreview = { previewAttachment = it },
+                onRemove = vm::removeAttachment
+            )
 
             ChatComposer(
                 value = input,
@@ -893,12 +857,15 @@ private fun NormalAiChatScreen(
         BookPickerDialog(
             books = books,
             groups = groups,
+            aiModels = models,
+            aiProviders = providers,
+            aiProviderKeys = providerKeys,
             selectedId = selBooks.singleOrNull(),
             onSelect = { vm.selectBook(it) },
             onCreateBook = { r ->
                 vm.createBookFull(
                     r.title, r.intro, r.coverPath, r.coverColor,
-                    r.volumePrefix, r.chapterPrefix, r.groupId, r.styleId
+                    r.volumePrefix, r.chapterPrefix, r.groupId, r.styleId, r.aiModelId
                 )
             },
             onPickCover = { uri, cb -> scope.launch { cb(vm.pickCover(uri)) } },
@@ -959,11 +926,14 @@ private fun NormalAiChatScreen(
                     confirmText = "写入大纲",
                     books = books,
                     groups = groups,
+                    aiModels = models,
+                    aiProviders = providers,
+                    aiProviderKeys = providerKeys,
                     resolveTarget = { vm.importTargetBookId() },
                     onCreateBook = { r ->
                         vm.createBookFull(
                             r.title, r.intro, r.coverPath, r.coverColor,
-                            r.volumePrefix, r.chapterPrefix, r.groupId, r.styleId
+                            r.volumePrefix, r.chapterPrefix, r.groupId, r.styleId, r.aiModelId
                         )
                     },
                     onPickCover = { uri, cb -> scope.launch { cb(vm.pickCover(uri)) } },
@@ -986,11 +956,14 @@ private fun NormalAiChatScreen(
                     confirmText = "导入",
                     books = books,
                     groups = groups,
+                    aiModels = models,
+                    aiProviders = providers,
+                    aiProviderKeys = providerKeys,
                     resolveTarget = { vm.importTargetBookId() },
                     onCreateBook = { r ->
                         vm.createBookFull(
                             r.title, r.intro, r.coverPath, r.coverColor,
-                            r.volumePrefix, r.chapterPrefix, r.groupId, r.styleId
+                            r.volumePrefix, r.chapterPrefix, r.groupId, r.styleId, r.aiModelId
                         )
                     },
                     onPickCover = { uri, cb -> scope.launch { cb(vm.pickCover(uri)) } },
@@ -1097,211 +1070,21 @@ private fun NormalAiChatScreen(
     // 在这里点「重新生成」同样需要弹窗（限定梗概范围 / 记忆范围 / 梗概失败 / 提示），缺了会一直卡在收集阶段
     GenerationDialogHost(vm = vm, outline = outline)
     if (showSessions) {
-        var search by remember { mutableStateOf("") }
-        // 分组筛选：null=全部，-1=未分组，其余为分组 id
-        var filterGroupId by remember { mutableStateOf<Long?>(null) }
-        // 书籍筛选：null=全部，其余为书籍 id
-        var filterBookId by remember { mutableStateOf<Long?>(null) }
-        var filterVolumeId by remember { mutableStateOf<Long?>(null) }
-        var filterChapterId by remember { mutableStateOf<Long?>(null) }
         val filterVolumes by vm.filterVolumes.collectAsState()
         val filterChapters by vm.filterChapters.collectAsState()
-
-        // 当前分组筛选下可见的书籍
-        val groupBooks = books.filter { b ->
-            when (filterGroupId) {
-                null -> true
-                -1L -> b.groupId == null
-                else -> b.groupId == filterGroupId
-            }
-        }
-
-        val filtered = remember(sessions, search, filterGroupId, filterBookId, filterVolumeId, filterChapterId, filterChapters, books) {
-            sessions.filter { s ->
-                val matchBook = filterBookId == null || s.bookId == filterBookId
-                val matchGroup = when (filterGroupId) {
-                    null -> true
-                    -1L -> books.firstOrNull { it.id == s.bookId }?.groupId == null && s.bookId != null
-                    else -> books.firstOrNull { it.id == s.bookId }?.groupId == filterGroupId
-                }
-                val matchVolume = filterVolumeId == null ||
-                    filterChapters.firstOrNull { it.id == s.chapterId }?.volumeId == filterVolumeId
-                val matchChapter = filterChapterId == null || s.chapterId == filterChapterId
-                val matchSearch = search.isBlank() ||
-                    s.title.contains(search.trim(), ignoreCase = true)
-                matchBook && matchGroup && matchVolume && matchChapter && matchSearch
-            }
-        }
-
-        AlertDialog(
-            onDismissRequest = { showSessions = false },
-            title = { Text("会话列表") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(
-                        value = search,
-                        onValueChange = { search = it },
-                        placeholder = { Text("搜索对话") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterDropdown(
-                            label = "全部分组",
-                            options = listOf<Pair<Long?, String>>(null to "全部分组", -1L to "未分组") +
-                                groups.map { it.id to it.name },
-                            selectedId = filterGroupId,
-                            onSelect = { gid ->
-                                filterGroupId = gid
-                                // 当前选中书籍不在新分组内时清空书籍筛选
-                                val cur = filterBookId
-                                if (cur != null && cur != -1L && cur !in groupBooks.map { it.id }) {
-                                    filterBookId = null
-                                    filterVolumeId = null
-                                    filterChapterId = null
-                                }
-                            }
-                        )
-                        FilterDropdown(
-                            label = "全部书籍",
-                            options = listOf<Pair<Long?, String>>(null to "全部书籍") +
-                                groupBooks.map { it.id to it.title },
-                            selectedId = filterBookId,
-                            onSelect = {
-                                filterBookId = it
-                                filterVolumeId = null
-                                filterChapterId = null
-                                if (it != null) vm.loadFilterContext(it)
-                                else vm.loadFilterContext(null)
-                            }
-                        )
-                    }
-                    if (filterBookId != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterDropdown(
-                                label = "全部分卷",
-                                options = listOf<Pair<Long?, String>>(null to "全部分卷") +
-                                    filterVolumes.map { it.id to it.title },
-                                selectedId = filterVolumeId,
-                                onSelect = { filterVolumeId = it; filterChapterId = null }
-                            )
-                            FilterDropdown(
-                                label = "全部章节",
-                                options = listOf<Pair<Long?, String>>(null to "全部章节") +
-                                    filterChapters
-                                        .filter { filterVolumeId == null || it.volumeId == filterVolumeId }
-                                        .map { it.id to it.title },
-                                selectedId = filterChapterId,
-                                onSelect = { filterChapterId = it }
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    HorizontalDivider()
-                    if (filtered.isEmpty()) {
-                        Text("暂无匹配的会话", Modifier.padding(vertical = 12.dp))
-                    }
-                    filtered.forEach { s ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(
-                                Modifier
-                                    .weight(1f)
-                                    .pointerInput(s.id) {
-                                        detectTapGestures(
-                                            onTap = { vm.openSession(s.id); showSessions = false },
-                                            onLongPress = { sessionMenu = s }
-                                        )
-                                    }
-                                    .padding(vertical = 10.dp)
-                            ) {
-                                Text(s.title)
-                                Text(
-                                    buildString {
-                                        append(
-                                            when {
-                                                s.chapterId != null -> "跟章节"
-                                                s.bookId != null -> "跟书"
-                                                else -> "未绑定"
-                                            }
-                                        )
-                                        books.firstOrNull { it.id == s.bookId }?.let {
-                                            append(" · ").append(it.title)
-                                        }
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            TextButton(onClick = { vm.deleteSession(s.id) }) { Text("删除") }
-                        }
-                    }
-                    Text(
-                        "长按会话可修改名称或切换绑定书籍",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            confirmButton = { TextButton(onClick = { showSessions = false }) { Text("关闭") } }
-        )
-    }
-    renamingSession?.let { target ->
-        var newTitle by remember(target.id) { mutableStateOf(target.title) }
-        AlertDialog(
-            onDismissRequest = { renamingSession = null },
-            title = { Text("修改会话标题") },
-            text = {
-                OutlinedTextField(
-                    value = newTitle,
-                    onValueChange = { newTitle = it },
-                    label = { Text("会话标题") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = newTitle.isNotBlank(),
-                    onClick = {
-                        vm.renameSession(target.id, newTitle)
-                        renamingSession = null
-                    }
-                ) { Text("保存") }
-            },
-            dismissButton = { TextButton(onClick = { renamingSession = null }) { Text("取消") } }
-        )
-    }
-    // 长按会话：选择「修改名称 / 切换绑定书籍」
-    sessionMenu?.let { target ->
-        AlertDialog(
-            onDismissRequest = { sessionMenu = null },
-            title = { Text(target.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            text = {
-                Column {
-                    TextButton(
-                        onClick = { renamingSession = target; sessionMenu = null },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("修改名称") }
-                    TextButton(
-                        onClick = { rebindingSession = target; sessionMenu = null },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("切换绑定书籍") }
-                }
-            },
-            confirmButton = { TextButton(onClick = { sessionMenu = null }) { Text("取消") } }
-        )
-    }
-    rebindingSession?.let { target ->
-        SessionRebindDialog(
-            session = target,
+        ChatHistoryDialog(
+            sessions = sessions,
             books = books,
-            onDismiss = { rebindingSession = null },
-            onConfirm = { bookId, keepHistory, keepPreset ->
-                vm.rebindSession(target.id, bookId, keepHistory, keepPreset)
-                rebindingSession = null
-            }
+            currentSessionId = sessionId,
+            filterVolumes = filterVolumes,
+            filterChapters = filterChapters,
+            onLoadFilterContext = vm::loadFilterContext,
+            onNew = { vm.newSession(); showSessions = false },
+            onOpen = { vm.openSession(it); showSessions = false },
+            onRename = { id, title -> vm.renameSession(id, title) },
+            onRebind = { id, bookId, keepHistory, keepPreset -> vm.rebindSession(id, bookId, keepHistory, keepPreset) },
+            onDelete = vm::deleteSession,
+            onDismiss = { showSessions = false }
         )
     }
     renamingChapterId?.let { target ->
@@ -1341,12 +1124,15 @@ fun AiAssistantDrawer(
     /** 抽屉里改章节名后通知编辑器同步本地标题缓冲，避免退出编辑页时用旧标题覆盖回去 */
     onChapterRenamed: (Long, String) -> Unit
 ) {
-    Box(Modifier.fillMaxSize()) {
+    if (visible) BookDetailSystemBars(bookDetailColors())
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // 设计稿中的侧栏在 440dp 画布上保留约 34dp 遮罩，面板宽度约 406dp。
+        val panelWidth = (maxWidth - 34.dp).coerceAtLeast(0.dp).coerceAtMost(406.dp)
         AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.32f))
+                    .background(Color.Black.copy(alpha = 0.17f))
                     .clickable(onClick = onDismiss)
             )
         }
@@ -1358,7 +1144,8 @@ fun AiAssistantDrawer(
         ) {
             AiAssistantPanel(
                 bookId, chapterId, onDismiss, onWriteToChapter, onGeneratedSummary,
-                onPrevChapter, onNextChapter, onPreview, onChapterRenamed
+                onPrevChapter, onNextChapter, onPreview, onChapterRenamed,
+                modifier = Modifier.width(panelWidth)
             )
         }
     }
@@ -1385,85 +1172,6 @@ internal fun displayNameOf(context: Context, uri: Uri): String {
         ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty().ifBlank { "附件" }
 }
 
-/** 待发送附件的显示名：带类型前缀，过长时截断 */
-internal fun attachmentLabel(attachment: ChatAttachment): String {
-    val prefix = when (attachment.type) {
-        "image" -> "图片："
-        "link" -> "链接："
-        else -> "文件："
-    }
-    return prefix + attachment.name.take(24)
-}
-
-/** 待发送附件沿用输入栏中的同一组设计图标。 */
-@Composable
-internal fun attachmentIcon(attachment: ChatAttachment) = painterResource(
-    when (attachment.type) {
-        "image" -> R.drawable.ic_chat_image
-        "link" -> R.drawable.ic_chat_link
-        else -> R.drawable.ic_chat_file
-    }
-)
-
-/**
- * 附件预览弹窗：图片直接显示，文件 / 链接显示提取出的正文。
- * 只有点「删除」才会真正移除附件，点「关闭」或遮罩只是退出预览。
- */
-@Composable
-internal fun AttachmentPreviewDialog(
-    attachment: ChatAttachment,
-    onDismiss: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val context = LocalContext.current
-    val body by produceState<String?>(initialValue = null, attachment.path) {
-        value = withContext(Dispatchers.IO) {
-            AttachmentStore(context).textContent(attachment.path)
-        }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(attachment.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        },
-        text = {
-            if (attachment.type == "image") {
-                AsyncImage(
-                    model = java.io.File(attachment.path),
-                    contentDescription = attachment.name,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp),
-                    contentScale = ContentScale.Fit
-                )
-            } else {
-                val text = body
-                if (text == null) {
-                    Text("正在读取…", style = MaterialTheme.typography.bodySmall)
-                } else {
-                    SelectionContainer {
-                        Text(
-                            text = text,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier
-                                .heightIn(max = 420.dp)
-                                .verticalScroll(rememberScrollState())
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDelete) {
-                Text("删除", color = MaterialTheme.colorScheme.error)
-            }
-        }
-    )
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AiAssistantPanel(
@@ -1475,7 +1183,8 @@ private fun AiAssistantPanel(
     onPrevChapter: () -> Unit,
     onNextChapter: () -> Unit,
     onPreview: () -> Unit,
-    onChapterRenamed: (Long, String) -> Unit
+    onChapterRenamed: (Long, String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val vm = appViewModel(key = "ai-quick-$bookId-$chapterId") {
         // 侧边 AI 助手：不启用 AI 工具（工具提示词不随请求发送，也不解析工具区块）
@@ -1544,50 +1253,80 @@ private fun AiAssistantPanel(
     // 编辑回答时，返回键直接取消编辑
     BackHandler(enabled = ui.editingId != null) { ui.editingId = null }
 
+    val colors = bookDetailColors()
+    // 只为抽屉提供白 / 灰 / 紫及对应夜间色，不改变普通 AI 页的主题。
+    MaterialTheme(
+        colorScheme = MaterialTheme.colorScheme.copy(
+            primary = colors.accent,
+            onPrimary = Color.White,
+            surface = colors.page,
+            onSurface = colors.text,
+            surfaceVariant = colors.statusBar,
+            onSurfaceVariant = colors.secondary,
+            outline = colors.divider,
+            outlineVariant = colors.divider
+        )
+    ) {
     Surface(
-        // 底部让出系统导航栏 / 输入法高度，避免抽屉与导航栏重合
-        modifier = Modifier
+        modifier = modifier
             .fillMaxHeight()
-            .width(340.dp)
             .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
-        shape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
-        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
+        color = colors.statusBar,
+        border = BorderStroke(1.dp, colors.divider),
         shadowElevation = 8.dp
     ) {
-        // 分屏 / 小窗下高度有限：把「对话区 + 展开面板」放进同一个占满剩余高度的容器，
-        // 面板最高 300dp 但不会把下方按钮行、输入框、底部工具行顶出屏幕。
-        Column(
-            Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBars)
-        ) {
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
+        // 设计稿顶部是紧凑的 AI / 模型 / 操作行，聊天区从章节胶囊下方开始。
+        val headerMaxHeight = (maxHeight * 0.3f).coerceAtMost(176.dp)
+        val footerMaxHeight = maxHeight * 0.5f
+        val expandedPanelMaxHeight = (maxHeight * 0.42f).coerceAtMost(300.dp)
+        Column(Modifier.fillMaxSize().background(colors.statusBar)) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp)
+                    .heightIn(max = headerMaxHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 27.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("AI", fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.width(8.dp))
-                    // 模型选择移到标题右侧
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFF0EDFF)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("AI", color = colors.accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
                     ModelSelectorChip(
                         models = models,
                         providers = providers,
                         activeId = activeModelId,
-                        maxLabelWidth = 96.dp,
-                        onSelect = { vm.setModel(it) }
+                        maxLabelWidth = 72.dp,
+                        onSelect = { vm.setModel(it) },
+                        modifier = Modifier.width(115.dp)
                     )
                     Spacer(Modifier.weight(1f))
-                    // 预览当前章节（与编辑器顶栏的预览入口一致）
-                    IconButton(onClick = {
-                        focusManager.clearFocus()
-                        keyboard?.hide()
-                        onPreview()
-                    }) {
-                        Icon(Icons.Filled.Visibility, contentDescription = "预览")
-                    }
-                    // 新建对话移到关闭按钮左侧
-                    IconButton(
+                    ReferenceAssistantIconButton(
+                        icon = Icons.Filled.Visibility,
+                        contentDescription = "预览",
+                        tint = colors.text,
+                        onClick = {
+                            focusManager.clearFocus()
+                            keyboard?.hide()
+                            onPreview()
+                        }
+                    )
+                    ReferenceAssistantIconButton(
+                        icon = Icons.Filled.Add,
+                        contentDescription = "新开对话",
+                        tint = colors.text,
                         onClick = {
                             focusManager.clearFocus()
                             keyboard?.hide()
@@ -1595,48 +1334,59 @@ private fun AiAssistantPanel(
                             manifestState = 0
                             vm.newSession()
                         }
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = "新开对话")
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = "关闭")
-                    }
+                    )
+                    ReferenceAssistantIconButton(
+                        icon = Icons.Filled.Close,
+                        contentDescription = "关闭",
+                        tint = Color.White,
+                        filled = true,
+                        onClick = onDismiss
+                    )
                 }
-                // 当前所在章节：长按章节名可改名（保存后同步到书籍）；右侧箭头切换上一章 / 下一章
                 val currentChapterTitle = chapters.firstOrNull { it.id == chapterId }?.title.orEmpty()
                 Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.MenuBook,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        "当前章节：${currentChapterTitle.ifBlank { "未命名章节" }}",
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f)
+                    Row(
+                        Modifier
+                            .widthIn(max = 205.dp)
+                            .height(31.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(colors.page)
+                            .border(1.dp, colors.divider, RoundedCornerShape(18.dp))
                             .combinedClickable(
-                                onClick = {},
+                                onClick = { renamingChapterId = chapterId },
+                                onLongClickLabel = "修改章节名",
                                 onLongClick = { renamingChapterId = chapterId }
                             )
-                    )
-                    // 上一章：没有上一章时由编辑器一侧提示
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = colors.secondary
+                        )
+                        Text(
+                            "当前章节：${currentChapterTitle.ifBlank { "未命名章节" }}",
+                            modifier = Modifier.weight(1f),
+                            color = colors.text,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(Icons.Filled.Edit, contentDescription = "修改章节名", modifier = Modifier.size(14.dp), tint = colors.secondary)
+                    }
+                    Spacer(Modifier.weight(1f))
                     ChapterSwitchArrow(
                         icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         desc = "上一章",
                         onClick = onPrevChapter
                     )
-                    // 下一章：没有下一章时由编辑器一侧新建章节再跳转
+                    Spacer(Modifier.width(8.dp))
                     ChapterSwitchArrow(
                         icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         desc = "下一章",
@@ -1645,9 +1395,6 @@ private fun AiAssistantPanel(
                 }
             }
 
-            HorizontalDivider()
-
-            // 上方只显示与 AI 的聊天内容；点击空白处取消删除确认
             val entries = remember(messages) { buildChatEntries(messages) }
             // 侧边栏按「所属章节」分组收起：未绑定章节的对话同样按「一轮对话」成块。
             val chapterGroups = remember(entries) { buildChapterGroups(entries) }
@@ -1732,9 +1479,8 @@ private fun AiAssistantPanel(
                 }
                 if (group != null && group.key !in expandedGroups) vm.setChatGroupExpanded(group.key, true)
             }
-            // 对话区与展开面板共用这块剩余高度：面板再高也只会压缩对话区，
-            // 不会把下方的按钮行、输入框、文件清单与底部工具行挤出屏幕（分屏 / 小窗）。
-            Column(Modifier.weight(1f).fillMaxWidth()) {
+            // 对话与选材面板共享剩余高度，底部操作区始终处于独立的有界容器内。
+            Column(Modifier.weight(1f).fillMaxWidth().background(colors.statusBar)) {
             Box(
                 Modifier
                     .weight(1f)
@@ -1751,18 +1497,9 @@ private fun AiAssistantPanel(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    if (messages.isEmpty() && !sending) {
-                        item {
-                            Text(
-                                "向 AI 提问，或点击「快捷提示词」选择模板",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
                     items(chapterGroups.size, key = { chapterGroups[it].key }) { gi ->
                         val group = chapterGroups[gi]
                         // 默认全部收起，仅用户上次手动展开过的分组保持展开
@@ -1818,7 +1555,13 @@ private fun AiAssistantPanel(
                 )
             }
 
-            // 展开面板出现在按钮行上方
+            // 三种面板共用有界空间，快捷提示词不会再把底部操作推到屏幕外。
+            if (openPanel != null) {
+            val panelScroll = rememberScrollState()
+            Box(
+                Modifier.fillMaxWidth().heightIn(max = expandedPanelMaxHeight)
+                    .then(if (openPanel == "prompt") Modifier else Modifier.verticalScroll(panelScroll))
+            ) {
             when (openPanel) {
                 "context" -> ContextPicker(
                     chapters = contextChapters,
@@ -1858,46 +1601,57 @@ private fun AiAssistantPanel(
                         onToggleCategory = { vm.toggleOutlineCategory(it) }
                     )
                 }
+                "prompt" -> QuickPromptPanel(
+                    prompts = prompts,
+                    onSelect = { prompt ->
+                        focusManager.clearFocus()
+                        keyboard?.hide()
+                        openPanel = null
+                        vm.appendPrompt(prompt)
+                    },
+                    onDismiss = { openPanel = null },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    maxHeight = expandedPanelMaxHeight
+                )
+            }
+            }
             }
             }
 
-            // 按钮行：按可用宽度等分容纳，不横向滚动
+            HorizontalDivider(color = colors.divider)
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = footerMaxHeight)
+                    .background(Color.White)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 27.dp, end = 27.dp, top = 26.dp, bottom = 12.dp)
+            ) {
+            // 共用输入区边界；内容放得下时首尾贴齐，大字体下仍可横向滚动。
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
             Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SelectorButton("上下文", openPanel == "context", Modifier.weight(1f)) {
+                SelectorButton("上下文", openPanel == "context", modifier = Modifier.width(82.dp)) {
                     openPanel = if (openPanel == "context") null else "context"
                     manifestState = 0
                 }
-                SelectorButton("大纲", openPanel == "outline", Modifier.weight(0.88f)) {
+                SelectorButton("大纲", openPanel == "outline", modifier = Modifier.width(77.dp)) {
                     openPanel = if (openPanel == "outline") null else "outline"
                     manifestState = 0
                 }
-                // 长期记忆检索（与「上下文 / 大纲」同排的勾选框）；未配置向量化工具时不可勾选
                 SmallChip(
-                    "记忆检索",
-                    memoryRetrieval,
-                    { vm.toggleMemoryRetrieval() },
+                    "长期记忆", memoryRetrieval, { vm.toggleMemoryRetrieval() },
                     enabled = memoryToolReady && memoryVectorizing == null,
-                    modifier = Modifier.weight(1.12f)
+                    modifier = Modifier.width(75.dp)
                 )
-                // 「文风样式」：勾选后生成梗概时按当前绑定档案标签给句子打标，
-                // 生成正文时抽样 1～3 句带标签的梗概原句作为参考（未勾选不分析、不注入）
-                SmallChip(
-                    "文风样式",
-                    styleEnabled,
-                    { vm.toggleStyleEnabled() },
-                    modifier = Modifier.weight(1.12f)
-                )
+                SmallChip("文风样本", styleEnabled, { vm.toggleStyleEnabled() }, modifier = Modifier.width(75.dp))
             }
+            }
+            Spacer(Modifier.height(18.dp))
 
             if (editingUserMsgId > 0L) {
                 EditPromptBanner(
-                    modifier = Modifier.padding(horizontal = 16.dp),
                     onCancel = { vm.cancelEditUserMessage() }
                 )
             }
@@ -1906,16 +1660,26 @@ private fun AiAssistantPanel(
             ChatComposer(
                 value = input,
                 onValueChange = { vm.input.value = it },
-                placeholder = "向ai提问",
-                showSend = false,
+                placeholder = "说点什么吧……",
+                // 输入时就近提供同一个发送动作，不依赖滚到操作区底部。
+                showSend = panelImeBottomPx > 0,
                 sendEnabled = !sending && input.isNotBlank(),
                 onSend = {
                     focusManager.clearFocus()
                     keyboard?.hide()
                     vm.send()
                 },
-                modifier = Modifier.padding(horizontal = 16.dp)
+                modifier = Modifier.border(
+                    1.dp,
+                    if (colors.page.luminance() >= 0.5f) Color(0xFFEAECEF) else colors.divider,
+                    RoundedCornerShape(10.dp)
+                ),
+                containerColor = if (colors.page.luminance() >= 0.5f) Color(0xFFF5F6FA) else colors.page,
+                contentColor = colors.text,
+                placeholderColor = colors.secondary,
+                cursorColor = colors.accent
             )
+            Spacer(Modifier.height(18.dp))
 
             // 所选文件的反馈：文件清单 → 表格 → 生成的 txt
             ContextManifest(
@@ -1933,29 +1697,27 @@ private fun AiAssistantPanel(
                 volumeSummaryLabels = activeVolumeSummaries.associate { s ->
                     s.id to "${volumes.firstOrNull { it.id == s.volumeId }?.title ?: "分卷"} · 整卷梗概"
                 },
-                modifier = Modifier.padding(horizontal = 16.dp),
                 expandedState = manifestState,
                 onExpandedChange = { v ->
                     manifestState = v
                     // 展开文件清单时收起上方面板，避免把聊天区压缩得过小
                     if (v != 0) openPanel = null
                 },
-                preview = { vm.contextPreview() }
+                preview = { vm.contextPreview() },
+                compactAssistant = true,
+                showWhenEmpty = false
             )
+            Spacer(Modifier.height(24.dp))
 
-            // 底部操作行：快捷提示词（仅图标）· 梗概 / 正文（图标 + 纸飞机）· 发送（仅纸飞机）
+            // 参考稿：四个底部动作保持 70dp 宽，使用均匀留白；窄屏可横向滚动。
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
             Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 快捷提示词：展开 / 收起快捷提示词面板（仅图标）
                 AssistantBarAction(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.width(70.dp),
                     selected = openPanel == "prompt",
                     onClick = {
                         focusManager.clearFocus()
@@ -1964,12 +1726,12 @@ private fun AiAssistantPanel(
                         manifestState = 0
                     },
                     iconRes = R.drawable.ic_chat_shortcut,
-                    contentDescription = "快捷提示词"
+                    iconSize = 15.dp,
+                    contentDescription = "快捷提示词",
+                    label = "快捷"
                 )
-                // 梗概：按「生成梗概」配置（是否限定范围 → 是否先弹标签选择）直接生成；
-                // 产出作为一条 AI 回答展示，由用户在操作栏点「写入梗概」决定是否写回本章
                 AssistantBarAction(
-                    modifier = Modifier.weight(1.25f),
+                    modifier = Modifier.width(70.dp),
                     enabled = !generationRunning && !sending,
                     onClick = {
                         focusManager.clearFocus()
@@ -1978,13 +1740,12 @@ private fun AiAssistantPanel(
                         manifestState = 0
                         vm.startGenerateSummary()
                     },
-                    icon = Icons.AutoMirrored.Filled.Send,
+                    icon = SummarizeIcon,
                     contentDescription = "生成梗概",
                     label = "梗概"
                 )
-                // 正文：生成前先一次性弹完所有决策弹窗，产出作为一条 AI 回答展示，由用户手动写入正文
                 AssistantBarAction(
-                    modifier = Modifier.weight(1.25f),
+                    modifier = Modifier.width(70.dp),
                     enabled = !generationRunning && !sending,
                     onClick = {
                         focusManager.clearFocus()
@@ -1993,13 +1754,13 @@ private fun AiAssistantPanel(
                         manifestState = 0
                         vm.startGenerateContent(onGeneratedSummary)
                     },
-                    icon = Icons.AutoMirrored.Filled.Send,
+                    icon = Icons.Filled.EditNote,
                     contentDescription = "生成正文",
                     label = "正文"
                 )
-                // 发送（仅纸飞机）
                 AssistantBarAction(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.width(70.dp),
+                    primary = true,
                     enabled = !sending && input.isNotBlank(),
                     onClick = {
                         focusManager.clearFocus()
@@ -2007,63 +1768,27 @@ private fun AiAssistantPanel(
                         vm.send()
                     },
                     icon = Icons.AutoMirrored.Filled.Send,
-                    contentDescription = "发送"
+                    iconSize = 15.dp,
+                    contentDescription = "发送",
+                    label = "发送"
                 )
-                // 生成中：可随时停止
-                if (generationRunning) {
-                    AssistantBarAction(
-                        modifier = Modifier.weight(1.3f),
-                        selected = true,
-                        onClick = { vm.cancelGeneration() },
-                        icon = Icons.Filled.Close,
-                        contentDescription = "停止生成",
-                        label = "停止"
-                    )
-                }
             }
-
-            // 快捷提示词面板：在对话框下方展开
-            if (openPanel == "prompt") {
-                HorizontalDivider()
-                LazyColumn(
-                    Modifier.fillMaxWidth().heightIn(max = 220.dp),
-                    contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (prompts.isEmpty()) {
-                        item { Text("暂无快捷提示词", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
-                    items(prompts, key = { it.id }) { p ->
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable {
-                                    focusManager.clearFocus()
-                                    keyboard?.hide()
-                                    openPanel = null
-                                    vm.appendPrompt(p)
-                                }
-                                .padding(12.dp)
-                        ) {
-                            Text(p.title, fontWeight = FontWeight.SemiBold)
-                            if (p.content.isNotBlank()) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    p.content,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
             }
-            Spacer(Modifier.height(8.dp))
+            // 独立停止入口不挤压四个常用动作，也保留原有发送按钮及启用条件。
+            if (generationRunning) {
+                AssistantBarAction(
+                    modifier = Modifier.fillMaxWidth(),
+                    selected = true,
+                    onClick = { vm.cancelGeneration() },
+                    icon = Icons.Filled.Close,
+                    contentDescription = "停止生成",
+                    label = "停止生成"
+                )
+            }
+            }
         }
+        }
+    }
     }
 
     // 本书从未向量化时勾选记忆检索：先问是否向量化全书，再决定是否勾选
@@ -2154,7 +1879,7 @@ private fun AiAssistantPanel(
     }
 }
 
-/** 长按章节分组标题后弹出的「修改章节名」弹窗：保存后写回书籍中的章节标题 */
+/** 点击或长按当前章节后弹出的「修改章节名」弹窗：保存后写回书籍中的章节标题 */
 @Composable
 private fun ChapterRenameDialog(
     chapterId: Long,
@@ -2165,22 +1890,14 @@ private fun ChapterRenameDialog(
     var title by remember(chapterId) {
         mutableStateOf(chapters.firstOrNull { it.id == chapterId }?.title.orEmpty())
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("修改章节名") },
-        text = {
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                label = { Text("章节名") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        confirmButton = {
-            TextButton(enabled = title.isNotBlank(), onClick = { onConfirm(title) }) { Text("保存") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+    BookTitleRenameDialog(
+        title = "修改章节名",
+        text = title,
+        onTextChange = { title = it },
+        onDismiss = onDismiss,
+        onConfirm = { onConfirm(title.trim()) },
+        isVolume = false,
+        confirmEnabled = title.isNotBlank()
     )
 }
 
@@ -2195,6 +1912,7 @@ private fun RoundRenameDialog(
     onDismiss: () -> Unit
 ) {
     var name by remember(initialName) { mutableStateOf(initialName) }
+    val colors = bookDetailColors()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("修改本轮对话名称") },
@@ -2202,9 +1920,12 @@ private fun RoundRenameDialog(
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("本轮对话名称") },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "本轮对话名称" },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.accent,
+                    cursorColor = colors.accent
+                )
             )
         },
         confirmButton = {
@@ -2214,138 +1935,30 @@ private fun RoundRenameDialog(
     )
 }
 
-/**
- * 「切换绑定书籍」弹窗：选目标书籍 + 两个勾选框决定是否把历史带入新书上下文。
- * - 历史对话：原有对话消息继续作为新书上下文；
- * - 历史预设：此前导入的大纲与章节梗概保留在会话预设中；
- * 都不勾选则清空预设，下次发送按新书重新建立上下文（章节映射同时解除）。
- */
-@Composable
-private fun SessionRebindDialog(
-    session: ChatSession,
-    books: List<Book>,
-    onDismiss: () -> Unit,
-    onConfirm: (bookId: Long, keepHistory: Boolean, keepPreset: Boolean) -> Unit
-) {
-    var targetId by remember(session.id) { mutableStateOf(session.bookId) }
-    var keepHistory by remember(session.id) { mutableStateOf(true) }
-    var keepPreset by remember(session.id) { mutableStateOf(false) }
-    var expanded by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("切换绑定书籍") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("选择要绑定的书籍：", style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.height(4.dp))
-                Box {
-                    OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            books.firstOrNull { it.id == targetId }?.title ?: "选择书籍",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        books.forEach { b ->
-                            DropdownMenuItem(
-                                text = { Text(b.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                onClick = { targetId = b.id; expanded = false }
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = keepHistory, onCheckedChange = { keepHistory = it })
-                    Text("历史对话", modifier = Modifier.clickable { keepHistory = !keepHistory })
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = keepPreset, onCheckedChange = { keepPreset = it })
-                    Text("历史预设", modifier = Modifier.clickable { keepPreset = !keepPreset })
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "勾选「历史对话」：原有历史对话带入新书上下文；勾选「历史预设」：此前导入的大纲与章节梗概保留在预设中。都不勾选则按新书重新建立上下文（章节映射同时解除）。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = targetId != null && targetId != session.bookId,
-                onClick = { targetId?.let { onConfirm(it, keepHistory, keepPreset) } }
-            ) { Text("确定") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
-}
-
 /** 底部选择按钮（仅保留文字，如 [上下文] [大纲]）；展开时高亮 */
 @Composable
 private fun SelectorButton(label: String, open: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
+    val colors = bookDetailColors()
+    val shape = RoundedCornerShape(24.dp)
     Row(
-        modifier
+        modifier.height(36.dp)
             .clip(shape)
-            .background(if (open) PickerSoft else Color.Transparent)
-            .border(1.dp, if (open) PickerBorder else MaterialTheme.colorScheme.outline, shape)
+            .background(if (open) colors.accent.copy(alpha = 0.1f) else colors.page)
+            .border(1.dp, if (open) colors.accent.copy(alpha = 0.45f) else colors.divider, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
         Text(
-            label,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (open) PickerPurple else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            softWrap = false
+            label, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp,
+            color = if (open) colors.accent else colors.text,
+            maxLines = 1, softWrap = false
         )
-    }
-}
-
-/** 会话筛选用的下拉选择器：id 为 null 表示「全部」 */
-@Composable
-private fun FilterDropdown(
-    label: String,
-    options: List<Pair<Long?, String>>,
-    selectedId: Long?,
-    onSelect: (Long?) -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-                .clickable { expanded = true }
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                options.firstOrNull { it.first == selectedId }?.second ?: label,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.width(4.dp))
-            Icon(
-                Icons.Filled.KeyboardArrowDown,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { (id, name) ->
-                DropdownMenuItem(
-                    text = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    onClick = { onSelect(id); expanded = false }
-                )
-            }
-        }
+        Icon(
+            if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            null, Modifier.size(12.dp), tint = if (open) colors.accent else colors.secondary
+        )
     }
 }
 
@@ -2393,67 +2006,109 @@ internal val SummarizeIcon: ImageVector by lazy {
     }.build()
 }
 
-/** 侧边 AI 抽屉底部操作行的一个动作：可仅图标，也可「图标 + 文案」 */
+/** 侧边 AI 抽屉底部操作行的一个动作：参考稿使用 36dp 高的横向胶囊按钮。 */
 @Composable
 private fun AssistantBarAction(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     enabled: Boolean = true,
     selected: Boolean = false,
+    primary: Boolean = false,
     icon: ImageVector? = null,
     iconRes: Int? = null,
+    iconSize: Dp = 17.dp,
     contentDescription: String? = null,
     label: String? = null
 ) {
+    val colors = bookDetailColors()
     val tint = when {
-        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-        selected -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        primary -> Color.White.copy(alpha = if (enabled) 1f else 0.7f)
+        !enabled -> colors.secondary.copy(alpha = 0.4f)
+        selected -> colors.accent
+        else -> colors.text
     }
+    val shape = RoundedCornerShape(10.dp)
     Row(
-        modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(14.dp))
+        modifier = modifier
+            .height(36.dp)
+            .clip(shape)
             .background(
-                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent
+                when {
+                    primary -> colors.accent.copy(alpha = if (enabled) 1f else 0.35f)
+                    selected -> colors.accent.copy(alpha = 0.1f)
+                    else -> colors.page
+                }
+            )
+            .border(
+                0.5.dp,
+                when {
+                    primary -> Color.Transparent
+                    selected -> colors.accent.copy(alpha = 0.45f)
+                    else -> colors.divider
+                },
+                shape
             )
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = if (label == null) 0.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
         if (iconRes != null) {
-            Icon(painterResource(iconRes), contentDescription = contentDescription, tint = tint, modifier = Modifier.size(19.dp))
+            Icon(painterResource(iconRes), contentDescription = contentDescription, tint = tint, modifier = Modifier.size(iconSize))
         } else {
             icon?.let {
-                Icon(it, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(19.dp))
+                Icon(it, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(iconSize))
             }
         }
-        if ((icon != null || iconRes != null) && label != null) Spacer(Modifier.width(5.dp))
-        label?.let {
-            Text(
-                it,
-                color = tint,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                softWrap = false
-            )
+        if (label != null) {
+            Spacer(Modifier.width(4.dp))
+            Text(label, color = tint, fontSize = 11.sp, maxLines = 1, softWrap = false)
         }
+    }
+}
+
+/** 参考稿顶部的 36dp 方形操作按钮。 */
+@Composable
+private fun ReferenceAssistantIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    filled: Boolean = false,
+    onClick: () -> Unit
+) {
+    val colors = bookDetailColors()
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        Modifier
+            .size(36.dp)
+            .clip(shape)
+            .background(if (filled) colors.accent else colors.page)
+            .border(1.dp, if (filled) Color.Transparent else colors.divider, shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(17.dp), tint = tint)
     }
 }
 
 /** 侧边 AI 抽屉「当前章节」栏里的切章箭头（上一章 / 下一章） */
 @Composable
 private fun ChapterSwitchArrow(icon: ImageVector, desc: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(30.dp)) {
-        Icon(icon, contentDescription = desc, modifier = Modifier.size(20.dp))
+    val colors = bookDetailColors()
+    Box(
+        Modifier
+            .size(31.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.page)
+            .border(1.dp, colors.divider, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = desc, modifier = Modifier.size(18.dp), tint = colors.text)
     }
 }
 
-/**
- * 紧凑勾选按钮：自绘容器代替 FilterChip，避免默认内边距在窄屏 / 大字体下把
- * 「记忆检索」「文风样式」四个字裁掉。文字保持单行，宽度按可用权重分配后仍能完整显示。
- */
+/** 侧栏开关按钮：点击后以颜色高亮选中状态。 */
 @Composable
 private fun SmallChip(
     label: String,
@@ -2462,32 +2117,22 @@ private fun SmallChip(
     enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val container = if (selected) {
-        MaterialTheme.colorScheme.secondaryContainer
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
-    val content = if (selected) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Box(
-        modifier = modifier
-            .height(30.dp)
-            .clip(RoundedCornerShape(15.dp))
-            .background(if (enabled) container else container.copy(alpha = 0.4f))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(15.dp))
+    val colors = bookDetailColors()
+    val shape = RoundedCornerShape(24.dp)
+    Row(
+        modifier.height(36.dp)
+            .clip(shape)
+            .background(if (selected) colors.accent.copy(alpha = 0.1f) else colors.page)
+            .border(1.dp, if (selected) colors.accent.copy(alpha = 0.45f) else colors.divider, shape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 4.dp),
-        contentAlignment = Alignment.Center
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
     ) {
         Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (enabled) content else content.copy(alpha = 0.38f),
-            maxLines = 1,
-            softWrap = false
+            label, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp,
+            color = if (enabled && selected) colors.accent else colors.secondary.copy(alpha = if (enabled) 1f else 0.38f),
+            maxLines = 1, softWrap = false
         )
     }
 }
@@ -3281,68 +2926,6 @@ private fun ChatContextPill(
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-/** 当前模型名称省略显示，点击后在下拉中展示模型与供应商全称。 */
-@Composable
-internal fun ModelSelectorChip(
-    models: List<AiModel>,
-    providers: List<Provider>,
-    activeId: Long,
-    maxLabelWidth: Dp = 120.dp,
-    onSelect: (Long) -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        val shape = RoundedCornerShape(10.dp)
-        Surface(
-            modifier = Modifier
-                .height(36.dp)
-                .clip(shape)
-                .clickable { expanded = true },
-            shape = shape,
-            color = Color.White,
-            border = BorderStroke(1.dp, Color(0xFFE3E6EE))
-        ) {
-            Row(
-                Modifier.padding(horizontal = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Text(
-                    models.firstOrNull { it.id == activeId }?.displayName ?: "选择模型",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF25252B),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = maxLabelWidth)
-                )
-                Icon(
-                    painterResource(R.drawable.ic_chat_dropdown),
-                    contentDescription = null,
-                    modifier = Modifier.size(width = 5.dp, height = 4.dp),
-                    tint = Color.Black
-                )
-            }
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            if (models.isEmpty()) {
-                DropdownMenuItem(
-                    text = { Text("请先在设置中添加模型") },
-                    onClick = { expanded = false }
-                )
-            }
-            models.forEach { m ->
-                DropdownMenuItem(
-                    text = {
-                        Text("${m.displayName}  (${providers.firstOrNull { it.id == m.providerId }?.name ?: ""})")
-                    },
-                    onClick = { onSelect(m.id); expanded = false }
-                )
             }
         }
     }
@@ -4493,7 +4076,12 @@ internal fun ChatComposer(
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
     /** 输入框获得焦点时回调，例如让聊天列表跳到最末尾 */
-    onFocus: () -> Unit = {}
+    onFocus: () -> Unit = {},
+    /** 抽屉可适配夜间配色；默认值保持普通聊天输入框原样。 */
+    containerColor: Color = Color(0xFFF5F6FA),
+    contentColor: Color = Color(0xFF22232A),
+    placeholderColor: Color = Color(0xFF939BAD),
+    cursorColor: Color = Color(0xFF6658E8)
 ) {
     // 每次点按输入框都回到底部（已获得焦点时不会再触发 onFocusChanged）
     val inputInteraction = remember { MutableInteractionSource() }
@@ -4510,7 +4098,7 @@ internal fun ChatComposer(
         Surface(
             modifier = Modifier.weight(1f),
             shape = RoundedCornerShape(10.dp),
-            color = Color(0xFFF5F6FA)
+            color = containerColor
         ) {
             BasicTextField(
                 value = value,
@@ -4520,8 +4108,8 @@ internal fun ChatComposer(
                     .heightIn(min = 38.dp, max = 120.dp)
                     .onFocusChanged { if (it.isFocused) onFocus() },
                 interactionSource = inputInteraction,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFF22232A)),
-                cursorBrush = SolidColor(Color(0xFF6658E8)),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = contentColor),
+                cursorBrush = SolidColor(cursorColor),
                 maxLines = 5,
                 decorationBox = { innerTextField ->
                     Box(
@@ -4529,7 +4117,7 @@ internal fun ChatComposer(
                         contentAlignment = Alignment.CenterStart
                     ) {
                         if (value.isEmpty()) {
-                            Text(placeholder, color = Color(0xFF939BAD), fontSize = 12.sp)
+                            Text(placeholder, color = placeholderColor, fontSize = 12.sp)
                         }
                         innerTextField()
                     }
@@ -4784,8 +4372,8 @@ private fun CopyContextAction(
     Text(
         "复制",
         style = MaterialTheme.typography.labelSmall.copy(
-            fontSize = if (compact) 9.sp else 11.sp,
-            lineHeight = if (compact) 12.sp else 16.sp
+            fontSize = if (compact) 12.sp else 11.sp,
+            lineHeight = if (compact) 18.sp else 16.sp
         ),
         color = if (compact && MaterialTheme.colorScheme.surface.luminance() >= 0.5f) {
             Color(0xFF6658E8)
@@ -4823,6 +4411,9 @@ internal fun ContextManifest(
     /** 外部受控的展开状态（0 收起 / 1 表格 / 2 txt）；为空时组件自管 */
     expandedState: Int? = null,
     onExpandedChange: ((Int) -> Unit)? = null,
+    /** 抽屉底栏使用紧凑胶囊外观；无资料时由 [showWhenEmpty] 决定是否保留入口 */
+    compactAssistant: Boolean = false,
+    showWhenEmpty: Boolean = false,
     preview: suspend () -> String
 ) {
     val chapterRows = snapshot.chapterIds.map { id ->
@@ -4845,7 +4436,7 @@ internal fun ContextManifest(
     val setState: (Int) -> Unit = { v ->
         if (onExpandedChange != null) onExpandedChange(v) else innerState = v
     }
-    if (total == 0) return
+    if (total == 0 && !showWhenEmpty) return
 
     ContextManifestCard(
         state = state,
@@ -4854,6 +4445,8 @@ internal fun ContextManifest(
         outlineRows = outlineRows,
         volumeSummaryRows = volumeSummaryRows,
         preview = preview,
+        compactAssistant = compactAssistant,
+        showWhenEmpty = showWhenEmpty,
         modifier = modifier
     )
 }
@@ -4867,72 +4460,142 @@ private fun ContextManifestCard(
     outlineRows: List<String>,
     volumeSummaryRows: List<String>,
     preview: suspend () -> String,
+    compactAssistant: Boolean = false,
+    showWhenEmpty: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val total = chapterRows.size + outlineRows.size + volumeSummaryRows.size
-    if (total == 0) return
+    if (total == 0 && !showWhenEmpty) return
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val accent = if (dark) MaterialTheme.colorScheme.primary else Color(0xFF6658E8)
-    val shape = RoundedCornerShape(5.dp)
+    val shape = RoundedCornerShape(if (compactAssistant) 18.dp else 5.dp)
     Column(
         modifier
             .fillMaxWidth()
             .clip(shape)
             .background(if (dark) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFF5F6FA))
-            .border(1.dp, if (dark) MaterialTheme.colorScheme.outlineVariant else Color(0xFFECEEF3), shape)
+            .border(
+                1.dp,
+                if (dark) MaterialTheme.colorScheme.outlineVariant
+                else if (compactAssistant) Color(0xFFEAECEF) else Color(0xFFECEEF3),
+                shape
+            )
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { onStateChange(if (state == 0) 1 else 0) }
-                .padding(horizontal = 7.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                "文件清单",
-                fontSize = 10.sp,
-                lineHeight = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                "${total}项",
-                modifier = Modifier
-                    .background(
-                        if (dark) MaterialTheme.colorScheme.primaryContainer else Color(0xFFF0EFFF),
-                        RoundedCornerShape(3.dp)
+        if (compactAssistant) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 36.dp)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "文件清单",
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = if (dark) MaterialTheme.colorScheme.onSurface else Color(0xFF22232A),
+                    maxLines = 1,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(enabled = total > 0) {
+                            onStateChange(if (state == 0) 1 else 0)
+                        }
+                        .padding(vertical = 6.dp)
+                )
+                if (total > 0) {
+                    Text(
+                        "${total}项",
+                        modifier = Modifier
+                            .background(
+                                if (dark) MaterialTheme.colorScheme.primaryContainer else Color(0xFFF0EFFF),
+                                RoundedCornerShape(3.dp)
+                            )
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        color = accent,
+                        maxLines = 1
                     )
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
-                fontSize = 9.sp,
-                lineHeight = 12.sp,
-                color = accent,
-                maxLines = 1
-            )
-            Text(
-                if (state == 0) "展开" else "收起",
-                modifier = Modifier
-                    .clip(RoundedCornerShape(3.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "清单",
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable { onStateChange(1) }
+                            .padding(horizontal = 3.dp, vertical = 5.dp),
+                        fontSize = 11.sp,
+                        color = accent,
+                        maxLines = 1
+                    )
+                    Text(
+                        "查看TXT",
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable { onStateChange(2) }
+                            .padding(horizontal = 3.dp, vertical = 5.dp),
+                        fontSize = 11.sp,
+                        color = accent,
+                        maxLines = 1
+                    )
+                    CopyContextAction(text = preview, compact = true)
+                }
+            }
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 36.dp)
                     .clickable { onStateChange(if (state == 0) 1 else 0) }
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                fontSize = 9.sp,
-                lineHeight = 12.sp,
-                maxLines = 1,
-                color = accent
-            )
-            Text(
-                "查看TXT",
-                modifier = Modifier
-                    .clip(RoundedCornerShape(3.dp))
-                    .clickable { onStateChange(if (state == 2) 0 else 2) }
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                fontSize = 9.sp,
-                lineHeight = 12.sp,
-                maxLines = 1,
-                color = accent
-            )
-            CopyContextAction(text = preview, compact = true)
+                    .padding(horizontal = 7.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    "文件清单",
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "${total}项",
+                    modifier = Modifier
+                        .background(
+                            if (dark) MaterialTheme.colorScheme.primaryContainer else Color(0xFFF0EFFF),
+                            RoundedCornerShape(3.dp)
+                        )
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = accent,
+                    maxLines = 1
+                )
+                Text(
+                    if (state == 0) "展开" else "收起",
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(3.dp))
+                        .clickable { onStateChange(if (state == 0) 1 else 0) }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    maxLines = 1,
+                    color = accent
+                )
+                Text(
+                    "查看TXT",
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(3.dp))
+                        .clickable { onStateChange(if (state == 2) 0 else 2) }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    maxLines = 1,
+                    color = accent
+                )
+                CopyContextAction(text = preview, compact = true)
+            }
         }
 
         ContextManifestContent(
@@ -5009,8 +4672,8 @@ private fun ContextManifestContent(
                 SelectionContainer {
                     Text(
                         text = text?.ifBlank { "（暂无可生成的上下文）" } ?: "正在生成TXT…",
-                        fontSize = 10.sp,
-                        lineHeight = 15.sp,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.fillMaxWidth().padding(10.dp)
                     )
@@ -5030,13 +4693,13 @@ private fun ManifestChapterLine(
     statusColor: Color
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 5.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = title,
-            fontSize = 9.sp,
-            lineHeight = 14.sp,
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
             color = titleColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -5044,8 +4707,8 @@ private fun ManifestChapterLine(
         )
         Text(
             text = summary,
-            fontSize = 9.sp,
-            lineHeight = 14.sp,
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
             color = statusColor,
             maxLines = 1,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -5053,8 +4716,8 @@ private fun ManifestChapterLine(
         )
         Text(
             text = content,
-            fontSize = 9.sp,
-            lineHeight = 14.sp,
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
             color = statusColor,
             maxLines = 1,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -5067,29 +4730,25 @@ private fun ManifestChapterLine(
 private fun ManifestTextSection(title: String, rows: List<String>, muted: Color, divider: Color) {
     Text(
         title,
-        fontSize = 9.sp,
-        lineHeight = 14.sp,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
         color = muted,
-        modifier = Modifier.padding(horizontal = 3.dp, vertical = 5.dp)
+        modifier = Modifier.padding(horizontal = 3.dp, vertical = 6.dp)
     )
     rows.forEach { label ->
         HorizontalDivider(color = divider)
         Text(
             label,
-            fontSize = 9.sp,
-            lineHeight = 14.sp,
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 5.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 6.dp)
         )
     }
 }
 
-/**
- * 通用单选书籍弹窗：分组筛选 + 搜索 + 单选框 + 新建书籍。
- * AI 聊天页选上下文、导入大纲选目标书共用。新建完成后自动选中新书并关闭。
- */
 @Composable
 internal fun BookPickerDialog(
     books: List<Book>,
@@ -5104,7 +4763,10 @@ internal fun BookPickerDialog(
     /** 新建书籍表单里的文风档案：与书架新建弹窗保持一致 */
     styleLibrary: StyleLibraryState? = null,
     onRetryStyleProfiles: () -> Unit = {},
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    aiModels: List<AiModel> = emptyList(),
+    aiProviders: List<Provider> = emptyList(),
+    aiProviderKeys: List<ProviderKey> = emptyList()
 ) {
     var search by remember { mutableStateOf("") }
     // 分组筛选：null=全部，-1=未分组，其余为分组 id
@@ -5112,142 +4774,331 @@ internal fun BookPickerDialog(
     var showCreate by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
-
-    val filtered = books.filter { b ->
-        val matchGroup = when (groupFilter) {
-            null -> true
-            -1L -> b.groupId == null
-            else -> b.groupId == groupFilter
+    val query = search.trim()
+    val filtered = remember(books, groups, groupFilter, query) {
+        books.filter { book ->
+            val matchGroup = when (groupFilter) {
+                null -> true
+                -1L -> book.groupId == null
+                else -> book.groupId == groupFilter
+            }
+            val matchSearch = query.isBlank() ||
+                book.title.contains(query, ignoreCase = true) ||
+                book.intro.contains(query, ignoreCase = true)
+            matchGroup && matchSearch
         }
-        val matchSearch = search.isBlank() || b.title.contains(search.trim(), ignoreCase = true)
-        matchGroup && matchSearch
     }
+    val selectedBook = books.firstOrNull { it.id == selectedId }
+    val groupNameById = remember(groups) { groups.associateBy { it.id } }
 
-    // 点击书籍行：未选中则选中并关闭；已选中则取消选择（停留弹窗便于改选其他书）
-    fun onBookClick(b: Book) {
-        if (b.id == selectedId) onSelect(null)
+    fun onBookClick(book: Book) {
+        if (book.id == selectedId) onSelect(null)
         else {
-            onSelect(b.id)
+            onSelect(book.id)
             onDismiss()
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("选择书籍") },
-        text = {
-            Column {
-                OutlinedTextField(
+    Dialog(
+        onDismissRequest = {
+            if (showCreate) showCreate = false else onDismiss()
+        },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            DialogOutsideDismissLayer {
+                if (showCreate) showCreate = false else onDismiss()
+            }
+            val maxCardHeight = (maxHeight - 24.dp).coerceAtLeast(300.dp)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 420.dp)
+                    .padding(horizontal = 16.dp)
+                    .heightIn(max = maxCardHeight)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(PickerSurface)
+                    .border(1.dp, PickerLine, RoundedCornerShape(16.dp))
+                    .dialogContentTouchShield()
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(PickerSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = null,
+                            tint = PickerPurple,
+                            modifier = Modifier.size(25.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("选择书籍", color = PickerInk, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            selectedBook?.let { "当前：${it.title}" } ?: "选择要使用的创作书籍",
+                            color = PickerMuted,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                HorizontalDivider(color = PickerLine)
+
+                PickerSearchField(
                     value = search,
                     onValueChange = { search = it },
-                    placeholder = { Text("搜索书籍") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    placeholder = "搜索书名或简介"
                 )
-                Spacer(Modifier.height(8.dp))
-                // 分组筛选（无分组时只留「全部 / 未分组」也无意义，直接隐藏）
-                if (groups.isNotEmpty()) {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        FilterChip(selected = groupFilter == null, onClick = { groupFilter = null },
-                            label = { Text("全部") })
-                        FilterChip(selected = groupFilter == -1L, onClick = { groupFilter = -1L },
-                            label = { Text("未分组") })
-                        groups.forEach { g ->
-                            FilterChip(selected = groupFilter == g.id, onClick = { groupFilter = g.id },
-                                label = { Text(g.name) })
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                }
-                // 新建书籍
+
+                // 与选择大纲一致：横向标签筛选；没有自建分组时仍保留全部 / 未分组。
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { showCreate = true }
-                        .padding(horizontal = 4.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        Icons.Filled.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("新建书籍", color = MaterialTheme.colorScheme.primary)
-                }
-                HorizontalDivider()
-                LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    if (filtered.isEmpty()) {
-                        item {
-                            Text(
-                                "暂无匹配书籍",
-                                Modifier.padding(vertical = 12.dp),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                    GenPill("全部书籍", groupFilter == null) { groupFilter = null }
+                    GenPill("未分组", groupFilter == -1L) { groupFilter = -1L }
+                    groups.forEach { group ->
+                        GenPill(group.name, groupFilter == group.id) { groupFilter = group.id }
                     }
-                    items(filtered, key = { it.id }) { b ->
-                        val groupName = groups.firstOrNull { it.id == b.groupId }?.name
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { onBookClick(b) }
-                                .padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                }
+
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White)
+                        .border(1.dp, PickerBorder, RoundedCornerShape(16.dp))
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(PickerSoftRow)
+                            .clickable { showCreate = true }
+                            .padding(horizontal = 13.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(22.dp).clip(RoundedCornerShape(7.dp)).background(PickerSoft),
+                            contentAlignment = Alignment.Center
                         ) {
-                            RadioButton(
-                                selected = b.id == selectedId,
-                                onClick = { onBookClick(b) }
-                            )
-                            Column {
-                                Text(b.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (groupName != null) {
-                                    Text(
-                                        groupName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Icon(Icons.Filled.Add, contentDescription = null, tint = PickerPurple, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("新建书籍", color = PickerInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("创建后自动切换到新书", color = PickerMuted, fontSize = 11.sp)
+                        }
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = PickerMuted, modifier = Modifier.size(18.dp))
+                    }
+                    HorizontalDivider(color = PickerLine)
+                    if (filtered.isEmpty()) {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+                            Text("没有找到匹配的书籍", color = PickerMuted, fontSize = 13.sp)
+                        }
+                    } else {
+                        LazyColumn(Modifier.heightIn(max = 330.dp)) {
+                            items(filtered, key = { it.id }) { book ->
+                                val groupName = book.groupId?.let { groupNameById[it]?.name }
+                                val isSelected = book.id == selectedId
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onBookClick(book) }
+                                        .padding(horizontal = 13.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    BookCover(
+                                        book = book,
+                                        modifier = Modifier.size(width = 42.dp, height = 58.dp),
+                                        cornerRadius = 7.dp,
+                                        titleSize = 8
                                     )
+                                    Spacer(Modifier.width(11.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                book.title,
+                                                color = PickerInk,
+                                                fontSize = 14.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (book.pinned) {
+                                                Spacer(Modifier.width(6.dp))
+                                                Box(
+                                                    Modifier.clip(RoundedCornerShape(5.dp)).background(PickerSoft)
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text("置顶", color = PickerPurple, fontSize = 10.sp, maxLines = 1)
+                                                }
+                                            }
+                                        }
+                                        if (groupName != null) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(groupName, color = PickerPurple, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        val intro = book.intro.trim()
+                                        if (intro.isNotBlank()) {
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(intro, color = PickerMuted, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Box(
+                                        Modifier
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isSelected) PickerPurple else Color.White)
+                                            .border(1.6.dp, if (isSelected) PickerPurple else PickerInactive, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isSelected) {
+                                            Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                        }
+                                    }
                                 }
+                                HorizontalDivider(color = PickerLine)
                             }
                         }
                     }
                 }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } }
-    )
 
-    if (showCreate) {
-        // 新建书籍：调用与书架一致的完整创建窗口（书名 / 简介 / 封面 / 分组 / 前缀 / 文风）
-        BookFormDialog(
-            dialogTitle = "新建书籍",
-            initial = null,
-            groups = groups,
-            styleLibrary = styleLibrary,
-            onRetryStyleProfiles = onRetryStyleProfiles,
-            onPickCover = onPickCover,
-            onCreateGroup = onCreateGroup,
-            onConfirm = { r ->
-                scope.launch {
-                    val id = onCreateBook(r)
-                    if (id > 0) {
-                        showCreate = false
-                        onSelect(id)
-                        onDismiss()
-                    } else {
-                        // 创建失败（如所选文风档案已被删除）：保留表单，提示后重试
-                        Toast.makeText(context, "新建书籍失败，请检查文风档案后重试", Toast.LENGTH_LONG).show()
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(Color.White)
+                            .border(1.dp, Color(0xFFE5E8EF), RoundedCornerShape(13.dp))
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("取消", color = Color(0xFF70788A), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(Brush.horizontalGradient(listOf(PickerPurple, PickerPurple2)))
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(if (selectedId == null) "暂不选择" else "完成", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
-            },
-            onDismiss = { showCreate = false }
+            }
+
+            if (showCreate) {
+                // 表单是页面覆盖层，必须放在选书 Dialog 内，才能显示在选书卡片上方。
+                BookFormDialog(
+                    dialogTitle = "新建书籍",
+                    initial = null,
+                    groups = groups,
+                    aiModels = aiModels,
+                    aiProviders = aiProviders,
+                    aiProviderKeys = aiProviderKeys,
+                    styleLibrary = styleLibrary,
+                    onRetryStyleProfiles = onRetryStyleProfiles,
+                    onPickCover = onPickCover,
+                    onCreateGroup = onCreateGroup,
+                    onConfirm = { result ->
+                        scope.launch {
+                            val id = onCreateBook(result)
+                            if (id > 0) {
+                                showCreate = false
+                                onSelect(id)
+                                onDismiss()
+                            } else {
+                                Toast.makeText(context, "新建书籍失败，请检查书籍设置后重试", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    onDismiss = { showCreate = false }
+                )
+            }
+        }
+    }
+}
+
+/** 选择弹窗的搜索框：提示、输入文字和光标共用字体度量与居中布局。 */
+@Composable
+private fun PickerSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String
+) {
+    val textStyle = MaterialTheme.typography.bodySmall.copy(
+        color = PickerInk,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        lineHeightStyle = LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.None
+        ),
+        platformStyle = PlatformTextStyle(includeFontPadding = false)
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(PickerSearchBg)
+            .border(1.dp, PickerBorder, RoundedCornerShape(12.dp))
+            .padding(start = 11.dp, end = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Filled.Search, contentDescription = null, tint = PickerMuted, modifier = Modifier.size(17.dp))
+        Spacer(Modifier.width(8.dp))
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = textStyle,
+            cursorBrush = SolidColor(PickerPurple),
+            modifier = Modifier.weight(1f).padding(vertical = 9.dp),
+            decorationBox = { innerTextField ->
+                // 输入区域独立测量，避免图标、清空按钮改变文字与光标的对齐基准。
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) {
+                        Text(
+                            placeholder,
+                            style = textStyle.copy(color = PickerMuted),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    innerTextField()
+                }
+            }
         )
+        if (value.isNotEmpty()) {
+            Box(
+                Modifier.size(26.dp).clickable { onValueChange("") },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Close, contentDescription = "清空搜索", tint = PickerMuted, modifier = Modifier.size(15.dp))
+            }
+        }
     }
 }
 
@@ -5295,6 +5146,7 @@ internal fun ChapterPickerDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            DialogOutsideDismissLayer(onDismiss)
             val maxCardHeight = (maxHeight - 24.dp).coerceAtLeast(240.dp)
             Column(
                 Modifier
@@ -5305,6 +5157,7 @@ internal fun ChapterPickerDialog(
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color.White)
                     .border(1.dp, Color(0xFFEBEEF4), RoundedCornerShape(14.dp))
+                    .dialogContentTouchShield()
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 16.dp, bottom = 12.dp),
@@ -5327,49 +5180,13 @@ internal fun ChapterPickerDialog(
                         Spacer(Modifier.height(2.dp))
                         Text("选择需要加入上下文的内容", color = PickerMuted, fontSize = 12.sp)
                     }
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFF0EFFF))
-                            .border(1.dp, Color(0xFFE5E1FF), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 11.dp, vertical = 7.dp)
-                    ) {
-                        Text("已选 ${selected.size} 章", color = PickerPurple, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(38.dp)) {
-                        Icon(Icons.Filled.Close, contentDescription = "关闭", tint = PickerMuted)
-                    }
                 }
                 HorizontalDivider(color = PickerLine)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(PickerSearchBg)
-                        .border(1.dp, PickerBorder, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 11.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Filled.Search, contentDescription = null, tint = PickerMuted, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.weight(1f)) {
-                        if (search.isEmpty()) Text("搜索章节标题 / 内容 / 梗概", color = PickerMuted, fontSize = 13.sp)
-                        BasicTextField(
-                            value = search,
-                            onValueChange = { search = it },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodySmall.copy(color = PickerInk),
-                            cursorBrush = SolidColor(PickerPurple),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    if (search.isNotEmpty()) {
-                        IconButton(onClick = { search = "" }, modifier = Modifier.size(24.dp)) {
-                            Icon(Icons.Filled.Close, contentDescription = "清空搜索", tint = PickerMuted, modifier = Modifier.size(15.dp))
-                        }
-                    }
-                }
+                PickerSearchField(
+                    value = search,
+                    onValueChange = { search = it },
+                    placeholder = "搜索章节标题 / 内容 / 梗概"
+                )
                 ContextPicker(
                     chapters = visibleChapters,
                     volumes = volumes,
@@ -5430,7 +5247,7 @@ internal fun ChapterPickerDialog(
     }
 }
 
-/** 大纲多选弹窗（对齐设计稿）：搜索标题 / 内容 + 分类标签筛选 + 全选 + 取消 / 确定 */
+/** 大纲多选弹窗：沿用章节选择的分区、搜索与固定底部操作布局。 */
 @Composable
 internal fun OutlinePickerDialog(
     items: List<OutlineItem>,
@@ -5442,7 +5259,7 @@ internal fun OutlinePickerDialog(
     confirmText: String = "完成",
     onConfirm: () -> Unit = onDismiss,
     /** 显示「取消」按钮（关闭 / 点击遮罩仍走 [onDismiss]，语义为取消） */
-    showCancel: Boolean = false
+    showCancel: Boolean = true
 ) {
     var search by remember { mutableStateOf("") }
     // 分类标签筛选：null=全部，否则为分类存储值
@@ -5463,204 +5280,211 @@ internal fun OutlinePickerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        // 分屏 / 小窗下弹窗高度受限：整卡按可用高度收紧，列表吃掉剩余空间，
-        // 保证底部「取消 / 确定」始终留在屏幕内。
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-        val maxCardHeight = (maxHeight - 24.dp).coerceAtLeast(200.dp)
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .heightIn(max = maxCardHeight)
-                .clip(RoundedCornerShape(24.dp))
-                .background(PickerSurface)
-        ) {
-            // 头部：圆形图标 + 标题 + 已选数量 + 关闭
-            Row(
-                Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    Modifier.size(44.dp).clip(CircleShape).background(PickerSoft),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Filled.ReceiptLong,
-                        contentDescription = null,
-                        tint = PickerPurple,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Text("选择大纲", color = PickerInk, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(6.dp))
-                Text("（已选 ${selected.size}）", color = PickerMuted, fontSize = 14.sp, maxLines = 1, softWrap = false)
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "关闭", tint = PickerMuted)
-                }
-            }
-            // 搜索框
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(PickerSearchBg)
-                    .border(1.dp, PickerBorder, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 12.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Filled.Search, contentDescription = null, tint = PickerMuted, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.weight(1f)) {
-                    if (search.isEmpty()) {
-                        Text("搜索大纲标题 / 内容", color = PickerMuted, fontSize = 14.sp)
-                    }
-                    BasicTextField(
-                        value = search,
-                        onValueChange = { search = it },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = PickerInk),
-                        cursorBrush = SolidColor(PickerPurple),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-            // 分类标签筛选：全部大纲 + 各分类
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                GenPill("全部大纲", categoryFilter == null) { categoryFilter = null }
-                categories.forEach { c ->
-                    GenPill(outlineCategoryLabel(c), categoryFilter == c) { categoryFilter = c }
-                }
-            }
-            // 列表卡：全选大纲 + 条目（占满剩余高度，矮屏时自动收缩并内部滚动）
+        // 卡片限制在屏幕可用高度内，列表独立滚动，底部操作始终可见。
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            DialogOutsideDismissLayer(onDismiss)
+            val maxCardHeight = (maxHeight - 24.dp).coerceAtLeast(200.dp)
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White)
-                    .border(1.dp, PickerBorder, RoundedCornerShape(18.dp))
+                    .widthIn(max = 420.dp)
+                    .padding(horizontal = 16.dp)
+                    .heightIn(max = maxCardHeight)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(PickerSurface)
+                    .border(1.dp, PickerLine, RoundedCornerShape(16.dp))
+                    .dialogContentTouchShield()
             ) {
+                // 标题与说明。
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(PickerSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = null,
+                            tint = PickerPurple,
+                            modifier = Modifier.size(25.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("选择大纲", color = Color(0xFF171722), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(2.dp))
+                        Text("选择需要加入上下文的内容", color = PickerMuted, fontSize = 12.sp)
+                    }
+                }
+                HorizontalDivider(color = PickerLine)
+
+                // 搜索标题或内容；输入后可一键清空。
+                PickerSearchField(
+                    value = search,
+                    onValueChange = { search = it },
+                    placeholder = "搜索大纲标题 / 内容"
+                )
+
+                // 分类标签横向滚动，筛选时全选只作用于当前结果。
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .background(PickerSoftRow)
-                        .clickable(enabled = filteredIds.isNotEmpty()) { onToggleAll(filteredIds) }
-                        .padding(horizontal = 14.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    GenCheckbox(
-                        checked = filteredAllSelected,
-                        onCheckedChange = { onToggleAll(filteredIds) },
-                        boxSize = 22.dp
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text("全选大纲", color = PickerInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        "${filtered.count { it.id in selected }}/${filtered.size}",
-                        color = PickerMuted,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-                HorizontalDivider(color = PickerLine)
-                LazyColumn(Modifier.heightIn(max = 340.dp)) {
-                    if (filtered.isEmpty()) {
-                        item {
-                            Text("暂无匹配大纲", Modifier.padding(16.dp), color = PickerMuted, fontSize = 13.sp)
+                    GenPill("全部大纲", categoryFilter == null) { categoryFilter = null }
+                    categories.forEach { category ->
+                        GenPill(outlineCategoryLabel(category), categoryFilter == category) {
+                            categoryFilter = category
                         }
                     }
-                    items(filtered, key = { it.id }) { item ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { onToggle(item.id) }
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            GenCheckbox(
-                                checked = item.id in selected,
-                                onCheckedChange = { onToggle(item.id) },
-                                boxSize = 22.dp
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    item.title,
-                                    color = PickerInk,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.height(3.dp))
-                                Text(
-                                    outlineCategoryLabel(item.category),
-                                    color = PickerPurple,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val preview = outlinePreviewOf(item)
-                                if (preview.isNotBlank()) {
-                                    Spacer(Modifier.height(3.dp))
-                                    Text(
-                                        preview,
-                                        color = PickerMuted,
-                                        fontSize = 12.sp,
-                                        lineHeight = 18.sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                }
+
+                // 列表卡：全选当前结果 + 条目；列表内容独立滚动。
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White)
+                        .border(1.dp, PickerBorder, RoundedCornerShape(16.dp))
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(PickerSoftRow)
+                            .clickable(enabled = filteredIds.isNotEmpty()) { onToggleAll(filteredIds) }
+                            .padding(horizontal = 13.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GenCheckbox(
+                            checked = filteredAllSelected,
+                            onCheckedChange = { onToggleAll(filteredIds) },
+                            boxSize = 20.dp
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text("全选当前结果", color = PickerInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            "${filtered.count { it.id in selected }} / ${filtered.size}",
+                            color = PickerMuted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    HorizontalDivider(color = PickerLine)
+                    if (filtered.isEmpty()) {
+                        Text("没有找到匹配的大纲", Modifier.padding(16.dp), color = PickerMuted, fontSize = 13.sp)
+                    } else {
+                        LazyColumn(Modifier.heightIn(max = 340.dp)) {
+                            items(filtered, key = { it.id }) { item ->
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onToggle(item.id) }
+                                        .padding(horizontal = 13.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    GenCheckbox(
+                                        checked = item.id in selected,
+                                        onCheckedChange = { onToggle(item.id) },
+                                        modifier = Modifier.padding(top = 1.dp),
+                                        boxSize = 20.dp
                                     )
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                item.title,
+                                                color = PickerInk,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (item.pinned) {
+                                                Spacer(Modifier.width(6.dp))
+                                                Box(
+                                                    Modifier
+                                                        .clip(RoundedCornerShape(5.dp))
+                                                        .background(PickerSoft)
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text("常驻", color = PickerPurple, fontSize = 10.sp, maxLines = 1)
+                                                }
+                                            }
+                                        }
+                                        Spacer(Modifier.height(3.dp))
+                                        Text(
+                                            outlineCategoryLabel(item.category),
+                                            color = PickerPurple,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val preview = outlinePreviewOf(item)
+                                        if (preview.isNotBlank()) {
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(
+                                                preview,
+                                                color = PickerMuted,
+                                                fontSize = 11.sp,
+                                                lineHeight = 16.sp,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
+                                HorizontalDivider(color = PickerLine)
                             }
                         }
-                        HorizontalDivider(color = PickerLine)
                     }
                 }
-            }
-            // 底部：取消 / 确定
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (showCancel) {
+
+                // 底部按钮固定，不随大纲列表滚动。
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    if (showCancel) {
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(Color.White)
+                                .border(1.dp, Color(0xFFE5E8EF), RoundedCornerShape(13.dp))
+                                .clickable(onClick = onDismiss),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("取消", color = Color(0xFF70788A), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
                     Box(
                         Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(15.dp))
-                            .border(1.dp, PickerBorder, RoundedCornerShape(15.dp))
-                            .clickable(onClick = onDismiss)
-                            .padding(vertical = 14.dp),
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(Brush.horizontalGradient(listOf(PickerPurple, PickerPurple2)))
+                            .clickable(onClick = onConfirm),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("取消", color = PickerInk, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (confirmText == "完成") "$confirmText（${selected.size}）" else confirmText,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(Brush.linearGradient(listOf(PickerPurple2, PickerPurple)))
-                        .clickable(onClick = onConfirm)
-                        .padding(vertical = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(confirmText, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                }
             }
-        }
         }
     }
 }
@@ -5689,6 +5513,7 @@ private fun MemoryScopePickerDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
+            DialogOutsideDismissLayer(onDismiss)
             val maxCardHeight = (maxHeight - 24.dp).coerceAtLeast(200.dp)
             Column(
                 Modifier
@@ -5697,6 +5522,7 @@ private fun MemoryScopePickerDialog(
                     .heightIn(max = maxCardHeight)
                     .clip(RoundedCornerShape(24.dp))
                     .background(PickerSurface)
+                    .dialogContentTouchShield()
             ) {
                 // 头部：圆形图标 + 标题 + 已选数量 + 关闭
                 Row(
@@ -5954,7 +5780,7 @@ private fun outlinePreviewOf(item: OutlineItem): String =
         item.content.trim()
     }
 
-/** AI 工具多选弹窗（目前仅「写入大纲工具」，以后新增工具自动出现在列表里） */
+/** 普通聊天工具多选；选择即沿用现有回调保存，完成按钮仅关闭弹窗。 */
 @Composable
 private fun AiToolsPickerDialog(
     tools: List<AiToolInfo>,
@@ -5962,34 +5788,15 @@ private fun AiToolsPickerDialog(
     onToggle: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("AI 工具（已选 ${selected.size}）") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (tools.isEmpty()) Text("暂无可用工具")
-                tools.forEach { tool ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { onToggle(tool.id) }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(checked = tool.id in selected, onCheckedChange = { onToggle(tool.id) })
-                        Column {
-                            Text(tool.name)
-                            Text(
-                                tool.description,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } }
+    ChatToolsDialog(
+        title = "AI 工具",
+        subtitle = "选择允许 AI 在对话中调用的工具",
+        summary = "已选择 ${tools.count { it.id in selected }} / ${tools.size} 个工具，选择后自动保存",
+        tools = tools.map { ChatToolOption(it.id, it.name, it.description) },
+        selected = selected,
+        onToggle = onToggle,
+        onDismiss = onDismiss,
+        confirmText = "完成"
     )
 }
 
@@ -6059,7 +5866,10 @@ private fun ImportConfirmDialog(
     items: List<ImportPreviewItem>,
     resolveExisting: suspend (Long) -> Set<String>,
     onConfirm: (Long, Set<Int>) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    aiModels: List<AiModel> = emptyList(),
+    aiProviders: List<Provider> = emptyList(),
+    aiProviderKeys: List<ProviderKey> = emptyList()
 ) {
     var targetBookId by remember { mutableStateOf<Long?>(null) }
     var showBookPicker by remember { mutableStateOf(false) }
@@ -6157,6 +5967,9 @@ private fun ImportConfirmDialog(
             books = books,
             groups = groups,
             selectedId = targetBookId,
+            aiModels = aiModels,
+            aiProviders = aiProviders,
+            aiProviderKeys = aiProviderKeys,
             onSelect = { targetBookId = it },
             onCreateBook = onCreateBook,
             onPickCover = onPickCover,

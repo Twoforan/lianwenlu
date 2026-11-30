@@ -35,8 +35,14 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -53,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -60,17 +67,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
-import com.lianwenqi.app.data.StyleTagRules
+import com.lianwenqi.app.R
 import com.lianwenqi.app.data.entity.ChapterSummaryTag
 import com.lianwenqi.app.data.entity.GLOBAL_STYLE_TAG_SCOPE
 import com.lianwenqi.app.data.entity.StyleSampleChunk
@@ -211,8 +230,8 @@ fun StyleTagLibraryScreen(
     val message by vm.message.collectAsState()
     val usage by vm.usageCounts.collectAsState()
 
-    var query by remember { mutableStateOf("") }
-    var addingTag by remember { mutableStateOf(false) }
+    var query by rememberSaveable(scope) { mutableStateOf("") }
+    var addingTag by rememberSaveable(scope) { mutableStateOf(false) }
     var editingTag by remember { mutableStateOf<StyleTag?>(null) }
     var deletingTag by remember { mutableStateOf<StyleTag?>(null) }
     var usageTag by remember { mutableStateOf<StyleTag?>(null) }
@@ -221,88 +240,20 @@ fun StyleTagLibraryScreen(
     LaunchedEffect(scope) { profileName = vm.profileName() }
     LaunchedEffect(tags) { vm.refreshUsage(tags.map { it.id }) }
 
-    val filtered = remember(tags, query) {
-        tags.filter { tag ->
-            query.isBlank() || tag.name.contains(query.trim(), ignoreCase = true)
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        if (scope > 0L && profileName.isNotBlank()) "$title · $profileName" else title,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            )
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = { Text("搜索标签") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-            )
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "共 ${tags.size} 个标签",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedButton(onClick = { addingTag = true }) { Text("新增标签") }
-            }
-            HorizontalDivider()
-            if (filtered.isEmpty()) {
-                Column(
-                    Modifier.fillMaxWidth().padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        if (tags.isEmpty()) "还没有标签" else "没有匹配的标签",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Button(onClick = { addingTag = true }) { Text("新增标签") }
-                }
-            } else {
-                LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 24.dp)
-                ) {
-                    items(filtered, key = { it.id }) { tag ->
-                        TagRow(
-                            tag = tag,
-                            usage = usage[tag.id] ?: 0,
-                            onEdit = { editingTag = tag },
-                            onDelete = { deletingTag = tag },
-                            onOpenUsage = { usageTag = tag }
-                        )
-                    }
-                }
-            }
-        }
-    }
+    StyleTagLibraryPage(
+        title = if (scope > 0L && profileName.isNotBlank()) "$title · $profileName" else title,
+        subtitle = subtitle,
+        isGlobal = vm.isGlobal,
+        tags = tags,
+        usage = usage,
+        query = query,
+        onQueryChange = { query = it },
+        onBack = onBack,
+        onAdd = { addingTag = true },
+        onEdit = { editingTag = it },
+        onDelete = { deletingTag = it },
+        onOpenUsage = { usageTag = it }
+    )
 
     if (addingTag) {
         TagEditDialog(
@@ -346,36 +297,7 @@ fun StyleTagLibraryScreen(
     usageTag?.let { tag ->
         var chunks by remember(tag.id) { mutableStateOf<List<StyleSampleChunk>?>(null) }
         LaunchedEffect(tag.id) { chunks = vm.chunksUsing(tag.id) }
-        AlertDialog(
-            onDismissRequest = { usageTag = null },
-            title = { Text("使用「${tag.name}」的片段") },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    val list = chunks
-                    if (list == null) {
-                        Text("读取中…", style = MaterialTheme.typography.bodySmall)
-                    } else if (list.isEmpty()) {
-                        Text("还没有片段使用该标签。", style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        list.forEachIndexed { index, chunk ->
-                            Text(
-                                "#${index + 1}（第 ${chunk.chunkIndex + 1} 段）",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                chunk.text,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 4,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(8.dp))
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { usageTag = null }) { Text("关闭") } }
-        )
+        StyleTagUsageDialog(tag = tag, chunks = chunks, onDismiss = { usageTag = null })
     }
 
     message?.let {
@@ -386,124 +308,6 @@ fun StyleTagLibraryScreen(
             confirmButton = { TextButton(onClick = vm::dismissMessage) { Text("知道了") } }
         )
     }
-}
-
-private data class TagDraft(val category: String, val name: String = "", val description: String = "")
-
-private fun tagSourceLabel(source: String): String =
-    if (source == StyleTagSource.AI) "AI 创建" else "用户创建"
-
-@Composable
-private fun TagRow(
-    tag: StyleTag,
-    usage: Int,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    onOpenUsage: () -> Unit
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpenUsage)
-            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(tag.name, style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.width(6.dp))
-                SourceBadge(tag.source)
-            }
-            Text(
-                if (tag.description.isBlank()) "被 $usage 个片段使用" else "${tag.description} · 被 $usage 个片段使用",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        IconButton(onClick = onEdit) {
-            Icon(Icons.Filled.Edit, contentDescription = "编辑 ${tag.name}")
-        }
-        IconButton(onClick = onDelete) {
-            Icon(Icons.Filled.Delete, contentDescription = "删除 ${tag.name}")
-        }
-    }
-}
-
-@Composable
-private fun SourceBadge(source: String) {
-    val ai = source == StyleTagSource.AI
-    Surface(
-        shape = RoundedCornerShape(4.dp),
-        color = if (ai) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer
-    ) {
-        Text(
-            if (ai) "AI" else "用户",
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-        )
-    }
-}
-
-@Composable
-private fun TagEditDialog(
-    title: String,
-    initial: TagDraft,
-    isGlobal: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: (TagDraft) -> Unit
-) {
-    val category = initial.category
-    var name by remember { mutableStateOf(initial.name) }
-    var description by remember { mutableStateOf(initial.description) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("标签名称") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("定义 / 说明（可选）") },
-                    minLines = 2,
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    if (isGlobal) "全局标签库只由你维护，AI 只会读取和使用，不会新增或修改这里的标签。"
-                    else "档案标签库可由你维护；AI 分析样本时只能新增，不会修改或删除已有标签。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onConfirm(
-                        TagDraft(
-                            category = category.trim(),
-                            name = StyleTagRules.normalizeName(name),
-                            description = description.trim()
-                        )
-                    )
-                },
-                enabled = name.trim().isNotEmpty()
-            ) { Text("保存") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
 }
 
 @Composable
@@ -749,67 +553,149 @@ fun StyleSampleManageScreen(
         }
     }
 
+    val palette = rememberStyleSettingsPalette()
     Scaffold(
+        containerColor = palette.page,
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        if (profileName.isBlank()) "文风样本" else "文风样本 · $profileName",
+                        if (profileName.isBlank()) "样本管理" else profileName,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        color = palette.title
                     )
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = palette.title)
                     }
                 },
                 actions = {
-                    TextButton(onClick = { showImport = true }, enabled = !busy) { Text("导入样本") }
-                }
+                    Button(
+                        onClick = { showImport = true },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.accent,
+                            contentColor = if (palette.page.luminance() < 0.45f) Color(0xFF21194B) else Color.White
+                        )
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("导入样本", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = palette.page,
+                    titleContentColor = palette.title,
+                    navigationIconContentColor = palette.title
+                )
             )
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
-            Text(
-                "样本可以绑定某个文风档案；未绑定或解绑后保留原文、片段、向量与标签，但不参与任何文风检索。本页导入的样本会自动绑定到当前档案。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(16.dp)
-            )
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(palette.page)
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("文风档案 · 样本管理", color = palette.accent, fontSize = 11.sp,
+                    lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (profileName.isBlank()) "管理你的文风样本" else profileName,
+                    color = palette.title, fontSize = 21.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "导入、整理和分析样本片段，让档案更贴近你想要的表达。",
+                    color = palette.secondary, fontSize = 12.sp, lineHeight = 18.sp
+                )
+            }
+
             Surface(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = palette.card,
+                border = BorderStroke(1.dp, palette.border)
             ) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("本档案已有标签 ${profileTags.size} 个", style = MaterialTheme.typography.titleSmall)
-                    if (profileTags.isNotEmpty()) {
-                        Text(
-                            profileTags.joinToString("、") { it.name },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                        SampleManagementIconTile(Icons.AutoMirrored.Outlined.MenuBook, palette)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("当前档案", color = palette.title, fontSize = 13.sp,
+                                lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "新导入的样本会自动绑定到此档案；解绑后仍会保留在样本库中。",
+                                color = palette.secondary, fontSize = 11.sp, lineHeight = 17.sp
+                            )
+                        }
                     }
-                    Text(
-                        "分析片段时会优先复用这些标签；没有合适标签时才由 AI 新增到本档案。",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    HorizontalDivider(color = palette.border)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SampleManagementMetric("已绑定", samples.size, palette, Modifier.weight(1f))
+                        SampleManagementMetric("未绑定", unbound.size, palette, Modifier.weight(1f))
+                        SampleManagementMetric("档案标签", profileTags.size, palette, Modifier.weight(1f))
+                    }
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            SectionHeader("已绑定样本（${samples.size}）")
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = palette.card,
+                border = BorderStroke(1.dp, palette.border)
+            ) {
+                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        SampleManagementIconTile(Icons.Outlined.Info, palette, size = 34.dp, iconSize = 17.dp)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("档案标签", color = palette.title, fontSize = 13.sp,
+                                lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
+                            Text("分析片段时优先复用这些标签；需要时才会新增档案标签。",
+                                color = palette.secondary, fontSize = 10.sp, lineHeight = 15.sp)
+                        }
+                        Text("${profileTags.size}", color = palette.accent, fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold)
+                    }
+                    if (profileTags.isEmpty()) {
+                        Text("尚无专属标签，分析样本后可逐步积累。", color = palette.secondary,
+                            fontSize = 11.sp, lineHeight = 17.sp)
+                    } else {
+                        Text(profileTags.joinToString("  ·  ") { it.name }, color = palette.title,
+                            fontSize = 11.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+
+            SampleManagementSectionHeader(
+                title = "已绑定样本",
+                description = "参与「${profileName.ifBlank { "当前档案" }}」的文风检索",
+                count = samples.size,
+                palette = palette
+            )
             if (samples.isEmpty()) {
-                EmptyHint("还没有已绑定样本。导入样本时会自动归属到当前档案。")
+                SampleManagementEmptyState(
+                    icon = Icons.Outlined.UploadFile,
+                    title = "还没有绑定样本",
+                    description = "导入一段有代表性的文字，样本会自动归入当前档案。之后可查看片段、分析标签或随时解绑。",
+                    palette = palette,
+                    actionLabel = "导入第一个样本",
+                    onAction = { showImport = true }
+                )
             } else {
                 samples.forEach { sample ->
                     SampleCard(
                         sample = sample,
                         chunkCount = chunkCounts[sample.id] ?: 0,
                         bound = true,
+                        palette = palette,
                         onAnalyze = { analyzeSampleId = sample.id },
                         onDetail = { detailSampleId = sample.id },
                         onUnbind = { unbinding = sample },
@@ -817,22 +703,27 @@ fun StyleSampleManageScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            SectionHeader("未绑定样本（${unbound.size}）")
-            Text(
-                "未绑定样本不参与任何文风档案的检索；重新绑定时会清理原档案的专属标签关联，全局标签关联保留。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp)
+
+            SampleManagementSectionHeader(
+                title = "未绑定样本",
+                description = "保留在库中，但不会参与文风检索",
+                count = unbound.size,
+                palette = palette
             )
             if (unbound.isEmpty()) {
-                EmptyHint("没有被解绑的样本。")
+                SampleManagementEmptyState(
+                    icon = Icons.Outlined.Link,
+                    title = "没有待处理的样本",
+                    description = "已解绑的样本会显示在这里，你可以重新绑定到当前档案。",
+                    palette = palette
+                )
             } else {
                 unbound.forEach { sample ->
                     SampleCard(
                         sample = sample,
                         chunkCount = 0,
                         bound = false,
+                        palette = palette,
                         onAnalyze = { analyzeSampleId = sample.id },
                         onDetail = { detailSampleId = sample.id },
                         onBind = { vm.bind(sample.id) },
@@ -840,7 +731,7 @@ fun StyleSampleManageScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(12.dp))
         }
     }
 
@@ -849,7 +740,8 @@ fun StyleSampleManageScreen(
             busy = busy,
             onPickFile = { picker.launch(arrayOf("*/*")) },
             onPaste = { name, text -> vm.importText(name, text) },
-            onDismiss = { showImport = false }
+            onDismiss = { showImport = false },
+            targetProfileName = profileName.ifBlank { "当前档案" }
         )
     }
 
@@ -927,81 +819,100 @@ fun StyleSampleManageScreen(
 }
 
 @Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-    )
+private fun SampleManagementIconTile(
+    icon: ImageVector,
+    palette: StyleSettingsPalette,
+    size: androidx.compose.ui.unit.Dp = 42.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 21.dp
+) {
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(palette.tile),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(iconSize), tint = palette.accent)
+    }
 }
 
 @Composable
-private fun EmptyHint(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-    )
-}
-
-@Composable
-private fun SampleCard(
-    sample: StyleSampleRecord,
-    chunkCount: Int,
-    bound: Boolean,
-    onAnalyze: () -> Unit,
-    onDetail: () -> Unit,
-    onUnbind: (() -> Unit)? = null,
-    onBind: (() -> Unit)? = null,
-    onDelete: () -> Unit
+private fun SampleManagementMetric(
+    label: String,
+    count: Int,
+    palette: StyleSettingsPalette,
+    modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = modifier,
         shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer
+        color = palette.page
     ) {
-        Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    sample.fileName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = if (bound) MaterialTheme.colorScheme.secondaryContainer
-                    else MaterialTheme.colorScheme.errorContainer
-                ) {
-                    Text(
-                        if (bound) "已绑定" else "未绑定",
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(count.toString(), color = palette.title, fontSize = 15.sp,
+                lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
+            Text(label, color = palette.secondary, fontSize = 10.sp, lineHeight = 14.sp)
+        }
+    }
+}
+
+@Composable
+private fun SampleManagementSectionHeader(
+    title: String,
+    description: String,
+    count: Int,
+    palette: StyleSettingsPalette
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = palette.title, fontSize = 14.sp,
+                lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text(description, color = palette.secondary, fontSize = 10.sp, lineHeight = 15.sp)
+        }
+        Surface(shape = RoundedCornerShape(50), color = palette.tile) {
+            Text("$count", Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                color = palette.accent, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun SampleManagementEmptyState(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    palette: StyleSettingsPalette,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.border)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SampleManagementIconTile(icon, palette, size = 52.dp, iconSize = 25.dp)
+            Text(title, color = palette.title, fontSize = 14.sp,
+                lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+            Text(description, color = palette.secondary, fontSize = 11.sp,
+                lineHeight = 18.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center)
+            if (actionLabel != null && onAction != null) {
+                Button(
+                    onClick = onAction,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 15.dp, vertical = 9.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accent,
+                        contentColor = if (palette.page.luminance() < 0.45f) Color(0xFF21194B) else Color.White
                     )
-                }
-            }
-            Text(
-                buildString {
-                    append(sample.format)
-                    append(" · ").append(sample.charCount).append(" 字符")
-                    if (bound && chunkCount > 0) append(" · ").append(chunkCount).append(" 个片段")
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(4.dp))
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                TextButton(onClick = onDetail) { Text("片段与标签") }
-                TextButton(onClick = onAnalyze) { Text("分析标签") }
-                if (bound && onUnbind != null) TextButton(onClick = onUnbind) { Text("解绑") }
-                if (!bound && onBind != null) TextButton(onClick = onBind) { Text("绑定到本档案") }
-                TextButton(onClick = onDelete) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(actionLabel, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -1009,62 +920,95 @@ private fun SampleCard(
 }
 
 @Composable
-internal fun ImportSampleDialog(
-    busy: Boolean,
-    onPickFile: () -> Unit,
-    onPaste: (String, String) -> Unit,
-    onDismiss: () -> Unit
+private fun SampleCard(
+    sample: StyleSampleRecord,
+    chunkCount: Int,
+    bound: Boolean,
+    palette: StyleSettingsPalette,
+    onAnalyze: () -> Unit,
+    onDetail: () -> Unit,
+    onUnbind: (() -> Unit)? = null,
+    onBind: (() -> Unit)? = null,
+    onDelete: () -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var text by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("导入文风样本") },
-        text = {
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                Text(
-                    "选择 txt 文件或直接粘贴文本即可，不强制绑定文风档案。" +
-                        "样本会按约 200 字、优先句末标点的规则切片并生成片段向量，" +
-                        "导入后显示为「未绑定 / 未分析」，可稍后再绑定档案。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = onPickFile, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "正在处理…" else "选择文件（txt / docx / epub 等）")
+    val shape = RoundedCornerShape(14.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.border),
+        shadowElevation = 1.dp
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SampleManagementIconTile(Icons.Outlined.Description, palette, size = 40.dp, iconSize = 20.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(sample.fileName, color = palette.title, fontSize = 13.sp,
+                        lineHeight = 19.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        buildString {
+                            append(sample.format)
+                            append(" · ").append(sample.charCount).append(" 字符")
+                            if (bound && chunkCount > 0) append(" · ").append(chunkCount).append(" 个片段")
+                        },
+                        color = palette.secondary, fontSize = 10.sp, lineHeight = 15.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
                 }
-                Spacer(Modifier.height(12.dp))
-                Text("或直接粘贴文本：", style = MaterialTheme.typography.labelMedium)
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("样本名称（可选）") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("样本文本") },
-                    minLines = 6,
-                    maxLines = 10,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Surface(shape = RoundedCornerShape(50), color = if (bound) palette.tile else palette.page) {
+                    Text(
+                        if (bound) "已绑定" else "未绑定",
+                        color = if (bound) palette.accent else palette.secondary,
+                        fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                    )
+                }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onPaste(name, text)
-                    onDismiss()
-                },
-                enabled = !busy && text.isNotBlank()
-            ) { Text("导入粘贴文本") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("关闭") } }
-    )
+            HorizontalDivider(color = palette.border)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onDetail,
+                    modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accent,
+                        contentColor = if (palette.page.luminance() < 0.45f) Color(0xFF21194B) else Color.White
+                    )
+                ) {
+                    Text("片段与标签", fontSize = 11.sp, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onAnalyze,
+                    modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    border = BorderStroke(1.dp, palette.border)
+                ) {
+                    Text("分析标签", color = palette.accent, fontSize = 11.sp, maxLines = 1)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (bound && onUnbind != null) {
+                    TextButton(onClick = onUnbind, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                        Text("解绑", color = palette.secondary, fontSize = 11.sp)
+                    }
+                }
+                if (!bound && onBind != null) {
+                    TextButton(onClick = onBind, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                        Text("绑定到本档案", color = palette.accent, fontSize = 11.sp)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                    Text("删除", color = if (palette.page.luminance() < 0.45f) Color(0xFFFF8A8A) else Color(0xFFB3261E),
+                        fontSize = 11.sp)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1288,9 +1232,12 @@ fun ChapterSummaryTagsSection(
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
     onDelete: (id: Long) -> Unit,
-    onSaveSegmentTags: (String, SummarySentence, List<StyleTag>) -> Unit
+    onSaveSegmentTags: (String, SummarySentence, List<StyleTag>) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var editing by remember { mutableStateOf<SummarySentence?>(null) }
+    val colors = bookDetailColors()
+    val dark = colors.page.luminance() < 0.5f
     val currentHash = remember(summary) { shortHash(summary.trim()) }
     val candidateIds = remember(candidates) { candidates.map { it.id }.toSet() }
     // 打标粒度是每 3 句一段：按当前梗概重新切片，逐段展示（没有标签的段也显示）
@@ -1311,73 +1258,123 @@ fun ChapterSummaryTagsSection(
     }
     val taggedSegments = segments.count { segmentTags[it.index]?.isNotEmpty() == true }
 
-    Column(Modifier.fillMaxWidth()) {
+    val border = if (dark) colors.divider else Color(0xFFE8E8E8)
+    val segmentText = if (dark) colors.text else Color(0xFF6A6A6A)
+
+    Column(modifier.fillMaxWidth().testTag("chapter-summary-tags")) {
         Row(
-            Modifier.fillMaxWidth().clickable { onToggleExpanded() },
+            Modifier.fillMaxWidth()
+                .testTag("chapter-summary-tags-toggle")
+                .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = if (expanded) "收起本章标签" else "展开本章标签",
+                    onClick = onToggleExpanded
+                )
+                .heightIn(min = 34.dp)
+                .padding(start = 13.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                contentDescription = if (expanded) "收起本章标签" else "展开本章标签",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                painterResource(R.drawable.ic_chapter_summary_tag),
+                contentDescription = null,
+                modifier = Modifier.size(13.dp),
+                tint = colors.secondary
             )
-            Text("本章标签", style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.width(8.dp))
+            Text("本章标签", color = colors.text, fontSize = 12.sp, lineHeight = 18.sp)
             if (!expanded && segments.isNotEmpty()) {
                 Spacer(Modifier.width(6.dp))
                 Text(
                     "$taggedSegments/${segments.size} 段已标注",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        if (expanded) {
-            if (segments.isEmpty()) {
-                Text(
-                    "梗概为空，暂无可标注的句段。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    modifier = Modifier.weight(1f),
+                    color = colors.secondary,
+                    fontSize = 10.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             } else {
-                Text(
-                    if (taggedSegments == segments.size) {
-                        "已为全部 ${segments.size} 个句段选择标签；生成正文时不再重新分析标签。"
-                    } else {
-                        "点击任意句段文字，为它多选标签（每 3 句一段）。"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Spacer(Modifier.weight(1f))
             }
-            // 每个句段平铺展示：点击文字打开多选标签弹窗
-            segments.forEach { segment ->
-                val rows = segmentTags[segment.index].orEmpty()
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { editing = segment }
-                        .padding(vertical = 4.dp)
-                ) {
-                    Text(segment.text, style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(2.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (rows.isEmpty()) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                if (expanded) "收起" else "展开",
+                color = colors.secondary,
+                fontSize = 10.sp,
+                lineHeight = 16.sp,
+                maxLines = 1
+            )
+            Icon(
+                if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                contentDescription = null,
+                modifier = Modifier.padding(start = 4.dp).size(12.dp),
+                tint = colors.secondary
+            )
+        }
+        if (expanded) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 13.dp, end = 13.dp, top = 1.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (segments.isEmpty()) {
+                    Text(
+                        "梗概为空，暂无可标注的句段。",
+                        color = colors.secondary,
+                        fontSize = 10.sp,
+                        lineHeight = 16.sp,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+                }
+                // 保留整张句段卡片的标签选择入口，不额外占用一行说明文字。
+                segments.forEach { segment ->
+                    val rows = segmentTags[segment.index].orEmpty()
+                    Surface(
+                        modifier = Modifier.fillMaxWidth()
+                            .testTag("chapter-summary-segment-${segment.index}")
+                            .clickable(role = Role.Button, onClickLabel = "选择该句段标签") { editing = segment },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (dark) colors.statusBar else Color.White,
+                        border = BorderStroke(1.dp, border)
+                    ) {
+                        Column(Modifier.heightIn(min = 62.dp).padding(horizontal = 13.dp, vertical = 5.dp)) {
                             Text(
-                                "未选择标签",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                segment.text,
+                                modifier = Modifier.heightIn(min = 26.dp),
+                                color = segmentText,
+                                fontSize = 10.sp,
+                                lineHeight = 13.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        } else {
-                            rows.distinctBy { it.name }.forEach { row ->
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = MaterialTheme.colorScheme.tertiaryContainer
-                                ) {
+                            Spacer(Modifier.height(3.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (rows.isEmpty()) {
                                     Text(
-                                        row.name,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        "未选择标签",
+                                        color = colors.secondary,
+                                        fontSize = 9.sp,
+                                        lineHeight = 14.sp
                                     )
+                                } else {
+                                    rows.distinctBy { it.name }.forEach { row ->
+                                        Surface(
+                                            shape = RoundedCornerShape(18.dp),
+                                            color = if (dark) colors.page else Color(0xFFF5F6FA),
+                                            border = BorderStroke(1.dp, border)
+                                        ) {
+                                            Text(
+                                                row.name,
+                                                color = segmentText,
+                                                fontSize = 9.sp,
+                                                lineHeight = 14.sp,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

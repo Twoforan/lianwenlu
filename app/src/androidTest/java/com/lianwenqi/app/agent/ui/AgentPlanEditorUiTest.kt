@@ -7,11 +7,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.lianwenqi.app.agent.data.entity.AgentTask
 import com.lianwenqi.app.agent.model.AgentPlan
@@ -172,5 +177,52 @@ class AgentPlanEditorUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("提交并继续").assertIsDisplayed()
         composeRule.onNodeWithText("稍后再说").assertIsDisplayed()
+    }
+
+    @Test
+    fun 澄清弹窗使用应用输入和操作按钮样式且保留提交状态() {
+        var submitted: String? = null
+        composeRule.setContent {
+            MaterialTheme {
+                AgentClarificationSheet(
+                    clarification = AgentClarificationView(
+                        id = 3L,
+                        question = "请选择合适的设定",
+                        options = emptyList()
+                    ),
+                    onDismiss = {},
+                    onSubmit = { submitted = it }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agent-clarification-input").assertIsDisplayed()
+        composeRule.onNodeWithText("稍后再说").assertIsDisplayed()
+        composeRule.onNodeWithText("提交并继续").assertIsNotEnabled()
+        composeRule.onNodeWithTag("agent-clarification-input").performTextInput("补充的设定")
+        composeRule.onNodeWithText("提交并继续").assertIsEnabled().performClick()
+        composeRule.runOnIdle { assertEquals("补充的设定", submitted) }
+    }
+
+    @Test
+    fun 长按过长候选回答会展开完整内容() {
+        val longOption = "这是一个较长的候选回答，用来检查长按后是否显示完整内容。".repeat(8)
+        composeRule.setContent {
+            MaterialTheme {
+                AgentClarificationSheet(
+                    clarification = AgentClarificationView(
+                        id = 2L,
+                        question = "请选择一个方案",
+                        options = listOf(longOption)
+                    ),
+                    onDismiss = {},
+                    onSubmit = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agent-clarification-option-0")
+            .performTouchInput { longClick() }
+        composeRule.onNodeWithText("已展开完整选项").assertIsDisplayed()
     }
 }

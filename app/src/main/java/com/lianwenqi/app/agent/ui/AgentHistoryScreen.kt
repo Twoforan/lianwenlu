@@ -1,69 +1,59 @@
 package com.lianwenqi.app.agent.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.unit.sp
 import com.lianwenqi.app.agent.data.entity.AgentSession
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.BookGroup
 
-/** 历史列表的一行：分组标题或会话 */
-private data class AgentHistoryEntry(
-    val header: String? = null,
-    val session: AgentSession? = null
-)
-
-/**
- * Agent 独立历史会话页面（全屏 Dialog）。
- *
- * 只展示 `agent_session`：普通聊天会话不会出现在这里，
- * 这里也不会出现在章节侧边栏 AI 中。
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** 仅展示独立的 Agent 会话，不混入普通聊天。 */
 @Composable
 fun AgentHistoryScreen(
     sessions: List<AgentSession>,
@@ -77,358 +67,282 @@ fun AgentHistoryScreen(
     onRename: (Long, String) -> Unit,
     onDelete: (Long) -> Unit,
     onDismiss: () -> Unit,
-    /** 非空时只显示绑定该书的 Agent 会话，并隐藏分组筛选 */
     fixedBookId: Long? = null,
-    /** 勾选模式：显示复选框、全选与保存，保存后才会进入已选资料 */
     selectionEnabled: Boolean = false,
     selectedIds: Set<Long> = emptySet(),
     onToggleSelect: (Long) -> Unit = {},
     onSelectAll: () -> Unit = {},
     onSaveSelection: (() -> Unit)? = null
 ) {
+    val colors = agentHistoryPalette()
     var renaming by remember { mutableStateOf<AgentSession?>(null) }
     var deleting by remember { mutableStateOf<AgentSession?>(null) }
-    // 筛选：null=全部书籍，-1=未分组，其余为分组 id
-    var filterGroupId by remember { mutableStateOf<Long?>(null) }
+    var actions by remember { mutableStateOf<AgentSession?>(null) }
+    // null=全部书籍，-1=未分组，其余为分组 id。
+    var filterGroupId by rememberSaveable { mutableStateOf<Long?>(null) }
     val bookById = remember(books) { books.associateBy { it.id } }
-    val scopedSessions = remember(sessions, fixedBookId) {
-        if (fixedBookId == null) sessions else sessions.filter { it.bookId == fixedBookId }
+    val query = search.trim()
+    val filtered = remember(sessions, fixedBookId, filterGroupId, bookById, query) {
+        sessions.filter { session ->
+            val book = bookById[session.bookId]
+            (fixedBookId == null || session.bookId == fixedBookId) &&
+                (fixedBookId != null || when (filterGroupId) {
+                    null -> true
+                    -1L -> book?.groupId == null
+                    else -> book?.groupId == filterGroupId
+                }) && (query.isEmpty() || session.title.contains(query, ignoreCase = true))
+        }
     }
-    val filtered = remember(scopedSessions, filterGroupId, bookById) {
-        scopedSessions.filter { session ->
-            val groupId = bookById[session.bookId]?.groupId
-            when (filterGroupId) {
-                null -> true
-                -1L -> groupId == null
-                else -> groupId == filterGroupId
+    val sections = remember(filtered, groups, bookById) {
+        val groupNames = groups.associate { it.id to it.name }
+        filtered.groupBy { session ->
+            when {
+                session.bookId == null -> "未绑定书籍"
+                else -> bookById[session.bookId]?.groupId?.let { groupNames[it] } ?: "未分组"
             }
         }
     }
-    val groupNames = remember(groups) { groups.associate { it.id to it.name } }
-    // 分组显示：按书籍分组分段展示；未分组 / 未绑定书籍单独成段
-    val entries = remember(filtered, filterGroupId, groupNames, bookById, fixedBookId) {
-        if (fixedBookId != null) {
-            filtered.map { AgentHistoryEntry(session = it) }
-        } else {
-            val sectionOf: (AgentSession) -> String = { session ->
-                if (session.bookId == null) "未绑定书籍"
-                else {
-                    val gid = bookById[session.bookId]?.groupId
-                    if (gid == null) "未分组" else groupNames[gid] ?: "未分组"
-                }
-            }
-            val ordered = if (filterGroupId != null) {
-                listOf(filtered)
-            } else {
-                filtered.groupBy(sectionOf).values.toList()
-            }
-            buildList {
-                ordered.forEach { list ->
-                    if (list.isEmpty()) return@forEach
-                    add(AgentHistoryEntry(header = sectionOf(list.first())))
-                    list.forEach { add(AgentHistoryEntry(session = it)) }
-                }
-            }
-        }
-    }
-    val current = renaming
-    val pendingDelete = deleting
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(Modifier.fillMaxSize()) {
-            Scaffold(
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                topBar = {
-                    TopAppBar(
-                        title = { Text("Agent 历史") },
-                        actions = {
-                            if (selectionEnabled) {
-                                TextButton(onClick = onSelectAll) { Text("全选") }
-                                if (onSaveSelection != null) {
-                                    TextButton(
-                                        onClick = {
-                                            onSaveSelection()
-                                            onDismiss()
-                                        }
-                                    ) { Text("保存") }
-                                }
-                            } else {
-                                IconButton(onClick = onNew) {
-                                    Icon(Icons.Filled.Add, contentDescription = "新建 Agent 会话")
-                                }
-                            }
-                            IconButton(onClick = onDismiss) {
-                                Icon(Icons.Filled.Close, contentDescription = "关闭")
-                            }
-                        }
-                    )
-                }
-            ) { padding ->
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .windowInsetsPadding(WindowInsets.statusBars)
-                ) {
-                    OutlinedTextField(
-                        value = search,
-                        onValueChange = onSearchChange,
-                        placeholder = { Text("搜索 Agent 任务") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (fixedBookId == null) {
-                            GroupFilter(
-                                groups = groups,
-                                selectedId = filterGroupId,
-                                onSelect = { filterGroupId = it }
-                            )
-                        } else {
-                            Text(
-                                "仅显示《${books.firstOrNull { it.id == fixedBookId }?.title ?: "本书"}》的 Agent 任务",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            "共 ${filtered.size} 个会话",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+    AgentHistoryDialog(onDismiss = onDismiss) {
+        Surface(color = colors.surface) {
+            AgentHistoryHeading(
+                "Agent 历史",
+                if (selectionEnabled) "选择需要加入资料的历史会话" else "回顾任务记录，继续你的创作",
+                onDismiss
+            )
+        }
+        HorizontalDivider(color = colors.line)
+        // 搜索、筛选和记录一起滚动，给键盘弹出后的矮窗口保留可访问空间。
+        LazyColumn(
+            Modifier.weight(1f, fill = false).fillMaxWidth(),
+            contentPadding = PaddingValues(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            item(key = "filters") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)) {
+                        AgentHistorySearch(search, onSearchChange, "搜索 Agent 会话标题")
                     }
-                    Spacer(Modifier.height(8.dp))
-                    HorizontalDivider()
-                    if (entries.isEmpty()) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(
-                                "暂无 Agent 会话",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    if (fixedBookId == null) {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AgentHistoryPill("全部书籍", filterGroupId == null) { filterGroupId = null }
+                            AgentHistoryPill("未分组", filterGroupId == -1L) { filterGroupId = -1L }
+                            groups.forEach { group ->
+                                AgentHistoryPill(group.name, filterGroupId == group.id) { filterGroupId = group.id }
+                            }
                         }
                     } else {
-                        LazyColumn(Modifier.fillMaxSize()) {
-                            items(
-                                entries,
-                                key = {
-                                    it.session?.let { s -> "s-${s.id}" } ?: "h-${it.header}"
-                                }
-                            ) { entry ->
-                                val session = entry.session
-                                if (session == null) {
-                                    Text(
-                                        entry.header.orEmpty(),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(
-                                            start = 16.dp,
-                                            end = 16.dp,
-                                            top = 12.dp,
-                                            bottom = 4.dp
-                                        )
-                                    )
-                                } else {
-                                    AgentSessionRow(
-                                        session = session,
-                                        bookTitle = books.firstOrNull { it.id == session.bookId }?.title,
-                                        isCurrent = session.id == currentSessionId,
-                                        onOpen = { onOpen(session.id) },
-                                        onRename = { renaming = session },
-                                        onDelete = { deleting = session },
-                                        selectionEnabled = selectionEnabled,
-                                        selected = session.id in selectedIds,
-                                        onToggleSelect = { onToggleSelect(session.id) }
-                                    )
-                                    HorizontalDivider()
-                                }
+                        Text(
+                            "仅显示《${bookById[fixedBookId]?.title ?: "本书"}》的 Agent 会话",
+                            Modifier.padding(horizontal = 18.dp), color = colors.muted, fontSize = 12.sp,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            item(key = "records") {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("会话记录", color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.width(7.dp))
+                    Text("${filtered.size}", color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.weight(1f))
+                    if (selectionEnabled) {
+                        AgentHistoryPill("全选", false, onSelectAll)
+                    } else {
+                        Surface(onClick = onNew, shape = RoundedCornerShape(10.dp), color = colors.soft) {
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.Add, null, Modifier.size(15.dp), tint = colors.accent)
+                                Spacer(Modifier.width(4.dp))
+                                Text("新建会话", color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
                 }
             }
+            if (filtered.isEmpty()) {
+                item(key = "empty") {
+                    AgentHistoryEmpty(query.isNotEmpty() || filterGroupId != null)
+                }
+            } else {
+                sections.forEach { (section, rows) ->
+                    if (fixedBookId == null) {
+                        item(key = "header-$section") {
+                            Text(
+                                "$section · ${rows.size}", Modifier.padding(start = 18.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
+                                color = colors.muted, fontSize = 11.sp, fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                    items(rows, key = { "session-${it.id}" }) { session ->
+                        AgentSessionCard(
+                            session, bookById[session.bookId]?.title, session.id == currentSessionId,
+                            onOpen = { onOpen(session.id) }, onMore = { actions = session },
+                            onRename = { renaming = session }, onDelete = { deleting = session }, selectionEnabled = selectionEnabled,
+                            selected = session.id in selectedIds, onToggleSelect = { onToggleSelect(session.id) },
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    }
+                }
+            }
+        }
+        if (selectionEnabled && onSaveSelection != null) {
+            HorizontalDivider(color = colors.line)
+            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AgentHistoryAction("取消", onDismiss, Modifier.weight(1f))
+                AgentHistoryAction("保存（${selectedIds.size}）", { onSaveSelection(); onDismiss() }, Modifier.weight(1f), primary = true)
+            }
         }
     }
-
-    current?.let { target ->
-        var title by remember(target.id) { mutableStateOf(target.title) }
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            title = { Text("修改会话标题") },
-            text = {
+    actions?.let { target ->
+        AgentHistoryDialog(onDismiss = { actions = null }) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).testTag("agent-history-actions")) {
+                AgentHistoryHeading("会话操作", target.title, { actions = null })
+                HorizontalDivider(color = colors.line)
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    AgentHistoryMenuActionRow("打开", "继续这次 Agent 任务", Icons.AutoMirrored.Filled.ArrowForward) {
+                        actions = null
+                        onOpen(target.id)
+                    }
+                    AgentHistoryMenuActionRow("改名", "为任务设置更容易识别的名称", Icons.Filled.Edit) {
+                        actions = null
+                        renaming = target
+                    }
+                    AgentHistoryMenuActionRow(
+                        "删除", "删除会话及其 Agent 消息", Icons.Filled.DeleteOutline, destructive = true
+                    ) {
+                        actions = null
+                        deleting = target
+                    }
+                }
+            }
+            AgentHistoryAction("取消", { actions = null }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp))
+        }
+    }
+    renaming?.let { target ->
+        var title by rememberSaveable(target.id) { mutableStateOf(target.title) }
+        AgentHistoryDialog(onDismiss = { renaming = null }) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                AgentHistoryHeading("修改会话标题", "为这次创作起一个容易找到的名字", { renaming = null })
+                HorizontalDivider(color = colors.line)
                 OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("会话标题") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    value = title, onValueChange = { title = it }, singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp)
+                        .semantics { contentDescription = "会话标题" },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = colors.ink,
+                        unfocusedTextColor = colors.ink,
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.line,
+                        cursorColor = colors.accent,
+                        focusedContainerColor = colors.surface,
+                        unfocusedContainerColor = colors.surface
+                    )
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = title.isNotBlank(),
-                    onClick = {
-                        onRename(target.id, title)
-                        renaming = null
-                    }
-                ) { Text("保存") }
-            },
-            dismissButton = {
-                TextButton(onClick = { renaming = null }) { Text("取消") }
             }
-        )
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AgentHistoryAction("取消", { renaming = null }, Modifier.weight(1f))
+                AgentHistoryAction("保存", { onRename(target.id, title.trim()); renaming = null }, Modifier.weight(1f), primary = true, enabled = title.isNotBlank())
+            }
+        }
     }
-
-    pendingDelete?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("删除 Agent 会话") },
-            text = {
+    deleting?.let { target ->
+        AgentHistoryDialog(onDismiss = { deleting = null }) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                AgentHistoryHeading("删除 Agent 会话", "删除后无法恢复，请确认后操作", { deleting = null })
+                HorizontalDivider(color = colors.line)
                 Text(
-                    "将删除「${target.title}」及其 Agent 消息、资料引用。" +
-                        "不会影响普通聊天、书籍、章节、大纲或文风数据。"
+                    "将删除「${target.title}」及其 Agent 消息、资料引用。不会影响普通聊天、书籍、章节、大纲或文风数据。",
+                    Modifier.padding(18.dp), color = colors.muted, fontSize = 13.sp, lineHeight = 21.sp
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDelete(target.id)
-                        deleting = null
-                    }
-                ) { Text("删除") }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleting = null }) { Text("取消") }
             }
-        )
-    }
-}
-
-@Composable
-private fun GroupFilter(
-    groups: List<BookGroup>,
-    selectedId: Long?,
-    onSelect: (Long?) -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { expanded = true }) {
-            Text(
-                when (selectedId) {
-                    null -> "全部书籍"
-                    -1L -> "未分组"
-                    else -> groups.firstOrNull { it.id == selectedId }?.name ?: "全部书籍"
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text("全部书籍") },
-                onClick = {
-                    expanded = false
-                    onSelect(null)
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("未分组") },
-                onClick = {
-                    expanded = false
-                    onSelect(-1L)
-                }
-            )
-            groups.forEach { group ->
-                DropdownMenuItem(
-                    text = { Text(group.name) },
-                    onClick = {
-                        expanded = false
-                        onSelect(group.id)
-                    }
-                )
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AgentHistoryAction("取消", { deleting = null }, Modifier.weight(1f))
+                AgentHistoryAction("删除", { onDelete(target.id); deleting = null }, Modifier.weight(1f), primary = true, destructive = true)
             }
         }
     }
 }
 
 @Composable
-private fun AgentSessionRow(
+private fun AgentSessionCard(
     session: AgentSession,
     bookTitle: String?,
     isCurrent: Boolean,
     onOpen: () -> Unit,
+    onMore: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
-    selectionEnabled: Boolean = false,
-    selected: Boolean = false,
-    onToggleSelect: () -> Unit = {}
+    selectionEnabled: Boolean,
+    selected: Boolean,
+    onToggleSelect: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    var menu by remember { mutableStateOf(false) }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = if (selectionEnabled) onToggleSelect else onOpen)
-            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val colors = agentHistoryPalette()
+    val border = if (isCurrent || selected) colors.accent.copy(alpha = 0.38f) else colors.line
+    val content: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 13.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (selectionEnabled) {
+                AgentHistoryCheck(selected)
+                Spacer(Modifier.width(12.dp))
+            }
+            AgentHistorySessionContent(session, bookTitle, isCurrent, Modifier.weight(1f))
+            if (!selectionEnabled) {
+                IconButton(onClick = onMore) {
+                    Icon(Icons.Filled.MoreHoriz, "会话操作：${session.title}", Modifier.size(21.dp), tint = colors.muted)
+                }
+            } else Spacer(Modifier.width(12.dp))
+        }
+    }
+    if (selectionEnabled) {
+        Surface(
+            modifier = modifier.fillMaxWidth().toggleable(value = selected, role = Role.Checkbox, onValueChange = { onToggleSelect() }),
+            shape = RoundedCornerShape(15.dp), color = colors.surface, border = BorderStroke(1.dp, border), content = content
+        )
+    } else {
+        Surface(
+            onClick = onOpen, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp),
+            color = colors.surface, border = BorderStroke(1.dp, border), content = content
+        )
+    }
+}
+
+@Composable
+private fun AgentHistoryMenuActionRow(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    destructive: Boolean = false,
+    onClick: () -> Unit
+) {
+    val colors = agentHistoryPalette()
+    val tint = if (destructive) MaterialTheme.colorScheme.error else colors.accent
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(13.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.line)
     ) {
-        if (selectionEnabled) {
-            Checkbox(checked = selected, onCheckedChange = { onToggleSelect() })
-            Spacer(Modifier.width(4.dp))
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                session.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyLarge
-            )
-            Text(
-                buildString {
-                    append(if (bookTitle != null) "绑定：$bookTitle" else "未绑定书籍")
-                    if (isCurrent) append(" · 当前会话")
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (!selectionEnabled) {
-            Box {
-                IconButton(onClick = { menu = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "会话操作")
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("打开") },
-                        onClick = {
-                            menu = false
-                            onOpen()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("改名") },
-                        onClick = {
-                            menu = false
-                            onRename()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("删除") },
-                        onClick = {
-                            menu = false
-                            onDelete()
-                        }
-                    )
-                }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(38.dp).background(colors.soft, RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(19.dp), tint = tint)
+            }
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, color = if (destructive) tint else colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, color = colors.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

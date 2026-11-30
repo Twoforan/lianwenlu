@@ -1,13 +1,18 @@
 package com.lianwenqi.app.agent.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,17 +35,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,9 +65,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.lianwenqi.app.agent.data.entity.AgentBranchSource
 import com.lianwenqi.app.agent.data.entity.AgentTask
@@ -803,14 +818,18 @@ fun AgentBranchBar(
     }
 }
 
-/** 底部澄清选择框：内容区域可滚动，操作按钮固定在底部；使用应用内浮层避免弹窗窗口尺寸异常 */
+/** Agent 补充信息上拉面板：沿用应用内浮层，避免弹窗窗口尺寸异常。 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AgentClarificationSheet(
     clarification: AgentClarificationView,
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit
 ) {
+    val colors = agentHistoryPalette()
     var input by remember(clarification.id) { mutableStateOf("") }
+    var expandedOptionIndex by remember(clarification.id) { mutableStateOf<Int?>(null) }
+
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
@@ -820,7 +839,7 @@ fun AgentClarificationSheet(
                 interactionSource = remember { MutableInteractionSource() }
             ) { onDismiss() }
     ) {
-        val maxSheetHeight = maxHeight * 0.85f
+        val maxSheetHeight = minOf(437.dp, maxHeight * 0.6f)
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -831,79 +850,185 @@ fun AgentClarificationSheet(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() }
                 ) { },
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 3.dp
+            shape = RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp),
+            color = colors.page,
+            border = BorderStroke(1.dp, colors.line),
+            tonalElevation = 0.dp
         ) {
             Column(
                 Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 24.dp)
             ) {
                 Box(
                     Modifier
-                        .padding(top = 8.dp)
+                        .padding(top = 14.dp, bottom = 10.dp)
                         .align(Alignment.CenterHorizontally)
-                        .width(36.dp)
-                        .height(4.dp)
+                        .size(width = 34.dp, height = 5.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+                        .background(colors.line)
                 )
-                Spacer(Modifier.height(8.dp))
-                Text("Agent 需要你补充信息", style = MaterialTheme.typography.titleMedium)
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(37.dp).background(colors.soft, RoundedCornerShape(15.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.SmartToy, contentDescription = null, tint = colors.accent, modifier = Modifier.size(19.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Agent 需要你补充信息",
+                            color = colors.ink,
+                            fontSize = 16.sp,
+                            lineHeight = 23.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            "选择一个回答，或填写补充内容",
+                            color = colors.muted,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp
+                        )
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.Close, contentDescription = "关闭补充信息", tint = colors.muted, modifier = Modifier.size(18.dp))
+                    }
+                }
+                HorizontalDivider(color = colors.line)
                 Column(
                     Modifier
                         .weight(1f, fill = false)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                 ) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(clarification.question, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(14.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, colors.line)
+                    ) {
+                        Text(
+                            clarification.question,
+                            modifier = Modifier.padding(14.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.ink
+                        )
+                    }
                     if (clarification.options.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(16.dp))
                         Text(
                             "可选回答",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = colors.ink,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
-                        clarification.options.forEach { option ->
-                            OutlinedButton(
-                                // 直接点选即提交，用户也可在下方输入自定义回答
-                                onClick = { onSubmit(option) },
-                                modifier = Modifier
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            "点选即可提交 · 长按选项可展开完整内容",
+                            color = colors.muted,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp
+                        )
+                        clarification.options.forEachIndexed { index, option ->
+                            val expanded = expandedOptionIndex == index
+                            val optionShape = RoundedCornerShape(12.dp)
+                            Column(
+                                Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 6.dp)
+                                    .padding(top = 8.dp)
+                                    .clip(optionShape)
+                                    .background(colors.surface)
+                                    .border(1.dp, if (expanded) colors.accent.copy(alpha = 0.45f) else colors.line, optionShape)
+                                    .combinedClickable(
+                                        role = Role.Button,
+                                        onClickLabel = "提交此选项",
+                                        onLongClickLabel = "展开完整选项",
+                                        onClick = { onSubmit(option) },
+                                        onLongClick = {
+                                            expandedOptionIndex = if (expanded) null else index
+                                        }
+                                    )
+                                    .testTag("agent-clarification-option-$index")
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
-                                Text(option, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    option,
+                                    color = colors.ink,
+                                    fontSize = 14.sp,
+                                    lineHeight = 21.sp,
+                                    maxLines = if (expanded) Int.MAX_VALUE else 2,
+                                    overflow = if (expanded) TextOverflow.Clip else TextOverflow.Ellipsis
+                                )
+                                if (expanded) {
+                                    Spacer(Modifier.height(5.dp))
+                                    Text(
+                                        "已展开完整选项",
+                                        color = colors.accent,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                }
                             }
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(14.dp))
                     OutlinedTextField(
                         value = input,
                         onValueChange = { input = it },
-                        label = { Text("自行输入补充信息") },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("agent-clarification-input"),
+                        placeholder = { Text("自行输入补充信息") },
                         minLines = 2,
-                        maxLines = 5
+                        maxLines = 5,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = colors.ink,
+                            unfocusedTextColor = colors.ink,
+                            focusedBorderColor = colors.accent,
+                            unfocusedBorderColor = colors.line,
+                            focusedPlaceholderColor = colors.muted,
+                            unfocusedPlaceholderColor = colors.muted,
+                            focusedContainerColor = colors.surface,
+                            unfocusedContainerColor = colors.surface,
+                            cursorColor = colors.accent
+                        )
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(12.dp))
                 }
-                HorizontalDivider()
+                HorizontalDivider(color = colors.line)
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 12.dp),
-                    horizontalArrangement = Arrangement.End,
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onDismiss) { Text("稍后再说") }
-                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, colors.line),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.muted),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                    ) { Text("稍后再说", fontSize = 14.sp) }
                     Button(
                         onClick = { onSubmit(input.trim()) },
-                        enabled = input.isNotBlank()
-                    ) { Text("提交并继续") }
+                        enabled = input.isNotBlank(),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accent,
+                            contentColor = if (colors.surface.luminance() < 0.5f) Color(0xFF171722) else Color.White,
+                            disabledContainerColor = colors.accent.copy(alpha = 0.1f),
+                            disabledContentColor = colors.muted
+                        ),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                    ) { Text("提交并继续", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                 }
             }
         }

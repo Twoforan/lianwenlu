@@ -6,9 +6,12 @@ import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.data.BookSummary
 import com.lianwenqi.app.data.SortMode
+import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.BookGroup
 import com.lianwenqi.app.data.entity.Chapter
+import com.lianwenqi.app.data.entity.Provider
+import com.lianwenqi.app.data.entity.ProviderKey
 import com.lianwenqi.app.data.style.StyleLibraryState
 import com.lianwenqi.app.data.style.StyleProfileRow
 import com.lianwenqi.app.data.style.StyleProfileSummaryReader
@@ -21,6 +24,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -28,16 +33,25 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
 
+/** 将排序条件与该条件实际产出的书籍列表一起交给界面，避免在旧列表上提前回顶。 */
+data class ShelfBooksState(
+    val books: List<BookSummary>,
+    val sortMode: SortMode,
+    val sortAsc: Boolean
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class BookshelfViewModel(private val container: AppContainer) : ViewModel() {
 
     companion object {
         const val STYLE_UNAVAILABLE_MESSAGE = "所选文风档案已不存在，请重新选择或改为「不使用文风」"
+        const val AI_MODEL_UNAVAILABLE_MESSAGE = "所选 AI 模型已不存在，请重新选择或改为「不绑定」"
         private const val BOOK_UNAVAILABLE_MESSAGE = "书籍已不存在或已被删除，无法保存修改"
     }
 
     private val bookRepository = container.bookRepository
     private val styleRepository = container.styleRepository
+    private val configRepository = container.configRepository
     private val prefs = container.prefs
 
     private val styleRetry = MutableStateFlow(0)
@@ -87,6 +101,9 @@ class BookshelfViewModel(private val container: AppContainer) : ViewModel() {
     val listMode: StateFlow<Boolean> =
         prefs.listMode.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
+    val previewMode: StateFlow<Boolean> =
+        prefs.shelfPreviewMode.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     val sortMode: StateFlow<String> =
         prefs.sortMode.stateIn(viewModelScope, SharingStarted.Eagerly, "TIME")
 
@@ -96,19 +113,27 @@ class BookshelfViewModel(private val container: AppContainer) : ViewModel() {
     val groups: StateFlow<List<BookGroup>> =
         bookRepository.observeGroups().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val books: StateFlow<List<BookSummary>> =
+    val aiModels: StateFlow<List<AiModel>> =
+        configRepository.observeModels().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val aiProviders: StateFlow<List<Provider>> =
+        configRepository.observeProviders().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val aiProviderKeys: StateFlow<List<ProviderKey>> =
+        configRepository.observeProviderKeys().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val shelfBooks: StateFlow<ShelfBooksState?> =
         combine(prefs.sortMode, prefs.sortAsc) { mode, asc -> SortMode.valueOf(mode) to asc }
-            .flatMapLatest { (mode, asc) -> bookRepository.observeBookSummaries(mode, asc) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+            .distinctUntilChanged()
+            .flatMapLatest { (mode, asc) ->
+                bookRepository.observeBookSummaries(mode, asc).map { books ->
+                    ShelfBooksState(books, mode, asc)
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     /** 当前筛选的分组 id，null 表示全部 */
     val groupFilter = MutableStateFlow<Long?>(null)
-
-    /** 按分组筛选后的书籍列表 */
-    val visibleBooks: StateFlow<List<BookSummary>> =
-        combine(books, groupFilter) { list, gid ->
-            if (gid == null) list else list.filter { it.book.groupId == gid }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun setGroupFilter(groupId: Long?) {
         groupFilter.value = groupId
@@ -117,6 +142,8 @@ class BookshelfViewModel(private val container: AppContainer) : ViewModel() {
     fun toggleNight() = viewModelScope.launch { prefs.setNightMode(!nightMode.value) }
 
     fun toggleListMode() = viewModelScope.launch { prefs.setListMode(!listMode.value) }
+
+    fun togglePreviewMode() = viewModelScope.launch { prefs.setShelfPreviewMode(!previewMode.value) }
 
     fun setSort(mode: SortMode, asc: Boolean) = viewModelScope.launch {
         prefs.setSortMode(mode.name)
@@ -149,6 +176,7 @@ class BookshelfViewModel(private val container: AppContainer) : ViewModel() {
         coverGlyph: String? = null,
         coverEnglish: String = "LIANWENLU",
         coverTitleMode: Int = 0,
+        aiModelId: Long = 0,
         onCreated: (Long) -> Unit,
         onError: (String) -> Unit
     ) = viewModelScope.launch {
@@ -160,20 +188,28 @@ class BookshelfViewModel(private val container: AppContainer) : ViewModel() {
             }
             val id = bookRepository.createBook(
                 title, intro, coverPath, coverColor, volumePrefix, chapterPrefix, groupId, styleId,
-                coverGlyph, coverEnglish, coverTitleMode
+                coverGlyph, coverEnglish, coverTitleMode, aiModelId
             )
             val saved = bookRepository.getBook(id)
             if (saved == null || saved.styleId != styleId) {
                 onError("书籍已创建，但文风绑定未能确认，请重新打开书籍检查")
                 return@launch
             }
+            if (saved.aiModelId != aiModelId) {
+                onError("书籍已创建，但 AI 绑定未能确认，请重新打开书籍检查")
+                return@launch
+            }
             onCreated(id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: IllegalArgumentException) {
-            // 事务内档案存在性校验失败（选择后档案恰好被删除）
-            retryStyleProfiles()
-            onError(STYLE_UNAVAILABLE_MESSAGE)
+            if (e.message?.contains("文风档案") == true) {
+                // 事务内档案存在性校验失败（选择后档案恰好被删除）
+                retryStyleProfiles()
+                onError(STYLE_UNAVAILABLE_MESSAGE)
+            } else {
+                onError(e.message ?: AI_MODEL_UNAVAILABLE_MESSAGE)
+            }
         } catch (e: Exception) {
             onError("创建书籍失败：${e.message ?: "未知错误"}")
         }
@@ -201,6 +237,7 @@ class BookshelfViewModel(private val container: AppContainer) : ViewModel() {
         coverGlyph: String? = null,
         coverEnglish: String = "LIANWENLU",
         coverTitleMode: Int = 0,
+        aiModelId: Long = 0,
         onUpdated: () -> Unit,
         onError: (String) -> Unit
     ) {
@@ -225,7 +262,8 @@ class BookshelfViewModel(private val container: AppContainer) : ViewModel() {
                         styleId = styleId,
                         coverGlyph = coverGlyph,
                         coverEnglish = coverEnglish,
-                        coverTitleMode = coverTitleMode
+                        coverTitleMode = coverTitleMode,
+                        aiModelId = aiModelId
                     )
                 )
                 if (!saved) {
@@ -238,14 +276,20 @@ class BookshelfViewModel(private val container: AppContainer) : ViewModel() {
                     confirmed == null -> onError(BOOK_UNAVAILABLE_MESSAGE)
                     confirmed.styleId != styleId ->
                         onError("书籍已保存，但文风绑定未能确认，请重新打开书籍设置检查")
+                    confirmed.aiModelId != aiModelId ->
+                        onError("书籍已保存，但 AI 绑定未能确认，请重新打开书籍设置检查")
                     else -> onUpdated()
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IllegalArgumentException) {
-                // 保存过程中目标档案被删除：事务已回滚，原绑定保留
-                retryStyleProfiles()
-                onError(STYLE_UNAVAILABLE_MESSAGE)
+                if (e.message?.contains("文风档案") == true) {
+                    // 保存过程中目标档案被删除：事务已回滚，原绑定保留
+                    retryStyleProfiles()
+                    onError(STYLE_UNAVAILABLE_MESSAGE)
+                } else {
+                    onError(e.message ?: AI_MODEL_UNAVAILABLE_MESSAGE)
+                }
             } catch (e: Exception) {
                 onError("保存书籍失败：${e.message ?: "未知错误"}")
             } finally {
@@ -296,8 +340,16 @@ class BookshelfViewModel(private val container: AppContainer) : ViewModel() {
 
     fun createGroup(name: String) = viewModelScope.launch { bookRepository.createGroup(name) }
 
+    fun deleteGroup(id: Long) = viewModelScope.launch { bookRepository.deleteGroup(id) }
+
     /** 新建分组并返回新分组 id（创建书籍表单内现场建组用） */
     suspend fun createGroupAndGet(name: String): Long = bookRepository.createGroup(name)
+
+    /** 复用阅读器的安全截断查询与分卷顺序，入口不整书载入完整正文。 */
+    suspend fun firstPreviewChapterId(bookId: Long): Long? = readerOrderedChapters(
+        bookRepository.observeChapters(bookId).first(),
+        bookRepository.getVolumes(bookId)
+    ).firstOrNull()?.id
 
     suspend fun chaptersOf(bookId: Long): List<Chapter> = bookRepository.getChapters(bookId)
 

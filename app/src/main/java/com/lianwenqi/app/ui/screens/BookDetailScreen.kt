@@ -1,6 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
@@ -30,11 +31,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,7 +58,10 @@ import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,8 +76,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -91,21 +95,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.lianwenqi.app.R
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.data.entity.OutlineCategory
@@ -121,6 +126,7 @@ import com.lianwenqi.app.data.entity.outlineCategoryLabel
 import com.lianwenqi.app.data.volume.hasOpenSuggestions
 import com.lianwenqi.app.ui.appViewModel
 import com.lianwenqi.app.ui.components.BookCover
+import com.lianwenqi.app.ui.components.BookFormDialog
 import com.lianwenqi.app.ui.components.DeleteConfirmDialog
 import com.lianwenqi.app.util.ExportUtil
 import com.lianwenqi.app.util.TextTool
@@ -140,9 +146,18 @@ fun BookDetailScreen(
     onOpenChapter: (Long) -> Unit
 ) {
     val vm = appViewModel(key = "book-$bookId") { BookDetailViewModel(it, bookId) }
+    val shelfVm = appViewModel { BookshelfViewModel(it) }
+    val context = LocalContext.current
     val book by vm.book.collectAsState()
+    val bookGroups by shelfVm.groups.collectAsState()
+    val styleLibrary by shelfVm.styleLibrary.collectAsState()
+    val aiModels by shelfVm.aiModels.collectAsState()
+    val aiProviders by shelfVm.aiProviders.collectAsState()
+    val aiProviderKeys by shelfVm.aiProviderKeys.collectAsState()
     val volumes by vm.volumes.collectAsState()
     val chapters by vm.chapters.collectAsState()
+    val chapterWordCounts by vm.chapterWordCounts.collectAsState()
+    val totalWords = remember(chapterWordCounts) { chapterWordCounts.values.sum() }
     val outline by vm.outline.collectAsState()
     val categories by vm.categories.collectAsState()
     val lastOpenedChapterId by vm.lastOpenedChapterId.collectAsState()
@@ -179,7 +194,7 @@ fun BookDetailScreen(
     }
 
     var desc by remember { mutableStateOf(false) }
-    var tab by remember { mutableStateOf(0) }
+    val detailPagerState = rememberPagerState(pageCount = { 2 })
     var sortTarget by remember { mutableStateOf<SortTarget?>(null) }
     var batchManage by remember { mutableStateOf(false) }
     // 批量管理只作用于触发它的那一卷（null 表示未分卷章节），其他卷不参与
@@ -216,6 +231,7 @@ fun BookDetailScreen(
             book = book,
             volumes = volumes,
             chapters = chapters.filter { it.volumeId == batchVolumeId },
+            volumeTitle = volumes.firstOrNull { it.id == batchVolumeId }?.title ?: "未分卷",
             onBack = { batchManage = false },
             onReorder = { vm.reorderChapterIds(it) },
             onMoveToVolume = { ids, vid -> vm.moveChaptersToVolume(ids, vid) },
@@ -227,146 +243,155 @@ fun BookDetailScreen(
         return
     }
 
+    var showEditBook by remember { mutableStateOf(false) }
+    val detailColors = bookDetailColors()
+    // 保持“继续上次”现有语义：进入最近编辑的章节。
+    val lastChapter = remember(chapters) { chapters.maxByOrNull { it.updatedAt } }
     Scaffold(
+        containerColor = detailColors.page,
+        contentColor = detailColors.text,
         topBar = {
-            TopAppBar(
-                title = { Text(book?.title ?: "目录", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { sortTarget = SortTarget.Volumes }) {
-                        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "排序")
-                    }
-                    IconButton(onClick = { desc = !desc }) {
-                        Text(if (desc) "倒序" else "正序",
-                            style = MaterialTheme.typography.labelMedium)
-                    }
-                }
+            BookDetailHeader(
+                onBack = onBack,
+                descending = desc,
+                onSort = { sortTarget = SortTarget.Volumes },
+                onToggleOrder = { desc = !desc }
             )
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             book?.let { b ->
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BookCover(
-                        book = b,
-                        modifier = Modifier.size(width = 64.dp, height = 88.dp),
-                        cornerRadius = 7.dp,
-                        titleSize = 9
+                BookDetailSummary(
+                    book = b,
+                    chapterCount = chapters.size,
+                    wordCount = totalWords,
+                    canContinue = lastChapter != null,
+                    onEdit = { showEditBook = true },
+                    // 有分卷时先让用户选择新建到哪一卷。
+                    onNewChapter = { if (volumes.isEmpty()) vm.createChapter() else showNewChapter = true },
+                    onNewVolume = { vm.createVolume() },
+                    onContinue = { lastChapter?.let { onOpenChapter(it.id) } }
+                )
+            }
+
+            BookDetailTabs(
+                modifier = Modifier.weight(1f),
+                pagerState = detailPagerState,
+                catalogContent = {
+                    CatalogTab(
+                        volumes = volumes,
+                        chapters = chapters,
+                        chapterWordCounts = chapterWordCounts,
+                        desc = desc,
+                        lastChapterId = lastOpenedChapterId,
+                        onOpenChapter = onOpenChapter,
+                        onNewChapter = { vid -> vm.createChapter(vid) },
+                        onDeleteChapter = { vm.deleteChapter(it) },
+                        onDeleteVolume = { vm.deleteVolume(it) },
+                        onRenameVolume = { v, t -> vm.renameVolume(v, t) },
+                        onRenameChapter = { c, t -> vm.renameChapter(c, t) },
+                        onSortVolumes = { sortTarget = SortTarget.Volumes },
+                        onBatchManage = { vid -> batchVolumeId = vid; batchManage = true },
+                        compressionLabel = { volumeId ->
+                            val summary = activeSummaries.firstOrNull { it.volumeId == volumeId }
+                            val volumeSessions = compressionSessions
+                                .filter { it.volumeId == volumeId }
+                                .sortedByDescending { it.createdAt }
+                            val latest = volumeSessions.firstOrNull()
+                            val active = volumeSessions.firstOrNull {
+                                it.statusEnumValue in listOf(
+                                    VolumeCompressionStatus.PENDING,
+                                    VolumeCompressionStatus.RUNNING,
+                                    VolumeCompressionStatus.AWAITING_CONFIRMATION
+                                )
+                            }
+                            volumeCompressionLabel(
+                                CompressionUiSeed(
+                                    active,
+                                    summary,
+                                    latest,
+                                    latest?.let { l ->
+                                        compressionOutlineUpdates.firstOrNull { it.sessionId == l.id }
+                                    },
+                                    latest != null && compressionOutlineSuggestions
+                                        .filter { it.sessionId == latest.id }
+                                        .hasOpenSuggestions()
+                                ),
+                                summary?.let { compressionFreshness[it.id] }
+                            )
+                        },
+                        onCompressVolume = { compressionTarget = it }
                     )
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(b.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        if (b.intro.isNotBlank()) {
-                            Text(
-                                b.intro,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        val total = chapters.sumOf { TextTool.countWords(it.content) }
-                        Text("${chapters.size} 章 · $total 字",
-                            style = MaterialTheme.typography.labelSmall)
-                    }
+                },
+                outlineContent = {
+                    OutlineTab(
+                        bookId = bookId,
+                        outline = outline,
+                        categories = categories,
+                        loadFields = { c -> vm.outlineFields(c) ?: defaultOutlineFields(c) },
+                        onSaveFields = { c, names -> vm.saveOutlineFields(c, names) },
+                        onAddCategory = { vm.addCategory(it) },
+                        onDeleteCategory = { vm.deleteCategory(it) },
+                        onRenameCategory = { k, n -> vm.renameCategory(k, n) },
+                        onToggleCategoryPinned = { vm.toggleCategoryPinned(it) },
+                        onToggleCategoryUpdatable = { vm.toggleCategoryUpdatable(it) },
+                        onSave = { vm.saveOutline(it) },
+                        onDelete = { vm.deleteOutline(it) },
+                        onMove = { item, cat -> vm.moveOutline(item, cat) },
+                        onToggleUpdatable = { vm.toggleOutlineUpdatable(it) },
+                        onTogglePinned = { vm.toggleOutlinePinned(it) }
+                    )
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        // 有分卷时先让用户选择新建到哪一卷
-                        onClick = { if (volumes.isEmpty()) vm.createChapter() else showNewChapter = true },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 4.dp)
-                    ) { Text("新建", maxLines = 1) }
-                    OutlinedButton(
-                        onClick = { vm.createVolume() },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 4.dp)
-                    ) { Text("新建分卷", maxLines = 1) }
-                    // 继续上次 = 最近编辑过的章节，直接进入章节编辑页
-                    val lastChapter = chapters.maxByOrNull { it.updatedAt }
-                    OutlinedButton(
-                        onClick = { lastChapter?.let { onOpenChapter(it.id) } },
-                        enabled = lastChapter != null,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 4.dp)
-                    ) { Text("继续上次", maxLines = 1) }
-                }
-            }
+            )
+        }
+    }
 
-            TabRow(selectedTabIndex = tab) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("目录") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("大纲") })
-            }
-
-            if (tab == 0) {
-                CatalogTab(
-                    volumes = volumes,
-                    chapters = chapters,
-                    desc = desc,
-                    lastChapterId = lastOpenedChapterId,
-                    onOpenChapter = onOpenChapter,
-                    onNewChapter = { vid -> vm.createChapter(vid) },
-                    onDeleteChapter = { vm.deleteChapter(it) },
-                    onDeleteVolume = { vm.deleteVolume(it) },
-                    onRenameVolume = { v, t -> vm.renameVolume(v, t) },
-                    onRenameChapter = { c, t -> vm.renameChapter(c, t) },
-                    onSortVolumes = { sortTarget = SortTarget.Volumes },
-                    onBatchManage = { vid -> batchVolumeId = vid; batchManage = true },
-                    compressionLabel = { volumeId ->
-                        val summary = activeSummaries.firstOrNull { it.volumeId == volumeId }
-                        val volumeSessions = compressionSessions
-                            .filter { it.volumeId == volumeId }
-                            .sortedByDescending { it.createdAt }
-                        val latest = volumeSessions.firstOrNull()
-                        val active = volumeSessions.firstOrNull {
-                            it.statusEnumValue in listOf(
-                                VolumeCompressionStatus.PENDING,
-                                VolumeCompressionStatus.RUNNING,
-                                VolumeCompressionStatus.AWAITING_CONFIRMATION
-                            )
+    if (showEditBook) {
+        book?.let { current ->
+            BookFormDialog(
+                dialogTitle = "编辑书籍",
+                initial = current,
+                groups = bookGroups,
+                styleLibrary = styleLibrary,
+                aiModels = aiModels,
+                aiProviders = aiProviders,
+                aiProviderKeys = aiProviderKeys,
+                onRetryStyleProfiles = shelfVm::retryStyleProfiles,
+                onPickCover = { uri, callback -> shelfVm.pickCover(uri, callback) },
+                onCreateGroup = { shelfVm.createGroupAndGet(it) },
+                onConfirm = { result ->
+                    shelfVm.updateBook(
+                        bookId = current.id,
+                        title = result.title,
+                        intro = result.intro,
+                        coverPath = result.coverPath,
+                        coverColor = result.coverColor,
+                        volumePrefix = result.volumePrefix,
+                        chapterPrefix = result.chapterPrefix,
+                        groupId = result.groupId,
+                        styleId = result.styleId,
+                        coverGlyph = result.coverGlyph,
+                        coverEnglish = result.coverEnglish,
+                        coverTitleMode = result.coverTitleMode,
+                        aiModelId = result.aiModelId,
+                        onUpdated = {
+                            showEditBook = false
+                            if (result.styleId != current.styleId) {
+                                val message = if (result.styleId == 0L) {
+                                    "文风已解绑，需新建对话后才会生效"
+                                } else {
+                                    "文风已换绑，需新建对话后才会生效"
+                                }
+                                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        onError = { message ->
+                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                         }
-                        volumeCompressionLabel(
-                            CompressionUiSeed(
-                                active,
-                                summary,
-                                latest,
-                                latest?.let { l ->
-                                    compressionOutlineUpdates.firstOrNull { it.sessionId == l.id }
-                                },
-                                latest != null && compressionOutlineSuggestions
-                                    .filter { it.sessionId == latest.id }
-                                    .hasOpenSuggestions()
-                            ),
-                            summary?.let { compressionFreshness[it.id] }
-                        )
-                    },
-                    onCompressVolume = { compressionTarget = it }
-                )
-            } else {
-                OutlineTab(
-                    bookId = bookId,
-                    outline = outline,
-                    categories = categories,
-                    loadFields = { c -> vm.outlineFields(c) ?: defaultOutlineFields(c) },
-                    onSaveFields = { c, names -> vm.saveOutlineFields(c, names) },
-                    onAddCategory = { vm.addCategory(it) },
-                    onDeleteCategory = { vm.deleteCategory(it) },
-                    onRenameCategory = { k, n -> vm.renameCategory(k, n) },
-                    onToggleCategoryPinned = { vm.toggleCategoryPinned(it) },
-                    onToggleCategoryUpdatable = { vm.toggleCategoryUpdatable(it) },
-                    onSave = { vm.saveOutline(it) },
-                    onDelete = { vm.deleteOutline(it) },
-                    onMove = { item, cat -> vm.moveOutline(item, cat) },
-                    onToggleUpdatable = { vm.toggleOutlineUpdatable(it) },
-                    onTogglePinned = { vm.toggleOutlinePinned(it) }
-                )
-            }
+                    )
+                },
+                onDismiss = { showEditBook = false }
+            )
         }
     }
 
@@ -395,6 +420,7 @@ fun BookDetailScreen(
 private fun CatalogTab(
     volumes: List<Volume>,
     chapters: List<Chapter>,
+    chapterWordCounts: Map<Long, Int>,
     desc: Boolean,
     lastChapterId: Long?,
     onOpenChapter: (Long) -> Unit,
@@ -426,59 +452,44 @@ private fun CatalogTab(
     var deleteChapterTarget by remember { mutableStateOf<Chapter?>(null) }
     var deleteVolumeTarget by remember { mutableStateOf<Volume?>(null) }
 
-    val volumeList = if (desc) volumes.reversed() else volumes
-    val looseChapters = chapters.filter { it.volumeId == null }
+    val volumeList = remember(volumes, desc) { if (desc) volumes.reversed() else volumes }
+    val chaptersByVolume = remember(chapters, desc) {
+        chapters.groupBy { it.volumeId }.mapValues { (_, items) ->
+            if (desc) items.reversed() else items
+        }
+    }
+    val volumeWordCounts = remember(chaptersByVolume, chapterWordCounts) {
+        chaptersByVolume.mapValues { (_, items) ->
+            items.sumOf { chapterWordCounts[it.id] ?: 0 }
+        }
+    }
+    val looseChapters = remember(chapters) { chapters.filter { it.volumeId == null } }
 
+    val detailColors = bookDetailColors()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         volumeList.forEach { volume ->
-            val vChapters = chapters.filter { it.volumeId == volume.id }
-                .let { if (desc) it.reversed() else it }
+            val vChapters = chaptersByVolume[volume.id].orEmpty()
             val isOpen = volume.id !in collapsed
             item(key = "v-${volume.id}") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .combinedClickable(
-                            onClick = {
-                                collapsedOverride =
-                                    if (isOpen) collapsed + volume.id
-                                    else collapsed - volume.id
-                            },
-                            onLongClick = { menuTarget = volume }
-                        )
-                        .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Filled.KeyboardArrowDown,
-                        contentDescription = if (isOpen) "收起" else "展开",
-                        modifier = Modifier.size(20.dp).rotate(if (isOpen) 0f else -90f),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(volume.title, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
-                        val words = vChapters.sumOf { TextTool.countWords(it.content) }
-                        Text(
-                            "${vChapters.size}章 ${words}字",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(onClick = { menuTarget = volume }) {
-                        Icon(Icons.Filled.Edit, contentDescription = "分卷操作", Modifier.size(18.dp))
-                    }
-                }
+                CatalogVolumeRow(
+                    title = volume.title,
+                    chapterCount = vChapters.size,
+                    wordCount = volumeWordCounts[volume.id] ?: 0,
+                    expanded = isOpen,
+                    onToggle = {
+                        collapsedOverride = if (isOpen) collapsed + volume.id else collapsed - volume.id
+                    },
+                    onMenu = { menuTarget = volume }
+                )
             }
             if (isOpen) {
                 items(vChapters, key = { "c-${it.id}" }) { chapter ->
                     ChapterRow(
                         chapter = chapter,
+                        wordCount = chapterWordCounts[chapter.id] ?: 0,
                         onClick = { onOpenChapter(chapter.id) },
                         onLongClick = { menuTarget = chapter }
                     )
@@ -490,12 +501,12 @@ private fun CatalogTab(
                             collapsedOverride = collapsed - volume.id
                             onNewChapter(volume.id)
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 57.dp),
+                        colors = ButtonDefaults.textButtonColors(contentColor = detailColors.secondary)
                     ) {
-                        Icon(Icons.Filled.Add, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("新建章节")
+                        Text("+ 新建章节", fontSize = 16.sp, fontWeight = FontWeight.Normal)
                     }
+                    HorizontalDivider(thickness = 1.dp, color = detailColors.divider)
                 }
             }
         }
@@ -505,14 +516,17 @@ private fun CatalogTab(
                     "未分卷",
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    fontWeight = FontWeight.SemiBold
+                        .heightIn(min = 57.dp)
+                        .padding(start = 36.dp, top = 16.dp, bottom = 16.dp),
+                    color = detailColors.text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium
                 )
             }
             items(looseChapters, key = { "c-${it.id}" }) { chapter ->
                 ChapterRow(
                     chapter = chapter,
+                    wordCount = chapterWordCounts[chapter.id] ?: 0,
                     onClick = { onOpenChapter(chapter.id) },
                     onLongClick = { menuTarget = chapter }
                 )
@@ -524,6 +538,10 @@ private fun CatalogTab(
     when (val target = menuTarget) {
         is Volume -> ActionMenuDialog(
             title = target.title,
+            subtitle = "分卷管理 · ${chaptersByVolume[target.id].orEmpty().size} 章 · ${volumeWordCounts[target.id] ?: 0} 字",
+            icons = listOf(Icons.Outlined.Description, Icons.AutoMirrored.Filled.Sort, Icons.Outlined.Edit, Icons.Outlined.DeleteOutline),
+            descriptions = listOf("查看梗概与当前生成状态", "调整分卷在目录中的顺序", "修改分卷标题", "删除分卷及其下的章节"),
+            destructiveIndices = setOf(3),
             actions = listOf(
                 compressionLabel(target.id) to {
                     onCompressVolume(target)
@@ -537,6 +555,11 @@ private fun CatalogTab(
         )
         is Chapter -> ActionMenuDialog(
             title = target.title,
+            subtitle = "章节管理 · ${chapterWordCounts[target.id] ?: 0} 字",
+            headerIcon = Icons.Outlined.Article,
+            icons = listOf(Icons.Outlined.Checklist, Icons.Outlined.Edit, Icons.Outlined.DeleteOutline),
+            descriptions = listOf("管理本卷章节，支持多选与排序", "修改章节标题", "删除本章正文与梗概"),
+            destructiveIndices = setOf(2),
             actions = listOf(
                 "批量管理" to { onBatchManage(target.volumeId); menuTarget = null },
                 "重命名" to { renameTarget = target; menuTarget = null },
@@ -549,18 +572,27 @@ private fun CatalogTab(
 
     // 重命名弹窗
     when (val target = renameTarget) {
-        is Volume -> NameInputDialog(
-            title = "重命名分卷",
-            initial = target.title,
-            onDismiss = { renameTarget = null },
-            onConfirm = { onRenameVolume(target, it); renameTarget = null }
-        )
-        is Chapter -> NameInputDialog(
-            title = "重命名章节",
-            initial = target.title,
-            onDismiss = { renameTarget = null },
-            onConfirm = { onRenameChapter(target, it); renameTarget = null }
-        )
+        is Volume -> {
+            var draft by remember(target.id) { mutableStateOf(target.title) }
+            BookTitleRenameDialog(
+                title = "重命名分卷",
+                text = draft,
+                onTextChange = { draft = it },
+                isVolume = true,
+                onDismiss = { renameTarget = null },
+                onConfirm = { onRenameVolume(target, draft.trim()); renameTarget = null }
+            )
+        }
+        is Chapter -> {
+            var draft by remember(target.id) { mutableStateOf(target.title) }
+            BookTitleRenameDialog(
+                title = "重命名章节",
+                text = draft,
+                onTextChange = { draft = it },
+                onDismiss = { renameTarget = null },
+                onConfirm = { onRenameChapter(target, draft.trim()); renameTarget = null }
+            )
+        }
         else -> Unit
     }
 
@@ -594,23 +626,14 @@ private fun CatalogTab(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChapterRow(chapter: Chapter, onClick: () -> Unit, onLongClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        Text(chapter.title, style = MaterialTheme.typography.bodyLarge)
-        Text("${TextTool.countWords(chapter.content)} 字",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    HorizontalDivider()
+private fun ChapterRow(chapter: Chapter, wordCount: Int, onClick: () -> Unit, onLongClick: () -> Unit) {
+    CatalogChapterRow(chapter = chapter, wordCount = wordCount, onClick = onClick, onLongClick = onLongClick)
 }
 
+private val OUTLINE_CATEGORY_TAB_HEIGHT = 36.dp
+
 @Composable
-private fun OutlineTab(
+internal fun OutlineTab(
     bookId: Long,
     outline: List<OutlineItem>,
     categories: List<String>,
@@ -627,10 +650,11 @@ private fun OutlineTab(
     onToggleUpdatable: (OutlineItem) -> Unit,
     onTogglePinned: (OutlineItem) -> Unit
 ) {
-    var category by remember { mutableStateOf(categories.firstOrNull().orEmpty()) }
+    var category by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<OutlineItem?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var showAddLabel by remember { mutableStateOf(false) }
+    var choosingCategoryForNew by remember { mutableStateOf(false) }
     // 长按标签后弹出的菜单 / 编辑名称 / 删除确认
     var labelMenu by remember { mutableStateOf<String?>(null) }
     var labelToRename by remember { mutableStateOf<String?>(null) }
@@ -639,7 +663,7 @@ private fun OutlineTab(
     // 待移动到其他标签的条目
     var itemToMove by remember { mutableStateOf<OutlineItem?>(null) }
 
-    // 标签上的图钉：该分类下所有条目都已常驻化；闪电同理，用于整类批量切换的菜单文案
+    // 分类的常驻化 / 可更新状态：用于长按菜单中的整类批量切换文案
     val pinnedCategories = remember(outline) {
         outline.groupBy { it.category }
             .filterValues { list -> list.isNotEmpty() && list.all { it.pinned } }
@@ -651,27 +675,34 @@ private fun OutlineTab(
             .keys
     }
 
-    // 标签被删除后，回落到第一个标签
+    // 标签被删除后，回落到“全部”筛选
     LaunchedEffect(categories) {
-        if (category !in categories) category = categories.firstOrNull().orEmpty()
+        if (category != null && category !in categories) category = null
     }
 
-    Column(Modifier.fillMaxSize()) {
+    val colors = bookDetailColors()
+    val visibleItems = outline.filter { category == null || it.category == category }
+    val pinnedCount = outline.count { it.pinned }
+
+    Column(Modifier.fillMaxSize().background(colors.page)) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 2.dp),
+            Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                OutlineCategoryTab(
+                    label = "全部", count = outline.size, selected = category == null,
+                    onClick = { category = null }, onLongClick = {}
+                )
                 categories.forEach { key ->
-                    // 长按标签弹出「常驻化 / 可更新 / 编辑名称 / 删除」菜单
+                    val count = outline.count { it.category == key }
                     Box {
-                        CategoryChip(
-                            label = outlineCategoryLabel(key),
+                        OutlineCategoryTab(
+                            label = outlineCategoryLabel(key), count = count,
                             selected = key == category,
                             pinned = key in pinnedCategories,
                             updatable = key in updatableCategories,
@@ -714,47 +745,64 @@ private fun OutlineTab(
                     }
                 }
             }
-            IconButton(onClick = { showAddLabel = true }) {
-                Icon(Icons.Filled.AddCircleOutline, contentDescription = "新增标签")
+            Box(
+                Modifier.padding(start = 6.dp).size(OUTLINE_CATEGORY_TAB_HEIGHT).clip(RoundedCornerShape(10.dp))
+                    .background(colors.page).border(1.dp, colors.divider, RoundedCornerShape(10.dp))
+                    .clickable(role = Role.Button, onClick = { showAddLabel = true }),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = "新增标签", Modifier.size(20.dp), tint = colors.accent)
             }
         }
 
         if (categories.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("点右上角「＋」新增一个标签", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("点右上角「＋」新增一个标签", color = colors.secondary)
             }
-            return@Column
-        }
-
-        val items = outline.filter { it.category == category }
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-        ) {
-            if (items.isEmpty()) {
-                item(key = "empty") {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
-                        Text("暂无内容", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 16.dp)
+            ) {
+                if (visibleItems.isEmpty()) {
+                    item(key = "empty") {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
+                            Text("暂无内容", color = colors.secondary)
+                        }
                     }
                 }
-            }
-            items(items, key = { it.id }) { item ->
-                OutlineCard(
-                    item = item,
-                    onEdit = { editing = item; showEditor = true },
-                    onMove = { itemToMove = item },
-                    onDelete = { itemToDelete = item },
-                    onTogglePinned = { onTogglePinned(item) },
-                    onToggleUpdatable = { onToggleUpdatable(item) }
-                )
-            }
-            item(key = "new") {
-                TextButton(
-                    onClick = { editing = null; showEditor = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("新建${outlineCategoryLabel(category)}+") }
+                items(visibleItems, key = { it.id }) { item ->
+                    OutlineRow(
+                        item = item,
+                        onEdit = { category = item.category; editing = item; showEditor = true },
+                        onMove = { itemToMove = item },
+                        onDelete = { itemToDelete = item },
+                        onTogglePinned = { onTogglePinned(item) },
+                        onToggleUpdatable = { onToggleUpdatable(item) }
+                    )
+                }
             }
         }
+
+        OutlineFooter(
+            itemCount = outline.size,
+            categoryCount = categories.size,
+            pinnedCount = pinnedCount,
+            onNewOutline = {
+                if (categories.isEmpty()) {
+                    showAddLabel = true
+                } else if (category != null) {
+                    editing = null
+                    showEditor = true
+                } else if (categories.size == 1) {
+                    category = categories.first()
+                    editing = null
+                    showEditor = true
+                } else {
+                    choosingCategoryForNew = true
+                }
+            }
+        )
     }
 
     if (showAddLabel) {
@@ -819,19 +867,35 @@ private fun OutlineTab(
         )
     }
 
+    if (choosingCategoryForNew) {
+        ActionMenuDialog(
+            title = "选择大纲分类",
+            actions = categories.map { key ->
+                outlineCategoryLabel(key) to {
+                    category = key
+                    editing = null
+                    choosingCategoryForNew = false
+                    showEditor = true
+                }
+            },
+            onDismiss = { choosingCategoryForNew = false }
+        )
+    }
+
     if (showEditor) {
+        val editorCategory = category ?: categories.firstOrNull().orEmpty()
         OutlineEditorDialog(
-            categoryKey = category,
-            categoryLabel = outlineCategoryLabel(category),
+            categoryKey = editorCategory,
+            categoryLabel = outlineCategoryLabel(editorCategory),
             initial = editing,
             loadFields = loadFields,
-            onSaveFields = { onSaveFields(category, it) },
+            onSaveFields = { onSaveFields(editorCategory, it) },
             onDismiss = { showEditor = false; editing = null },
             onSave = { fs ->
                 onSave(
-                    (editing ?: OutlineItem(bookId = bookId, category = category, title = ""))
+                    (editing ?: OutlineItem(bookId = bookId, category = editorCategory, title = ""))
                         .copy(
-                            category = category,
+                            category = editorCategory,
                             title = outlineTitleOf(fs),
                             content = outlineContentOf(fs)
                         )
@@ -843,66 +907,87 @@ private fun OutlineTab(
     }
 }
 
-/**
- * 顶部分类标签（可长按删除）。
- * [pinned] 为真时显示图钉图标表示整类已常驻化，[updatable] 为真时显示闪电图标表示整类可更新，
- * 两者互不影响、可同时出现。
- */
+/** 大纲页常驻底栏：汇总条目数量与常驻状态，并提供随时可达的新建入口。 */
+@Composable
+private fun OutlineFooter(
+    itemCount: Int,
+    categoryCount: Int,
+    pinnedCount: Int,
+    onNewOutline: () -> Unit
+) {
+    val colors = bookDetailColors()
+    Column(Modifier.fillMaxWidth().background(colors.page)) {
+        HorizontalDivider(thickness = 1.dp, color = colors.divider)
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("已整理${itemCount}条大纲", color = colors.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text("${categoryCount}个分类·${pinnedCount}条常驻", color = colors.secondary, fontSize = 10.sp)
+            }
+            Button(
+                onClick = onNewOutline,
+                modifier = Modifier.widthIn(min = 112.dp).height(40.dp),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Icon(Icons.Filled.Add, null, Modifier.size(15.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("新建大纲", fontSize = 12.sp, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** 可点选筛选、长按管理的分类统计胶囊。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CategoryChip(
+private fun OutlineCategoryTab(
     label: String,
+    count: Int,
     selected: Boolean,
     pinned: Boolean = false,
     updatable: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer
-        else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            1.dp,
-            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-        ),
-        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    val colors = bookDetailColors()
+    val background = if (selected) colors.accent.copy(alpha = 0.09f) else colors.page
+    val foreground = if (selected) colors.accent else colors.secondary
+    Row(
+        Modifier
+            .widthIn(min = 62.dp, max = 128.dp)
+            .height(OUTLINE_CATEGORY_TAB_HEIGHT)
+            .clip(RoundedCornerShape(10.dp))
+            .background(background)
+            .border(1.dp, if (selected) colors.accent.copy(alpha = 0.22f) else colors.divider, RoundedCornerShape(10.dp))
+            .semantics { this.selected = selected }
+            .combinedClickable(role = Role.Tab, onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (pinned) {
-                Icon(
-                    Icons.Filled.PushPin,
-                    contentDescription = "已常驻化",
-                    modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(Modifier.width(4.dp))
-            }
-            if (updatable) {
-                Icon(
-                    Icons.Filled.Bolt,
-                    contentDescription = "可更新",
-                    modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(Modifier.width(4.dp))
-            }
-            Text(
-                label,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurface
-            )
+        if (pinned) {
+            Icon(painterResource(R.drawable.ic_outline_pin), "整类已常驻化", Modifier.size(12.dp), tint = colors.accent)
         }
+        if (updatable) {
+            Icon(painterResource(R.drawable.ic_outline_update), "整类可更新", Modifier.size(12.dp), tint = colors.accent)
+        }
+        Text(
+            label, fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            color = foreground, maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
+        Text(count.toString(), fontSize = 10.sp, color = foreground.copy(alpha = 0.78f), maxLines = 1)
     }
 }
 
-/** 大纲条目卡片：默认最多三行，超出可点击展开；右侧图钉 / 闪电可点击切换常驻化与可更新 */
+/** 大纲条目卡片：首字头像、两行字段预览和独立底部操作栏。 */
 @Composable
-private fun OutlineCard(
+internal fun OutlineRow(
     item: OutlineItem,
     onEdit: () -> Unit,
     onMove: () -> Unit,
@@ -912,119 +997,104 @@ private fun OutlineCard(
 ) {
     val structured = remember(item.content) { isStructuredOutlineContent(item.content) }
     val pairs = remember(item.content, structured) {
-        if (structured) parseOutlineFields(item.content) else emptyList()
+        if (structured) parseOutlineFields(item.content).drop(1) else emptyList()
     }
-    val body = pairs.drop(1)
     val label = remember(item.id, item.title, item.content) {
         outlineDisplayName(item.title, item.content)
     }
     val legacyText = remember(item.content, structured) {
         if (structured) "" else item.content.trim()
     }
-    val bodyText = if (structured) {
-        body.joinToString("\n") { "${it.first}：${it.second}" }
-    } else {
-        ""
-    }
     val blocks = remember(legacyText) {
         if (legacyText.isBlank()) emptyList() else buildOutlineBlocks(legacyText)
     }
-
     var expanded by remember(item.id) { mutableStateOf(false) }
-    var overflowed by remember(item.id) { mutableStateOf(false) }
-    val canExpand = if (structured) {
-        body.isNotEmpty() && (expanded || overflowed)
-    } else {
-        blocks.size > OUTLINE_PREVIEW_BLOCKS
-    }
+    var overflowed by remember(item.id, item.content) { mutableStateOf(false) }
+    val canExpand = if (structured) pairs.size > 2 || overflowed else blocks.size > OUTLINE_PREVIEW_BLOCKS
+    val detailColors = bookDetailColors()
+    // 两字字段沿用设计稿的29dp间距，较长的自定义字段适当加宽。
+    val fieldWidth = ((pairs.maxOfOrNull { it.first.length } ?: 2).coerceIn(2, 6) * 11 + 7).dp
 
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-            .clickable { if (canExpand) expanded = !expanded }
-            .padding(14.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = detailColors.page,
+        border = BorderStroke(1.dp, detailColors.divider),
+        shadowElevation = 2.dp
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                // 限制标签宽度，标题过长时省略，避免把右侧操作按钮挤出屏幕
-                modifier = Modifier.weight(1f, fill = false)
-            ) {
-                Text(
-                    label,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            IconButton(onClick = onEdit) {
-                Icon(Icons.Filled.Edit, contentDescription = "编辑", Modifier.size(18.dp))
-            }
-            IconButton(onClick = onMove) {
-                Icon(Icons.Filled.DriveFileMove, contentDescription = "移动", Modifier.size(18.dp))
-            }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Filled.Delete, contentDescription = "删除", Modifier.size(18.dp))
-            }
-            // 常驻化 / 可更新：空心为未开启，实心为已开启，互不影响可同时亮起
-            ToggleIcon(
-                active = item.pinned,
-                activeIcon = Icons.Filled.PushPin,
-                inactiveIcon = Icons.Outlined.PushPin,
-                contentDescription = if (item.pinned) "取消常驻化" else "常驻化",
-                onClick = onTogglePinned
-            )
-            ToggleIcon(
-                active = item.updatable,
-                activeIcon = Icons.Filled.Bolt,
-                inactiveIcon = HollowBolt,
-                contentDescription = if (item.updatable) "取消可更新" else "可更新",
-                onClick = onToggleUpdatable
-            )
-        }
-        if (structured && body.isNotEmpty()) {
-            Text(
-                bodyText,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = if (expanded) Int.MAX_VALUE else 3,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurface,
-                onTextLayout = { if (it.hasVisualOverflow) overflowed = true },
-                modifier = Modifier.padding(top = 8.dp)
-            )
-            if (canExpand && !expanded) {
-                Text(
-                    "点击展开全部",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-        } else if (!structured && blocks.isNotEmpty()) {
+        Column {
             Column(
-                Modifier.padding(top = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                Modifier.fillMaxWidth().heightIn(min = 124.dp)
+                    .then(
+                        if (canExpand) Modifier.clickable(
+                            role = Role.Button,
+                            onClickLabel = if (expanded) "收起大纲条目" else "展开大纲条目"
+                        ) { expanded = !expanded } else Modifier
+                    )
+                    .padding(start = 13.dp, end = 5.dp, top = 8.dp, bottom = 5.dp)
             ) {
-                val shown = if (expanded) blocks else blocks.take(OUTLINE_PREVIEW_BLOCKS)
-                shown.forEach { block -> OutlineContentBlockView(block) }
+                OutlineItemHeader(label = label, onMove = onMove, onDelete = onDelete)
+
+                if (structured && pairs.isNotEmpty()) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        val shownPairs = if (expanded) pairs else pairs.take(2)
+                        shownPairs.forEach { (field, value) ->
+                            Row(verticalAlignment = Alignment.Top) {
+                                Text(
+                                    field, Modifier.width(fieldWidth), fontSize = 11.sp, lineHeight = 18.sp,
+                                    color = detailColors.secondary.copy(alpha = 0.65f),
+                                    maxLines = if (expanded) Int.MAX_VALUE else 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    onTextLayout = { if (it.hasVisualOverflow) overflowed = true }
+                                )
+                                Text(
+                                    value, Modifier.weight(1f), fontSize = 12.sp, lineHeight = 18.sp,
+                                    color = Color(0xFF6A6A6A), maxLines = if (expanded) Int.MAX_VALUE else 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    onTextLayout = { if (it.hasVisualOverflow) overflowed = true }
+                                )
+                            }
+                        }
+                    }
+                } else if (!structured && blocks.isNotEmpty()) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        val shown = if (expanded) blocks else blocks.take(OUTLINE_PREVIEW_BLOCKS)
+                        shown.forEach { block -> OutlineContentBlockView(block) }
+                    }
+                }
+
+                if (canExpand) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(end = 22.dp).heightIn(min = 24.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Text(if (expanded) "收起" else "点击展开全部", color = detailColors.secondary, fontSize = 9.sp)
+                        Icon(
+                            Icons.Filled.KeyboardArrowDown, null,
+                            Modifier.padding(start = 2.dp).size(12.dp).rotate(if (expanded) 180f else 0f),
+                            tint = detailColors.secondary
+                        )
+                    }
+                }
             }
-            if (canExpand) {
-                Text(
-                    if (expanded) "点击收起" else "点击展开全部",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
+
+            HorizontalDivider(thickness = 1.dp, color = detailColors.divider)
+            OutlineItemActions(
+                pinned = item.pinned,
+                updatable = item.updatable,
+                onTogglePinned = onTogglePinned,
+                onToggleUpdatable = onToggleUpdatable,
+                onEdit = onEdit
+            )
         }
     }
-    Spacer(Modifier.height(10.dp))
 }
 
 private const val OUTLINE_PREVIEW_BLOCKS = 3
@@ -1078,7 +1148,7 @@ private fun OutlineContentBlockView(block: OutlineContentBlock) {
         is OutlineContentBlock.TextBlock -> Text(
             block.value,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface
+            color = Color(0xFF6A6A6A)
         )
 
         is OutlineContentBlock.TableBlock -> {
@@ -1110,6 +1180,7 @@ private fun OutlineContentBlockView(block: OutlineContentBlock) {
                             Text(
                                 row.getOrElse(columnIndex) { "" },
                                 style = MaterialTheme.typography.bodySmall,
+                                color = if (rowIndex == 0) Color.Unspecified else Color(0xFF6A6A6A),
                                 fontWeight = if (rowIndex == 0) FontWeight.SemiBold else null,
                                 modifier = Modifier
                                     .weight(1f)
@@ -1123,58 +1194,6 @@ private fun OutlineContentBlockView(block: OutlineContentBlock) {
                 }
             }
         }
-    }
-}
-
-/**
- * 空心闪电：Material 的 Outlined.Bolt 与实心版是同一套实心轮廓，看起来仍是实心；
- * 这里复用闪电路径改用描边绘制，未开启「可更新」时才是真正的空心。
- */
-private val HollowBolt: ImageVector by lazy {
-    val path = addPathNodes(
-        "M11,21h-1l1-7H7.5c-0.58,0,-0.57,-0.32,-0.38,-0.66" +
-            "c0.19,-0.34,0.05,-0.08,0.07,-0.12C8.48,10.94,10.42,7.54,13,3h1" +
-            "l-1,7h3.5c0.49,0,0.56,0.33,0.47,0.51l-0.07,0.15" +
-            "C12.96,17.55,11,21,11,21z"
-    )
-    ImageVector.Builder(
-        name = "HollowBolt",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f
-    ).addPath(
-        pathData = path,
-        fill = null,
-        stroke = SolidColor(Color.Black),
-        strokeLineWidth = 1.6f,
-        strokeLineCap = StrokeCap.Round,
-        strokeLineJoin = StrokeJoin.Round
-    ).build()
-}
-
-/** 条目标记图标：空心表示未开启，实心表示已开启（常驻化 / 可更新共用） */
-@Composable
-private fun ToggleIcon(
-    active: Boolean,
-    activeIcon: ImageVector,
-    inactiveIcon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit
-) {
-    Box(
-        Modifier
-            .size(30.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            if (active) activeIcon else inactiveIcon,
-            contentDescription = contentDescription,
-            modifier = Modifier.size(17.dp),
-            tint = MaterialTheme.colorScheme.primary
-        )
     }
 }
 
@@ -1254,124 +1273,21 @@ internal fun OutlineEditorDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-                    Icon(
-                        Icons.Filled.Edit,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(8.dp).size(18.dp)
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text(
-                        if (initial == null) "新建$categoryLabel" else "编辑$categoryLabel",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text("首项「显示标签」为条目对外显示的文字，不可改名/删除；其余项点击 ✎ 可改名", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+    OutlineCreationForm(
+        categoryLabel = categoryLabel,
+        editing = initial != null,
+        fields = fields,
+        renameIndex = renameIndex,
+        scrollState = scrollState,
+        onFieldsChange = { fields = it },
+        onRenameIndexChange = { renameIndex = it },
+        onDeleteField = { deleteIndex = it },
+        onSaveTemplate = {
+            onSaveFields(fields.map { it.name })
+            Toast.makeText(context, "已保存当前表", Toast.LENGTH_SHORT).show()
         },
-        text = {
-            Box(Modifier.heightIn(max = 380.dp)) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(scrollState)
-                        .padding(end = 10.dp)
-                ) {
-                    fields.forEachIndexed { index, field ->
-                        if (index == 0) {
-                            // 第一项为「显示标签」：只读，不可改名、不可删除
-                            Text(
-                                OUTLINE_HEAD_LABEL,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        } else if (renameIndex == index) {
-                            OutlinedTextField(
-                                value = field.name,
-                                onValueChange = { v ->
-                                    fields = fields.toMutableList().also { it[index] = field.copy(name = v) }
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(10.dp),
-                                textStyle = MaterialTheme.typography.bodyMedium,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = { renameIndex = null }),
-                                trailingIcon = {
-                                    IconButton(onClick = { renameIndex = null }) {
-                                        Icon(Icons.Filled.Check, contentDescription = "完成", Modifier.size(18.dp))
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        } else {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    field.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IconButton(onClick = { renameIndex = index }, modifier = Modifier.size(32.dp)) {
-                                    Icon(Icons.Filled.Edit, contentDescription = "修改项名", Modifier.size(16.dp))
-                                }
-                                IconButton(onClick = { deleteIndex = index }, modifier = Modifier.size(32.dp)) {
-                                    Icon(Icons.Filled.Delete, contentDescription = "删除该项", Modifier.size(16.dp))
-                                }
-                            }
-                        }
-                        OutlinedTextField(
-                            value = field.value,
-                            onValueChange = { v ->
-                                fields = fields.toMutableList().also { it[index] = field.copy(value = v) }
-                            },
-                            placeholder = { Text("请输入内容") },
-                            // 值随内容自适应高度：默认一行，最多 8 行
-                            minLines = 1,
-                            maxLines = 8,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
-                        )
-                        Spacer(Modifier.height(12.dp))
-                    }
-                    TextButton(
-                        onClick = { fields = fields + OutlineField("新增项", "") },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("新增项+") }
-                }
-                // 滚动条
-                ThinScrollbar(
-                    scrollState = scrollState,
-                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
-                )
-            }
-        },
-        confirmButton = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = {
-                    onSaveFields(fields.map { it.name })
-                    Toast.makeText(context, "已保存当前表", Toast.LENGTH_SHORT).show()
-                }) { Text("保存当前表") }
-                TextButton(onClick = onDismiss) { Text("取消") }
-                Button(
-                    enabled = fields.isNotEmpty() && fields.first().value.isNotBlank(),
-                    onClick = { onSave(fields) },
-                    shape = RoundedCornerShape(12.dp)
-                ) { Text("保存") }
-            }
-        }
+        onDismiss = onDismiss,
+        onSave = { onSave(fields) }
     )
 
     deleteIndex?.let { index ->
@@ -1422,39 +1338,26 @@ private fun SortPage(
     onBack: () -> Unit,
     onCommit: (List<Long>) -> Unit
 ) {
+    val colors = bookDetailColors()
     val order = remember { mutableStateListOf<Pair<Long, String>>().apply { addAll(rows) } }
     val listState = rememberLazyListState()
     var draggingIndex by remember { mutableStateOf(-1) }
     var dragOffset by remember { mutableStateOf(0f) }
+    val finish: () -> Unit = {
+        onCommit(order.map { it.first })
+        onBack()
+    }
+    BackHandler(onBack = finish)
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = { onCommit(order.map { it.first }); onBack() }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-            }
-            Text(
-                title,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            TextButton(onClick = { onCommit(order.map { it.first }); onBack() }) { Text("完成") }
+    Column(Modifier.fillMaxSize().background(colors.page)) {
+        BookDetailManagementHeader(title = title, onBack = finish, subtitle = "共 ${order.size} 项 · 调整后即时保存") {
+            Button(
+                onClick = finish, shape = RoundedCornerShape(20.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+            ) { Text("完成", fontSize = 13.sp) }
         }
-        Text(
-            "长按并拖动可调整顺序",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        HorizontalDivider()
+        BookDetailManagementHint("长按并拖动可调整顺序", "调整后的顺序会同步到目录", "${order.size} 项")
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -1466,15 +1369,18 @@ private fun SortPage(
                 val currentIndex by rememberUpdatedState(index)
                 Row(
                     Modifier
+                        .padding(horizontal = 20.dp, vertical = 4.dp)
                         .fillMaxWidth()
                         .zIndex(if (index == draggingIndex) 1f else 0f)
                         .graphicsLayer {
                             translationY = if (index == draggingIndex) dragOffset else 0f
+                            shadowElevation = if (index == draggingIndex) 8.dp.toPx() else 0f
+                            shape = RoundedCornerShape(14.dp)
                         }
-                        .background(
-                            if (index == draggingIndex) MaterialTheme.colorScheme.secondaryContainer
-                            else MaterialTheme.colorScheme.surface
-                        )
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (index == draggingIndex) colors.accent.copy(alpha = 0.08f) else colors.page)
+                        .border(1.dp, if (index == draggingIndex) colors.accent.copy(alpha = 0.4f) else colors.divider,
+                            RoundedCornerShape(14.dp))
                         .pointerInput(Unit) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = {
@@ -1511,27 +1417,36 @@ private fun SortPage(
                         .padding(horizontal = 16.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        Icons.Filled.DragHandle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                    Text(
+                        "${index + 1}".padStart(2, '0'),
+                        Modifier.clip(RoundedCornerShape(9.dp)).background(colors.accent.copy(alpha = 0.08f))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
                     )
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(14.dp))
                     Text(
                         row.second,
                         modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
+                        color = colors.text, fontSize = 15.sp, lineHeight = 23.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        "${index + 1}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Spacer(Modifier.width(12.dp))
+                    Icon(
+                        Icons.Filled.DragHandle, contentDescription = "长按拖动排序",
+                        tint = if (index == draggingIndex) colors.accent else colors.secondary,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                HorizontalDivider()
+            }
+            if (order.isEmpty()) {
+                item {
+                    Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Outlined.FolderOpen, null, Modifier.size(36.dp), tint = colors.secondary)
+                        Text("暂无可排序的内容", Modifier.padding(top = 12.dp), color = colors.secondary, fontSize = 14.sp)
+                    }
+                }
             }
         }
     }
@@ -1555,6 +1470,7 @@ private fun BatchManagePage(
     book: Book?,
     volumes: List<Volume>,
     chapters: List<Chapter>,
+    volumeTitle: String,
     onBack: () -> Unit,
     onReorder: (List<Long>) -> Unit,
     onMoveToVolume: (List<Long>, Long?) -> Unit,
@@ -1563,6 +1479,7 @@ private fun BatchManagePage(
     onMerge: (List<Long>) -> Unit,
     onRenumber: () -> Unit
 ) {
+    val colors = bookDetailColors()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val order = remember { mutableStateListOf<Chapter>() }
@@ -1574,6 +1491,8 @@ private fun BatchManagePage(
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmMerge by remember { mutableStateOf(false) }
 
+    BackHandler(onBack = onBack)
+
     // 以数据库顺序为准重建列表，并剔除已不存在的选中项
     LaunchedEffect(chapters) {
         order.clear()
@@ -1584,32 +1503,17 @@ private fun BatchManagePage(
     val allSelected = order.isNotEmpty() && order.all { it.id in selected.value }
     val selectedIds = order.filter { it.id in selected.value }.map { it.id }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // 顶栏：返回 / 居中标题（实时显示已选数量）/ 全选
-        Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                }
-                Spacer(Modifier.weight(1f))
-                TextButton(
-                    enabled = order.isNotEmpty(),
-                    onClick = {
-                        selected.value = if (allSelected) emptySet() else order.map { it.id }.toSet()
-                    }
-                ) { Text(if (allSelected) "取消全选" else "全选") }
-            }
-            Text(
-                "批量管理(${selected.value.size})",
-                modifier = Modifier.align(Alignment.Center),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
+    Column(Modifier.fillMaxSize().background(colors.page)) {
+        BookDetailManagementHeader(
+            title = "批量管理(${selected.value.size})", subtitle = volumeTitle, onBack = onBack
+        ) {
+            TextButton(
+                enabled = order.isNotEmpty(),
+                colors = ButtonDefaults.textButtonColors(contentColor = colors.accent),
+                onClick = { selected.value = if (allSelected) emptySet() else order.map { it.id }.toSet() }
+            ) { Text(if (allSelected) "取消全选" else "全选", fontSize = 13.sp) }
         }
-        HorizontalDivider()
+        BookDetailManagementHint("点击章节多选，拖动右侧手柄排序", "批量操作仅作用于当前分卷", "${selected.value.size}/${order.size} 章")
 
         LazyColumn(
             state = listState,
@@ -1621,58 +1525,36 @@ private fun BatchManagePage(
                 val checked = chapter.id in selected.value
                 Row(
                     Modifier
+                        .padding(horizontal = 20.dp, vertical = 4.dp)
                         .fillMaxWidth()
                         .zIndex(if (index == draggingIndex) 1f else 0f)
                         .graphicsLayer { translationY = if (index == draggingIndex) dragOffset else 0f }
-                        .background(
-                            if (index == draggingIndex) MaterialTheme.colorScheme.secondaryContainer
-                            else MaterialTheme.colorScheme.surface
-                        )
-                        .clickable {
-                            selected.value =
-                                if (checked) selected.value - chapter.id else selected.value + chapter.id
-                        }
-                        .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (checked || index == draggingIndex) colors.accent.copy(alpha = 0.065f) else colors.page)
+                        .border(1.dp, if (checked) colors.accent.copy(alpha = 0.4f) else colors.divider, RoundedCornerShape(14.dp))
+                        .selectable(selected = checked, role = Role.Checkbox, onClick = {
+                            selected.value = if (checked) selected.value - chapter.id else selected.value + chapter.id
+                        })
+                        .heightIn(min = 76.dp)
+                        .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 圆形勾选框
                     Box(
-                        Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (checked) MaterialTheme.colorScheme.primary else Color.Transparent
-                            )
-                            .border(
-                                2.dp,
-                                if (checked) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outline,
-                                CircleShape
-                            ),
+                        Modifier.size(22.dp).clip(CircleShape)
+                            .background(if (checked) colors.accent else Color.Transparent)
+                            .border(1.5.dp, if (checked) colors.accent else colors.secondary.copy(alpha = 0.6f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (checked) {
-                            Icon(
-                                Icons.Filled.Check,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
+                        if (checked) Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = Color.White)
                     }
                     Spacer(Modifier.width(12.dp))
-                    Text(
-                        chapter.title,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        "${TextTool.countWords(chapter.content)}字",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
+                        Text(chapter.title, color = colors.text, fontSize = 15.sp, lineHeight = 23.sp,
+                            fontWeight = if (checked) FontWeight.Medium else FontWeight.Normal,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("${TextTool.countWords(chapter.content)}字", Modifier.padding(top = 4.dp),
+                            color = colors.secondary, fontSize = 12.sp, lineHeight = 18.sp)
+                    }
                     // 拖拽手柄：按住即可拖动调整顺序（拖动结束即时落库）
                     Box(
                         Modifier
@@ -1716,27 +1598,41 @@ private fun BatchManagePage(
                         Icon(
                             Icons.Filled.DragHandle,
                             contentDescription = "拖动排序",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = colors.secondary,
                             modifier = Modifier.size(22.dp)
                         )
                     }
                 }
-                HorizontalDivider()
+            }
+            if (order.isEmpty()) {
+                item {
+                    Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Outlined.Article, null, Modifier.size(36.dp), tint = colors.secondary)
+                        Text("本卷暂无章节", Modifier.padding(top = 12.dp), color = colors.secondary, fontSize = 14.sp)
+                    }
+                }
             }
         }
 
         // 底部批量操作区：两行三列
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = colors.page,
+            contentColor = colors.text,
+            border = BorderStroke(1.dp, colors.divider),
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-            shadowElevation = 12.dp
+            shadowElevation = 8.dp
         ) {
             Column(
                 Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
             ) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("已选 ${selectedIds.size} 章", Modifier.weight(1f), color = colors.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("共 ${order.size} 章", color = colors.secondary, fontSize = 12.sp)
+                }
+                Spacer(Modifier.height(6.dp))
                 BatchActionRow(
                     listOf(
                         BatchAction("移动至", enabled = selectedIds.isNotEmpty()) { showMovePicker = true },
@@ -1816,26 +1712,36 @@ private fun BatchManagePage(
 /** 批量操作区的一行：三个等宽文字按钮 */
 @Composable
 private fun BatchActionRow(buttons: List<BatchAction>) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    val colors = bookDetailColors()
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         buttons.forEach { b ->
+            val icon = when (b.label) {
+                "移动至" -> Icons.Outlined.DriveFileMove
+                "删除所选" -> Icons.Outlined.DeleteOutline
+                "合并为单章" -> Icons.Outlined.MergeType
+                "章节序号重排" -> Icons.Outlined.FormatListNumbered
+                else -> Icons.Outlined.FileDownload
+            }
             TextButton(
                 onClick = b.onClick,
                 enabled = b.enabled,
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp),
-                colors = if (b.danger) ButtonDefaults.textButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error
-                ) else ButtonDefaults.textButtonColors()
-            ) {
-                Text(
-                    b.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    softWrap = false
+                modifier = Modifier.weight(1f).heightIn(min = 68.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = if (b.danger) MaterialTheme.colorScheme.error else colors.accent,
+                    containerColor = if (b.danger) MaterialTheme.colorScheme.error.copy(alpha = 0.05f) else colors.accent.copy(alpha = 0.045f),
+                    disabledContentColor = colors.secondary.copy(alpha = 0.5f)
                 )
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(icon, null, Modifier.size(21.dp))
+                    Text(b.label, fontSize = 11.sp, lineHeight = 16.sp, maxLines = 2, textAlign = TextAlign.Center)
+                }
             }
         }
     }
+    Spacer(Modifier.height(6.dp))
 }
 
 /** 统一样式的操作菜单弹窗 */
@@ -1843,35 +1749,14 @@ private fun BatchActionRow(buttons: List<BatchAction>) {
 private fun ActionMenuDialog(
     title: String,
     actions: List<Pair<String, () -> Unit>>,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    subtitle: String? = null,
+    headerIcon: ImageVector = Icons.Outlined.FolderOpen,
+    icons: List<ImageVector> = emptyList(),
+    descriptions: List<String> = emptyList(),
+    destructiveIndices: Set<Int> = emptySet()
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = { Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        text = {
-            Column {
-                actions.forEachIndexed { i, (label, action) ->
-                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Text(
-                        label,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { action() }
-                            .padding(vertical = 14.dp),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (label.startsWith("删除")) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        }
-    )
+    BookDetailActionMenu(title, actions, onDismiss, subtitle, headerIcon, icons, descriptions, destructiveIndices)
 }
 
 /** 统一样式的二次确认弹窗（删除等破坏性操作） */
@@ -1920,49 +1805,13 @@ private fun ConfirmDialog(
 
 /** 统一样式的新增标签弹窗 */
 @Composable
-private fun AddLabelDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+internal fun AddLabelDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        icon = {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-                Icon(
-                    Icons.Filled.Add,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(8.dp).size(20.dp)
-                )
-            }
-        },
-        title = { Text("新增标签", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
-        text = {
-            Column {
-                Text(
-                    "输入新的分类标签，如「设定」「伏笔」等",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    placeholder = { Text("标签名") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = text.isNotBlank(),
-                onClick = { onConfirm(text.trim()) },
-                shape = RoundedCornerShape(12.dp)
-            ) { Text("添加") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+    OutlineLabelCreationDialog(
+        text = text,
+        onTextChange = { text = it },
+        onDismiss = onDismiss,
+        onConfirm = { onConfirm(text.trim()) }
     )
 }
 

@@ -6,7 +6,12 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.graphics.text.LineBreaker
 import android.net.Uri
+import android.text.Layout
+import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.core.content.FileProvider
 import com.lianwenqi.app.data.entity.Book
@@ -35,6 +40,141 @@ object ExportUtil {
         val file = File(exportDir(context), "${safeName(chapter.title)}.txt")
         file.writeText(sb.toString())
         return file
+    }
+
+    /** Export one chapter as a paginated A4 PDF in the FileProvider exports directory. */
+    fun chapterToPdf(context: Context, book: Book, chapter: Chapter): File {
+        val pageWidth = 595
+        val pageHeight = 842
+        val margin = 48f
+        val contentWidth = pageWidth - margin.toInt() * 2
+        val contentBottom = pageHeight - margin - 28f
+        val document = PdfDocument()
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val chapterPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val summaryPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.DKGRAY
+            textSize = 11f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
+        }
+        val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(35, 35, 35)
+            textSize = 11f
+            typeface = Typeface.DEFAULT
+        }
+        val footerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.GRAY
+            textSize = 9f
+            textAlign = Paint.Align.CENTER
+        }
+        var currentPage: PdfDocument.Page? = null
+        var currentPageNumber = 0
+        var pageCanvas: Canvas? = null
+        var y = margin
+
+        fun finishPage() {
+            val page = currentPage ?: return
+            page.canvas.drawText(
+                currentPageNumber.toString(),
+                pageWidth / 2f,
+                pageHeight - margin / 2f,
+                footerPaint
+            )
+            document.finishPage(page)
+            currentPage = null
+            pageCanvas = null
+        }
+
+        fun startPage() {
+            finishPage()
+            currentPageNumber++
+            val info = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, currentPageNumber).create()
+            val page = document.startPage(info)
+            currentPage = page
+            pageCanvas = page.canvas
+            page.canvas.drawColor(Color.WHITE)
+            y = margin
+        }
+
+        fun addLayout(layout: StaticLayout) {
+            var firstLine = 0
+            while (firstLine < layout.lineCount) {
+                if (pageCanvas == null) startPage()
+                val availableHeight = (contentBottom - y).toInt()
+                var endLine = firstLine
+                while (endLine < layout.lineCount &&
+                    layout.getLineBottom(endLine) - layout.getLineTop(firstLine) <= availableHeight
+                ) {
+                    endLine++
+                }
+                if (endLine == firstLine) {
+                    startPage()
+                    continue
+                }
+                val top = layout.getLineTop(firstLine)
+                val bottom = layout.getLineBottom(endLine - 1)
+                val blockHeight = bottom - top
+                val canvas = pageCanvas ?: error("PDF page was not started")
+                canvas.save()
+                canvas.clipRect(margin, y, pageWidth - margin, y + blockHeight)
+                canvas.translate(margin, y - top)
+                layout.draw(canvas)
+                canvas.restore()
+                y += blockHeight
+                firstLine = endLine
+                if (firstLine < layout.lineCount) startPage()
+            }
+        }
+
+        fun addText(text: String, paint: TextPaint, gapAfter: Float) {
+            if (text.isNotEmpty()) {
+                val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, contentWidth)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setIncludePad(false)
+                    .setBreakStrategy(LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
+                    .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+                    .build()
+                addLayout(layout)
+            }
+            if (gapAfter > 0f) {
+                // Do not open a trailing blank page just to consume spacing after the last block.
+                y = (y + gapAfter).coerceAtMost(contentBottom)
+            }
+        }
+
+        val file = File(exportDir(context), "${safeName(chapter.title)}.pdf")
+        try {
+            startPage()
+            addText(book.title, titlePaint, 12f)
+            addText(chapter.title, chapterPaint, 16f)
+            if (chapter.summary.isNotBlank()) {
+                addText("【梗概】${chapter.summary}", summaryPaint, 14f)
+            }
+            val paragraphs = chapter.content.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+            paragraphs.forEach { paragraph ->
+                if (paragraph.isEmpty()) {
+                    val blankLineHeight = bodyPaint.textSize * 1.4f
+                    y = (y + blankLineHeight).coerceAtMost(contentBottom)
+                } else {
+                    addText(paragraph, bodyPaint, bodyPaint.textSize * 0.65f)
+                }
+            }
+            finishPage()
+            FileOutputStream(file).use { output -> document.writeTo(output) }
+            return file
+        } finally {
+            // Close any page left open by an I/O/layout failure before closing the document.
+            runCatching { finishPage() }
+            runCatching { document.close() }
+        }
     }
 
     /** 以 HTML 形式写入 .doc，Word / WPS 可直接打开 */

@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.PopupPositionProvider
 import com.lianwenqi.app.R
 import kotlin.math.roundToInt
@@ -128,7 +129,11 @@ internal fun AgentTaskPanel(
             )
             if (expanded) {
                 // 独立弹层不受聊天区剩余高度限制，键盘打开时资料入口仍可点击。
-                Popup(popupPositionProvider = popupPosition) {
+                Popup(
+                    popupPositionProvider = popupPosition,
+                    onDismissRequest = { expanded = false },
+                    properties = PopupProperties(focusable = true)
+                ) {
                     AgentTaskCard(title, onRename, onOpenReferences)
                 }
             }

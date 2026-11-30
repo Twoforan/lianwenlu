@@ -1,14 +1,26 @@
 package com.lianwenqi.app.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -16,101 +28,347 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
- * 使用说明引导页：告诉用户内置说明书已经在书架上，
- * 以及配置好模型后如何把整本说明书喂给 AI，向 AI 提问本应用的用法。
+ * 设置中的使用说明：以设置页现有的浅灰画布、圆角白卡与紫色强调色，
+ * 清晰说明内置手册的阅读、AI 答疑和外部导出方式。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ManualGuideScreen(onBack: () -> Unit) {
+    val nightMode = MaterialTheme.colorScheme.background.luminance() < 0.45f
+    val page = settingsPageBackground(nightMode)
+    val card = if (nightMode) Color(0xFF201F28) else Color.White
+    val title = if (nightMode) Color(0xFFF2EFF7) else Color(0xFF24283A)
+    val body = if (nightMode) Color(0xFFB4B0BF) else Color(0xFF70798C)
+    val accent = if (nightMode) Color(0xFF9F94FF) else Color(0xFF6658E8)
+    val accentSoft = if (nightMode) Color(0xFF302A4D) else Color(0xFFF0EFFF)
+    val stroke = if (nightMode) Color(0xFF34313F) else Color(0xFFE9EAF1)
+    val shape = RoundedCornerShape(16.dp)
+
     Scaffold(
+        containerColor = page,
         topBar = {
             TopAppBar(
-                title = { Text("使用说明") },
+                title = {
+                    Text(
+                        text = "使用说明",
+                        color = title,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "返回",
+                            tint = title
+                        )
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = page,
+                    titleContentColor = title,
+                    navigationIconContentColor = title
+                )
             )
         }
-    ) { padding ->
+    ) { contentPadding ->
         Column(
-            Modifier
+            modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .background(page)
+                .padding(contentPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp)
+                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ManualSectionHeading(
+                    title = "在应用里阅读",
+                    subtitle = "完整功能指南已随应用内置，一打开书架就能找到。",
+                    titleColor = title,
+                    subtitleColor = body
+                )
+                ManualInfoCard(
+                    icon = Icons.AutoMirrored.Outlined.MenuBook,
+                    iconLabel = "打开说明书",
+                    heading = "从书架打开使用说明书",
+                    description = "找到《炼文炉 · 使用说明书》即可阅读全部章节；也可以从书籍菜单导出为 TXT 或 Word。",
+                    card = card,
+                    tile = accentSoft,
+                    title = title,
+                    body = body,
+                    accent = accent,
+                    stroke = stroke,
+                    shape = shape
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ManualSectionHeading(
+                    title = "让 AI 帮你答疑",
+                    subtitle = "在应用内完成配置后，让 AI 结合说明书回答操作问题。",
+                    titleColor = title,
+                    subtitleColor = body
+                )
+                ManualStepsCard(
+                    card = card,
+                    title = title,
+                    body = body,
+                    accent = accent,
+                    accentSoft = accentSoft,
+                    stroke = stroke,
+                    shape = shape
+                )
+            }
+
+            ManualInfoCard(
+                icon = Icons.Outlined.CloudUpload,
+                iconLabel = "导出后提问",
+                heading = "也可以使用网页版 AI",
+                description = "把说明书导出为 TXT，再上传到常用的网页版 AI 提问；这种方式无需在炼文炉里配置模型。",
+                card = card,
+                tile = accentSoft,
+                title = title,
+                body = body,
+                accent = accent,
+                stroke = stroke,
+                shape = shape
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (nightMode) Color(0xFF22202B) else Color(0xFFEDECFB))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AutoAwesome,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.padding(top = 1.dp).size(17.dp)
+                )
+                Text(
+                    text = "说明书会随应用版本更新。遇到不确定的功能，搜索对应章节，或直接把问题交给 AI。",
+                    color = body,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ManualSectionHeading(
+    title: String,
+    subtitle: String,
+    titleColor: Color,
+    subtitleColor: Color
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            text = title,
+            color = titleColor,
+            fontSize = 16.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            text = subtitle,
+            color = subtitleColor,
+            fontSize = 11.sp,
+            lineHeight = 17.sp
+        )
+    }
+}
+
+@Composable
+private fun ManualInfoCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconLabel: String,
+    heading: String,
+    description: String,
+    card: Color,
+    tile: Color,
+    title: Color,
+    body: Color,
+    accent: Color,
+    stroke: Color,
+    shape: RoundedCornerShape
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(3.dp, shape)
+            .clip(shape)
+            .background(card)
+            .border(1.dp, stroke, shape)
+            .padding(15.dp),
+        horizontalArrangement = Arrangement.spacedBy(13.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(tile),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = iconLabel,
+                tint = accent,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Text(
-                "《炼文炉 · 使用说明书》已经内置在书架里",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                text = heading,
+                color = title,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.SemiBold
             )
-            Spacer(Modifier.height(8.dp))
             Text(
-                "首次启动时，App 会自动在书架上生成一本《炼文炉 · 使用说明书》，" +
-                    "它和普通书籍一样，可以打开阅读、导出与分享。",
-                style = MaterialTheme.typography.bodyMedium
-            )
-
-            Spacer(Modifier.height(20.dp))
-            GuideStep(
-                "第一步 · 在书架上看使用说明",
-                "打开底部导航栏的「书架」，找到《炼文炉 · 使用说明书》，点开即可阅读全部功能说明；" +
-                    "也可以在书籍菜单里把它导出为 txt / Word 保存到本地。"
-            )
-            Spacer(Modifier.height(16.dp))
-            GuideStep(
-                "第二步 · 先配置好模型",
-                "进入设置 → 通用设置 → 供应商管理，填写 BaseURL 与 API Key；" +
-                    "再到模型管理里选择或添加模型。配置好之后 AI 对话才可用。"
-            )
-            Spacer(Modifier.height(16.dp))
-            GuideStep(
-                "第三步 · 把整本说明书交给 AI",
-                "打开底部导航栏的「AI 对话」，在上下文里选中书籍《炼文炉 · 使用说明书》，" +
-                    "再点章节「全选」，让整本说明书进入上下文。"
-            )
-            Spacer(Modifier.height(16.dp))
-            GuideStep(
-                "第四步 · 直接向 AI 提问",
-                "在输入框里提问本应用的用法，例如「怎么开启长期记忆的本地向量化」「大纲怎么批量导入」，" +
-                    "AI 会依据说明书内容回答。"
-            )
-            Spacer(Modifier.height(16.dp))
-            GuideStep(
-                "第五步 · 也可导出为 txt 到网页提问",
-                "在书架里把《炼文炉 · 使用说明书》导出为 txt，再把这份 txt 上传到网页版 AI" +
-                    "（如网页版 ChatGPT、Claude、豆包等）里提问，同样可以了解本应用的用法，" +
-                    "无需在 App 内配置模型。"
-            )
-
-            Spacer(Modifier.height(20.dp))
-            Text(
-                "提示：说明书覆盖了全部功能，遇到不确定的操作都可以这样向 AI 提问；" +
-                    "若觉得说明内容不是最新，可到设置 → 检查更新升级到最新版本。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = description,
+                color = body,
+                fontSize = 11.sp,
+                lineHeight = 17.sp
             )
         }
     }
 }
 
 @Composable
-private fun GuideStep(title: String, body: String) {
-    Column {
-        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+private fun ManualStepsCard(
+    card: Color,
+    title: Color,
+    body: Color,
+    accent: Color,
+    accentSoft: Color,
+    stroke: Color,
+    shape: RoundedCornerShape
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(3.dp, shape)
+            .clip(shape)
+            .background(card)
+            .border(1.dp, stroke, shape)
+            .padding(horizontal = 15.dp, vertical = 6.dp)
+    ) {
+        ManualGuideStep(
+            number = "01",
+            heading = "先配置模型",
+            description = "前往 设置 → 通用设置 → 供应商管理，填写接口地址与 API Key，再添加或选择模型。",
+            title = title,
+            body = body,
+            accent = accent,
+            accentSoft = accentSoft
+        )
+        ManualStepDivider(stroke)
+        ManualGuideStep(
+            number = "02",
+            heading = "把说明书加入上下文",
+            description = "打开底部导航栏的「AI 对话」，在上下文中选择《炼文炉 · 使用说明书》，再将章节「全选」。",
+            title = title,
+            body = body,
+            accent = accent,
+            accentSoft = accentSoft
+        )
+        ManualStepDivider(stroke)
+        ManualGuideStep(
+            number = "03",
+            heading = "说出你想了解的功能",
+            description = "例如「怎么开启本地向量化？」或「大纲如何批量导入？」AI 会根据说明书内容作答。",
+            title = title,
+            body = body,
+            accent = accent,
+            accentSoft = accentSoft
         )
     }
+}
+
+@Composable
+private fun ManualGuideStep(
+    number: String,
+    heading: String,
+    description: String,
+    title: Color,
+    body: Color,
+    accent: Color,
+    accentSoft: Color
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 13.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(accentSoft),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = number,
+                color = accent,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = heading,
+                color = title,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = description,
+                color = body,
+                fontSize = 11.sp,
+                lineHeight = 17.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun ManualStepDivider(color: Color) {
+    Spacer(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 46.dp)
+            .height(1.dp)
+            .background(color)
+    )
 }

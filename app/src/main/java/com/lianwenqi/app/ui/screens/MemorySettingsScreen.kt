@@ -1,7 +1,31 @@
 package com.lianwenqi.app.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.outlined.CloudQueue
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,26 +39,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,7 +61,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -93,6 +109,9 @@ class MemorySettingsViewModel(private val container: AppContainer) : ViewModel()
     val localReady = MutableStateFlow(false)
 
     val localDownload = MutableStateFlow(LocalDownloadState())
+
+    val nightMode: StateFlow<Boolean> =
+        prefs.nightMode.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val baseUrl: StateFlow<String> =
         prefs.memoryEmbeddingBaseUrl.stateIn(viewModelScope, SharingStarted.Eagerly, "")
@@ -239,13 +258,20 @@ fun MemorySettingsScreen(
     val modelError by vm.modelError.collectAsState()
     val blockQuota by vm.blockQuota.collectAsState()
     val searchScope by vm.searchScope.collectAsState()
+    val nightMode by vm.nightMode.collectAsState()
+    val palette = memorySettingsPalette(nightMode)
 
     // 输入框用本地状态，避免每次写入 DataStore 后回传造成光标跳动
     var editBaseUrl by remember { mutableStateOf<String?>(null) }
     var editApiKey by remember { mutableStateOf<String?>(null) }
     var showHelp by remember { mutableStateOf(false) }
     // 供应商预设（仅作展示，选中即回填 baseUrl）
-    var vendorLabel by remember { mutableStateOf("自定义") }
+    var customVendor by remember { mutableStateOf(false) }
+    val currentBaseUrl = editBaseUrl ?: savedBaseUrl
+    val vendorLabel = if (customVendor) "自定义" else embeddingVendorPresets.firstOrNull {
+        it.baseUrl.trimEnd('/') == currentBaseUrl.trim().trimEnd('/')
+    }?.label ?: "自定义"
+    var apiKeyVisible by remember { mutableStateOf(false) }
     var showVendorMenu by remember { mutableStateOf(false) }
     var showModelPicker by remember { mutableStateOf(false) }
     var showDownloadDialog by remember { mutableStateOf(false) }
@@ -259,6 +285,7 @@ fun MemorySettingsScreen(
         MemoryBlockSettingsScreen(
             quota = blockQuota,
             scope = searchScope,
+            palette = palette,
             onQuotaChange = { vm.setBlockQuota(it) },
             onScopeChange = { vm.setSearchScope(it) },
             onBack = { showBlockSettings = false }
@@ -266,265 +293,190 @@ fun MemorySettingsScreen(
         return
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("长期记忆（书本向量化）") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                }
+    MemorySettingsPage(
+        title = "长期记忆",
+        palette = palette,
+        onBack = onBack,
+        onHelp = { showHelp = true }
+    ) {
+        MemorySectionTitle(
+            "向量化工具",
+            "将书籍正文转为可检索的记忆，供 AI 写作时参考。两种工具只能开启一种。",
+            palette
+        )
+        MemorySettingsCard(palette) {
+            MemoryToolHeader(
+                title = "厂商 Embedding API",
+                description = "使用厂商提供的向量接口",
+                icon = Icons.Outlined.CloudQueue,
+                checked = apiEnabled,
+                onCheckedChange = { vm.setApiEnabled(it) },
+                palette = palette
             )
-        }
-    ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-        ) {
-            Text("向量化工具", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "把书籍正文切块后交给向量模型，得到可做语义检索的「长期记忆」。两个工具互斥，只能开启一个。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(12.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("厂商 Embedding API")
-                    Text(
-                        "使用厂商提供的向量接口，只在向量化时调用，不参与对话请求",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(onClick = { showHelp = true }) {
-                    Text("?", style = MaterialTheme.typography.titleMedium)
-                }
-                Switch(checked = apiEnabled, onCheckedChange = { vm.setApiEnabled(it) })
-            }
             if (apiEnabled) {
-                Spacer(Modifier.height(8.dp))
-                // 供应商预设（只列提供 OpenAI 兼容 /embeddings 接口的厂商）：选中即回填 baseUrl
-                OutlinedButton(onClick = { showVendorMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("供应商：$vendorLabel", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                DropdownMenu(expanded = showVendorMenu, onDismissRequest = { showVendorMenu = false }) {
-                    embeddingVendorPresets.forEach { v ->
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(v.label)
-                                    Text(
-                                        v.baseUrl,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                MemoryDivider(palette)
+                Box(Modifier.fillMaxWidth()) {
+                    MemorySelectionRow("供应商", vendorLabel, palette, onClick = { showVendorMenu = true })
+                    DropdownMenu(
+                        expanded = showVendorMenu,
+                        onDismissRequest = { showVendorMenu = false },
+                        modifier = Modifier.background(palette.card)
+                    ) {
+                        embeddingVendorPresets.forEach { vendor ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(vendor.label, color = palette.title, fontSize = 13.sp)
+                                        Text(vendor.baseUrl, color = palette.muted, fontSize = 10.sp)
+                                    }
+                                },
+                                onClick = {
+                                    customVendor = false
+                                    editBaseUrl = vendor.baseUrl
+                                    vm.setBaseUrl(vendor.baseUrl)
+                                    showVendorMenu = false
                                 }
-                            },
-                            onClick = {
-                                vendorLabel = v.label
-                                editBaseUrl = v.baseUrl
-                                vm.setBaseUrl(v.baseUrl)
-                                showVendorMenu = false
-                            }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("自定义", color = palette.title, fontSize = 13.sp) },
+                            onClick = { customVendor = true; showVendorMenu = false }
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text("自定义") },
-                        onClick = { vendorLabel = "自定义"; showVendorMenu = false }
-                    )
                 }
-                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    value = editBaseUrl ?: savedBaseUrl,
-                    onValueChange = { editBaseUrl = it; vm.setBaseUrl(it) },
-                    label = { Text("baseUrl") },
-                    placeholder = { Text("例如 https://api.openai.com/v1") },
+                    value = currentBaseUrl,
+                    onValueChange = { editBaseUrl = it; customVendor = false; vm.setBaseUrl(it) },
+                    label = { Text("接口地址 · Base URL", fontSize = 12.sp) },
+                    placeholder = { Text("https://api.openai.com/v1", fontSize = 12.sp) },
                     singleLine = true,
+                    textStyle = LocalTextStyle.current.copy(fontSize = 13.sp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = memoryTextFieldColors(palette),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    "接口地址：${embeddingEndpoint(savedBaseUrl)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    "请求地址：${embeddingEndpoint(currentBaseUrl)}",
+                    color = palette.muted,
+                    fontSize = 10.sp,
+                    lineHeight = 16.sp
                 )
-                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = editApiKey ?: savedApiKey,
                     onValueChange = { editApiKey = it; vm.setApiKey(it) },
-                    label = { Text("apiKey") },
+                    label = { Text("API 密钥 · API Key", fontSize = 12.sp) },
                     singleLine = true,
+                    textStyle = LocalTextStyle.current.copy(fontSize = 13.sp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
+                            Icon(
+                                if (apiKeyVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (apiKeyVisible) "隐藏 API 密钥" else "显示 API 密钥",
+                                tint = palette.muted
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    colors = memoryTextFieldColors(palette),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = { showModelPicker = true; vm.fetchModels() },
+                MemorySelectionRow(
+                    label = "向量模型",
+                    value = savedModel.ifBlank { "选择向量模型" },
+                    palette = palette,
+                    onClick = { showModelPicker = true; vm.fetchModels() }
+                )
+                if (vectorizationReady) {
+                    MemoryStatusLabel("已配置，可使用记忆检索", palette)
+                } else {
+                    Text("填写接口地址、密钥并选择向量模型后，即可使用记忆检索。", color = palette.muted, fontSize = 11.sp, lineHeight = 17.sp)
+                }
+                Text("此接口仅用于向量化与检索，不参与对话请求。", color = palette.muted, fontSize = 11.sp, lineHeight = 17.sp)
+            }
+        }
+        MemorySettingsCard(palette) {
+            MemoryToolHeader(
+                title = "本地工具",
+                description = "在手机本地推理，免 API 费用",
+                icon = Icons.Outlined.PhoneAndroid,
+                checked = localEnabled,
+                onCheckedChange = { enabled ->
+                    if (enabled && !localReady) showDownloadDialog = true else vm.setLocalEnabled(enabled)
+                },
+                palette = palette
+            )
+            MemoryDivider(palette)
+            Text(
+                "首次使用需下载：${modelLine()}。向量化与检索均在本机完成。",
+                color = palette.muted,
+                fontSize = 11.sp,
+                lineHeight = 18.sp
+            )
+            if (localReady) {
+                MemoryStatusLabel(if (localEnabled) "模型已就绪 · 正在使用" else "模型已就绪", palette)
+            } else {
+                FilledTonalButton(
+                    onClick = { showDownloadDialog = true },
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = palette.accentSoft, contentColor = palette.accent),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        if (savedModel.isBlank()) "选择向量模型" else "向量模型：$savedModel",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Text(if (download.running) "查看模型下载进度" else "下载本地模型", fontSize = 12.sp)
                 }
             }
-
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("本地工具")
-                    Text(
-                        "使用开源模型在手机本地推理，免 API 费用。需先下载：${modelLine()}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        if (localReady) "模型已就绪，勾选后本书将改用本地向量模型" else "模型未下载",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (localReady) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.error
-                    )
-                }
-                Switch(
-                    checked = localEnabled,
-                    onCheckedChange = { on ->
-                        // 未下载时先提醒下载，下载完成后再启用
-                        if (on && !localReady) showDownloadDialog = true else vm.setLocalEnabled(on)
-                    }
-                )
-            }
-            if (!localReady) {
-                TextButton(onClick = { showDownloadDialog = true }) { Text("下载本地模型") }
-            }
-
-            Spacer(Modifier.height(16.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("记忆检索是否限定范围")
-                    Text(
-                        if (scopeLimitEnabled) {
-                            "已开启：每次勾选记忆检索会先弹窗选择检索范围（可全选全部章节，或按分卷整卷勾选、单选章节）。"
-                        } else {
-                            "关闭时每次检索都覆盖全书章节。开启后每次勾选记忆检索都会先选择章节范围（默认全部章节）。"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = scopeLimitEnabled,
-                    onCheckedChange = { vm.setScopeLimitEnabled(it) }
-                )
-            }
-
+        }
+        MemorySectionTitle("检索设置", "设置参考资料的检索范围与更新方式。", palette)
+        MemorySettingsCard(palette) {
+            MemoryToggleRow(
+                title = "限定检索范围",
+                description = "开启后，勾选记忆检索时可按分卷或章节选择范围；关闭时检索全书。",
+                checked = scopeLimitEnabled,
+                onCheckedChange = { vm.setScopeLimitEnabled(it) },
+                palette = palette
+            )
             if (scopeLimitEnabled) {
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("仅在本会话第一次勾选时询问范围")
-                        Text(
-                            if (scopeAskOnce) {
-                                "已开启：每个会话只在第一次勾选记忆检索时弹窗选择范围；之后沿用该范围，" +
-                                    "并自动纳入后续新向量化 / 更新的章节。"
-                            } else {
-                                "关闭：每次勾选记忆检索都会弹窗询问检索范围。"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(palette.field).padding(12.dp)
+                ) {
+                    MemoryToggleRow(
+                        title = "仅本会话首次询问",
+                        description = if (scopeAskOnce) "后续沿用所选范围，并纳入新向量化或更新的章节。" else "每次勾选记忆检索时，都重新选择范围。",
                         checked = scopeAskOnce,
-                        onCheckedChange = { vm.setScopeAskOnce(it) }
+                        onCheckedChange = { vm.setScopeAskOnce(it) },
+                        palette = palette
                     )
                 }
             }
-
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("勾选记忆检索时自动向量化")
-                    Text(
-                        "开启后，勾选记忆检索时按数据库中本书的最新进度自动续跑向量化；" +
-                            "关闭则本书正文有更新时每次弹窗询问是否向量化到最新章节。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = autoVectorize,
-                    onCheckedChange = { vm.setAutoVectorize(it) }
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { showBlockSettings = true }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("记忆检索区块设置")
-                    Text(
-                        "区块配额 $blockQuota 段 · 范围 ${scopeLabel(searchScope)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onOpenProgress)
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("查看向量化进度")
-                    Text(
-                        "按书查看已向量化到第几卷第几章（仅统计正文）",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            MemoryDivider(palette)
+            MemoryToggleRow(
+                title = "自动向量化",
+                description = "开启后，使用记忆检索时自动补齐最新正文；关闭时，发送前如有更新会先询问。",
+                checked = autoVectorize,
+                onCheckedChange = { vm.setAutoVectorize(it) },
+                palette = palette
+            )
+        }
+        MemorySettingsCard(palette) {
+            MemoryNavigationRow(
+                title = "记忆检索区块设置",
+                description = "每次参考 $blockQuota 段 · ${scopeLabel(searchScope)}",
+                icon = Icons.Outlined.Tune,
+                palette = palette,
+                onClick = { showBlockSettings = true }
+            )
+        }
+        MemorySectionTitle("记忆管理", "查看各本书的正文向量化进度。", palette)
+        MemorySettingsCard(palette) {
+            MemoryNavigationRow(
+                title = "查看向量化进度",
+                description = "按书查看已完成的分卷与章节",
+                icon = Icons.Outlined.BarChart,
+                palette = palette,
+                onClick = onOpenProgress
+            )
         }
     }
 
@@ -532,7 +484,17 @@ fun MemorySettingsScreen(
         AlertDialog(
             onDismissRequest = { showHelp = false },
             title = { Text("向量化（Embedding）原理与计价") },
-            text = { Text(EMBEDDING_HELP_TEXT) },
+            containerColor = palette.card,
+            titleContentColor = palette.title,
+            textContentColor = palette.muted,
+            text = {
+                Text(
+                    EMBEDDING_HELP_TEXT,
+                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    fontSize = 12.sp,
+                    lineHeight = 19.sp
+                )
+            },
             confirmButton = { TextButton(onClick = { showHelp = false }) { Text("知道了") } }
         )
     }
@@ -541,8 +503,11 @@ fun MemorySettingsScreen(
         AlertDialog(
             onDismissRequest = { if (!download.running) showDownloadDialog = false },
             title = { Text("下载本地向量化模型") },
+            containerColor = palette.card,
+            titleContentColor = palette.title,
+            textContentColor = palette.muted,
             text = {
-                Column {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                     LocalModelStore.SPECS.forEach { spec ->
                         Text("· ${spec.label}（约 ${ceilMb(spec.sizeBytes)} MB）")
                     }
@@ -604,6 +569,9 @@ fun MemorySettingsScreen(
         AlertDialog(
             onDismissRequest = { showModelPicker = false },
             title = { Text("选择向量模型") },
+            containerColor = palette.card,
+            titleContentColor = palette.title,
+            textContentColor = palette.muted,
             text = {
                 Column(
                     Modifier
@@ -632,7 +600,7 @@ fun MemorySettingsScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { vm.fetchModels() }) { Text("刷新") } },
+            confirmButton = { TextButton(onClick = { vm.fetchModels() }, enabled = !loadingModels) { Text("刷新") } },
             dismissButton = { TextButton(onClick = { showModelPicker = false }) { Text("取消") } }
         )
     }
@@ -651,82 +619,67 @@ private fun modelLine(): String =
 private fun MemoryBlockSettingsScreen(
     quota: Int,
     scope: String,
+    palette: MemorySettingsPalette,
     onQuotaChange: (Int) -> Unit,
     onScopeChange: (String) -> Unit,
     onBack: () -> Unit
 ) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("记忆检索区块设置") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-        ) {
-            Text("区块配额", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "每次发送时注入提示词的参考资料段数（$MEMORY_BLOCK_QUOTA_MIN-$MEMORY_BLOCK_QUOTA_MAX 段）：" +
-                    "段数越多可参考的背景越全，提示词也越长。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Slider(
-                    value = quota.toFloat(),
-                    onValueChange = { onQuotaChange(it.roundToInt()) },
-                    valueRange = MEMORY_BLOCK_QUOTA_MIN.toFloat()..MEMORY_BLOCK_QUOTA_MAX.toFloat(),
-                    steps = MEMORY_BLOCK_QUOTA_MAX - MEMORY_BLOCK_QUOTA_MIN - 1,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(12.dp))
-                Text("$quota 段", style = MaterialTheme.typography.titleMedium)
+    var editingQuota by remember(quota) { mutableStateOf(quota.toFloat()) }
+    MemorySettingsPage(title = "记忆检索区块设置", palette = palette, onBack = onBack) {
+        MemorySectionTitle("参考资料数量", "设置每次发送时，提供给 AI 的正文参考段数。", palette)
+        MemorySettingsCard(palette) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("区块配额", color = palette.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                MemoryStatusLabel("${editingQuota.roundToInt()} 段", palette)
             }
-
-            Spacer(Modifier.height(16.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(16.dp))
-
-            Text("范围", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(4.dp))
             Text(
-                "决定优先从本书的哪一段里找参考资料：靠后的新章节还是靠前的老章节。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                "参考段数越多，可参考的背景越完整，同时也会增加提示词长度。",
+                color = palette.muted, fontSize = 11.sp, lineHeight = 18.sp
             )
-            Spacer(Modifier.height(8.dp))
-            memoryScopeOptions.forEach { option ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onScopeChange(option.value) }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(
-                        selected = scope == option.value,
-                        onClick = { onScopeChange(option.value) }
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(option.label)
-                        Text(
-                            option.hint,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+            Slider(
+                value = editingQuota,
+                onValueChange = { editingQuota = it },
+                onValueChangeFinished = { onQuotaChange(editingQuota.roundToInt()) },
+                valueRange = MEMORY_BLOCK_QUOTA_MIN.toFloat()..MEMORY_BLOCK_QUOTA_MAX.toFloat(),
+                steps = MEMORY_BLOCK_QUOTA_MAX - MEMORY_BLOCK_QUOTA_MIN - 1,
+                colors = SliderDefaults.colors(
+                    thumbColor = palette.accent,
+                    activeTrackColor = palette.accent,
+                    inactiveTrackColor = palette.accentSoft,
+                    activeTickColor = palette.card,
+                    inactiveTickColor = palette.border
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("$MEMORY_BLOCK_QUOTA_MIN 段 · 更精简", color = palette.muted, fontSize = 10.sp)
+                Text("$MEMORY_BLOCK_QUOTA_MAX 段 · 更丰富", color = palette.muted, fontSize = 10.sp)
+            }
+        }
+        MemorySectionTitle("范围偏好", "设置章节位置的优先级，仍按内容相关度检索。", palette)
+        MemorySettingsCard(palette) {
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                memoryScopeOptions.forEach { option ->
+                    val selected = scope == option.value
+                    val shape = RoundedCornerShape(8.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(shape)
+                            .background(if (selected) palette.accentSoft else palette.field)
+                            .border(1.dp, if (selected) palette.accent.copy(alpha = 0.35f) else palette.border, shape)
+                            .selectable(selected = selected, role = Role.RadioButton, onClick = { onScopeChange(option.value) })
+                            .padding(horizontal = 10.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = selected,
+                            onClick = null,
+                            colors = RadioButtonDefaults.colors(selectedColor = palette.accent, unselectedColor = palette.muted)
                         )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(option.label, color = if (selected) palette.accent else palette.title, fontSize = 13.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
+                            Text(option.hint, color = palette.muted, fontSize = 11.sp, lineHeight = 17.sp)
+                        }
                     }
                 }
             }

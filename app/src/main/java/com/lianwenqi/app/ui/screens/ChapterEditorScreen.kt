@@ -4,18 +4,21 @@ import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,43 +39,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Brush
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.Handyman
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,11 +69,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -99,28 +85,36 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.ui.appViewModel
 import com.lianwenqi.app.util.ExportUtil
 import com.lianwenqi.app.util.NameGenerator
 import com.lianwenqi.app.util.TextTool
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,6 +133,7 @@ fun ChapterEditorScreen(
     val clipboard = LocalClipboardManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val bodyFocusRequester = remember { FocusRequester() }
     val view = LocalView.current
 
     val book by vm.book.collectAsState()
@@ -164,17 +159,15 @@ fun ChapterEditorScreen(
 
     var panel by remember { mutableStateOf<String?>(null) }
     var findVisible by remember { mutableStateOf(false) }
+    var findQuery by remember(currentId) { mutableStateOf("") }
+    var replacement by remember(currentId) { mutableStateOf("") }
+    var findJumpRequest by remember(currentId) { mutableIntStateOf(0) }
     var summaryExpanded by remember(currentId) { mutableStateOf(false) }
     var editingTitle by remember { mutableStateOf(false) }
-    val summaryFocus = remember { FocusRequester() }
     // 记住侧边 AI 的展开状态：进入预览/阅读页再返回时，原来展开的仍展开、原来关闭的仍关闭
     var aiOpen by rememberSaveable { mutableStateOf(false) }
     // 正文是否拿到了焦点：梗概输入框聚焦时不能按正文光标去「顶起」，否则会把视野拽到正文
     var bodyFocused by remember { mutableStateOf(false) }
-
-    LaunchedEffect(summaryExpanded) {
-        if (summaryExpanded) summaryFocus.requestFocus()
-    }
 
     // 输入法高度（动画中每帧变化），用于输入法弹出时收起功能区
     val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
@@ -350,6 +343,9 @@ fun ChapterEditorScreen(
         vm.saveNow(title, summary, formatted, formatted.length)
     }
 
+    val chrome = bookDetailColors()
+    BookDetailSystemBars(chrome)
+    val wordCount = remember(content.text) { vm.wordCount(content.text) }
     val indentUnit = "　".repeat(format.indent.coerceAtLeast(0))
 
     /**
@@ -428,179 +424,217 @@ fun ChapterEditorScreen(
         return ensureIndent(TextFieldValue(text, TextRange(cursor)))
     }
 
-    fun findRanges(find: String): List<IntRange> =
-        if (find.isEmpty()) emptyList()
-        else Regex(Regex.escape(find)).findAll(content.text).map { it.range }.toList()
+    val findMatches = remember(content.text, findQuery) { findChapterMatches(content.text, findQuery) }
+    val currentFindMatch = findMatches.indexOfFirst { it == content.selection }
+    val activeFindRange = findMatches.getOrNull(currentFindMatch)
 
-    // 上一个/下一个匹配
-    fun jumpToMatch(find: String, forward: Boolean) {
-        val ranges = findRanges(find)
-        if (ranges.isEmpty()) return
-        val cur = content.selection.start
-        val r = if (forward) ranges.firstOrNull { it.first > cur } ?: ranges.first()
-        else ranges.lastOrNull { it.first < cur } ?: ranges.last()
-        content = content.copy(selection = TextRange(r.first, r.last + 1))
+    fun selectFindMatch(range: TextRange?) {
+        if (range == null) return
+        restoreCursor = -1
+        content = content.copy(selection = range, composition = null)
+        // 单一匹配反复点击也应重新居中，不能仅依赖 selection 是否发生变化。
+        findJumpRequest++
     }
 
-    // 替换当前（光标之后的第一处）
-    fun replaceMatch(find: String, replace: String) {
-        val ranges = findRanges(find)
-        if (ranges.isEmpty()) return
-        val cur = content.selection.start
-        val r = ranges.firstOrNull { it.first >= cur } ?: ranges.first()
-        val text = content.text.replaceRange(r.first, r.last + 1, replace)
-        pushChange(TextFieldValue(text, TextRange((r.first + replace.length).coerceAtMost(text.length))))
+    fun jumpToMatch(forward: Boolean) {
+        selectFindMatch(nextChapterMatch(findMatches, content.selection, forward))
     }
 
-    fun replaceAllMatches(find: String, replace: String) {
-        if (find.isEmpty()) return
-        val text = content.text.replace(find, replace)
-        pushChange(TextFieldValue(text, TextRange(text.length)))
+    fun replaceMatch() {
+        val range = activeFindRange ?: nextChapterMatch(findMatches, content.selection, true) ?: return
+        val text = content.text.replaceRange(range.start, range.end, replacement)
+        val cursor = range.start + replacement.length
+        val remaining = findChapterMatches(text, findQuery)
+        val next = remaining.firstOrNull { it.start >= cursor } ?: remaining.firstOrNull()
+        pushChange(TextFieldValue(text, next ?: TextRange(cursor)))
+        findJumpRequest++
+    }
+
+    fun replaceAllMatches() {
+        if (findMatches.isEmpty()) return
+        val text = content.text.replace(findQuery, replacement)
+        pushChange(TextFieldValue(text, TextRange(content.selection.min.coerceAtMost(text.length))))
+    }
+
+    // 查找输入框保留焦点时，正文不会自动 bringIntoView；按实际可视高度主动居中。
+    // 键盘、上拉面板和正文重排都会改变视口，因此布局稳定后继续校正同一匹配。
+    LaunchedEffect(
+        findVisible, activeFindRange, findJumpRequest, editorLayout, editorFieldTop,
+        editorScroll.viewportSize, editorScroll.maxValue
+    ) {
+        if (!findVisible) return@LaunchedEffect
+        val range = activeFindRange ?: return@LaunchedEffect
+        val layout = editorLayout ?: return@LaunchedEffect
+        if (layout.layoutInput.text.text != content.text) return@LaunchedEffect
+        val viewport = editorScroll.viewportSize
+        if (viewport <= 0) return@LaunchedEffect
+        val first = layout.getCursorRect(range.start)
+        val last = layout.getCursorRect((range.end - 1).coerceAtLeast(range.start))
+        val matchCenter = editorFieldTop + (first.top + last.bottom) / 2f
+        editorScroll.scrollTo((matchCenter - viewport / 2f).roundToInt().coerceIn(0, editorScroll.maxValue))
+    }
+
+    val findHighlight = remember(findVisible, findMatches, currentFindMatch) {
+        VisualTransformation { source ->
+            val highlighted = buildAnnotatedString {
+                append(source)
+                if (findVisible) findMatches.forEachIndexed { index, range ->
+                    addStyle(
+                        SpanStyle(background = Color(0xFF8E7BFF).copy(alpha = if (index == currentFindMatch) 0.45f else 0.18f)),
+                        range.start, range.end
+                    )
+                }
+            }
+            TransformedText(highlighted, OffsetMapping.Identity)
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
     Scaffold(
+        containerColor = chrome.page,
         topBar = {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .windowInsetsPadding(WindowInsets.statusBars)
-            ) {
-                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(56.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // 直接返回书籍内部界面（不再展开目录 / 大纲抽屉）
-                        IconButton(onClick = {
-                            focusManager.clearFocus()
-                            keyboard?.hide()
-                            findVisible = false
-                            panel = null
-                            aiOpen = false
-                            onBack()
-                        }) {
-                            Icon(Icons.AutoMirrored.Filled.List, contentDescription = "返回书籍")
-                        }
-                        IconButton(onClick = {
-                            vm.createChapter(null) { newId ->
-                                currentId = newId
-                                aiOpen = true
-                            }
-                        }) {
-                            Icon(Icons.Filled.Add, contentDescription = "新建章节")
-                        }
-                        IconButton(
-                            enabled = undoStack.isNotEmpty(),
-                            onClick = {
-                                val prev = undoStack.removeLast()
-                                redoStack.add(content)
-                                content = prev
-                                vm.onChange(title, summary, prev.text, prev.selection.start)
-                            }
-                        ) { Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "撤回") }
-                        IconButton(
-                            enabled = redoStack.isNotEmpty(),
-                            onClick = {
-                                val next = redoStack.removeLast()
-                                undoStack.add(content)
-                                content = next
-                                vm.onChange(title, summary, next.text, next.selection.start)
-                            }
-                        ) { Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "还原") }
-                        // 章节标题占据左右按钮之间的剩余空间，超出省略，点击可修改
-                        Text(
-                            text = title.ifBlank { "未命名章节" },
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { editingTitle = true }
-                                .padding(vertical = 6.dp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        IconButton(onClick = { onPreview(bookId, currentId) }) {
-                            Icon(Icons.Filled.Visibility, contentDescription = "预览")
-                        }
-                        IconButton(onClick = {
-                            scope.launch { editorScroll.animateScrollTo(0) }
-                        }) {
-                            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "回到顶部")
-                        }
-                        IconButton(onClick = {
-                            focusManager.clearFocus()
-                            keyboard?.hide()
-                            findVisible = false
-                            panel = null
-                            aiOpen = true
-                        }) {
-                            Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "AI")
-                        }
+            ChapterEditorHeader(
+                title = title,
+                bookTitle = book?.title.orEmpty(),
+                wordCount = wordCount,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                compact = imeVisible || findVisible,
+                onBack = {
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                    findVisible = false
+                    panel = null
+                    aiOpen = false
+                    onBack()
+                },
+                onEditTitle = { editingTitle = true },
+                onNewChapter = {
+                    vm.createChapter(null) { newId ->
+                        currentId = newId
+                        aiOpen = true
                     }
+                },
+                onUndo = {
+                    val prev = undoStack.removeAt(undoStack.lastIndex)
+                    redoStack.add(content)
+                    content = prev
+                    vm.onChange(title, summary, prev.text, prev.selection.start)
+                },
+                onRedo = {
+                    val next = redoStack.removeAt(redoStack.lastIndex)
+                    undoStack.add(content)
+                    content = next
+                    vm.onChange(title, summary, next.text, next.selection.start)
+                },
+                onPreview = { onPreview(bookId, currentId) },
+                onScrollToTop = { scope.launch { editorScroll.animateScrollTo(0) } },
+                onOpenAi = {
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                    findVisible = false
+                    panel = null
+                    aiOpen = true
                 }
-                HorizontalDivider()
-            }
+            )
         },
         bottomBar = {
             Column(
-                Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                Modifier
+                    .background(chrome.page)
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
             ) {
                 if (findVisible) {
                     HorizontalDivider()
                     FindReplaceBar(
-                        content = content.text,
-                        onJump = { f, forward -> jumpToMatch(f, forward) },
-                        onReplaceCurrent = { f, r -> replaceMatch(f, r) },
-                        onReplaceAll = { f, r -> replaceAllMatches(f, r) },
-                        onDismiss = { findVisible = false }
+                        find = findQuery,
+                        replace = replacement,
+                        matchCount = findMatches.size,
+                        currentMatch = currentFindMatch,
+                        onFindChange = { findQuery = it },
+                        onReplaceChange = { replacement = it },
+                        onJump = { forward -> jumpToMatch(forward) },
+                        onReplaceCurrent = { replaceMatch() },
+                        onReplaceAll = { replaceAllMatches() },
+                        onDismiss = {
+                            findVisible = false
+                            focusManager.clearFocus()
+                            keyboard?.hide()
+                        }
                     )
                 }
-                EditorBottomBar(
-                    onOneKeyFormat = {
-                        keyboard?.hide()
-                        val formatted = TextTool.oneKeyFormat(content.text, format)
-                        pushChange(TextFieldValue(formatted, TextRange(formatted.length)))
-                        vm.saveNow(title, summary, formatted, formatted.length)
+                AnimatedContent(
+                    targetState = if (findVisible) null else panel,
+                    transitionSpec = {
+                        (slideInVertically { height -> height } + fadeIn()) togetherWith
+                            (slideOutVertically { height -> height } + fadeOut())
                     },
-                    onOpen = { key -> focusManager.clearFocus(); keyboard?.hide(); findVisible = false; panel = key }
-                )
-                when (panel) {
-                    "style" -> {
-                        HorizontalDivider()
+                    label = "chapter-editor-panel"
+                ) { targetPanel ->
+                    when (targetPanel) {
+                    "style" -> EditorPanelSheet(
+                        title = "样式",
+                        icon = Icons.Filled.Brush,
+                        onDismiss = { panel = null }
+                    ) {
                         StylePanel(
                             style = style,
-                            onStyle = { vm.updateStyle(it) },
-                            onDismiss = { panel = null }
+                            onStyle = { vm.updateStyle(it) }
                         )
                     }
-                    "format" -> {
-                        HorizontalDivider()
+                    "format" -> EditorPanelSheet(
+                        title = "排版",
+                        icon = Icons.Filled.Settings,
+                        onDismiss = { panel = null }
+                    ) {
                         FormatPanel(
                             format = format,
-                            onFormat = { vm.updateFormat(it) },
-                            onDismiss = { panel = null }
+                            onFormat = { vm.updateFormat(it) }
                         )
                     }
-                    "view" -> {
-                        HorizontalDivider()
+                    "view" -> EditorPanelSheet(
+                        title = "查看",
+                        icon = Icons.Filled.Search,
+                        onDismiss = { panel = null }
+                    ) {
                         ViewGridPanel(
                             wordCount = vm.wordCount(content.text),
-                            onFindReplace = { findVisible = true },
+                            onFindReplace = {
+                                focusManager.clearFocus()
+                                keyboard?.hide()
+                                panel = null
+                                findVisible = true
+                            },
                             onBookSearch = {
                                 keyboard?.hide()
                                 panel = null
                                 onOpenBookSearch(bookId)
                             },
-                            onPaste = { clipboard.getText()?.text?.let { t -> pushChange(TextFieldValue(content.text + t, TextRange(content.text.length + t.length))) } },
-                            onSelectAll = { content = content.copy(selection = TextRange(0, content.text.length)) },
+                            onPaste = {
+                                clipboard.getText()?.text?.takeIf { it.isNotEmpty() }?.let { pasted ->
+                                    val selection = content.selection
+                                    val start = selection.min.coerceIn(0, content.text.length)
+                                    val end = selection.max.coerceIn(start, content.text.length)
+                                    val nextText = content.text.replaceRange(start, end, pasted)
+                                    pushChange(TextFieldValue(nextText, TextRange(start + pasted.length)))
+                                }
+                            },
+                            onSelectAll = {
+                                content = content.copy(selection = TextRange(0, content.text.length))
+                                panel = null
+                                scope.launch {
+                                    bodyFocusRequester.requestFocus()
+                                    keyboard?.show()
+                                }
+                            },
                             onClear = { pushChange(TextFieldValue("", TextRange(0))) }
                         )
                     }
-                    "toolbox" -> {
-                        HorizontalDivider()
+                    "toolbox" -> EditorPanelSheet(
+                        title = "工具箱",
+                        icon = Icons.Filled.Handyman,
+                        onDismiss = { panel = null }
+                    ) {
                         ToolboxPanel(
                             keepScreenOn = keepScreenOn,
                             onKeepScreenOn = { vm.setKeepScreenOn(it) },
@@ -625,115 +659,190 @@ fun ChapterEditorScreen(
                                     ExportUtil.shareFile(context, f, "application/msword", "分享章节")
                                 }
                             },
-                            onLocalPerson = { count, gender -> NameGenerator.personNames(count, gender) },
-                            onLocalPlace = { count -> NameGenerator.placeNames(count) },
+                            onSharePdf = {
+                                val b = book; if (b != null) scope.launch {
+                                    try {
+                                        val ch = vm.loadChapter(currentId) ?: return@launch
+                                        val snapshot = ch.copy(title = title, summary = summary, content = content.text)
+                                        val file = withContext(Dispatchers.IO) { ExportUtil.chapterToPdf(context, b, snapshot) }
+                                        ExportUtil.shareFile(context, file, "application/pdf", "分享章节 PDF")
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, "PDF 导出失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            onLocalPerson = { count, gender, length -> NameGenerator.personNames(count, gender, length) },
+                            onLocalPlace = { count, length -> NameGenerator.placeNames(count, length) },
                             onAiGenerate = { prompt, cb -> vm.aiGenerate(prompt, cb) },
-                            onInsert = { text -> pushChange(TextFieldValue(content.text + text, TextRange(content.text.length + text.length))) },
-                            onDismiss = { panel = null }
+                            onInsert = { text -> pushChange(TextFieldValue(content.text + text, TextRange(content.text.length + text.length))) }
                         )
                     }
+                    }
                 }
+                EditorBottomBar(
+                    activePanel = panel,
+                    compact = imeVisible || findVisible,
+                    onOneKeyFormat = {
+                        keyboard?.hide()
+                        val formatted = TextTool.oneKeyFormat(content.text, format)
+                        pushChange(TextFieldValue(formatted, TextRange(formatted.length)))
+                        vm.saveNow(title, summary, formatted, formatted.length)
+                    },
+                    onOpen = { key ->
+                        focusManager.clearFocus()
+                        keyboard?.hide()
+                        findVisible = false
+                        panel = nextEditorPanel(panel, key)
+                    }
+                )
             }
         }
     ) { padding ->
-        Column(
+        // 与正文共用 Scaffold 的可用区域；顶栏、底栏和输入法变化时同步调整高度。
+        Box(
             Modifier
                 .fillMaxSize()
                 .padding(padding)
                 .background(Color(style.backgroundColor))
-                .verticalScroll(editorScroll)
-                .padding(horizontal = format.paddingHorizontal.dp)
+                .testTag("chapter-editor-viewport")
         ) {
-            Spacer(Modifier.height(8.dp))
-
-            // 章节梗概：默认收起、居中一行；展开后灰字，下方一条浅色横线
-            if (!summaryExpanded) {
-                Text(
-                    summary.ifBlank { "添加章节梗概" },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { summaryExpanded = true }
-                        .padding(vertical = 10.dp),
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                BasicTextField(
-                    value = summary,
-                    onValueChange = {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(editorScroll)
+                    .padding(horizontal = format.paddingHorizontal.dp)
+            ) {
+                Spacer(Modifier.height(12.dp))
+                val summaryTagsPanel: @Composable () -> Unit = {
+                    ChapterSummaryTagsSection(
+                        tags = summaryTags,
+                        summary = summary,
+                        candidates = userTags + profileTags,
+                        expanded = summaryTagsExpanded,
+                        onToggleExpanded = { vm.setSummaryTagsExpanded(!summaryTagsExpanded) },
+                        onDelete = { id -> vm.deleteSummaryTag(id) },
+                        onSaveSegmentTags = { hash, segment, picked ->
+                            vm.saveSegmentSummaryTags(hash, segment, picked)
+                        }
+                    )
+                }
+                ChapterSummaryCard(
+                    summary = summary,
+                    expanded = summaryExpanded,
+                    onSummaryChange = {
                         summary = it
                         vm.onChange(title, summary, content.text, content.selection.start)
                     },
+                    onExpandedChange = { expanded ->
+                        summaryExpanded = expanded
+                        if (!expanded && summaryTagsExpanded) vm.setSummaryTagsExpanded(false)
+                    },
+                    modifier = Modifier.padding(horizontal = 7.dp)
+                ) {
+                    summaryTagsPanel()
+                }
+                Spacer(Modifier.height(24.dp))
+                BasicTextField(
+                    value = content,
+                    onValueChange = { pushChange(withColonQuote(withAutoIndent(it))) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .focusRequester(summaryFocus),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    decorationBox = { inner ->
-                        Column {
-                            if (summary.isEmpty()) {
-                                Text(
-                                    "章节梗概",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                )
+                        .heightIn(min = 360.dp)
+                        .testTag("chapter-editor-body")
+                        .drawBehind {
+                            if (format.textBaseline) {
+                                editorLayout?.let { layout ->
+                                    val stroke = 1.dp.toPx()
+                                    for (line in 0 until layout.lineCount) {
+                                        val y = (layout.getLineBottom(line) - stroke / 2f).coerceAtMost(size.height)
+                                        drawLine(
+                                            color = Color(style.textColor).copy(alpha = 0.16f),
+                                            start = Offset(0f, y),
+                                            end = Offset(size.width, y),
+                                            strokeWidth = stroke
+                                        )
+                                    }
+                                }
                             }
-                            inner()
-                            Spacer(Modifier.height(6.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
-                    }
+                        .onGloballyPositioned { editorFieldTop = it.positionInParent().y }
+                        .focusRequester(bodyFocusRequester)
+                        .onFocusChanged { focus ->
+                            bodyFocused = focus.isFocused
+                            if (focus.isFocused) {
+                                summaryExpanded = false
+                                if (summaryTagsExpanded) vm.setSummaryTagsExpanded(false)
+                                // 点击进入正文时立即补齐首行缩进
+                                val indented = ensureIndent(content)
+                                if (indented.text != content.text) pushChange(indented)
+                            }
+                        },
+                    onTextLayout = { editorLayout = it },
+                    visualTransformation = findHighlight,
+                    decorationBox = { inner ->
+                        Box { inner() }
+                    },
+                    textStyle = TextStyle(
+                        fontSize = style.fontSizeSp.sp,
+                        fontFamily = style.fontFamily,
+                        fontWeight = TextTool.weightOf(style.bold, style.thin),
+                        fontStyle = if (style.italic) FontStyle.Italic else FontStyle.Normal,
+                        textAlign = if (style.center) TextAlign.Center else TextAlign.Start,
+                        color = Color(style.textColor),
+                        lineHeight = (style.fontSizeSp * format.lineSpacing).sp
+                    ),
+                    cursorBrush = SolidColor(Color(style.textColor))
                 )
-                Spacer(Modifier.height(8.dp))
-                ChapterSummaryTagsSection(
-                    tags = summaryTags,
-                    summary = summary,
-                    candidates = userTags + profileTags,
-                    expanded = summaryTagsExpanded,
-                    onToggleExpanded = { vm.toggleSummaryTagsExpanded() },
-                    onDelete = { id -> vm.deleteSummaryTag(id) },
-                    onSaveSegmentTags = { hash, segment, picked ->
-                        vm.saveSegmentSummaryTags(hash, segment, picked)
+                // 键盘弹出时在正文下方补一点余量，保证最后一行能滚到键盘上方（顶起），而不是贴住键盘边缘
+                val bottomSpace = if (imeBottomPx > 0) format.paddingBottom.dp + 12.dp else format.paddingBottom.dp
+                Spacer(Modifier.height(bottomSpace))
+            }
+
+            AnimatedVisibility(
+                visible = (fastScrollVisible || fastScrollDragging) &&
+                    !aiOpen && panel == null && editorScroll.maxValue > 0,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .padding(end = 2.dp)
+            ) {
+                ChapterEditorScrollBar(
+                    progress = if (editorScroll.maxValue > 0) {
+                        editorScroll.value.toFloat() / editorScroll.maxValue
+                    } else {
+                        0f
+                    },
+                    onDragStart = {
+                        fastScrollDragging = true
+                        fastScrollVisible = true
+                        fastScrollHideJob?.cancel()
+                    },
+                    onDrag = { fraction ->
+                        scope.launch {
+                            editorScroll.scrollTo((fraction * editorScroll.maxValue).toInt())
+                        }
+                    },
+                    onDragEnd = {
+                        fastScrollDragging = false
+                        fastScrollHideJob?.cancel()
+                        fastScrollHideJob = scope.launch {
+                            delay(900)
+                            fastScrollVisible = false
+                        }
                     }
                 )
             }
-            Spacer(Modifier.height(10.dp))
-            BasicTextField(
-                value = content,
-                onValueChange = { pushChange(withColonQuote(withAutoIndent(it))) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 360.dp)
-                    .onGloballyPositioned { editorFieldTop = it.positionInParent().y }
-                    .onFocusChanged { focus ->
-                        bodyFocused = focus.isFocused
-                        if (focus.isFocused) {
-                            summaryExpanded = false
-                            // 点击进入正文时立即补齐首行缩进
-                            val indented = ensureIndent(content)
-                            if (indented.text != content.text) pushChange(indented)
-                        }
-                    },
-                onTextLayout = { editorLayout = it },
-                textStyle = TextStyle(
-                    fontSize = style.fontSizeSp.sp,
-                    fontFamily = style.fontFamily,
-                    fontWeight = TextTool.weightOf(style.bold),
-                    fontStyle = if (style.italic) FontStyle.Italic else FontStyle.Normal,
-                    textAlign = if (style.center) TextAlign.Center else TextAlign.Start,
-                    color = Color(style.textColor),
-                    lineHeight = (style.fontSizeSp * format.lineSpacing).sp
-                ),
-                cursorBrush = SolidColor(Color(style.textColor))
-            )
-            // 键盘弹出时在正文下方补一点余量，保证最后一行能滚到键盘上方（顶起），而不是贴住键盘边缘
-            val bottomSpace = if (imeBottomPx > 0) format.paddingBottom.dp + 12.dp else format.paddingBottom.dp
-            Spacer(Modifier.height(bottomSpace))
+            if (panel != null) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.14f))
+                        .clickable { panel = null }
+                )
+            }
         }
     }
 
@@ -786,42 +895,6 @@ fun ChapterEditorScreen(
             }
         )
 
-        // 快速滑动进度条：仅在快速滚动或拖动时浮现
-        AnimatedVisibility(
-            visible = fastScrollVisible || fastScrollDragging,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 2.dp)
-                .zIndex(2f)
-        ) {
-            FastScrollBar(
-                progress = if (editorScroll.maxValue > 0) {
-                    editorScroll.value.toFloat() / editorScroll.maxValue
-                } else {
-                    0f
-                },
-                onDragStart = {
-                    fastScrollDragging = true
-                    fastScrollVisible = true
-                    fastScrollHideJob?.cancel()
-                },
-                onDrag = { fraction ->
-                    scope.launch {
-                        editorScroll.scrollTo((fraction * editorScroll.maxValue).toInt())
-                    }
-                },
-                onDragEnd = {
-                    fastScrollDragging = false
-                    fastScrollHideJob?.cancel()
-                    fastScrollHideJob = scope.launch {
-                        delay(900)
-                        fastScrollVisible = false
-                    }
-                }
-            )
-        }
     }
 
     // 本章已有正文时，写入前先确认覆盖
@@ -845,26 +918,16 @@ fun ChapterEditorScreen(
     // 点击顶栏标题修改章节标题
     if (editingTitle) {
         var draft by remember { mutableStateOf(title) }
-        AlertDialog(
-            onDismissRequest = { editingTitle = false },
-            title = { Text("修改章节标题") },
-            text = {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    label = { Text("章节标题") },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    title = draft
-                    vm.onChange(title, summary, content.text, content.selection.start)
-                    editingTitle = false
-                }) { Text("确定") }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingTitle = false }) { Text("取消") }
+        BookTitleRenameDialog(
+            title = "修改章节标题",
+            text = draft,
+            onTextChange = { draft = it },
+            onDismiss = { editingTitle = false },
+            confirmEnabled = true,
+            onConfirm = {
+                title = draft
+                vm.onChange(title, summary, content.text, content.selection.start)
+                editingTitle = false
             }
         )
     }
@@ -897,91 +960,5 @@ fun ChapterEditorScreen(
     }
 }
 
-/** 正文快速滑动时右侧浮现的竖向进度条；拖动按比例定位到正文位置 */
-@Composable
-private fun FastScrollBar(
-    progress: Float,
-    onDragStart: () -> Unit,
-    onDrag: (Float) -> Unit,
-    onDragEnd: () -> Unit
-) {
-    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
-    val thumbColor = MaterialTheme.colorScheme.primary
-    Box(
-        Modifier
-            .width(34.dp)
-            .height(220.dp)
-            .padding(horizontal = 7.dp)
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragStart = { onDragStart() },
-                    onDragEnd = { onDragEnd() },
-                    onDragCancel = { onDragEnd() },
-                    onVerticalDrag = { change, _ ->
-                        change.consume()
-                        val fraction =
-                            (change.position.y / size.height.toFloat()).coerceIn(0f, 1f)
-                        onDrag(fraction)
-                    }
-                )
-            }
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val p = progress.coerceIn(0f, 1f)
-            val trackWidth = 4.dp.toPx()
-            val radius = 7.dp.toPx()
-            drawRoundRect(
-                color = trackColor,
-                topLeft = Offset((size.width - trackWidth) / 2f, radius),
-                size = Size(trackWidth, (size.height - radius * 2f).coerceAtLeast(1f)),
-                cornerRadius = CornerRadius(trackWidth / 2f)
-            )
-            val centerY = radius + (size.height - radius * 2f) * p
-            drawCircle(
-                color = thumbColor,
-                radius = radius,
-                center = Offset(size.width / 2f, centerY)
-            )
-        }
-    }
-}
-
 /** 冒号后面已经是这些引号时不再自动补双引号 */
 private val COLON_FOLLOW_SKIP = setOf('“', '”', '"', '「')
-
-@Composable
-private fun EditorBottomBar(onOneKeyFormat: () -> Unit, onOpen: (String) -> Unit) {
-    Column {
-        HorizontalDivider()
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(vertical = 6.dp)
-        ) {
-            BottomItem("一键排版", Icons.Filled.AutoFixHigh, Modifier.weight(1f), onOneKeyFormat)
-            BottomItem("样式", Icons.Filled.Brush, Modifier.weight(1f)) { onOpen("style") }
-            BottomItem("排版", Icons.Filled.Settings, Modifier.weight(1f)) { onOpen("format") }
-            BottomItem("查看", Icons.Filled.Search, Modifier.weight(1f)) { onOpen("view") }
-            BottomItem("工具箱", Icons.Filled.Handyman, Modifier.weight(1f)) { onOpen("toolbox") }
-        }
-    }
-}
-
-@Composable
-private fun BottomItem(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = modifier
-            .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(icon, contentDescription = label, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.height(2.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-    }
-}

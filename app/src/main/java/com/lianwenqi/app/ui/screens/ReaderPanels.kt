@@ -2,39 +2,29 @@ package com.lianwenqi.app.ui.screens
 
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,7 +41,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -62,25 +51,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.lianwenqi.app.ui.components.DeleteConfirmDialog
-import com.lianwenqi.app.util.FormatSettings
-import com.lianwenqi.app.util.IMPORTED_FONT_PREFIX
-import com.lianwenqi.app.util.IMPORTED_IMAGE_PREFIX
-import com.lianwenqi.app.util.ReaderBackgroundPresets
 import com.lianwenqi.app.util.ReaderBackgroundType
-import com.lianwenqi.app.util.ReaderPageStyle
 import com.lianwenqi.app.util.ReaderSettings
 import com.lianwenqi.app.util.StyleSettings
-import com.lianwenqi.app.util.importedName
 import com.lianwenqi.app.util.readerBackgroundModel
+import kotlin.math.roundToInt
 
 /** 底部三个主入口（进度 / 设置 / 样式），再次点击当前入口即收起 */
 const val READER_PANEL_PROGRESS = "progress"
 const val READER_PANEL_CATALOG = "catalog"
 const val READER_PANEL_SETTINGS = "settings"
 const val READER_PANEL_STYLE = "style"
-
-private val PanelMaxHeight = 360.dp
 
 /** 阅读区背景：纯色或图片（图片上覆盖极淡白纱保证正文可读，不遮挡文字） */
 @Composable
@@ -121,52 +102,6 @@ fun ReaderBackgroundLayer(style: StyleSettings, reader: ReaderSettings) {
     }
 }
 
-@Composable
-fun ReaderBottomBar(
-    panel: String?,
-    hasPrev: Boolean,
-    hasNext: Boolean,
-    onPrevChapter: () -> Unit,
-    onNextChapter: () -> Unit,
-    onEntry: (String) -> Unit
-) {
-    Surface(tonalElevation = 3.dp, shadowElevation = 8.dp) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = onPrevChapter, enabled = hasPrev) {
-                    Text("上一章", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                }
-                ReaderBottomEntry(
-                    modifier = Modifier.weight(1f),
-                    label = "进度",
-                    selected = panel == READER_PANEL_PROGRESS,
-                    onClick = { onEntry(READER_PANEL_PROGRESS) }
-                )
-                ReaderBottomEntry(
-                    modifier = Modifier.weight(1f),
-                    label = "设置",
-                    selected = panel == READER_PANEL_SETTINGS,
-                    onClick = { onEntry(READER_PANEL_SETTINGS) }
-                )
-                ReaderBottomEntry(
-                    modifier = Modifier.weight(1f),
-                    label = "样式",
-                    selected = panel == READER_PANEL_STYLE,
-                    onClick = { onEntry(READER_PANEL_STYLE) }
-                )
-                TextButton(onClick = onNextChapter, enabled = hasNext) {
-                    Text("下一章", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                }
-            }
-        }
-    }
-}
-
 /**
  * 进度面板：显示当前分卷与章节，拖动进度条可在本章内快速跳页。
  * 与设置 / 样式面板共用底部弹窗的展示方式。
@@ -177,549 +112,241 @@ fun ReaderProgressPanel(
     chapterTitle: String,
     chapterPosition: String,
     progress: Float,
+    totalPages: Int,
+    volumeProgress: Float?,
+    bookProgress: Float,
     onSeek: (Float) -> Unit
 ) {
     // 拖动中的本地值：避免阅读器实时回传的进度把滑块拉回去造成抖动
     var draggingValue by remember { mutableStateOf<Float?>(null) }
     val shown = (draggingValue ?: progress).coerceIn(0f, 1f)
-    Surface(tonalElevation = 3.dp) {
+    val pageCount = totalPages.coerceAtLeast(1)
+    val currentPage = (shown * (pageCount - 1)).roundToInt() + 1
+    val accent = Color(0xFF6658E8)
+    val muted = Color(0xFF9299AB)
+    val cardColor = Color(0xFFF5F6FA)
+    val trackColor = Color(0xFFE1DDEA)
+
+    Surface(
+        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+        color = Color.White,
+        tonalElevation = 4.dp
+    ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 20.dp, vertical = 10.dp)
         ) {
-            Text(
-                volumeTitle,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            // 把手和标题沿用参考稿的轻量底部抽屉样式
+            Box(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(bottom = 12.dp)
+                    .size(width = 34.dp, height = 4.dp)
+                    .background(Color(0xFFD8D9E0), RoundedCornerShape(50))
             )
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    chapterTitle.ifBlank { "未命名章节" },
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    chapterPosition,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            }
-            Spacer(Modifier.height(10.dp))
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .background(Color(0xFFF0EDFF), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(Modifier.size(17.dp)) {
+                        val stroke = 1.6.dp.toPx()
+                        drawRoundRect(
+                            color = accent,
+                            topLeft = Offset(size.width * 0.13f, size.height * 0.1f),
+                            size = Size(size.width * 0.72f, size.height * 0.8f),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+                            style = Stroke(width = stroke)
+                        )
+                        drawLine(accent, Offset(size.width * 0.3f, size.height * 0.38f), Offset(size.width * 0.68f, size.height * 0.38f), stroke)
+                        drawLine(accent, Offset(size.width * 0.3f, size.height * 0.58f), Offset(size.width * 0.62f, size.height * 0.58f), stroke)
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
                 Text(
-                    "本章进度",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    "阅读进度",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color(0xFF202126),
+                    fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.weight(1f))
-                Text(
-                    "${(shown * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
+                Text("⌄", color = muted, fontSize = 20.sp, lineHeight = 20.sp)
             }
-            CompositionLocalProvider(
-                LocalMinimumInteractiveComponentSize provides Dp.Unspecified
-            ) {
-                Slider(
-                    value = shown,
-                    onValueChange = {
-                        draggingValue = it
-                        onSeek(it)
-                    },
-                    onValueChangeFinished = { draggingValue = null },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(32.dp)
-                )
-            }
-        }
-    }
-}
 
-@Composable
-private fun ReaderBottomEntry(
-    modifier: Modifier,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier
-            .padding(horizontal = 3.dp)
-            .height(38.dp)
-            .background(
-                color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                else Color.Transparent,
-                shape = RoundedCornerShape(10.dp)
-            )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-            else MaterialTheme.colorScheme.onSurface
-        )
-    }
-}
-
-/** 设置菜单：只负责排版与阅读行为，不包含字体 / 颜色 / 背景 */
-@Composable
-fun ReaderSettingsPanel(
-    style: StyleSettings,
-    format: FormatSettings,
-    reader: ReaderSettings,
-    immersive: Boolean,
-    onStyle: ((StyleSettings) -> StyleSettings) -> Unit,
-    onFormat: ((FormatSettings) -> FormatSettings) -> Unit,
-    onImmersive: (Boolean) -> Unit,
-    onReader: ((ReaderSettings) -> ReaderSettings) -> Unit
-) {
-    ReaderPanelSurface {
-        ReaderValueSlider(
-            label = "行距",
-            valueText = "%.1f".format(format.lineSpacing),
-            value = format.lineSpacing,
-            range = 1.0f..3.0f,
-            onChange = { v -> onFormat { it.copy(lineSpacing = v) } }
-        )
-        ReaderValueSlider(
-            label = "段距",
-            valueText = "${format.blankLines} 行",
-            value = format.blankLines.toFloat(),
-            range = 0f..3f,
-            steps = 2,
-            onChange = { v -> onFormat { it.copy(blankLines = v.toInt()) } }
-        )
-        ReaderValueSlider(
-            label = "首行缩进",
-            valueText = if (format.indent <= 0) "关闭" else "${format.indent} 字符",
-            value = format.indent.toFloat(),
-            range = 0f..4f,
-            steps = 3,
-            onChange = { v -> onFormat { it.copy(indent = v.toInt()) } }
-        )
-        ReaderValueSlider(
-            label = "左边距",
-            valueText = "${format.readerPadStart} dp",
-            value = format.readerPadStart.toFloat(),
-            range = 0f..64f,
-            onChange = { v -> onFormat { it.copy(readerPadStart = v.toInt()) } }
-        )
-        ReaderValueSlider(
-            label = "右边距",
-            valueText = "${format.readerPadEnd} dp",
-            value = format.readerPadEnd.toFloat(),
-            range = 0f..64f,
-            onChange = { v -> onFormat { it.copy(readerPadEnd = v.toInt()) } }
-        )
-        ReaderValueSlider(
-            label = "上边距",
-            valueText = "${format.readerPadTop} dp",
-            value = format.readerPadTop.toFloat(),
-            range = 0f..64f,
-            onChange = { v -> onFormat { it.copy(readerPadTop = v.toInt()) } }
-        )
-        ReaderValueSlider(
-            label = "下边距",
-            valueText = "${format.readerPadBottom} dp",
-            value = format.readerPadBottom.toFloat(),
-            range = 0f..64f,
-            onChange = { v -> onFormat { it.copy(readerPadBottom = v.toInt()) } }
-        )
-        ReaderValueSlider(
-            label = "字号",
-            valueText = "${style.fontSizeSp.toInt()} sp",
-            value = style.fontSizeSp,
-            range = 12f..40f,
-            onChange = { v -> onStyle { it.copy(fontSizeSp = v) } }
-        )
-        HorizontalDivider(Modifier.padding(vertical = 10.dp))
-        ReaderSwitchRow(
-            label = "全屏阅读（隐藏系统栏）",
-            checked = immersive,
-            onChange = onImmersive
-        )
-        ReaderSwitchRow(
-            label = "音量键翻页（音量 + 上一页 / 音量 − 下一页）",
-            checked = reader.volumeKeys,
-            onChange = { on -> onReader { it.copy(volumeKeys = on) } }
-        )
-    }
-}
-
-/** 样式菜单：翻页动画、字体、字体样式、文字颜色、阅读背景 */
-@Composable
-fun ReaderStylePanel(
-    style: StyleSettings,
-    reader: ReaderSettings,
-    onStyle: ((StyleSettings) -> StyleSettings) -> Unit,
-    onReader: ((ReaderSettings) -> ReaderSettings) -> Unit,
-    onImportFont: () -> Unit,
-    onImportImage: () -> Unit,
-    onDeleteImage: (String) -> Unit
-) {
-    var textColorDialog by remember { mutableStateOf(false) }
-    var bgColorDialog by remember { mutableStateOf(false) }
-    var pendingDelete by remember { mutableStateOf<String?>(null) }
-
-    ReaderPanelSurface {
-        ReaderSectionTitle("翻页动画")
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ReaderPageStyle.options.forEach { (key, label) ->
-                FilterChip(
-                    selected = reader.pageStyle == key,
-                    onClick = { onReader { it.copy(pageStyle = key) } },
-                    label = { Text(label, style = MaterialTheme.typography.labelMedium) }
-                )
-            }
-        }
-
-        ReaderSectionTitle("字体")
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            listOf("默认", "楷体", "衬线", "宋体").forEach { label ->
-                FilterChip(
-                    selected = style.fontLabel == label,
-                    onClick = { onStyle { it.copy(fontLabel = label) } },
-                    label = { Text(label, style = MaterialTheme.typography.labelMedium) }
-                )
-            }
-            reader.importedFonts.sortedBy(::importedName).forEach { spec ->
-                val name = importedName(spec)
-                FilterChip(
-                    selected = style.fontLabel == IMPORTED_FONT_PREFIX + name,
-                    onClick = { onStyle { it.copy(fontLabel = IMPORTED_FONT_PREFIX + name) } },
-                    label = { Text(name, style = MaterialTheme.typography.labelMedium) }
-                )
-            }
-            TextButton(onClick = onImportFont) { Text("导入字体") }
-        }
-
-        ReaderSectionTitle("字体样式")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = style.bold,
-                onClick = {
-                    val next = !style.bold
-                    onStyle { it.copy(bold = next, thin = if (next) false else it.thin) }
-                },
-                label = { Text("加粗", style = MaterialTheme.typography.labelMedium) }
-            )
-            FilterChip(
-                selected = style.thin,
-                onClick = {
-                    val next = !style.thin
-                    onStyle { it.copy(thin = next, bold = if (next) false else it.bold) }
-                },
-                label = { Text("细体", style = MaterialTheme.typography.labelMedium) }
-            )
-            FilterChip(
-                selected = style.italic,
-                onClick = { onStyle { it.copy(italic = !it.italic) } },
-                label = { Text("斜体", style = MaterialTheme.typography.labelMedium) }
-            )
-        }
-
-        ReaderSectionTitle("字体颜色")
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextColors.forEach { color ->
-                ColorDot(
-                    color = color,
-                    selected = style.textColor == color,
-                    onClick = { onStyle { it.copy(textColor = color) } }
-                )
-            }
-            TextButton(onClick = { textColorDialog = true }) { Text("自定义") }
-        }
-
-        ReaderSectionTitle("阅读背景")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = reader.backgroundType == ReaderBackgroundType.COLOR,
-                onClick = { onReader { it.copy(backgroundType = ReaderBackgroundType.COLOR) } },
-                label = { Text("纯色", style = MaterialTheme.typography.labelMedium) }
-            )
-            FilterChip(
-                selected = reader.backgroundType == ReaderBackgroundType.IMAGE,
-                onClick = { onReader { it.copy(backgroundType = ReaderBackgroundType.IMAGE) } },
-                label = { Text("背景图片", style = MaterialTheme.typography.labelMedium) }
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        if (reader.backgroundType == ReaderBackgroundType.COLOR) {
-            Row(
+            Column(
                 Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .background(cardColor, RoundedCornerShape(16.dp))
+                    .border(1.dp, Color(0xFFECEAF0), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                BgColors.forEach { color ->
-                    ColorDot(
-                        color = color,
-                        selected = style.backgroundColor == color,
-                        onClick = {
-                            val dark = Color(color).luminance() < 0.4f
-                            onStyle {
-                                it.copy(
-                                    backgroundColor = color,
-                                    textColor = if (dark) 0xFFD8D8D8.toInt()
-                                    else if (Color(it.textColor).luminance() > 0.6f) 0xFF1A1A1A.toInt()
-                                    else it.textColor
-                                )
-                            }
-                        }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        volumeTitle.ifBlank { "未分卷" },
+                        modifier = Modifier.weight(1f),
+                        color = muted,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        chapterPosition,
+                        color = accent,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 1
                     )
                 }
-                TextButton(onClick = { bgColorDialog = true }) { Text("自定义") }
-            }
-        } else {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ReaderBackgroundPresets.forEach { preset ->
-                    BackgroundThumb(
-                        model = preset.resId,
-                        label = preset.label,
-                        selected = reader.backgroundImage == preset.key,
-                        onClick = {
-                            onReader {
-                                it.copy(
-                                    backgroundType = ReaderBackgroundType.IMAGE,
-                                    backgroundImage = preset.key
-                                )
-                            }
-                        }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        chapterTitle.ifBlank { "未命名章节" },
+                        modifier = Modifier.weight(1f),
+                        color = Color(0xFF202126),
+                        fontSize = 14.sp,
+                        lineHeight = 21.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Text("分页估算", color = muted, fontSize = 11.sp, lineHeight = 16.sp)
                 }
-                reader.importedImages.sortedBy(::importedName).forEach { spec ->
-                    val name = importedName(spec)
-                    BackgroundThumb(
-                        model = readerBackgroundModel(IMPORTED_IMAGE_PREFIX + name, reader.importedImages),
-                        label = name,
-                        selected = reader.backgroundImage == IMPORTED_IMAGE_PREFIX + name,
-                        onClick = {
-                            onReader {
-                                it.copy(
-                                    backgroundType = ReaderBackgroundType.IMAGE,
-                                    backgroundImage = IMPORTED_IMAGE_PREFIX + name
-                                )
-                            }
-                        },
-                        onLongClick = { pendingDelete = spec }
-                    )
-                }
-                Column(
-                    Modifier
-                        .size(64.dp, 88.dp)
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-                        .clickable(onClick = onImportImage),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.Center
                 ) {
-                    Text("＋", fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
-                    Text("导入图片", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    Text(
+                        currentPage.toString(),
+                        modifier = Modifier.alignByBaseline(),
+                        color = Color(0xFF202126),
+                        fontSize = 36.sp,
+                        lineHeight = 42.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        "/$pageCount",
+                        modifier = Modifier.alignByBaseline(),
+                        color = muted,
+                        fontSize = 18.sp,
+                        lineHeight = 24.sp
+                    )
                 }
+                CompositionLocalProvider(
+                    LocalMinimumInteractiveComponentSize provides Dp.Unspecified
+                ) {
+                    Slider(
+                        value = shown,
+                        onValueChange = {
+                            draggingValue = it
+                            onSeek(it)
+                        },
+                        onValueChangeFinished = { draggingValue = null },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(34.dp),
+                        colors = androidx.compose.material3.SliderDefaults.colors(
+                            thumbColor = accent,
+                            activeTrackColor = accent,
+                            inactiveTrackColor = trackColor,
+                            activeTickColor = Color.Transparent,
+                            inactiveTickColor = Color.Transparent
+                        )
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ProgressSeekButton("上一页", enabled = currentPage > 1, onClick = {
+                        onSeek((currentPage - 2).toFloat() / (pageCount - 1))
+                    })
+                    Spacer(Modifier.weight(1f))
+                    ProgressSeekButton("下一页", enabled = currentPage < pageCount, onClick = {
+                        onSeek(currentPage.toFloat() / (pageCount - 1))
+                    })
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                ProgressSummary(
+                    label = if (volumeProgress == null) "本章进度" else "本卷进度",
+                    value = volumeProgress ?: shown,
+                    accent = accent,
+                    track = trackColor,
+                    modifier = Modifier.weight(1f)
+                )
+                ProgressSummary(
+                    label = "全书进度",
+                    value = bookProgress,
+                    accent = accent,
+                    track = trackColor,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
-
-    if (textColorDialog) {
-        ReaderColorPickerDialog(
-            title = "自定义字体颜色",
-            initial = style.textColor,
-            onConfirm = { color ->
-                onStyle { it.copy(textColor = color) }
-                textColorDialog = false
-            },
-            onDismiss = { textColorDialog = false }
-        )
-    }
-    if (bgColorDialog) {
-        ReaderColorPickerDialog(
-            title = "自定义阅读背景",
-            initial = style.backgroundColor,
-            onConfirm = { color ->
-                onStyle { it.copy(backgroundColor = color) }
-                onReader { it.copy(backgroundType = ReaderBackgroundType.COLOR) }
-                bgColorDialog = false
-            },
-            onDismiss = { bgColorDialog = false }
-        )
-    }
-    pendingDelete?.let { spec ->
-        DeleteConfirmDialog(
-            type = "背景图",
-            name = importedName(spec),
-            note = "删除后无法恢复。",
-            onConfirm = {
-                onDeleteImage(spec)
-                pendingDelete = null
-            },
-            onDismiss = { pendingDelete = null }
-        )
-    }
 }
 
 @Composable
-private fun ReaderPanelSurface(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = PanelMaxHeight)
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-                .verticalScroll(rememberScrollState()),
-            content = content
-        )
-    }
-}
-
-@Composable
-private fun ReaderSectionTitle(text: String) {
-    Spacer(Modifier.height(10.dp))
-    Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-    Spacer(Modifier.height(6.dp))
-}
-
-@Composable
-private fun ReaderValueSlider(
-    label: String,
-    valueText: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    steps: Int = 0,
-    onChange: (Float) -> Unit
-) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.weight(1f))
-        Text(
-            valueText,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary
-        )
-    }
-    Slider(
-        value = value.coerceIn(range.start, range.endInclusive),
-        onValueChange = onChange,
-        valueRange = range,
-        steps = steps
-    )
-}
-
-@Composable
-private fun ReaderSwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
-}
-
-@Composable
-private fun RowScope.ColorDot(color: Int, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .align(Alignment.CenterVertically)
-            .size(if (selected) 30.dp else 26.dp)
-            .background(Color(color), CircleShape)
-            .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.outlineVariant,
-                shape = CircleShape
-            )
-            .clickable(onClick = onClick)
-    )
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun BackgroundThumb(
-    model: Any?,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+private fun ProgressSeekButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Text(
+        text = label,
         modifier = Modifier
-            .width(64.dp)
-            .then(
-                if (onLongClick != null) {
-                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
-                } else {
-                    Modifier.clickable(onClick = onClick)
-                }
-            )
-    ) {
-        Box(
-            Modifier
-                .size(64.dp, 88.dp)
-                .border(
-                    width = if (selected) 2.dp else 1.dp,
-                    color = if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant,
-                    shape = RoundedCornerShape(8.dp)
-                )
-                .padding(2.dp)
+            .background(Color.White, RoundedCornerShape(9.dp))
+            .border(1.dp, Color(0xFFECEAF0), RoundedCornerShape(9.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        color = if (enabled) Color(0xFF9299AB) else Color(0xFFC5C7CF),
+        fontSize = 11.sp,
+        lineHeight = 16.sp
+    )
+}
+
+@Composable
+private fun ProgressSummary(
+    label: String,
+    value: Float,
+    accent: Color,
+    track: Color,
+    modifier: Modifier = Modifier
+) {
+    val fraction = value.coerceIn(0f, 1f)
+    Column(modifier) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            AsyncImage(
-                model = model,
-                contentDescription = label,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
-            )
+            Text(label, modifier = Modifier.weight(1f), color = Color(0xFF9299AB), fontSize = 11.sp, maxLines = 1)
+            Text(String.format(java.util.Locale.US, "%.1f%%", fraction * 100f), color = accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(64.dp)
-        )
+        Spacer(Modifier.height(7.dp))
+        Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+            val radius = size.height / 2f
+            drawRoundRect(track, cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius))
+            if (fraction > 0f) {
+                drawRoundRect(
+                    accent.copy(alpha = 0.7f),
+                    size = Size(size.width * fraction, size.height),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius)
+                )
+            }
+        }
     }
 }
 

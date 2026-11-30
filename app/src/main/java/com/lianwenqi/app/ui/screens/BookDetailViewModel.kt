@@ -8,11 +8,15 @@ import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.data.entity.OutlineItem
 import com.lianwenqi.app.data.entity.Volume
 import com.lianwenqi.app.data.entity.defaultOutlineKeys
+import com.lianwenqi.app.util.TextTool
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -33,6 +37,12 @@ class BookDetailViewModel(
     val chapters: StateFlow<List<Chapter>> =
         bookRepository.observeChapters(bookId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** 正文只在章节快照更新时后台扫描，页签切换、分卷展开和列表重组直接复用结果。 */
+    val chapterWordCounts: StateFlow<Map<Long, Int>> = chapters
+        .map { items -> items.associate { it.id to TextTool.countWords(it.content) } }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     val outline: StateFlow<List<OutlineItem>> =
         outlineRepository.observeOutline(bookId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -41,6 +51,13 @@ class BookDetailViewModel(
         combine(container.prefs.detailLastBookId, container.prefs.detailLastChapterId) { b, c ->
             if (b == bookId && c > 0) c else null
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun updateBookDetails(title: String, intro: String) = viewModelScope.launch {
+        if (title.isBlank()) return@launch
+        // 读取最新记录，只修改当前表单负责的字段，保留封面、分组和文风绑定。
+        val current = bookRepository.getBook(bookId) ?: return@launch
+        bookRepository.updateBook(current.copy(title = title.trim(), intro = intro.trim()))
+    }
 
     fun createVolume() = viewModelScope.launch { bookRepository.createVolume(bookId) }
 

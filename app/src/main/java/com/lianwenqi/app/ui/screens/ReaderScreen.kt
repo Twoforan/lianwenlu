@@ -13,8 +13,6 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -31,7 +29,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,15 +42,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -130,6 +120,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -214,6 +206,11 @@ class ReaderViewModel(container: AppContainer, private val bookId: Long) : ViewM
         bookRepository.observeChapters(bookId).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val volumes: StateFlow<List<Volume>> =
         bookRepository.observeVolumes(bookId).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    // 字数在章节快照变化时后台计算，目录折叠、排序和阅读翻页直接复用。
+    val chapterWordCounts: StateFlow<Map<Long, Int>> = chapters
+        .map { items -> items.associate { it.id to TextTool.countWords(it.content) } }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
     // 阅读页样式与排版独立于编辑页，互不影响
     val style: StateFlow<StyleSettings> =
         prefs.readerStyle.stateIn(viewModelScope, SharingStarted.Eagerly, StyleSettings())
@@ -221,8 +218,9 @@ class ReaderViewModel(container: AppContainer, private val bookId: Long) : ViewM
         prefs.readerFormat.stateIn(viewModelScope, SharingStarted.Eagerly, FormatSettings())
     val settings: StateFlow<ReaderSettings> =
         prefs.readerSettings.stateIn(viewModelScope, SharingStarted.Eagerly, ReaderSettings())
-    val immersive: StateFlow<Boolean> =
-        prefs.readerImmersive.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    // null 表示尚未读到持久化设置，避免用默认值决定菜单初始状态。
+    val immersive: StateFlow<Boolean?> =
+        prefs.readerImmersive.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun updateStyle(block: (StyleSettings) -> StyleSettings) = viewModelScope.launch {
         prefs.updateReaderStyle(block)
@@ -264,6 +262,7 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
     val book by vm.book.collectAsState()
     val rawChapters by vm.chapters.collectAsState()
     val volumes by vm.volumes.collectAsState()
+    val chapterWordCounts by vm.chapterWordCounts.collectAsState()
     // 阅读顺序按「分卷顺序 + 卷内顺序」重排，避免章节跨卷移动后翻页跳到错误的卷
     val chapters = remember(rawChapters, volumes) {
         readerOrderedChapters(rawChapters, volumes)
@@ -271,7 +270,9 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
     val rawStyle by vm.style.collectAsState()
     val format by vm.format.collectAsState()
     val settings by vm.settings.collectAsState()
-    val immersive by vm.immersive.collectAsState()
+    val savedImmersive by vm.immersive.collectAsState()
+    // 设置加载完成后才创建阅读界面，首次进入也按已保存的全屏选项初始化。
+    val immersive = savedImmersive ?: return
 
     val scope = rememberCoroutineScope()
     val view = LocalView.current
@@ -284,8 +285,11 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
     val style = remember(rawStyle, fontFamily) { rawStyle.copy(fontFamily = fontFamily) }
 
     var currentId by remember { mutableStateOf(chapterId) }
-    var menuVisible by remember { mutableStateOf(false) }
+    var chapterPageCount by remember { mutableIntStateOf(1) }
+    var menuVisible by remember { mutableStateOf(!immersive) }
+    var headerHeight by remember { mutableStateOf(ReaderHeaderHeight) }
     var panel by remember { mutableStateOf<String?>(null) }
+    ReaderSystemBars(menuVisible = menuVisible, readingBackground = Color(style.backgroundColor))
     // 目录：右上角入口，从右侧滑出的抽屉
     var catalogOpen by remember { mutableStateOf(false) }
     var chapterProgress by remember { mutableStateOf(0f) }
@@ -326,11 +330,11 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
     val progressInGroupIndex =
         progressGroup?.chapters?.indexOfFirst { it.id == currentId } ?: -1
 
-    // 全屏阅读：隐藏系统状态栏与导航栏，退出时恢复
-    DisposableEffect(immersive) {
+    // 菜单显示时保留系统栏；收起菜单后再按用户设置进入全屏阅读。
+    DisposableEffect(immersive, menuVisible) {
         val window = view.context.findActivity()?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        if (immersive) {
+        if (immersive && !menuVisible) {
             controller?.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller?.hide(WindowInsetsCompat.Type.systemBars())
@@ -357,7 +361,7 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
     }
 
     // 菜单 / 面板开合后重新拿回按键焦点，保证音量键翻页一直可用
-    LaunchedEffect(menuVisible, panel) { focusRequester.requestFocus() }
+    LaunchedEffect(menuVisible, panel, catalogOpen) { focusRequester.requestFocus() }
 
     BackHandler(enabled = menuVisible || panel != null || catalogOpen) {
         when {
@@ -472,6 +476,7 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
                 val keyCode = event.nativeKeyEvent.keyCode
                 // 产品口径：音量加键 = 上一页（-1），音量减键 = 下一页（+1）
                 val direction = volumeKeyNavDirection(keyCode) ?: return@onPreviewKeyEvent false
+                if (catalogOpen) return@onPreviewKeyEvent true
                 if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
                     navDir = direction
                     navTick++
@@ -487,87 +492,115 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
     ) {
         ReaderBackgroundLayer(style, settings)
 
-        when (settings.pageStyle) {
-            ReaderPageStyle.SCROLL -> ScrollReader(
-                chapters = chapters,
-                initialIndex = initialIndex,
-                jumpIndex = jumpIndex,
-                jumpTick = jumpTick,
-                navTick = navTick,
-                navDir = navDir,
-                seekProgress = seekProgress,
-                seekTick = seekTick,
-                style = style,
-                format = format,
-                onToggleMenu = { toggleMenu() },
-                onCurrentIndex = { idx ->
-                    chapters.getOrNull(idx)?.let { currentId = it.id }
-                },
-                onProgress = { chapterProgress = it }
+        // 菜单显示时为稿件中的上下导航留出空间，避免遮住章节标题和正文。
+        Box(
+            Modifier.fillMaxSize().padding(
+                top = if (menuVisible) headerHeight else 0.dp,
+                bottom = if (menuVisible) ReaderBottomBarHeight else 0.dp
             )
+        ) {
+            when (settings.pageStyle) {
+                ReaderPageStyle.SCROLL -> ScrollReader(
+                    chapters = chapters,
+                    initialIndex = initialIndex,
+                    jumpIndex = jumpIndex,
+                    jumpTick = jumpTick,
+                    navTick = navTick,
+                    navDir = navDir,
+                    seekProgress = seekProgress,
+                    seekTick = seekTick,
+                    style = style,
+                    format = format,
+                    onToggleMenu = { toggleMenu() },
+                    onCurrentIndex = { idx ->
+                        chapters.getOrNull(idx)?.let { currentId = it.id }
+                    },
+                    onProgress = { fraction, pageCount ->
+                        chapterProgress = fraction
+                        chapterPageCount = pageCount
+                    }
+                )
 
-            else -> PagedReader(
-                chapter = chapter,
-                style = style,
-                format = format,
-                reader = settings,
-                pageStyle = settings.pageStyle,
-                navTick = navTick,
-                navDir = navDir,
-                seekProgress = seekProgress,
-                seekTick = seekTick,
-                previousChapterData = if (index > 0) chapters.getOrNull(index - 1) else null,
-                nextChapterData = if (index >= 0 && index < chapters.lastIndex) chapters.getOrNull(index + 1) else null,
-                onToggleMenu = { toggleMenu() },
-                onPrevChapter = { goChapter(-1) },
-                onNextChapter = { goChapter(1) },
-                onProgress = { chapterProgress = it }
-            )
+                else -> PagedReader(
+                    chapter = chapter,
+                    style = style,
+                    format = format,
+                    reader = settings,
+                    pageStyle = settings.pageStyle,
+                    navTick = navTick,
+                    navDir = navDir,
+                    seekProgress = seekProgress,
+                    seekTick = seekTick,
+                    previousChapterData = if (index > 0) chapters.getOrNull(index - 1) else null,
+                    nextChapterData = if (index >= 0 && index < chapters.lastIndex) chapters.getOrNull(index + 1) else null,
+                    onToggleMenu = { toggleMenu() },
+                    onPrevChapter = { goChapter(-1) },
+                    onNextChapter = { goChapter(1) },
+                    onProgress = { fraction, pageCount ->
+                        chapterProgress = fraction
+                        chapterPageCount = pageCount
+                    }
+                )
+            }
+
+            // 常驻页脚：章节进度与全书进度
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(
+                        start = format.readerPadStart.dp,
+                        end = format.readerPadEnd.dp,
+                        bottom = 6.dp
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val groups = remember(chapters, volumes) { readerVolumeGroups(chapters, volumes) }
+                val groupIndex = groups.indexOfFirst { g -> g.chapters.any { it.id == currentId } }
+                // 只有真正归入某个分卷时才按卷显示；未分卷的书仍显示全书进度
+                val group = groups.getOrNull(groupIndex)?.takeIf { it.volumeId != null }
+                val inGroupIndex = group?.chapters?.indexOfFirst { it.id == currentId } ?: -1
+                val volumeChapters = group?.chapters ?: chapters
+                val progress = if (group != null && inGroupIndex >= 0) {
+                    (inGroupIndex + chapterProgress.coerceIn(0f, 1f)) / volumeChapters.size
+                } else if (chapters.isEmpty() || index < 0) 0f else {
+                    (index + chapterProgress.coerceIn(0f, 1f)) / chapters.size
+                }
+                val positionText = if (group != null && inGroupIndex >= 0) {
+                    "第${inGroupIndex + 1}/${volumeChapters.size}章"
+                } else {
+                    "第${index + 1}/${chapters.size}章"
+                }
+                val bookTitle = book?.title.orEmpty()
+                Text(
+                    if (bookTitle.isBlank()) positionText else "$positionText·$bookTitle",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(style.textColor).copy(alpha = 0.6f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    "${(progress * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(style.textColor).copy(alpha = 0.6f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
-        // 常驻页脚：章节进度与全书进度
-        Row(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(
-                    start = format.readerPadStart.dp,
-                    end = format.readerPadEnd.dp,
-                    bottom = 6.dp
-                ),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val groups = remember(chapters, volumes) { readerVolumeGroups(chapters, volumes) }
-            val groupIndex = groups.indexOfFirst { g -> g.chapters.any { it.id == currentId } }
-            // 只有真正归入某个分卷时才按卷显示；未分卷的书仍显示全书进度
-            val group = groups.getOrNull(groupIndex)?.takeIf { it.volumeId != null }
-            val inGroupIndex = group?.chapters?.indexOfFirst { it.id == currentId } ?: -1
-            val volumeChapters = group?.chapters ?: chapters
-            val progress = if (group != null && inGroupIndex >= 0) {
-                (inGroupIndex + chapterProgress.coerceIn(0f, 1f)) / volumeChapters.size
-            } else if (chapters.isEmpty() || index < 0) 0f else {
-                (index + chapterProgress.coerceIn(0f, 1f)) / chapters.size
-            }
-            val positionText = if (group != null && inGroupIndex >= 0) {
-                "${group.title} · 第 ${inGroupIndex + 1}/${volumeChapters.size} 章"
-            } else {
-                "第 ${index + 1}/${chapters.size} 章"
-            }
-            Text(
-                positionText,
-                modifier = Modifier.weight(1f, fill = false),
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(style.textColor).copy(alpha = 0.6f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                "${(progress * 100).toInt()}% · ${book?.title.orEmpty()}",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(style.textColor).copy(alpha = 0.6f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        if (menuVisible && (panel == READER_PANEL_SETTINGS || panel == READER_PANEL_STYLE)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.17f))
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) { panel = null }
             )
         }
 
@@ -584,7 +617,8 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
                 onCatalog = {
                     focusRequester.requestFocus()
                     catalogOpen = true
-                }
+                },
+                onContentHeight = { headerHeight = it }
             )
         }
 
@@ -604,7 +638,8 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
                         onStyle = { vm.updateStyle(it) },
                         onFormat = { vm.updateFormat(it) },
                         onImmersive = { vm.setImmersive(it) },
-                        onReader = { vm.updateSettings(it) }
+                        onReader = { vm.updateSettings(it) },
+                        onDismiss = { panel = null }
                     )
 
                     READER_PANEL_PROGRESS -> ReaderProgressPanel(
@@ -618,6 +653,13 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
                             else -> "—"
                         },
                         progress = chapterProgress,
+                        totalPages = chapterPageCount,
+                        volumeProgress = progressGroup?.let { group ->
+                            if (group.chapters.isEmpty() || progressInGroupIndex < 0) 0f
+                            else (progressInGroupIndex + chapterProgress.coerceIn(0f, 1f)) / group.chapters.size
+                        },
+                        bookProgress = if (chapters.isEmpty() || index < 0) 0f
+                        else (index + chapterProgress.coerceIn(0f, 1f)) / chapters.size,
                         onSeek = { seekTo(it) }
                     )
 
@@ -657,7 +699,8 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
                                     }
                                 }
                             }
-                        }
+                        },
+                        onDismiss = { panel = null }
                     )
                 }
                 ReaderBottomBar(
@@ -671,91 +714,17 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
             }
         }
     }
-        // 目录抽屉：从右侧滑入，遮罩点击关闭
-        AnimatedVisibility(
+        ReaderCatalogDrawer(
             visible = catalogOpen,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.32f))
-                    .clickable { catalogOpen = false }
-            )
-        }
-        AnimatedVisibility(
-            visible = catalogOpen,
-            enter = slideInHorizontally(initialOffsetX = { it }),
-            exit = slideOutHorizontally(targetOffsetX = { it }),
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .zIndex(2f)
-        ) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .width(300.dp)
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .windowInsetsPadding(WindowInsets.navigationBars),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 3.dp,
-                shadowElevation = 8.dp
-            ) {
-                CatalogPanel(
-                    chapters = chapters,
-                    volumes = volumes,
-                    currentId = currentId,
-                    wordCount = { TextTool.countWords(it) },
-                    onSelect = { id -> selectChapter(id) },
-                    onNew = {},
-                    showNew = false
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReaderTopBar(
-    bookTitle: String,
-    chapterTitle: String,
-    onBack: () -> Unit,
-    onCatalog: () -> Unit
-) {
-    Surface(tonalElevation = 3.dp, shadowElevation = 4.dp) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .height(56.dp)
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    chapterTitle.ifBlank { "阅读" },
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (bookTitle.isNotBlank()) {
-                    Text(
-                        bookTitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            IconButton(onClick = onCatalog) {
-                Icon(Icons.AutoMirrored.Filled.List, contentDescription = "目录")
-            }
-        }
+            book = book,
+            chapters = chapters,
+            volumes = volumes,
+            currentId = currentId,
+            wordCounts = chapterWordCounts,
+            onSelect = { id -> selectChapter(id) },
+            onDismiss = { catalogOpen = false },
+            modifier = Modifier.zIndex(2f)
+        )
     }
 }
 
@@ -777,7 +746,7 @@ private fun ScrollReader(
     format: FormatSettings,
     onToggleMenu: () -> Unit,
     onCurrentIndex: (Int) -> Unit,
-    onProgress: (Float) -> Unit
+    onProgress: (Float, Int) -> Unit
 ) {
     val listState = rememberLazyListState()
     val textStyle = readerTextStyle(style, format)
@@ -816,17 +785,21 @@ private fun ScrollReader(
         }
     }
 
-    // 当前章节内的阅读进度
-    val progress by remember {
+    // 滚动模式按当前章的实际排版高度和一屏可用高度估算页数。
+    val readingPosition by remember {
         derivedStateOf {
             val info = listState.layoutInfo
             val items = info.visibleItemsInfo
-            if (items.isEmpty()) 0f else {
+            if (items.isEmpty()) 0f to 1 else {
                 val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
                 val item = items.firstOrNull { center >= it.offset && center < it.offset + it.size }
                     ?: items.last()
-                ((center - item.offset).toFloat() / item.size.coerceAtLeast(1))
+                val fraction = ((center - item.offset).toFloat() / item.size.coerceAtLeast(1))
                     .coerceIn(0f, 1f)
+                val viewport = (info.viewportEndOffset - info.viewportStartOffset -
+                    info.beforeContentPadding - info.afterContentPadding).coerceAtLeast(1)
+                val pageCount = ((item.size + viewport - 1) / viewport).coerceAtLeast(1)
+                fraction to pageCount
             }
         }
     }
@@ -834,7 +807,9 @@ private fun ScrollReader(
     val currentIndex by rememberUpdatedState(onCurrentIndex)
     val currentProgress by rememberUpdatedState(onProgress)
     LaunchedEffect(centerIndex) { if (centerIndex >= 0) currentIndex(centerIndex) }
-    LaunchedEffect(progress) { currentProgress(progress) }
+    LaunchedEffect(centerIndex, readingPosition) {
+        currentProgress(readingPosition.first, readingPosition.second)
+    }
 
     // 底部进度条拖动：按本章内比例把可视中线移到目标位置
     LaunchedEffect(seekTick) {
@@ -903,7 +878,7 @@ private fun PagedReader(
     onToggleMenu: () -> Unit,
     onPrevChapter: () -> Unit,
     onNextChapter: () -> Unit,
-    onProgress: (Float) -> Unit
+    onProgress: (Float, Int) -> Unit
 ) {
     val measurer = rememberTextMeasurer()
     val textStyle = readerTextStyle(style, format)
@@ -1055,7 +1030,9 @@ private fun PagedReader(
         val toggleMenu by rememberUpdatedState(onToggleMenu)
         val prevChapter by rememberUpdatedState(onPrevChapter)
         val nextChapter by rememberUpdatedState(onNextChapter)
-        val reportProgress by rememberUpdatedState(onProgress)
+        val reportProgress by rememberUpdatedState<(Float) -> Unit> { fraction ->
+            onProgress(fraction, pages.size)
+        }
 
         /** 松手后把翻页进度补到 1（完成翻页）或退回 0（放弃翻页） */
         fun settleTurn(commit: Boolean) {

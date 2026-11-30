@@ -132,6 +132,10 @@ class ChapterEditorViewModel(
         prefs.setSummaryTagsExpanded(!summaryTagsExpanded.value)
     }
 
+    fun setSummaryTagsExpanded(expanded: Boolean) = viewModelScope.launch {
+        prefs.setSummaryTagsExpanded(expanded)
+    }
+
     /**
      * 用户为某个梗概句段多选标签后保存：该句段原有的自动关联与旧选择一起被本次多选替换，
      * 新关联带完整句段定位，可直接参与正文抽样。

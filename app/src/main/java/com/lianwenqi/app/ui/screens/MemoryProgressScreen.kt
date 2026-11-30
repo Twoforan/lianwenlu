@@ -2,42 +2,28 @@ package com.lianwenqi.app.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.outlined.Schema
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,10 +32,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
@@ -102,7 +91,7 @@ class MemoryProgressViewModel(private val container: AppContainer) : ViewModel()
     val books: StateFlow<List<Book>> = bookRepo.observeBooks(SortMode.TIME, false)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    /** 分组列表（下拉筛选用） */
+    /** 分组列表（横向标签筛选用） */
     val groups: StateFlow<List<BookGroup>> = bookRepo.observeGroups()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -216,8 +205,7 @@ class MemoryProgressViewModel(private val container: AppContainer) : ViewModel()
     }
 }
 
-/** 向量化进度：可按分组筛选；每本书可「更新向量化 / 重新向量化」，点击书籍查看逐章状态 */
-@OptIn(ExperimentalMaterial3Api::class)
+/** 向量化进度：横向分组标签 + 正文进度卡片；点击书籍查看逐章状态。 */
 @Composable
 fun MemoryProgressScreen(onBack: () -> Unit) {
     val vm = appViewModel { MemoryProgressViewModel(it) }
@@ -226,11 +214,11 @@ fun MemoryProgressScreen(onBack: () -> Unit) {
     val detail by vm.detail.collectAsState()
     val selectedGroupId by vm.selectedGroupId.collectAsState()
     val vectorizing by vm.vectorizing.collectAsState()
-
-    var menuOpen by remember { mutableStateOf(false) }
+    val palette = memorySettingsPalette(MaterialTheme.colorScheme.background.luminance() < 0.45f)
+    val listState = rememberLazyListState()
+    val groupScrollState = rememberScrollState()
     var askUpdate by remember { mutableStateOf<Book?>(null) }
     var askRebuild by remember { mutableStateOf<Book?>(null) }
-    // 分组筛选：null = 全部书籍，-1 = 未分组，其余为分组 id
     val filtered = progress.filter { p ->
         when (selectedGroupId) {
             null -> true
@@ -238,371 +226,179 @@ fun MemoryProgressScreen(onBack: () -> Unit) {
             else -> p.book.groupId == selectedGroupId
         }
     }
+    val groupNames = remember(groups) { groups.associate { it.id to it.name } }
+    val groupLabel = when (selectedGroupId) {
+        null -> "全部书籍"
+        -1L -> "未分组"
+        else -> groupNames[selectedGroupId] ?: "全部书籍"
+    }
+    LaunchedEffect(selectedGroupId) { listState.scrollToItem(0) }
 
-    // 详情页打开时，系统返回键先关闭详情、回到「向量化进度」列表页
+    // 详情关闭后保留列表与分组栏的位置；系统返回键先回列表。
     BackHandler(enabled = detail != null) { vm.closeDetail() }
-
-    // 书籍详情页：全屏覆盖
     val opened = detail
     if (opened != null) {
         MemoryDetailPage(
             detail = opened,
             vectorizing = vectorizing,
+            palette = palette,
             onBack = { vm.closeDetail() },
             onRevertChapter = { cid -> vm.revectorizeChapter(opened.book.id, cid) }
         )
         return
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("向量化进度") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
+    MemoryProgressPage("向量化进度", "管理书籍正文的长期记忆", palette, onBack) {
+        MemoryProgressGroups(groups, selectedGroupId, groupScrollState, palette, vm::selectGroup)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                OutlinedButton(onClick = { menuOpen = true }) {
-                    Text(
-                        filterLabel(selectedGroupId, groups),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text("全部书籍") },
-                        onClick = { vm.selectGroup(null); menuOpen = false }
-                    )
-                    // 各个分组
-                    groups.forEach { g ->
-                        DropdownMenuItem(
-                            text = { Text(g.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            onClick = { vm.selectGroup(g.id); menuOpen = false }
-                        )
-                    }
-                    // 未分组
-                    DropdownMenuItem(
-                        text = { Text("未分组") },
-                        onClick = { vm.selectGroup(-1L); menuOpen = false }
-                    )
+            item(key = "summary") {
+                MemoryProgressSummary(
+                    total = filtered.sumOf { it.totalChapters },
+                    done = filtered.sumOf { it.doneChapters },
+                    outdated = filtered.sumOf { it.outdatedChapters },
+                    caption = "当前分组共 ${filtered.size} 本书 · 仅统计正文",
+                    palette = palette
+                )
+            }
+            if (vectorizing != null) item(key = "running") { MemoryProgressStatus(vectorizing, palette) }
+            item(key = "heading") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(groupLabel, color = palette.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text("${filtered.size} 本书", color = palette.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp))
                 }
             }
-
-            VectorizeStatus(vectorizing)
-
             if (filtered.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("暂无可统计的书籍", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                item(key = "empty") {
+                    MemoryProgressEmpty(
+                        title = if (selectedGroupId == null) "暂无书籍" else "此分组暂无书籍",
+                        description = if (selectedGroupId == null) "在书架添加书籍后，可在这里查看进度" else "切换其他分组，查看书籍的向量化进度",
+                        palette = palette
+                    )
                 }
             } else {
-                LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(filtered, key = { it.book.id }) { item ->
-                        val busy = vectorizing != null
-                        val running = vectorizing?.bookId == item.book.id
-                        Card(
-                            Modifier
-                                .fillMaxWidth()
-                                // 点击书籍查看各章节向量化情况；向量化进行中时不可点
-                                .clickable(enabled = !busy) { vm.openDetail(item.book.id) }
-                        ) {
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        item.book.title,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        progressLine(item),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    if (running) {
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            "向量化中…",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                                // 文字区与操作区之间的竖分隔线
-                                Box(
-                                    Modifier
-                                        .padding(horizontal = 6.dp)
-                                        .width(1.dp)
-                                        .height(40.dp)
-                                        .background(MaterialTheme.colorScheme.outlineVariant)
-                                )
-                                VectorizeIconButton(
-                                    icon = Icons.Outlined.Schema,
-                                    label = "重新向量化",
-                                    enabled = !busy
-                                ) { askRebuild = item.book }
-                                VectorizeIconButton(
-                                    icon = Icons.Filled.Sync,
-                                    label = "更新向量化",
-                                    enabled = !busy
-                                ) { askUpdate = item.book }
-                            }
-                        }
-                    }
-                    item {
-                        Row(Modifier.fillMaxWidth()) {
-                            Text(
-                                "点击书籍可查看各章节的向量化状态；左侧图标为「重新向量化」（删除旧向量后全量重建），" +
-                                    "右侧图标为「更新向量化」（仅重跑有更新的章节）；仅统计书籍正文，梗概与大纲不参与向量化",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                items(filtered, key = { it.book.id }) { item ->
+                    MemoryProgressBookCard(
+                        item = item,
+                        groupName = item.book.groupId?.let { groupNames[it] } ?: "未分组",
+                        busy = vectorizing != null,
+                        running = vectorizing?.bookId == item.book.id,
+                        palette = palette,
+                        onOpen = { vm.openDetail(item.book.id) },
+                        onUpdate = { askUpdate = item.book },
+                        onRebuild = { askRebuild = item.book }
+                    )
+                }
+                item(key = "hint") {
+                    MemoryProgressHint("点击书籍查看逐章进度。更新向量化仅处理有变化的章节；重新向量化会删除旧向量并全量重建。梗概与大纲不参与统计。", palette)
                 }
             }
         }
     }
 
-    // 更新向量化：增量匹配
     askUpdate?.let { book ->
-        AlertDialog(
-            onDismissRequest = { askUpdate = null },
-            title = { Text("更新向量化") },
-            text = {
-                Text(
-                    "是否更新《${book.title}》的向量化？\n\n" +
-                        "将对比章节内容，仅对已更新的章节重新向量化，未变化的章节会自动跳过。"
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { askUpdate = null; vm.startVectorize(book.id) }) { Text("确定") }
-            },
-            dismissButton = { TextButton(onClick = { askUpdate = null }) { Text("取消") } }
+        MemoryProgressConfirmation(
+            title = "更新向量化",
+            text = "是否更新《${book.title}》的向量化？\n\n将对比章节内容，仅对已更新的章节重新向量化，未变化的章节会自动跳过。",
+            palette = palette,
+            onDismiss = { askUpdate = null },
+            onConfirm = { askUpdate = null; vm.startVectorize(book.id) }
         )
     }
-
-    // 重新向量化：先删旧映射，再全量重建
     askRebuild?.let { book ->
-        AlertDialog(
-            onDismissRequest = { askRebuild = null },
-            title = { Text("重新向量化") },
-            text = {
-                Text(
-                    "是否重新向量化《${book.title}》？\n\n" +
-                        "将先删除该书已有的全部向量，再按当前向量源重新建立，全书章节都会被重跑。"
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { askRebuild = null; vm.revectorize(book.id) }) { Text("确定") }
-            },
-            dismissButton = { TextButton(onClick = { askRebuild = null }) { Text("取消") } }
+        MemoryProgressConfirmation(
+            title = "重新向量化",
+            text = "是否重新向量化《${book.title}》？\n\n将先删除该书已有的全部向量，再按当前向量源重新建立，全书章节都会被重跑。",
+            palette = palette,
+            onDismiss = { askRebuild = null },
+            onConfirm = { askRebuild = null; vm.revectorize(book.id) }
         )
     }
 }
 
-/** 书籍向量化详情：按卷分组列出每章是否已向量化，点击章节可重新建立该章向量 */
-@OptIn(ExperimentalMaterial3Api::class)
+/** 书籍向量化详情：分卷展示，保持单章重新向量化的确认流程。 */
 @Composable
 private fun MemoryDetailPage(
     detail: BookMemoryDetail,
     vectorizing: VectorizeProgress?,
+    palette: MemorySettingsPalette,
     onBack: () -> Unit,
     onRevertChapter: (Long) -> Unit
 ) {
     var askChapter by remember { mutableStateOf<ChapterMemoryStatus?>(null) }
+    var collapsedVolumes by remember(detail.book.id) { mutableStateOf(emptySet<String>()) }
     val total = detail.volumes.sumOf { it.chapters.size }
     val done = detail.volumes.sumOf { s -> s.chapters.count { it.vectorized && !it.outdated } }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(detail.book.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
+    val outdated = detail.volumes.sumOf { s -> s.chapters.count { it.outdated } }
+    MemoryProgressPage(detail.book.title, "章节向量化详情", palette, onBack) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            VectorizeStatus(vectorizing)
-
+            item(key = "summary") { MemoryProgressSummary(total, done, outdated, "按卷查看各章节的记忆状态", palette) }
+            if (vectorizing != null) item(key = "running") { MemoryProgressStatus(vectorizing, palette) }
             if (total == 0) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("本书暂无章节", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                item(key = "empty") { MemoryProgressEmpty("本书暂无章节", "添加正文后即可建立章节记忆", palette) }
             } else {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    item {
-                        Text(
-                            "已向量化 $done / 共 $total 章",
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    detail.volumes.forEach { section ->
-                        item(key = "vol-${section.volumeId ?: "loose"}") {
-                            Text(
-                                section.title,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                detail.volumes.filter { it.chapters.isNotEmpty() }.forEach { section ->
+                    val sectionKey = section.volumeId?.toString() ?: "loose"
+                    val expanded = sectionKey !in collapsedVolumes
+                    item(key = "vol-$sectionKey") {
+                        val shape = RoundedCornerShape(10.dp)
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(shape)
+                                .background(palette.card)
+                                .border(1.dp, palette.border, shape)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = if (expanded) "折叠${section.title}" else "展开${section.title}"
+                                ) {
+                                    collapsedVolumes = if (expanded) collapsedVolumes + sectionKey else collapsedVolumes - sectionKey
+                                }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(section.title, color = palette.title, fontSize = 13.sp, lineHeight = 19.sp,
+                                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 2,
+                                overflow = TextOverflow.Ellipsis)
+                            Text("${section.chapters.count { it.vectorized && !it.outdated }} / ${section.chapters.size} 章",
+                                color = palette.muted, fontSize = 11.sp)
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = if (expanded) "折叠" else "展开",
+                                tint = palette.muted,
+                                modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = if (expanded) 90f else 0f }
                             )
                         }
+                    }
+                    if (expanded) {
                         items(section.chapters, key = { "ch-${it.id}" }) { chapter ->
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    // 点击章节：删除该章旧向量后重新建立
-                                    .clickable(enabled = vectorizing == null) { askChapter = chapter }
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    chapter.title,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val statusLabel = when {
-                                    !chapter.vectorized -> "未向量化"
-                                    chapter.outdated -> "需要更新"
-                                    else -> "已向量化"
-                                }
-                                Text(
-                                    statusLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = when {
-                                        !chapter.vectorized -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        chapter.outdated -> MaterialTheme.colorScheme.tertiary
-                                        else -> MaterialTheme.colorScheme.primary
-                                    }
-                                )
+                            val shape = RoundedCornerShape(10.dp)
+                            Column(Modifier.clip(shape).background(palette.card).border(1.dp, palette.border, shape)) {
+                                MemoryChapterRow(chapter, vectorizing == null, palette) { askChapter = chapter }
                             }
-                            HorizontalDivider()
                         }
                     }
-                    item {
-                        Text(
-                            "点击章节可重新建立该章的向量化（原有向量会被删除后重建）",
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                 }
+                item(key = "hint") { MemoryProgressHint("点击章节可重新建立该章的向量，确认后会删除原有向量并重建。", palette) }
             }
         }
     }
-
-    askChapter?.let { c ->
-        AlertDialog(
-            onDismissRequest = { askChapter = null },
-            title = { Text("重新向量化「${c.title}」？") },
-            text = { Text("将先删除该章已有的向量，再重新建立。") },
-            confirmButton = {
-                TextButton(onClick = { askChapter = null; onRevertChapter(c.id) }) { Text("确定") }
-            },
-            dismissButton = { TextButton(onClick = { askChapter = null }) { Text("取消") } }
+    askChapter?.let { chapter ->
+        MemoryProgressConfirmation(
+            title = "重新向量化「${chapter.title}」？",
+            text = "将先删除该章已有的向量，再重新建立。",
+            palette = palette,
+            onDismiss = { askChapter = null },
+            onConfirm = { askChapter = null; onRevertChapter(chapter.id) }
         )
     }
-}
-
-/** 每个书籍行右侧的图标按钮：淡紫圆角方块 + 图标 */
-@Composable
-private fun VectorizeIconButton(
-    icon: ImageVector,
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit
-) {
-    val bg = if (enabled) MaterialTheme.colorScheme.secondaryContainer
-    else MaterialTheme.colorScheme.surfaceVariant
-    val tint = if (enabled) MaterialTheme.colorScheme.onSecondaryContainer
-    else MaterialTheme.colorScheme.onSurfaceVariant
-    Box(
-        Modifier
-            .padding(start = 4.dp)
-            .size(40.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
-    }
-}
-
-/** 向量化进行中 / 出错时的状态条；空闲时什么都不显示 */
-@Composable
-private fun VectorizeStatus(vectorizing: VectorizeProgress?) {
-    if (vectorizing == null) return
-    val p = vectorizing
-    Column(Modifier.padding(horizontal = 16.dp)) {
-        Spacer(Modifier.height(6.dp))
-        val where = listOf(p.volumeTitle, p.chapterTitle).filter { it.isNotBlank() }
-        Text(
-            if (p.chapterTitle.isBlank()) "准备中…"
-            else "正在处理 ${where.joinToString(" ")}（${p.done}/${p.total}）",
-            style = MaterialTheme.typography.bodySmall
-        )
-        p.error?.let { err ->
-            Spacer(Modifier.height(4.dp))
-            Text(
-                err,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-    HorizontalDivider()
-}
-
-/** 分组筛选按钮文案：null=全部书籍，-1=未分组，其余取分组名（找不到时回退「全部书籍」） */
-private fun filterLabel(selectedGroupId: Long?, groups: List<BookGroup>): String = when (selectedGroupId) {
-    null -> "全部书籍"
-    -1L -> "未分组"
-    else -> groups.firstOrNull { it.id == selectedGroupId }?.name ?: "全部书籍"
-}
-
-private fun progressLine(p: BookMemoryProgress): String {
-    val stale = if (p.outdatedChapters > 0) "，${p.outdatedChapters} 章需要更新" else ""
-    if (p.doneChapters == 0) return "尚未向量化 / 共 ${p.totalChapters} 章$stale"
-    val at = listOf(p.lastVolumeTitle, p.lastChapterTitle).filter { it.isNotBlank() }.joinToString(" ")
-    return "已向量化至 $at / 共 ${p.totalChapters} 章（已向量化 ${p.doneChapters} 章$stale）"
 }

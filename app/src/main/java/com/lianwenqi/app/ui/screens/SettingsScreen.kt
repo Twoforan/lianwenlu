@@ -123,7 +123,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
@@ -224,7 +223,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 onResult(false, "该密钥下还没有模型：请先点「添加模型」添加模型")
                 return@launch
             }
-            val url = container.aiClient.chatUrl(provider.baseUrl, provider.apiType)
+            val url = container.aiClient.chatUrl(provider.baseUrl, key.apiType)
             val endpoint = com.lianwenqi.app.ai.ModelEndpoint(
                 provider = provider,
                 apiKey = key.apiKey,
@@ -234,7 +233,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                     else -> null
                 },
                 modelName = model.name,
-                apiType = provider.apiType
+                apiType = key.apiType
             )
             val result = runCatching { container.aiClient.testChat(endpoint) }
                 .getOrElse { AiResult.fail((it as? AiException)?.error ?: AiError.fromThrowable(it)) }
@@ -763,14 +762,6 @@ fun SettingsScreen(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Spacer(Modifier.height(12.dp))
-                        HorizontalDivider()
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            "炼文器 v0.1.0 · 基础框架\n" +
-                                "数据保存在本机 Room 数据库，可在「数据备份」里打包迁移。",
-                            style = MaterialTheme.typography.bodySmall
-                        )
                     }
                     }
                 }
@@ -868,46 +859,23 @@ fun SettingsScreen(
                 if (backupPrompts) add(BackupSections.PROMPTS)
                 if (backupSettings) add(BackupSections.SETTINGS)
             }
-            AlertDialog(
-                onDismissRequest = { showBackupMenu = false },
-                title = { Text("数据备份") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            "勾选要备份的内容，再选择保存到本机或分享：",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        BackupSectionRow("提示词库", backupPrompts) { backupPrompts = it }
-                        BackupSectionRow("系统设置", backupSettings) { backupSettings = it }
-                        BackupSectionRow(
-                            "全部书籍（大纲 / 正文 / 梗概 / 卷梗概）",
-                            backupBooks
-                        ) { backupBooks = it }
-                    }
+            DataBackupDialog(
+                selectedSections = sections,
+                onSelectionChange = { selected ->
+                    backupPrompts = BackupSections.PROMPTS in selected
+                    backupSettings = BackupSections.SETTINGS in selected
+                    backupBooks = BackupSections.BOOKS in selected
                 },
-                confirmButton = {
-                    TextButton(
-                        enabled = sections.isNotEmpty(),
-                        onClick = {
-                            pendingBackupSections = sections
-                            showBackupMenu = false
-                            backupSaveLauncher.launch(vm.defaultBackupName())
-                        }
-                    ) { Text("保存到文件") }
+                onDismiss = { showBackupMenu = false },
+                onSave = {
+                    pendingBackupSections = sections
+                    showBackupMenu = false
+                    backupSaveLauncher.launch(vm.defaultBackupName())
                 },
-                dismissButton = {
-                    Row {
-                        TextButton(
-                            enabled = sections.isNotEmpty(),
-                            onClick = {
-                                pendingBackupSections = sections
-                                showBackupMenu = false
-                                shareBackup(sections)
-                            }
-                        ) { Text("分享") }
-                        TextButton(onClick = { showBackupMenu = false }) { Text("取消") }
-                    }
+                onShare = {
+                    pendingBackupSections = sections
+                    showBackupMenu = false
+                    shareBackup(sections)
                 }
             )
         }
@@ -1254,8 +1222,6 @@ internal fun ProvidersTab(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(Modifier.width(6.dp))
-                                StatusPill(p.apiType.label, colors.row, colors.muted)
                             }
                             Row(
                                 Modifier.fillMaxWidth(),
@@ -1844,7 +1810,8 @@ private fun ProviderDialog(
             ProviderKey(
                 providerId = provider.id,
                 name = firstKeyName.trim().ifBlank { "默认密钥" },
-                apiKey = firstKeyApiKey.trim()
+                apiKey = firstKeyApiKey.trim(),
+                apiType = apiType
             )
         } else null
         onSave(provider, firstKey)
@@ -1872,10 +1839,10 @@ private fun ProviderDialog(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) { },
-            shape = RoundedCornerShape(14.dp),
-            color = Color.White,
-            border = BorderStroke(1.dp, Color(0xFFEBEEF4)),
-            shadowElevation = 16.dp
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+            shadowElevation = 22.dp
         ) {
             Column(Modifier.fillMaxWidth().then(if (editing) Modifier else Modifier.fillMaxSize())) {
                 // ---------- 头部：渐变四角星 + 标题 + 副标题 ----------
@@ -2132,7 +2099,7 @@ private fun ProviderPresetRow(
  * 保存前校验非空与同供应商下重复，错误回显在弹窗内。
  */
 @Composable
-private fun KeyDialog(
+internal fun KeyDialog(
     provider: Provider,
     initial: ProviderKey?,
     onDismiss: () -> Unit,
@@ -2140,6 +2107,8 @@ private fun KeyDialog(
 ) {
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var apiKey by remember { mutableStateOf(initial?.apiKey ?: "") }
+    var apiType by remember { mutableStateOf(initial?.apiType ?: ApiType.CHAT_COMPLETIONS) }
+    var typeOpen by remember { mutableStateOf(false) }
     var enabled by remember { mutableStateOf(initial?.enabled ?: true) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -2154,6 +2123,7 @@ private fun KeyDialog(
                 providerId = provider.id,
                 name = name,
                 apiKey = apiKey,
+                apiType = apiType,
                 enabled = enabled
             )
         ) { msg ->
@@ -2182,10 +2152,10 @@ private fun KeyDialog(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) { },
-            shape = RoundedCornerShape(14.dp),
-            color = Color.White,
-            border = BorderStroke(1.dp, Color(0xFFEBEEF4)),
-            shadowElevation = 16.dp
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+            shadowElevation = 22.dp
         ) {
             Column {
                 // 头部：钥匙图标 + 标题 + 供应商
@@ -2222,9 +2192,10 @@ private fun KeyDialog(
                 }
                 HorizontalDivider(color = Color(0xFFEBEEF4))
 
-                // 内容区
+                // 内容区：接口列表展开或键盘弹出时滚动，保留底部操作按钮。
                 Column(
                     Modifier
+                        .weight(1f, fill = false)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -2238,6 +2209,51 @@ private fun KeyDialog(
                             onValueChange = { name = it },
                             placeholder = "例如：个人主秘钥，备用秘钥"
                         )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        DialogFieldLabel("API接口")
+                        DialogDropdownField(
+                            value = apiType.label,
+                            placeholder = "请选择API接口",
+                            expanded = typeOpen,
+                            onToggle = { typeOpen = !typeOpen }
+                        )
+                        if (typeOpen) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White)
+                                    .border(1.dp, DialogFieldBorder, RoundedCornerShape(10.dp))
+                            ) {
+                                ApiType.entries.forEachIndexed { index, type ->
+                                    if (index > 0) HorizontalDivider(color = Color(0xFFEFF1F6))
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clickable { apiType = type; typeOpen = false }
+                                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            type.label,
+                                            Modifier.weight(1f),
+                                            fontSize = 12.sp,
+                                            color = if (apiType == type) DialogPurple else DialogInkTitle,
+                                            fontWeight = if (apiType == type) FontWeight.Medium else FontWeight.Normal
+                                        )
+                                        if (apiType == type) {
+                                            Icon(
+                                                Icons.Filled.Check,
+                                                "已选择",
+                                                Modifier.size(14.dp),
+                                                tint = DialogPurple
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         DialogFieldLabel("API Key")
@@ -2422,10 +2438,10 @@ private fun AddModelDialog(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) { },
-            shape = RoundedCornerShape(14.dp),
-            color = Color.White,
-            border = BorderStroke(1.dp, Color(0xFFEBEEF4)),
-            shadowElevation = 16.dp
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+            shadowElevation = 22.dp
         ) {
             Column(Modifier.fillMaxSize()) {
                 // ---------- 头部：图标 + 标题 + 厂商·密钥 ----------
@@ -2448,7 +2464,7 @@ private fun AddModelDialog(
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("添加模型", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                        Text("添加模型", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             "${provider.name} · ${key.name}",
                             fontSize = 10.sp,
@@ -2677,243 +2693,6 @@ private fun AddModelDialog(
 
 // ---------------- 「添加模型」弹窗配套样式组件（对齐设计稿） ----------------
 
-private val DialogPurple = Color(0xFF6658E8)
-private val DialogPurpleSoft = Color(0xFFF0EFFF)
-private val DialogPurpleLine = Color(0xFFC8C2FF)
-private val DialogInkTitle = Color(0xFF24283A)
-private val DialogInkLabel = Color(0xFF70798C)
-private val DialogInkHint = Color(0xFFA1A8B6)
-private val DialogFieldBorder = Color(0xFFE6E9F0)
-
-/** 分组标题：紫色小竖条 + 标题 */
-@Composable
-private fun DialogSectionTitle(text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .size(width = 3.dp, height = 12.dp)
-                .background(DialogPurple, RoundedCornerShape(2.dp))
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = DialogInkTitle)
-    }
-}
-
-@Composable
-private fun DialogFieldLabel(text: String) {
-    Text(text, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = DialogInkLabel)
-}
-
-/** 设计稿风格的输入框：白底、10 圆角、1dp 描边，聚焦无额外描边 */
-@Composable
-private fun DialogField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    modifier: Modifier = Modifier,
-    singleLine: Boolean = true,
-    readOnly: Boolean = false,
-    keyboardType: KeyboardType = KeyboardType.Text,
-    password: Boolean = false,
-    multilineMinHeight: Dp = 120.dp,
-    trailing: (@Composable () -> Unit)? = null
-) {
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        singleLine = singleLine,
-        readOnly = readOnly,
-        textStyle = TextStyle(fontSize = 12.sp, color = DialogInkTitle),
-        cursorBrush = SolidColor(DialogPurple),
-        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        modifier = modifier,
-        decorationBox = { inner ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .then(if (singleLine) Modifier.height(39.dp) else Modifier.heightIn(min = multilineMinHeight))
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White)
-                    .border(1.dp, DialogFieldBorder, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = if (singleLine) 0.dp else 10.dp),
-                verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top
-            ) {
-                Box(
-                    Modifier.weight(1f),
-                    // 单行时让文字/光标与外层行同高居中；多行保持顶部对齐
-                    contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart
-                ) {
-                    if (value.isEmpty()) {
-                        Text(
-                            placeholder,
-                            fontSize = 11.sp,
-                            color = DialogInkHint,
-                            // 显式行高：避免继承 Material 默认的 24sp 行高导致占位文字撑高容器、光标贴顶
-                            lineHeight = 16.sp,
-                            maxLines = if (singleLine) 1 else 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    inner()
-                }
-                trailing?.invoke()
-            }
-        }
-    )
-}
-
-/** 纯下拉框：只展示当前选择，整行点击展开 / 收起列表，不可输入文字 */
-@Composable
-private fun DialogDropdownField(
-    value: String,
-    placeholder: String,
-    expanded: Boolean,
-    onToggle: () -> Unit
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(39.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color.White)
-            .border(1.dp, DialogFieldBorder, RoundedCornerShape(10.dp))
-            .clickable { onToggle() }
-            .padding(start = 12.dp, end = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = value.ifEmpty { placeholder },
-            modifier = Modifier.weight(1f),
-            fontSize = if (value.isEmpty()) 11.sp else 12.sp,
-            color = if (value.isEmpty()) DialogInkHint else DialogInkTitle,
-            lineHeight = 16.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Icon(
-            if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-            if (expanded) "收起列表" else "展开列表",
-            Modifier.size(20.dp),
-            tint = DialogPurple
-        )
-    }
-}
-
-/** 下拉框内的一行模型：名称 + token + 已添加标签 + 勾选状态 */
-@Composable
-private fun DialogDropdownRow(
-    title: String,
-    contextWindow: Int,
-    selected: Boolean,
-    already: Boolean,
-    onClick: () -> Unit
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            title,
-            Modifier.weight(1f),
-            fontSize = 12.sp,
-            color = if (selected) DialogPurple else DialogInkTitle,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (contextWindow > 0) {
-            Text("${contextWindow} token", fontSize = 9.sp, color = DialogInkHint)
-            Spacer(Modifier.width(6.dp))
-        }
-        if (already) {
-            Text(
-                "已添加",
-                fontSize = 9.sp,
-                color = DialogPurple,
-                modifier = Modifier
-                    .background(DialogPurpleSoft, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            )
-            Spacer(Modifier.width(6.dp))
-        }
-        if (selected) {
-            Icon(Icons.Filled.Check, "已选择", Modifier.size(14.dp), tint = DialogPurple)
-        }
-    }
-}
-
-/** 下拉框内的提示行（加载中 / 失败可重试 / 空列表） */
-@Composable
-private fun DropdownHintRow(text: String, onClick: (() -> Unit)? = null) {
-    Text(
-        text,
-        Modifier
-            .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        fontSize = 11.sp,
-        color = DialogInkHint
-    )
-}
-
-/** 「不限」小开关：圆圈图标 + 紫色文字 */
-@Composable
-private fun DialogUnlimitedToggle(on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable { onChange(!on) }
-            .padding(2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            if (on) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-            null,
-            Modifier.size(14.dp),
-            tint = DialogPurple
-        )
-        Spacer(Modifier.width(4.dp))
-        Text("不限", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = DialogPurple)
-    }
-}
-
-/** 开关行：左侧标题 + 说明，右侧紫色开关 */
-@Composable
-private fun DialogToggleRow(
-    title: String,
-    desc: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = DialogInkTitle)
-            Text(desc, fontSize = 10.sp, color = DialogInkHint)
-        }
-        DialogSwitchBox(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}
-
-/** 设计稿风格开关：40×25 圆角轨道 + 白色圆点 */
-@Composable
-private fun DialogSwitchBox(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Box(
-        Modifier
-            .size(width = 40.dp, height = 25.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (checked) DialogPurple else Color(0xFFDFE3EB))
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 4.dp),
-        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
-    ) {
-        Box(Modifier.size(17.dp).background(Color.White, CircleShape))
-    }
-}
-
 /** 思考强度分段：低 / 中 / 高 / 极 */
 @Composable
 private fun DialogEffortSegments(current: ReasoningLevel, onPick: (ReasoningLevel) -> Unit) {
@@ -2979,7 +2758,7 @@ private fun DialogSystemPrompt(
     }
 
     if (showPicker) {
-        PromptPickerDialog(
+        ModelPromptPickerDialog(
             prompts = prompts,
             onDismiss = { showPicker = false },
             onPick = { picked ->
@@ -3308,149 +3087,243 @@ private fun ModelDetailDialog(
     }
 }
 
-/**
- * 模型表单里的「预设提示词」编辑区：保留手写能力，额外提供模型提示词库入口。
- * 选择模板只是把内容写进表单状态，最终仍由模型自身的保存按钮落库。
- */
-@Composable
-private fun SystemPromptEditor(
-    value: String,
-    prompts: List<Prompt>,
-    onValueChange: (String) -> Unit
-) {
-    var showPicker by remember { mutableStateOf(false) }
-    /** 已有内容时待确认的模板（替换 / 追加） */
-    var pendingTemplate by remember { mutableStateOf<Prompt?>(null) }
+private val DialogPurple = Color(0xFF6658E8)
+private val DialogPurpleSoft = Color(0xFFF0EFFF)
+private val DialogPurpleLine = Color(0xFFC8C2FF)
+private val DialogInkTitle = Color(0xFF24283A)
+private val DialogInkLabel = Color(0xFF70798C)
+private val DialogInkHint = Color(0xFFA1A8B6)
+private val DialogFieldBorder = Color(0xFFE6E9F0)
 
+/** 分组标题：紫色小竖条 + 标题 */
+@Composable
+private fun DialogSectionTitle(text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            "预设提示词",
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.labelLarge
+        Box(
+            Modifier
+                .size(width = 3.dp, height = 12.dp)
+                .background(DialogPurple, RoundedCornerShape(2.dp))
         )
-        TextButton(onClick = { showPicker = true }) {
-            Icon(Icons.Outlined.Article, null, Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("从提示词库选择")
-        }
+        Spacer(Modifier.width(6.dp))
+        Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = DialogInkTitle)
     }
-    OutlinedTextField(
+}
+
+@Composable
+private fun DialogFieldLabel(text: String) {
+    Text(text, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = DialogInkLabel)
+}
+
+/** 设计稿风格的输入框：白底、10 圆角、1dp 描边，聚焦无额外描边 */
+@Composable
+private fun DialogField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = true,
+    readOnly: Boolean = false,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    password: Boolean = false,
+    multilineMinHeight: Dp = 120.dp,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        placeholder = { Text("留空则不注入系统提示词") },
-        minLines = 3,
-        modifier = Modifier.fillMaxWidth()
+        singleLine = singleLine,
+        readOnly = readOnly,
+        textStyle = TextStyle(fontSize = 12.sp, color = DialogInkTitle),
+        cursorBrush = SolidColor(DialogPurple),
+        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        modifier = modifier,
+        decorationBox = { inner ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (singleLine) Modifier.height(39.dp) else Modifier.heightIn(min = multilineMinHeight))
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White)
+                    .border(1.dp, DialogFieldBorder, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = if (singleLine) 0.dp else 10.dp),
+                verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top
+            ) {
+                Box(
+                    Modifier.weight(1f),
+                    // 单行时让文字/光标与外层行同高居中；多行保持顶部对齐
+                    contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart
+                ) {
+                    if (value.isEmpty()) {
+                        Text(
+                            placeholder,
+                            fontSize = 11.sp,
+                            color = DialogInkHint,
+                            // 显式行高：避免继承 Material 默认的 24sp 行高导致占位文字撑高容器、光标贴顶
+                            lineHeight = 16.sp,
+                            maxLines = if (singleLine) 1 else 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    inner()
+                }
+                trailing?.invoke()
+            }
+        }
     )
+}
 
-    if (showPicker) {
-        PromptPickerDialog(
-            prompts = prompts,
-            onDismiss = { showPicker = false },
-            onPick = { picked ->
-                showPicker = false
-                if (value.isBlank()) {
-                    onValueChange(picked.content)
-                } else {
-                    pendingTemplate = picked
-                }
-            }
+/** 纯下拉框：只展示当前选择，整行点击展开 / 收起列表，不可输入文字 */
+@Composable
+private fun DialogDropdownField(
+    value: String,
+    placeholder: String,
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(39.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White)
+            .border(1.dp, DialogFieldBorder, RoundedCornerShape(10.dp))
+            .clickable { onToggle() }
+            .padding(start = 12.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = value.ifEmpty { placeholder },
+            modifier = Modifier.weight(1f),
+            fontSize = if (value.isEmpty()) 11.sp else 12.sp,
+            color = if (value.isEmpty()) DialogInkHint else DialogInkTitle,
+            lineHeight = 16.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
-    }
-
-    pendingTemplate?.let { picked ->
-        AlertDialog(
-            onDismissRequest = { pendingTemplate = null },
-            title = { Text("已有预设提示词") },
-            text = { Text("当前已填写 ${value.length} 个字，请选择如何处理「${picked.title}」：") },
-            confirmButton = {
-                Button(onClick = {
-                    onValueChange(picked.content)
-                    pendingTemplate = null
-                }) { Text("替换") }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { pendingTemplate = null }) { Text("取消") }
-                    TextButton(onClick = {
-                        // 用空行分隔，避免原内容与模板直接粘连
-                        onValueChange(value.trimEnd() + "\n\n" + picked.content)
-                        pendingTemplate = null
-                    }) { Text("追加") }
-                }
-            }
+        Icon(
+            if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            if (expanded) "收起列表" else "展开列表",
+            Modifier.size(20.dp),
+            tint = DialogPurple
         )
     }
 }
 
-/** 模型提示词选择器：只展示 MODEL 类型，点选即回传；用独立窗口保证浮在模型弹窗之上 */
+/** 下拉框内的一行模型：名称 + token + 已添加标签 + 勾选状态 */
 @Composable
-private fun PromptPickerDialog(
-    prompts: List<Prompt>,
-    onDismiss: () -> Unit,
-    onPick: (Prompt) -> Unit
+private fun DialogDropdownRow(
+    title: String,
+    contextWindow: Int,
+    selected: Boolean,
+    already: Boolean,
+    onClick: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp
-        ) {
-            Column(Modifier.padding(20.dp)) {
-                Text("从提示词库选择", style = MaterialTheme.typography.headlineSmall)
-                Spacer(Modifier.height(12.dp))
-                if (prompts.isEmpty()) {
-                    Text(
-                        "还没有模型提示词。可到「设置 → 提示词库 → 模型提示词」新建。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 420.dp)
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        prompts.forEach { p ->
-                            Surface(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 8.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onPick(p) },
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                            ) {
-                                Column(Modifier.padding(12.dp)) {
-                                    Text(
-                                        p.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        p.content,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text("关闭") }
-                }
-            }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            title,
+            Modifier.weight(1f),
+            fontSize = 12.sp,
+            color = if (selected) DialogPurple else DialogInkTitle,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (contextWindow > 0) {
+            Text("${contextWindow} token", fontSize = 9.sp, color = DialogInkHint)
+            Spacer(Modifier.width(6.dp))
+        }
+        if (already) {
+            Text(
+                "已添加",
+                fontSize = 9.sp,
+                color = DialogPurple,
+                modifier = Modifier
+                    .background(DialogPurpleSoft, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+        }
+        if (selected) {
+            Icon(Icons.Filled.Check, "已选择", Modifier.size(14.dp), tint = DialogPurple)
         }
     }
 }
+
+/** 下拉框内的提示行（加载中 / 失败可重试 / 空列表） */
+@Composable
+private fun DropdownHintRow(text: String, onClick: (() -> Unit)? = null) {
+    Text(
+        text,
+        Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        fontSize = 11.sp,
+        color = DialogInkHint
+    )
+}
+
+/** 「不限」小开关：圆圈图标 + 紫色文字 */
+@Composable
+private fun DialogUnlimitedToggle(on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { onChange(!on) }
+            .padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            if (on) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+            null,
+            Modifier.size(14.dp),
+            tint = DialogPurple
+        )
+        Spacer(Modifier.width(4.dp))
+        Text("不限", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = DialogPurple)
+    }
+}
+
+/** 开关行：左侧标题 + 说明，右侧紫色开关 */
+@Composable
+private fun DialogToggleRow(
+    title: String,
+    desc: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = DialogInkTitle)
+            Text(desc, fontSize = 10.sp, color = DialogInkHint)
+        }
+        DialogSwitchBox(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+/** 设计稿风格开关：40×25 圆角轨道 + 白色圆点 */
+@Composable
+private fun DialogSwitchBox(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Box(
+        Modifier
+            .size(width = 40.dp, height = 25.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (checked) DialogPurple else Color(0xFFDFE3EB))
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 4.dp),
+        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
+    ) {
+        Box(Modifier.size(17.dp).background(Color.White, CircleShape))
+    }
+}
+
 
 @Composable
 private fun PromptDialog(
@@ -3493,10 +3366,10 @@ private fun PromptDialog(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) { },
-            shape = RoundedCornerShape(14.dp),
-            color = Color.White,
-            border = BorderStroke(1.dp, Color(0xFFEBEEF4)),
-            shadowElevation = 16.dp
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+            shadowElevation = 22.dp
         ) {
             Column {
                 // 头部：提示词图标 + 标题 + 说明
@@ -3619,7 +3492,7 @@ private fun MaxTokensSetting(
 ) {
     Text("最大输出 token：${if (unlimited) "不限" else maxTokens.toString()}")
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Switch(checked = unlimited, onCheckedChange = onUnlimitedChange)
+        SettingsSwitch(checked = unlimited, onCheckedChange = onUnlimitedChange, label = "最大输出 token")
         Spacer(Modifier.width(8.dp))
         Text("不限（不限制输出长度）", style = MaterialTheme.typography.labelMedium)
     }
@@ -3638,7 +3511,7 @@ private fun MaxContextSetting(maxContext: Int, onContextChange: (Int) -> Unit) {
     val unlimited = maxContext <= 0
     Text("最大上下文：${if (unlimited) "不限" else "$maxContext 条"}")
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Switch(checked = unlimited, onCheckedChange = { on -> onContextChange(if (on) 0 else 20) })
+        SettingsSwitch(checked = unlimited, onCheckedChange = { on -> onContextChange(if (on) 0 else 20) }, label = "最大上下文")
         Spacer(Modifier.width(8.dp))
         Text("不限（携带全部历史消息）", style = MaterialTheme.typography.labelMedium)
     }
@@ -3679,7 +3552,7 @@ private fun ReasoningSetting(
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("思考模式", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.weight(1f))
-        Switch(checked = enabled, onCheckedChange = onEnabledChange)
+        SettingsSwitch(checked = enabled, onCheckedChange = onEnabledChange, label = "思考模式")
     }
     Text(
         if (enabled) "已开启：模型先思考再作答，可调思考强度"

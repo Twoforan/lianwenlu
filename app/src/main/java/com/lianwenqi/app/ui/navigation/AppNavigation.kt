@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,12 +39,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.lianwenqi.app.R
-import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.dialog
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.lianwenqi.app.appContainer
@@ -67,6 +70,7 @@ import com.lianwenqi.app.ui.screens.StyleSampleStyleScreen
 import com.lianwenqi.app.ui.screens.StyleSettingsScreen
 import com.lianwenqi.app.ui.screens.StyleTagLibraryScreen
 import com.lianwenqi.app.ui.screens.VolumeCompressionSettingsScreen
+import com.lianwenqi.app.ui.screens.UpdateInstallationEffect
 
 object Routes {
     const val SHELL = "shell"
@@ -130,186 +134,203 @@ private val tabs = listOf(
 
 @Composable
 fun RootNavHost() {
+    UpdateInstallationEffect()
     val rootNav = rememberNavController()
     NavHost(navController = rootNav, startDestination = Routes.SHELL) {
-        composable(Routes.SHELL) { MainShell(rootNav) }
+        guardedComposable(rootNav, Routes.SHELL) { _, navigation -> MainShell(navigation) }
 
-        composable(Routes.AI_TOOLS) {
-            AiToolsScreen(onBack = { rootNav.popBackStack() })
+        guardedComposable(rootNav, Routes.AI_TOOLS) { _, navigation ->
+            AiToolsScreen(onBack = { navigation.popBackStack() })
         }
 
-        composable(Routes.PREFIX_MANAGE) {
-            PrefixManageScreen(onBack = { rootNav.popBackStack() })
+        guardedComposable(rootNav, Routes.PREFIX_MANAGE) { _, navigation ->
+            PrefixManageScreen(onBack = { navigation.popBackStack() })
         }
 
-        composable(Routes.MEMORY) {
+        guardedComposable(rootNav, Routes.MEMORY) { _, navigation ->
             MemorySettingsScreen(
-                onBack = { rootNav.popBackStack() },
-                onOpenProgress = { rootNav.navigate(Routes.MEMORY_PROGRESS) }
+                onBack = { navigation.popBackStack() },
+                onOpenProgress = { navigation.navigate(Routes.MEMORY_PROGRESS) }
             )
         }
 
-        composable(Routes.MEMORY_PROGRESS) {
-            MemoryProgressScreen(onBack = { rootNav.popBackStack() })
+        guardedComposable(rootNav, Routes.MEMORY_PROGRESS) { _, navigation ->
+            MemoryProgressScreen(onBack = { navigation.popBackStack() })
         }
 
-        composable(Routes.STYLE) {
+        guardedComposable(rootNav, Routes.STYLE) { _, navigation ->
             StyleSettingsScreen(
-                onBack = { rootNav.popBackStack() },
-                onCreateProfile = { rootNav.navigate(Routes.STYLE_NEW) },
-                onOpenProfile = { profileId -> rootNav.navigate(Routes.styleProfile(profileId)) },
+                onBack = { navigation.popBackStack() },
+                onCreateProfile = { navigation.navigate(Routes.STYLE_NEW) },
+                onOpenProfile = { profileId -> navigation.navigate(Routes.styleProfile(profileId)) },
                 onOpenProfileStyle = { profileId ->
-                    rootNav.navigate(Routes.styleProfileStyle(profileId))
+                    navigation.navigate(Routes.styleProfileStyle(profileId))
                 },
                 onOpenSampleStyle = { sampleId ->
-                    rootNav.navigate(Routes.styleSampleStyle(sampleId))
+                    navigation.navigate(Routes.styleSampleStyle(sampleId))
                 },
-                onOpenGlobalTags = { rootNav.navigate(Routes.STYLE_TAGS) },
-                onOpenSamples = { profileId -> rootNav.navigate(Routes.styleSamples(profileId)) }
+                onOpenGlobalTags = { navigation.navigate(Routes.STYLE_TAGS) },
+                onOpenSamples = { profileId -> navigation.navigate(Routes.styleSamples(profileId)) }
             )
         }
 
-        composable(Routes.STYLE_NEW) {
+        guardedComposable(rootNav, Routes.STYLE_NEW) { _, navigation ->
             StyleNewProfileScreen(
-                onBack = { rootNav.popBackStack() },
-                onDone = { rootNav.popBackStack() }
+                onBack = { navigation.popBackStack() },
+                onDone = { navigation.popBackStack() }
             )
         }
 
-        composable(
+        guardedComposable(
+            rootNav,
             Routes.STYLE_PROFILE_STYLE,
             arguments = listOf(navArgument("profileId") { type = NavType.LongType })
-        ) { entry ->
+        ) { entry, navigation ->
             StyleProfileStyleScreen(
                 profileId = entry.arguments?.getLong("profileId") ?: 0L,
-                onBack = { rootNav.popBackStack() },
-                onOpenTags = { profileId -> rootNav.navigate(Routes.styleProfileTags(profileId)) }
+                onBack = { navigation.popBackStack() },
+                onOpenTags = { profileId -> navigation.navigate(Routes.styleProfileTags(profileId)) }
             )
         }
 
-        composable(
+        guardedComposable(
+            rootNav,
             Routes.STYLE_SAMPLE_STYLE,
             arguments = listOf(navArgument("sampleId") { type = NavType.LongType })
-        ) { entry ->
+        ) { entry, navigation ->
             StyleSampleStyleScreen(
                 sampleId = entry.arguments?.getLong("sampleId") ?: 0L,
-                onBack = { rootNav.popBackStack() },
-                onOpenSamples = { profileId -> rootNav.navigate(Routes.styleSamples(profileId)) }
+                onBack = { navigation.popBackStack() },
+                onOpenSamples = { profileId -> navigation.navigate(Routes.styleSamples(profileId)) }
             )
         }
 
-        composable(
+        guardedComposable(
+            rootNav,
             Routes.STYLE_DETAIL,
             arguments = listOf(navArgument("profileId") { type = NavType.LongType })
-        ) { entry ->
+        ) { entry, navigation ->
             StyleProfileDetailScreen(
                 profileId = entry.arguments?.getLong("profileId") ?: 0L,
-                onBack = { rootNav.popBackStack() },
-                onOpenTags = { profileId -> rootNav.navigate(Routes.styleProfileTags(profileId)) },
-                onOpenSamples = { profileId -> rootNav.navigate(Routes.styleSamples(profileId)) }
+                onBack = { navigation.popBackStack() },
+                onOpenTags = { profileId -> navigation.navigate(Routes.styleProfileTags(profileId)) },
+                onOpenSamples = { profileId -> navigation.navigate(Routes.styleSamples(profileId)) }
             )
         }
 
-        composable(Routes.STYLE_TAGS) {
+        guardedComposable(rootNav, Routes.STYLE_TAGS) { _, navigation ->
             StyleTagLibraryScreen(
                 scope = 0L,
                 title = "全局标签库",
                 subtitle = "全局用户标签库：只有你能新增、修改和删除；AI 只会读取和使用这里的标签。",
-                onBack = { rootNav.popBackStack() }
+                onBack = { navigation.popBackStack() }
             )
         }
 
-        composable(
+        guardedComposable(
+            rootNav,
             Routes.STYLE_PROFILE_TAGS,
             arguments = listOf(navArgument("profileId") { type = NavType.LongType })
-        ) { entry ->
+        ) { entry, navigation ->
             val profileId = entry.arguments?.getLong("profileId") ?: 0L
             StyleTagLibraryScreen(
                 scope = profileId,
                 title = "档案标签库",
                 subtitle = "当前文风档案专属标签库：与其它档案隔离；AI 分析样本时只能新增标签，不会修改或删除已有标签。",
-                onBack = { rootNav.popBackStack() }
+                onBack = { navigation.popBackStack() }
             )
         }
 
-        composable(
+        guardedComposable(
+            rootNav,
             Routes.STYLE_SAMPLES,
             arguments = listOf(navArgument("profileId") { type = NavType.LongType })
-        ) { entry ->
+        ) { entry, navigation ->
             StyleSampleManageScreen(
                 profileId = entry.arguments?.getLong("profileId") ?: 0L,
-                onBack = { rootNav.popBackStack() }
+                onBack = { navigation.popBackStack() }
             )
         }
 
-        composable(
+        guardedComposable(
+            rootNav,
             Routes.STYLE_SAMPLES_IMPORT,
             arguments = listOf(navArgument("profileId") { type = NavType.LongType })
-        ) { entry ->
+        ) { entry, navigation ->
             StyleSampleManageScreen(
                 profileId = entry.arguments?.getLong("profileId") ?: 0L,
-                onBack = { rootNav.popBackStack() },
+                onBack = { navigation.popBackStack() },
                 autoOpenImport = true
             )
         }
 
-        composable(Routes.UPDATE) {
-            CheckUpdateScreen(onBack = { rootNav.popBackStack() })
+        dialog(
+            route = Routes.UPDATE,
+            dialogProperties = DialogProperties(usePlatformDefaultWidth = false)
+        ) { entry ->
+            val navigation = remember(rootNav, entry) {
+                ScreenNavigation(rootNav, entry)
+            }
+            CheckUpdateScreen(onBack = { navigation.popBackStack() })
         }
 
-        composable(Routes.MANUAL) {
-            ManualGuideScreen(onBack = { rootNav.popBackStack() })
+        guardedComposable(rootNav, Routes.MANUAL) { _, navigation ->
+            ManualGuideScreen(onBack = { navigation.popBackStack() })
         }
 
-        composable(Routes.COMPRESSION_SETTINGS) {
-            VolumeCompressionSettingsScreen(onBack = { rootNav.popBackStack() })
+        guardedComposable(rootNav, Routes.COMPRESSION_SETTINGS) { _, navigation ->
+            VolumeCompressionSettingsScreen(onBack = { navigation.popBackStack() })
         }
 
-        composable(Routes.PERSONALIZATION) {
-            PersonalizationSettingsScreen(onBack = { rootNav.popBackStack() })
+        guardedComposable(rootNav, Routes.PERSONALIZATION) { _, navigation ->
+            PersonalizationSettingsScreen(onBack = { navigation.popBackStack() })
         }
 
-        composable(
+        guardedComposable(
+            rootNav,
             Routes.BOOK,
             arguments = listOf(navArgument("bookId") { type = NavType.LongType })
-        ) { entry ->
+        ) { entry, navigation ->
             val bookId = entry.arguments?.getLong("bookId") ?: 0L
             BookDetailScreen(
                 bookId = bookId,
-                onBack = { rootNav.popBackStack() },
-                onOpenChapter = { chapterId -> rootNav.navigate(Routes.editor(bookId, chapterId)) }
+                onBack = { navigation.popBackStack() },
+                onOpenChapter = { chapterId -> navigation.navigate(Routes.editor(bookId, chapterId)) }
             )
         }
 
-        composable(
+        guardedComposable(
+            rootNav,
             Routes.EDITOR,
             arguments = listOf(
                 navArgument("bookId") { type = NavType.LongType },
                 navArgument("chapterId") { type = NavType.LongType }
             )
-        ) { entry ->
+        ) { entry, navigation ->
             ChapterEditorScreen(
                 bookId = entry.arguments?.getLong("bookId") ?: 0L,
                 chapterId = entry.arguments?.getLong("chapterId") ?: 0L,
-                onBack = { rootNav.popBackStack() },
-                onPreview = { bId, cId -> rootNav.navigate(Routes.reader(bId, cId)) },
-                onOpenBookSearch = { bId -> rootNav.navigate(Routes.bookSearch(bId)) }
+                onBack = { navigation.popBackStack() },
+                onPreview = { bId, cId -> navigation.navigate(Routes.reader(bId, cId)) },
+                onOpenBookSearch = { bId -> navigation.navigate(Routes.bookSearch(bId)) }
             )
         }
 
-        composable(
+        guardedComposable(
+            rootNav,
             Routes.BOOK_SEARCH,
             arguments = listOf(navArgument("bookId") { type = NavType.LongType })
-        ) { entry ->
+        ) { entry, navigation ->
             val bookId = entry.arguments?.getLong("bookId") ?: 0L
             BookSearchScreen(
                 bookId = bookId,
-                onBack = { rootNav.popBackStack() },
-                onOpenChapter = { chapterId -> rootNav.navigate(Routes.editor(bookId, chapterId)) }
+                onBack = { navigation.popBackStack() },
+                onOpenChapter = { chapterId -> navigation.navigate(Routes.editor(bookId, chapterId)) }
             )
         }
 
-        composable(
+        guardedComposable(
+            rootNav,
             Routes.READER,
             arguments = listOf(
                 navArgument("bookId") { type = NavType.LongType },
@@ -319,19 +340,19 @@ fun RootNavHost() {
                     defaultValue = false
                 }
             )
-        ) { entry ->
+        ) { entry, navigation ->
             ReaderScreen(
                 bookId = entry.arguments?.getLong("bookId") ?: 0L,
                 chapterId = entry.arguments?.getLong("chapterId") ?: 0L,
                 resume = entry.arguments?.getBoolean("resume") ?: false,
-                onBack = { rootNav.popBackStack() }
+                onBack = { navigation.popBackStack() }
             )
         }
     }
 }
 
 @Composable
-private fun MainShell(rootNav: NavHostController) {
+private fun MainShell(shellNavigation: ScreenNavigation) {
     val tabNav = rememberNavController()
     val backStackEntry by tabNav.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -347,13 +368,7 @@ private fun MainShell(rootNav: NavHostController) {
         bottomBar = {
             if (!imeVisible) {
                 ShelfBottomBar(currentRoute = currentRoute, night = night) { route ->
-                    if (currentRoute != route) {
-                        tabNav.navigate(route) {
-                            popUpTo(tabNav.graph.startDestinationId) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    }
+                    tabNav.selectTab(route, shellNavigation)
                 }
             }
         }
@@ -361,34 +376,36 @@ private fun MainShell(rootNav: NavHostController) {
         NavHost(
             navController = tabNav,
             startDestination = "bookshelf",
-            modifier = Modifier.padding(padding)
+            modifier = Modifier.padding(padding),
+            // Tab 直接切换，避免旧设置页与新书架重叠并继续拦截点击。
+            enterTransition = { EnterTransition.None },
+            exitTransition = { ExitTransition.None },
+            popEnterTransition = { EnterTransition.None },
+            popExitTransition = { ExitTransition.None }
         ) {
-            composable("bookshelf") {
+            guardedComposable(tabNav, "bookshelf", parent = shellNavigation) { _, navigation ->
                 BookshelfScreen(
-                    onOpenBook = { rootNav.navigate(Routes.book(it)) },
+                    onOpenBook = { navigation.navigateInParent(Routes.book(it)) },
                     onPreviewBook = { bId, cId ->
-                        // 全书预览：恢复上次阅读进度
-                        rootNav.navigate(Routes.reader(bId, cId, resume = true))
+                        // 全书预览：恢复上次阅读进度；迟到的查询回调也要检查来源 Tab。
+                        navigation.navigateInParent(Routes.reader(bId, cId, resume = true))
                     },
-                    onOpenAi = {
-                        tabNav.navigate("ai") {
-                            popUpTo(tabNav.graph.startDestinationId) { saveState = true }
-                            launchSingleTop = true
-                        }
-                    }
+                    onOpenAi = { navigation.selectTab("ai") }
                 )
             }
-            composable("ai") { AiChatScreen(initialBookId = null) }
-            composable("settings") {
+            guardedComposable(tabNav, "ai", parent = shellNavigation) { _, _ ->
+                AiChatScreen(initialBookId = null)
+            }
+            guardedComposable(tabNav, "settings", parent = shellNavigation) { _, navigation ->
                 SettingsScreen(
-                    onOpenAiTools = { rootNav.navigate(Routes.AI_TOOLS) },
-                    onOpenPrefix = { rootNav.navigate(Routes.PREFIX_MANAGE) },
-                    onOpenMemory = { rootNav.navigate(Routes.MEMORY) },
-                    onOpenStyle = { rootNav.navigate(Routes.STYLE) },
-                    onOpenManual = { rootNav.navigate(Routes.MANUAL) },
-                    onOpenUpdate = { rootNav.navigate(Routes.UPDATE) },
-                    onOpenCompression = { rootNav.navigate(Routes.COMPRESSION_SETTINGS) },
-                    onOpenPersonalization = { rootNav.navigate(Routes.PERSONALIZATION) }
+                    onOpenAiTools = { navigation.navigateInParent(Routes.AI_TOOLS) },
+                    onOpenPrefix = { navigation.navigateInParent(Routes.PREFIX_MANAGE) },
+                    onOpenMemory = { navigation.navigateInParent(Routes.MEMORY) },
+                    onOpenStyle = { navigation.navigateInParent(Routes.STYLE) },
+                    onOpenManual = { navigation.navigateInParent(Routes.MANUAL) },
+                    onOpenUpdate = { navigation.navigateInParent(Routes.UPDATE) },
+                    onOpenCompression = { navigation.navigateInParent(Routes.COMPRESSION_SETTINGS) },
+                    onOpenPersonalization = { navigation.navigateInParent(Routes.PERSONALIZATION) }
                 )
             }
         }

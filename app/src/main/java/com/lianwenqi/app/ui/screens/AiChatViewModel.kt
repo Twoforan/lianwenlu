@@ -71,6 +71,7 @@ import com.lianwenqi.app.data.entity.defaultOutlineKeys
 import com.lianwenqi.app.data.entity.Prompt
 import com.lianwenqi.app.data.entity.PromptType
 import com.lianwenqi.app.data.entity.Provider
+import com.lianwenqi.app.data.entity.ProviderKey
 import com.lianwenqi.app.data.entity.StyleTag
 import com.lianwenqi.app.data.entity.Volume
 import com.lianwenqi.app.data.entity.VolumeCompressionSession
@@ -112,6 +113,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -127,6 +129,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private const val TAG = "AiChatViewModel"
 
@@ -171,6 +175,10 @@ class AiChatViewModel(
 
     val providers: StateFlow<List<Provider>> =
         configRepository.observeProviders().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val providerKeys: StateFlow<List<ProviderKey>> =
+        configRepository.observeProviderKeys()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val books: StateFlow<List<Book>> =
         bookRepository.observeBooks(com.lianwenqi.app.data.SortMode.TIME, false)
@@ -239,6 +247,22 @@ class AiChatViewModel(
     private val _chapters = MutableStateFlow<List<Chapter>>(emptyList())
     val chapters: StateFlow<List<Chapter>> = _chapters.asStateFlow()
 
+    private val bookContextLoadMutex = Mutex()
+    private val modelSelectionMutex = Mutex()
+    /** 选书 / 打开历史 / 手动换模型后，旧任务不得覆盖新选择。 */
+    private var modelSelectionVersion = 0L
+    private var bookModelSelection: Pair<Long?, Long>? = null
+
+    private suspend fun applyBookModel(bookId: Long?, version: Long) {
+        if (bookId == null || version != modelSelectionVersion) return
+        val modelId = bookRepository.getBook(bookId)?.aiModelId?.takeIf { it > 0 } ?: return
+        if (configRepository.getModel(modelId) == null) return
+        modelSelectionMutex.withLock {
+            if (version == modelSelectionVersion) prefs.setActiveModelId(modelId)
+        }
+    }
+    private var chapterContextJob: Job? = null
+
     private val _outline = MutableStateFlow<List<OutlineItem>>(emptyList())
     val outline: StateFlow<List<OutlineItem>> = _outline.asStateFlow()
 
@@ -283,6 +307,7 @@ class AiChatViewModel(
     val filterVolumes: StateFlow<List<Volume>> = _filterVolumes.asStateFlow()
     private val _filterChapters = MutableStateFlow<List<Chapter>>(emptyList())
     val filterChapters: StateFlow<List<Chapter>> = _filterChapters.asStateFlow()
+    private var filterContextJob: Job? = null
 
     val selectedBookIds = MutableStateFlow<Set<Long>>(emptySet())
     val selectedChapterIds = MutableStateFlow<Set<Long>>(emptySet())
@@ -2266,8 +2291,10 @@ class AiChatViewModel(
         if (defaultBookId != null) selectedBookIds.value = setOf(defaultBookId)
         // 侧边助手切章会重建 ViewModel：先用进程内缓存填上本书会话，首帧就是原会话，不再闪一下空会话
         sidePanelBookId()?.let { bid -> lastSessionByBook[bid]?.let { _sessionId.value = it } }
+        val initialModelSelectionVersion = modelSelectionVersion
         viewModelScope.launch {
             try {
+                applyBookModel(defaultBookId, initialModelSelectionVersion)
                 // 编辑器场景下当前打开的章节不进入章节上下文，由「＋本章梗概」单独加入
                 loadBookContextNow(selectedBookIds.value.firstOrNull() ?: defaultBookId)
                 // 从章节内进入：按会话归属恢复 / 建立会话，并套用该书上次的上下文选择
@@ -2303,8 +2330,11 @@ class AiChatViewModel(
         super.onCleared()
     }
 
-    private suspend fun loadBookContextNow(bookId: Long? = null) {
+    private suspend fun loadBookContextNow(bookId: Long? = null) = bookContextLoadMutex.withLock {
         val ids = selectedBookIds.value.toList().ifEmpty { listOfNotNull(bookId) }
+        // 串行替换章节订阅，避免并发刷新时旧书快照或旧订阅覆盖当前书籍。
+        chapterContextJob?.cancelAndJoin()
+        chapterContextJob = null
         if (ids.isEmpty()) {
             _chapters.value = emptyList()
             _outline.value = emptyList()
@@ -2313,7 +2343,15 @@ class AiChatViewModel(
             _volumeSummaryStale.value = emptyMap()
             selectedVolumeSummaryIds.value = emptySet()
         } else {
+            // 保留同步首读：会话恢复和首轮默认勾选在本方法返回后立即使用章节列表。
             _chapters.value = ids.flatMap { bookRepository.getChapters(it) }
+            // 详情页 / 编辑器改名后，现存会话和侧边助手也要即时更新章节标题。
+            chapterContextJob = viewModelScope.launch {
+                combine(ids.map { bookRepository.observeChapters(it) }) { Unit }.collect {
+                    // 列表观察源会截断超长正文；这里只借它监听变化，仍按原口径读取完整上下文。
+                    _chapters.value = ids.flatMap { bookRepository.getChapters(it) }
+                }
+            }
             _outline.value = ids.flatMap { outlineRepository.getOutline(it) }
             _volumes.value = ids.flatMap { bookRepository.getVolumes(it) }
             refreshVolumeSummaryState(ids)
@@ -2350,14 +2388,17 @@ class AiChatViewModel(
 
     /** 会话列表筛选：按书籍加载分卷 / 章节，用于「某卷 / 某章」筛选下拉 */
     fun loadFilterContext(bookId: Long?) {
-        viewModelScope.launch {
-            if (bookId == null) {
-                _filterVolumes.value = emptyList()
-                _filterChapters.value = emptyList()
-            } else {
-                _filterVolumes.value = bookRepository.getVolumes(bookId)
-                _filterChapters.value = bookRepository.getChapters(bookId)
-            }
+        filterContextJob?.cancel()
+        _filterVolumes.value = emptyList()
+        _filterChapters.value = emptyList()
+        if (bookId == null) return
+        filterContextJob = viewModelScope.launch {
+            val volumes = bookRepository.getVolumes(bookId)
+            val chapters = bookRepository.getChapters(bookId)
+            // 快速切书时，已取消的旧请求不能覆盖当前书籍的筛选数据。
+            if (coroutineContext[Job]?.isActive != true) return@launch
+            _filterVolumes.value = volumes
+            _filterChapters.value = chapters
         }
     }
 
@@ -2376,7 +2417,7 @@ class AiChatViewModel(
             if (bookId != null) {
                 val existing = chatRepository.getBookSession(bookId)
                 val sid = existing?.id
-                    ?: createBookSession(bookId, activeModelId.value.takeIf { it > 0 })
+                    ?: createBookSession(bookId, prefs.activeModelId.first().takeIf { it > 0 })
                 _sessionId.value = sid
                 lastSessionByBook[bookId] = sid
                 if (existing == null) applyNewBookSessionDefaults(bookId) else restoreContextMemory()
@@ -2487,12 +2528,36 @@ class AiChatViewModel(
         }
     }
 
-    /** 单选一本书（选书弹窗改为单选）；再次传同一本时取消选择 */
+    /** 选书时的会话检查只保留最后一次，避免迟到的查询再次切换会话。 */
+    private var bookSelectionJob: Job? = null
+
+    /** 选择上下文书籍；跨书时新开对话，原会话仍保留在历史记录中。 */
     fun selectBook(id: Long?) {
-        selectedBookIds.value = if (id == null) emptySet() else setOf(id)
+        val previousBookId = selectedBookIds.value.singleOrNull()
+        val currentSessionId = _sessionId.value
+        val nextBookIds = setOfNotNull(id)
+        bookSelectionJob?.cancel()
+        selectedBookIds.value = nextBookIds
         selectedVolumeSummaryIds.value = emptySet()
         volumeSummaryAsk.value = null
         volumeSummaryCandidate.value = null
+        val selectionVersion = ++modelSelectionVersion
+        bookModelSelection = id to selectionVersion
+        bookSelectionJob = viewModelScope.launch {
+            applyBookModel(id, selectionVersion)
+            if (fixedChapterId == null && currentSessionId != null) {
+                val currentSession = chatRepository.getSession(currentSessionId) ?: return@launch
+                // 历史会话以绑定书籍为准；未绑定的普通对话以切换前选中的书为准。
+                val previousContextBookId = currentSession.bookId ?: previousBookId
+                if (_sessionId.value == currentSessionId &&
+                    selectedBookIds.value == nextBookIds && previousContextBookId != id
+                ) {
+                    abortInFlightWork()
+                    // 在选书任务内完成新建，下一次选书能连同未完成的新建一起取消。
+                    createNewSessionNow()
+                }
+            }
+        }
         loadBookContext()
     }
 
@@ -2515,23 +2580,28 @@ class AiChatViewModel(
         volumePrefix: String,
         chapterPrefix: String,
         groupId: Long?,
-        styleId: Long = 0
+        styleId: Long = 0,
+        aiModelId: Long = 0
     ): Long = try {
         if (styleId != 0L && styleRepository.getProfile(styleId) == null) {
             retryStyleProfiles()
+            errorMessage.value = "所选文风档案已不存在，请重新选择或改为「不绑定」"
             0L
         } else {
             bookRepository.createBook(
-                title, intro, coverPath, coverColor, volumePrefix, chapterPrefix, groupId, styleId
+                title, intro, coverPath, coverColor, volumePrefix, chapterPrefix, groupId, styleId,
+                aiModelId = aiModelId
             )
         }
     } catch (e: CancellationException) {
         throw e
     } catch (e: IllegalArgumentException) {
-        // 事务内档案存在性校验失败：刷新档案列表，由界面提示后重新选择
+        // 表单提交后模型 / 文风可能已被删除；保留表单并提示真实原因。
         retryStyleProfiles()
+        errorMessage.value = e.message ?: "所选绑定已失效，请重新选择"
         0L
     } catch (e: Exception) {
+        errorMessage.value = "创建书籍失败：${e.message ?: "未知错误"}"
         0L
     }
 
@@ -2948,7 +3018,14 @@ class AiChatViewModel(
 
     fun appendPrompt(prompt: Prompt) = appendToInput(prompt.content)
 
-    fun setModel(id: Long) = viewModelScope.launch { prefs.setActiveModelId(id) }
+    fun setModel(id: Long): Job {
+        val selectionVersion = ++modelSelectionVersion
+        return viewModelScope.launch {
+            modelSelectionMutex.withLock {
+                if (selectionVersion == modelSelectionVersion) prefs.setActiveModelId(id)
+            }
+        }
+    }
 
     fun ensureSession(): Long? {
         val existing = _sessionId.value
@@ -2970,20 +3047,26 @@ class AiChatViewModel(
      * 导航栏 AI 新建未绑定会话，选择的书籍仍作为上下文保留。
      */
     fun newSession() {
+        bookSelectionJob?.cancel()
         // 新建会话前先终止上一会话的在途任务：生成态属于整个面板，不清理会让新会话里一直浮着「生成中」
         abortInFlightWork()
-        viewModelScope.launch {
-            val bookId = newSessionBookId()
-            val modelId = activeModelId.value.takeIf { it > 0 }
-            if (bookId != null) {
-                _sessionId.value = createBookSession(bookId, modelId)
-                applyNewBookSessionDefaults(bookId)
-            } else {
-                _sessionId.value = chatRepository.createSession("新对话", null, modelId, null)
-            }
-            editingUserMessageId.value = 0L
-            currentSummaryOn.value = false
+        viewModelScope.launch { createNewSessionNow() }
+    }
+
+    private suspend fun createNewSessionNow() {
+        sessionReady.await()
+        // 「选书」后立即点＋可能取消选书任务，仍需先完成该次绑定选择。
+        bookModelSelection?.let { (selectedBookId, version) -> applyBookModel(selectedBookId, version) }
+        val bookId = newSessionBookId()
+        val modelId = prefs.activeModelId.first().takeIf { it > 0 }
+        if (bookId != null) {
+            _sessionId.value = createBookSession(bookId, modelId)
+            applyNewBookSessionDefaults(bookId)
+        } else {
+            _sessionId.value = chatRepository.createSession("新对话", null, modelId, null)
         }
+        editingUserMessageId.value = 0L
+        currentSummaryOn.value = false
     }
 
     /** 按当前归属为新会话建立绑定，供发送时兜底建会话使用（导航栏 AI 一律未绑定） */
@@ -3045,14 +3128,18 @@ class AiChatViewModel(
     }
 
     fun openSession(id: Long) {
+        bookSelectionJob?.cancel()
         if (_sessionId.value == id) return
         // 切换会话同样先终止上一会话的在途任务，避免生成态 / 流式卡片跟到新会话
         abortInFlightWork()
         _sessionId.value = id
         volumeSummaryAsk.value = null
         volumeSummaryCandidate.value = null
-        viewModelScope.launch {
+        val selectionVersion = ++modelSelectionVersion
+        bookSelectionJob = viewModelScope.launch {
             chatRepository.getSession(id)?.bookId?.let { bookId ->
+                if (_sessionId.value != id) return@launch
+                applyBookModel(bookId, selectionVersion)
                 // 侧边助手：记住用户本次选中的本书会话，切章重建后仍回到这一条
                 if (bookId == sidePanelBookId()) lastSessionByBook[bookId] = id
                 loadBookContextNow(bookId)
@@ -3151,6 +3238,7 @@ class AiChatViewModel(
             if (_sessionId.value == sessionId) {
                 // 当前打开的会话：上下文选择一并切到新书，清掉旧书残留的章节 / 大纲勾选
                 selectedBookIds.value = setOf(newBookId)
+                applyBookModel(newBookId, ++modelSelectionVersion)
                 summaryChapterIds.value = emptySet()
                 contentChapterIds.value = emptySet()
                 syncSelectedChapters()

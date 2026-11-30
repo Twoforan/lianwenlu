@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -36,8 +35,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,10 +72,7 @@ import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -86,6 +80,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -103,6 +98,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
@@ -120,7 +117,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.lianwenqi.app.agent.data.agentJson
 import com.lianwenqi.app.agent.planning.AgentPromptLog
 import com.lianwenqi.app.agent.data.entity.AgentMessage
@@ -137,9 +133,11 @@ import com.lianwenqi.app.agent.model.AgentRiskLevel
 import com.lianwenqi.app.data.ChatAttachment
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.BookGroup
-import com.lianwenqi.app.data.entity.Provider
 import com.lianwenqi.app.data.entity.outlineCategoryLabel
 import com.lianwenqi.app.ui.appViewModel
+import com.lianwenqi.app.ui.components.ChatToolOption
+import com.lianwenqi.app.ui.components.ChatToolsDialog
+import com.lianwenqi.app.ui.components.QuickPromptPanel
 import com.lianwenqi.app.ui.components.ChatToolbar
 import com.lianwenqi.app.ui.components.ChatToolbarAction
 import com.lianwenqi.app.ui.components.ModelSetupReminder
@@ -147,10 +145,9 @@ import com.lianwenqi.app.ui.screens.AttachmentPreviewDialog
 import com.lianwenqi.app.ui.screens.BookPickerDialog
 import com.lianwenqi.app.ui.screens.ChatComposer
 import com.lianwenqi.app.ui.screens.ChapterPickerDialog
-import com.lianwenqi.app.ui.screens.OutlinePicker
+import com.lianwenqi.app.ui.screens.OutlinePickerDialog
 import com.lianwenqi.app.ui.screens.TEXT_FILE_MIME_TYPES
-import com.lianwenqi.app.ui.screens.attachmentIcon
-import com.lianwenqi.app.ui.screens.attachmentLabel
+import com.lianwenqi.app.ui.screens.PendingAttachmentTray
 import com.lianwenqi.app.ui.screens.displayNameOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -799,9 +796,9 @@ fun AgentChatScreen(
                             )
                         }
                     if (unresolvedWrites.isNotEmpty() && writeDialogDismissed) {
-                        AssistChip(
-                            onClick = { writeDialogDismissed = false },
-                            label = { Text("${unresolvedWrites.size} 项待确认") }
+                        AgentPendingWritesNotice(
+                            count = unresolvedWrites.size,
+                            onClick = { writeDialogDismissed = false }
                         )
                     }
                     ChatToolbarAction(R.drawable.ic_chat_shortcut, "常用提示词", selected = showPrompts) {
@@ -826,79 +823,26 @@ fun AgentChatScreen(
                     }
             }
 
-            // 快捷提示词面板
+            // 与 AI 聊天共用快捷提示词回显，点选后追加到输入框。
             if (showPrompts) {
-                HorizontalDivider()
-                LazyColumn(
-                    Modifier.fillMaxWidth().heightIn(max = 200.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (prompts.isEmpty()) {
-                        item { Text("暂无常用提示词", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
-                    items(prompts, key = { it.id }) { prompt ->
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable {
-                                    focusManager.clearFocus()
-                                    keyboard?.hide()
-                                    showPrompts = false
-                                    vm.appendPrompt(prompt)
-                                }
-                                .padding(12.dp)
-                        ) {
-                            Text(prompt.title, fontWeight = FontWeight.SemiBold)
-                            if (prompt.content.isNotBlank()) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    prompt.content,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
+                QuickPromptPanel(
+                    prompts = prompts,
+                    onSelect = { prompt ->
+                        focusManager.clearFocus()
+                        keyboard?.hide()
+                        showPrompts = false
+                        vm.appendPrompt(prompt)
+                    },
+                    onDismiss = { showPrompts = false },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
             }
 
-            // 待发送附件：图片 / 文件 / 链接
-            if (pendingAttachments.isNotEmpty()) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    pendingAttachments.forEach { attachment ->
-                        AssistChip(
-                            onClick = { previewAttachment = attachment },
-                            label = { Text(attachmentLabel(attachment)) },
-                            leadingIcon = {
-                                Icon(attachmentIcon(attachment), null, Modifier.size(16.dp))
-                            },
-                            trailingIcon = {
-                                Box(
-                                    Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .clickable { vm.removeAttachment(attachment) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Filled.Close, "移除附件", Modifier.size(14.dp))
-                                }
-                            }
-                        )
-                    }
-                }
-            }
+            PendingAttachmentTray(
+                attachments = pendingAttachments,
+                onPreview = { previewAttachment = it },
+                onRemove = vm::removeAttachment
+            )
 
             if (editingMessageId != null) {
                 Row(
@@ -1006,28 +950,13 @@ fun AgentChatScreen(
     }
 
     if (showLinkDialog) {
-        AlertDialog(
-            onDismissRequest = { showLinkDialog = false },
-            title = { Text("添加链接") },
-            text = {
-                OutlinedTextField(
-                    value = linkInput,
-                    onValueChange = { linkInput = it },
-                    placeholder = { Text("https://…") },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = linkInput.isNotBlank(),
-                    onClick = {
-                        vm.attachLink(linkInput)
-                        showLinkDialog = false
-                    }
-                ) { Text("添加") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showLinkDialog = false }) { Text("取消") }
+        AgentLinkInputDialog(
+            value = linkInput,
+            onValueChange = { linkInput = it },
+            onDismiss = { showLinkDialog = false },
+            onConfirm = {
+                vm.attachLink(linkInput)
+                showLinkDialog = false
             }
         )
     }
@@ -1148,13 +1077,12 @@ fun AgentChatScreen(
     }
 
     if (showOutlinePicker && selectedBookId != null) {
-        // 仅显示绑定书籍的大纲：全部 / 常驻 / 普通 + 分类整组勾选
+        // 复用普通聊天的大纲选择：搜索、分类筛选与固定底部操作。
         AgentOutlineDialog(
             items = outline,
             selected = selectedOutlineIds,
             onToggleAll = { ids -> vm.toggleAllOutlines(ids) },
             onToggle = vm::toggleOutline,
-            onToggleCategory = vm::toggleOutlineCategory,
             onDismiss = { showOutlinePicker = false }
         )
     }
@@ -1165,11 +1093,11 @@ fun AgentChatScreen(
             sessions = bookSessions,
             selectedIds = historySelection,
             onToggle = vm::toggleHistorySelection,
-            onSelectAll = {
-                vm.toggleAllHistorySelection(bookSessions.map { it.id }.toSet())
-            },
+            onSelectAll = vm::toggleAllHistorySelection,
             onSave = { vm.saveHistorySelection() },
-            onDismiss = { showBookAgentHistory = false }
+            onDismiss = { showBookAgentHistory = false },
+            bookTitle = books.firstOrNull { it.id == selectedBookId }?.title,
+            currentSessionId = currentSessionId
         )
     }
 
@@ -1336,61 +1264,32 @@ fun AgentChatScreen(
     }
 
     // 待确认写入：弹窗展示；查看详情时让位给预览弹窗
-    if (unresolvedWrites.isNotEmpty() && !writeDialogDismissed && previewWriteOperationId == null) {
-        Dialog(onDismissRequest = { writeDialogDismissed = true }) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-            ) {
-                Column(
-                    Modifier
-                        .heightIn(max = 520.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    AgentWriteOperationsCard(
-                        operations = unresolvedWrites,
-                        notice = writeNotice,
-                        policy = writePolicy,
-                        onApprove = vm::approveWrite,
-                        onReject = vm::rejectWrite,
-                        onApproveAllNormal = { showBatchConfirm = true },
-                        onRollback = vm::rollbackWrite,
-                        onOpen = { previewWriteOperationId = it.id },
-                        onOpenPolicy = { showWritePolicy = true },
-                        onDismissNotice = vm::clearWriteNotice
-                    )
-                }
-            }
-        }
+    if (unresolvedWrites.isNotEmpty() && !writeDialogDismissed && previewWriteOperationId == null &&
+        !showWritePolicy && !showBatchConfirm
+    ) {
+        AgentWriteConfirmationDialog(
+            operations = unresolvedWrites,
+            notice = writeNotice,
+            policy = writePolicy,
+            onApprove = vm::approveWrite,
+            onReject = vm::rejectWrite,
+            onApproveAllNormal = { showBatchConfirm = true },
+            onOpen = { previewWriteOperationId = it.id },
+            onOpenPolicy = { showWritePolicy = true },
+            onDismissNotice = vm::clearWriteNotice,
+            onDismiss = { writeDialogDismissed = true }
+        )
     }
 
     renaming?.let { target ->
         var title by remember(target.id) { mutableStateOf(target.title) }
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            title = { Text("修改任务标题") },
-            text = {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("任务标题") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = title.isNotBlank(),
-                    onClick = {
-                        vm.renameSession(target.id, title)
-                        renaming = null
-                    }
-                ) { Text("保存") }
-            },
-            dismissButton = {
-                TextButton(onClick = { renaming = null }) { Text("取消") }
+        AgentRenameSessionDialog(
+            title = title,
+            onTitleChange = { title = it },
+            onDismiss = { renaming = null },
+            onConfirm = {
+                vm.renameSession(target.id, title)
+                renaming = null
             }
         )
     }
@@ -1667,138 +1566,6 @@ internal fun AgentMessageRow(
                     )
                     TextButton(onClick = onCopy) { Text("复制") }
                 }
-            }
-        }
-    }
-}
-
-/**
- * 自动化设置：分别配置任务模型与正文生成模型。
- *
- * 任务模型用于计划与执行步骤；正文生成模型只用于生成正文草稿，
- * 未选择时跟随任务模型。
- */
-@Composable
-private fun AgentModelSettingsDialog(
-    models: List<AiModel>,
-    providers: List<Provider>,
-    taskModelId: Long,
-    contentModelId: Long,
-    onSelectTaskModel: (Long) -> Unit,
-    onSelectContentModel: (Long) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val providerNames = remember(providers) {
-        providers.associate { it.id to it.name }
-    }
-    val labelOf: (Long) -> String? = { id ->
-        models.firstOrNull { it.id == id }?.let { model ->
-            val display = model.alias.ifBlank { model.name }
-            providerNames[model.providerId]?.let { "$display · $it" } ?: display
-        }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("自动化设置") },
-        text = {
-            Column(Modifier.fillMaxWidth()) {
-                Text("任务模型", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "用于生成计划与执行步骤（Agent 的思考与工具调用）。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(6.dp))
-                AgentModelPickerRow(
-                    currentLabel = labelOf(taskModelId) ?: "跟随当前会话模型",
-                    models = models,
-                    providerNames = providerNames,
-                    followLabel = null,
-                    onSelect = onSelectTaskModel
-                )
-                Spacer(Modifier.height(16.dp))
-                Text("正文生成模型", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "执行正文生成步骤时使用；未选择时跟随任务模型。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(6.dp))
-                AgentModelPickerRow(
-                    currentLabel = labelOf(contentModelId) ?: "跟随任务模型",
-                    models = models,
-                    providerNames = providerNames,
-                    followLabel = "跟随任务模型",
-                    onSelect = onSelectContentModel,
-                    onFollow = { onSelectContentModel(0L) }
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
-        }
-    )
-}
-
-/** 设置弹窗里的模型下拉选择 */
-@Composable
-private fun AgentModelPickerRow(
-    currentLabel: String,
-    models: List<AiModel>,
-    providerNames: Map<Long, String>,
-    followLabel: String?,
-    onSelect: (Long) -> Unit,
-    onFollow: () -> Unit = {}
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(
-            onClick = { expanded = true },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                currentLabel,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择模型")
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            modifier = Modifier.heightIn(max = 320.dp)
-        ) {
-            if (followLabel != null) {
-                DropdownMenuItem(
-                    text = { Text(followLabel) },
-                    onClick = {
-                        onFollow()
-                        expanded = false
-                    }
-                )
-            }
-            models.forEach { model ->
-                val display = model.alias.ifBlank { model.name }
-                val provider = providerNames[model.providerId]
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(display)
-                            if (provider != null) {
-                                Text(
-                                    provider,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    },
-                    onClick = {
-                        onSelect(model.id)
-                        expanded = false
-                    }
-                )
             }
         }
     }
@@ -2162,139 +1929,30 @@ private fun copyToClipboard(context: Context, text: String) {
     manager.setPrimaryClip(ClipData.newPlainText("Agent 提问", text))
 }
 
-/** 选择历史 Agent 会话：弹窗下方保存，只有保存后的会话进入已选资料 */
-@Composable
-private fun AgentHistorySelectDialog(
-    sessions: List<AgentSession>,
-    selectedIds: Set<Long>,
-    onToggle: (Long) -> Unit,
-    onSelectAll: () -> Unit,
-    onSave: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            Modifier.fillMaxWidth(0.92f),
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surface
-        ) {
-            Column {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "选择历史 Agent",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = "关闭")
-                    }
-                }
-                HorizontalDivider()
-                if (sessions.isEmpty()) {
-                    Box(
-                        Modifier.fillMaxWidth().height(160.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("暂无可选会话", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                } else {
-                    LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                        items(sessions, key = { it.id }) { session ->
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onToggle(session.id) }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Checkbox(
-                                    checked = session.id in selectedIds,
-                                    onCheckedChange = { onToggle(session.id) }
-                                )
-                                Text(
-                                    session.title,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            HorizontalDivider()
-                        }
-                    }
-                }
-                HorizontalDivider()
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "已选 ${selectedIds.size} 个会话",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = onSelectAll) { Text("全选") }
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            onSave()
-                            onDismiss()
-                        }
-                    ) { Text("保存") }
-                }
-            }
-        }
-    }
-}
-
 /**
  * Agent 工具列表：执行引擎默认启用全部已注册工具，因此这里全部勾选且只读展示。
  * 不显示数字角标，避免与普通聊天的「已勾选工具数」混淆。
  */
 @Composable
 private fun AgentToolsDialog(tools: List<AgentToolInfo>, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Agent 工具") },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                item {
-                    Text(
-                        "默认启用全部工具（共 ${tools.size} 个）",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(4.dp))
+    ChatToolsDialog(
+        title = "Agent 工具",
+        subtitle = "按任务需要自动调用，全部工具均已启用",
+        summary = "默认启用全部工具（共 ${tools.size} 个）",
+        tools = tools.map { tool ->
+            ChatToolOption(
+                id = tool.key,
+                name = tool.name,
+                description = when {
+                    tool.generation -> "生成（仅预览，需另行确认写入）"
+                    tool.readOnly -> "只读"
+                    else -> "写入（需确认）"
                 }
-                items(tools, key = { it.key }) { tool ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(checked = true, onCheckedChange = null)
-                        Column(Modifier.weight(1f)) {
-                            Text(tool.name, style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                when {
-                                    tool.generation -> "生成（仅预览，需另行确认写入）"
-                                    tool.readOnly -> "只读"
-                                    else -> "写入（需确认）"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
+            )
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
-        }
+        selected = tools.mapTo(mutableSetOf()) { it.key },
+        onDismiss = onDismiss,
+        confirmText = "关闭"
     )
 }
 
@@ -2343,39 +2001,23 @@ private fun AgentChapterContextDialog(
     )
 }
 
-/** Agent 大纲选择弹窗：复用侧边栏的大纲勾选 UI */
+/** Agent 大纲选择弹窗：复用普通聊天的大纲选择 UI */
 @Composable
 private fun AgentOutlineDialog(
     items: List<com.lianwenqi.app.data.entity.OutlineItem>,
     selected: Set<Long>,
     onToggleAll: (Set<Long>) -> Unit,
     onToggle: (Long) -> Unit,
-    onToggleCategory: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            Modifier.fillMaxWidth(0.94f),
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surface
-        ) {
-            Column {
-                OutlinePicker(
-                    items = items,
-                    selected = selected,
-                    onToggleAll = onToggleAll,
-                    onToggle = onToggle,
-                    onToggleCategory = onToggleCategory
-                )
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) { Text("完成") }
-                }
-            }
-        }
-    }
+    // Agent 与普通聊天共用搜索、分类筛选及固定底部操作布局。
+    OutlinePickerDialog(
+        items = items,
+        selected = selected,
+        onToggle = onToggle,
+        onToggleAll = onToggleAll,
+        onDismiss = onDismiss
+    )
 }
 
 /** 写入权限入口：沿用设计稿的三档盾牌，始终可在输入前调整。 */
@@ -2389,84 +2031,17 @@ private fun WritePermissionBadge(policy: String, onClick: () -> Unit) {
     }
 }
 
-/** 写入权限选择弹窗 */
 @Composable
 internal fun WritePermissionDialog(
     current: String,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("写入权限") },
-        text = {
-            Column {
-                Text(
-                    "写入权限只影响 Agent 执行阶段的一般写入；覆盖正文、高风险与破坏性操作始终需要确认。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-                WritePermissionOption(
-                    title = "高权限",
-                    description = "一般写入（修改梗概、创建 / 修改大纲）自动执行；覆盖正文、高风险与破坏性操作仍需逐次确认。",
-                    policy = AgentWritePermissionPolicy.AUTO_ALLOW_NORMAL,
-                    selected = current == AgentWritePermissionPolicy.AUTO_ALLOW_NORMAL,
-                    onClick = { onSelect(AgentWritePermissionPolicy.AUTO_ALLOW_NORMAL) }
-                )
-                WritePermissionOption(
-                    title = "中权限",
-                    description = "一般写入先汇总为待确认列表，由你一次性批量批准；高风险与破坏性操作仍需逐条确认。",
-                    policy = AgentWritePermissionPolicy.BATCH_CONFIRM,
-                    selected = current == AgentWritePermissionPolicy.BATCH_CONFIRM,
-                    onClick = { onSelect(AgentWritePermissionPolicy.BATCH_CONFIRM) }
-                )
-                WritePermissionOption(
-                    title = "低权限",
-                    description = "所有写入（包括一般写入）都需要你逐条确认后才执行。",
-                    policy = AgentWritePermissionPolicy.ASK_EVERY_TIME,
-                    selected = current == AgentWritePermissionPolicy.ASK_EVERY_TIME,
-                    onClick = { onSelect(AgentWritePermissionPolicy.ASK_EVERY_TIME) }
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        }
+    AgentWritePolicyDialog(
+        current = current,
+        onSelect = onSelect,
+        onDismiss = onDismiss
     )
-}
-
-@Composable
-private fun WritePermissionOption(
-    title: String,
-    description: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    policy: String
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) Color(0xFFF0EFFF) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AgentPermissionIcon(policy)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold)
-            Text(
-                description,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (selected) {
-            Text("✓", color = MaterialTheme.colorScheme.primary)
-        }
-    }
 }
 
 @Composable

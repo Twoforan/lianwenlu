@@ -1,22 +1,33 @@
 package com.lianwenqi.app.agent.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,10 +35,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.lianwenqi.app.agent.data.entity.AgentWriteOperation
 import com.lianwenqi.app.agent.data.entity.AgentWriteOperationStatus
 import com.lianwenqi.app.agent.data.entity.AgentWriteOperationType
@@ -232,7 +248,7 @@ private fun WriteOperationLogRow(
         }
         Text(
             "${operation.bookTitleSnapshot} / ${operation.targetTitleSnapshot} · " +
-                formatTime(operation.updatedAt),
+                agentWriteFormatTime(operation.updatedAt),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -270,56 +286,58 @@ fun AgentWritePreviewDialog(
     onRollback: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    if (AgentWriteRiskLevel.requiresExplicitConfirmation(operation.riskLevel)) {
+        AgentRiskWritePreviewDialog(operation, onApprove, onReject, onRollback, onDismiss)
+        return
+    }
+
+    val colors = agentHistoryPalette()
     val pending = operation.executionStatus == AgentWriteOperationStatus.WAITING_CONFIRMATION ||
         operation.executionStatus == AgentWriteOperationStatus.PROPOSED
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(AgentWriteOperationType.label(operation.operationType))
-        },
-        text = {
-            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+    val canRollback = operation.executionStatus == AgentWriteOperationStatus.SUCCEEDED && operation.reversible
+    AgentHistoryDialog(onDismiss = onDismiss) {
+        AgentHistoryHeading(
+            title = if (pending) "确认一般写入" else "写入操作详情",
+            subtitle = AgentWriteOperationType.label(operation.operationType),
+            onDismiss = onDismiss
+        )
+        HorizontalDivider(color = colors.line)
+        Column(
+            Modifier.weight(1f, fill = false).fillMaxWidth()
+                .verticalScroll(rememberScrollState()).padding(16.dp)
+                .testTag("agent-write-preview-content"),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AgentWritePreviewSection {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RiskBadge(operation.riskLevel)
                     Text(
-                        "  " + AgentWriteOperationStatus.label(operation.executionStatus),
+                        AgentWriteOperationStatus.label(operation.executionStatus),
                         style = MaterialTheme.typography.labelSmall,
                         color = statusColor(operation.executionStatus)
                     )
                 }
                 Text(
                     "目标：${operation.bookTitleSnapshot} / ${operation.targetTitleSnapshot}",
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.ink
                 )
+                if (operation.operationSummary.isNotBlank()) {
+                    Text(operation.operationSummary, style = MaterialTheme.typography.bodySmall, color = colors.ink)
+                }
                 Text(
                     "发起：Agent 任务 #${operation.taskId} · 工具：${operation.toolName}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    operation.operationSummary,
-                    style = MaterialTheme.typography.bodySmall
+                    color = colors.muted
                 )
                 operation.confirmedAt?.let {
-                    Text(
-                        "确认时间：${formatTime(it)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text("确认时间：${agentWriteFormatTime(it)}", style = MaterialTheme.typography.labelSmall, color = colors.muted)
                 }
                 operation.executedAt?.let {
-                    Text(
-                        "执行时间：${formatTime(it)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text("执行时间：${agentWriteFormatTime(it)}", style = MaterialTheme.typography.labelSmall, color = colors.muted)
                 }
                 operation.rolledBackAt?.let {
-                    Text(
-                        "撤销时间：${formatTime(it)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text("撤销时间：${agentWriteFormatTime(it)}", style = MaterialTheme.typography.labelSmall, color = colors.muted)
                 }
                 Text(
                     buildString {
@@ -329,106 +347,98 @@ fun AgentWritePreviewDialog(
                         }
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = colors.muted
                 )
                 if (operation.errorMessage.isNotBlank()) {
-                    Text(
-                        operation.errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
+                    Text(operation.errorMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
                 if (operation.rollbackMessage.isNotBlank()) {
-                    Text(
-                        operation.rollbackMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
+                    Text(operation.rollbackMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
-                Spacer(Modifier.height(10.dp))
-                if (operation.operationType == AgentWriteOperationType.CREATE_OUTLINE_NODE) {
-                    Text("新建内容", style = MaterialTheme.typography.labelMedium)
-                    OutlineFieldsPreview(operation.proposedContent)
-                } else if (operation.operationType == AgentWriteOperationType.UPDATE_OUTLINE_NODE) {
-                    Text("修改后内容", style = MaterialTheme.typography.labelMedium)
-                    OutlineFieldsPreview(operation.proposedContent)
-                } else if (operation.operationType == AgentWriteOperationType.DELETE_OUTLINE_NODE) {
-                    Text("将删除的内容", style = MaterialTheme.typography.labelMedium)
-                    OutlineFieldsPreview(beforeContent(operation))
-                } else if (operation.operationType ==
-                    AgentWriteOperationType.CREATE_OUTLINE_CATEGORY
-                ) {
-                    Text("新分类", style = MaterialTheme.typography.labelMedium)
-                    Text(
-                        operation.proposedContent,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                } else if (operation.operationType ==
-                    AgentWriteOperationType.DELETE_OUTLINE_CATEGORY
-                ) {
-                    Text(
-                        "将删除该分类及其下全部大纲条目，且不可恢复",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                } else if (operation.operationType == AgentWriteOperationType.MOVE_OUTLINE_NODE) {
-                    Text("移动后内容", style = MaterialTheme.typography.labelMedium)
-                    OutlineFieldsPreview(operation.proposedContent)
-                } else {
-                    Text("修改前后差异", style = MaterialTheme.typography.labelMedium)
-                    AgentWriteDiffView(
-                        before = beforeContent(operation),
-                        after = operation.proposedContent
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "确认只对当前展示的目标和内容有效；目标或内容变化后需要重新确认。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
-        },
-        confirmButton = {
-            when {
-                pending -> Row {
-                    TextButton(onClick = onReject) { Text("拒绝") }
-                    if (operation.riskLevel == AgentWriteRiskLevel.HIGH_RISK_WRITE ||
-                        operation.riskLevel == AgentWriteRiskLevel.DESTRUCTIVE
-                    ) {
-                        Button(
-                            onClick = onApprove,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error
-                            )
-                        ) { Text(confirmLabel(operation.operationType)) }
-                    } else {
-                        TextButton(onClick = onApprove) {
-                            Text(confirmLabel(operation.operationType))
-                        }
+            AgentWritePreviewSection {
+                when (operation.operationType) {
+                    AgentWriteOperationType.CREATE_OUTLINE_NODE -> {
+                        AgentWritePreviewSectionTitle("新建内容")
+                        OutlineFieldsPreview(operation.proposedContent)
+                    }
+                    AgentWriteOperationType.UPDATE_OUTLINE_NODE -> {
+                        AgentWritePreviewSectionTitle("修改后内容")
+                        OutlineFieldsPreview(operation.proposedContent)
+                    }
+                    AgentWriteOperationType.DELETE_OUTLINE_NODE -> {
+                        AgentWritePreviewSectionTitle("将删除的内容")
+                        OutlineFieldsPreview(beforeContent(operation))
+                    }
+                    AgentWriteOperationType.CREATE_OUTLINE_CATEGORY -> {
+                        AgentWritePreviewSectionTitle("新分类")
+                        Text(operation.proposedContent, style = MaterialTheme.typography.bodySmall, color = colors.ink)
+                    }
+                    AgentWriteOperationType.DELETE_OUTLINE_CATEGORY -> {
+                        Text(
+                            "将删除该分类及其下全部大纲条目，且不可恢复",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    AgentWriteOperationType.MOVE_OUTLINE_NODE -> {
+                        AgentWritePreviewSectionTitle("移动后内容")
+                        OutlineFieldsPreview(operation.proposedContent)
+                    }
+                    else -> {
+                        AgentWritePreviewSectionTitle("修改前后差异")
+                        AgentWriteDiffView(before = beforeContent(operation), after = operation.proposedContent, scrollable = false)
                     }
                 }
-
-                operation.executionStatus == AgentWriteOperationStatus.SUCCEEDED &&
-                    operation.reversible ->
-                    TextButton(onClick = onRollback) { Text("撤销此操作") }
-
-                else -> TextButton(onClick = onDismiss) { Text("关闭") }
             }
-        },
-        dismissButton = {
-            if (pending || (operation.executionStatus == AgentWriteOperationStatus.SUCCEEDED &&
-                    operation.reversible)
-            ) {
-                TextButton(onClick = onDismiss) { Text("关闭") }
+            Text(
+                "确认只对当前展示的目标和内容有效；目标或内容变化后需要重新确认。",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted
+            )
+        }
+        HorizontalDivider(color = colors.line)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            when {
+                pending -> {
+                    AgentHistoryAction("拒绝", onReject, Modifier.weight(0.8f))
+                    AgentHistoryAction(confirmLabel(operation.operationType), onApprove, Modifier.weight(1.6f), primary = true)
+                    AgentHistoryAction("关闭", onDismiss, Modifier.weight(0.8f))
+                }
+                canRollback -> {
+                    AgentHistoryAction("关闭", onDismiss, Modifier.weight(1f))
+                    AgentHistoryAction("撤销此操作", onRollback, Modifier.weight(1f), primary = true)
+                }
+                else -> AgentHistoryAction("关闭", onDismiss, Modifier.fillMaxWidth(), primary = true)
             }
         }
-    )
+    }
+}
+
+@Composable
+private fun AgentWritePreviewSection(content: @Composable ColumnScope.() -> Unit) {
+    val colors = agentHistoryPalette()
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.line)
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    }
+}
+
+@Composable
+private fun AgentWritePreviewSectionTitle(title: String) {
+    Text(title, style = MaterialTheme.typography.titleSmall, color = agentHistoryPalette().ink)
 }
 
 /** 大纲字段预览：显示标签与其它字段分行展示，与普通聊天写入大纲的字段列表一致 */
 @Composable
-private fun OutlineFieldsPreview(content: String) {
+internal fun OutlineFieldsPreview(content: String) {
     val fields = if (isStructuredOutlineContent(content)) {
         decodeOutlineFields(content)
     } else {
@@ -510,84 +520,6 @@ fun AgentWriteBatchConfirmDialog(
     )
 }
 
-/** 权限策略选择 */
-@Composable
-fun AgentWritePolicyDialog(
-    current: String,
-    onSelect: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Agent 写入权限") },
-        text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                Text(
-                    "计划确认不等于写入授权。权限策略只影响后续写入提议，不回溯已确认操作；" +
-                        "高风险写入和破坏性操作始终逐次确认。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-                PermissionOption(
-                    value = AgentWritePermissionPolicy.ASK_EVERY_TIME,
-                    current = current,
-                    title = "每次操作都询问",
-                    description = "默认策略；每一项写入都需要你确认。",
-                    onSelect = onSelect
-                )
-                PermissionOption(
-                    value = AgentWritePermissionPolicy.AUTO_ALLOW_NORMAL,
-                    current = current,
-                    title = "一般写入自动执行",
-                    description = "只有修改梗概、创建 / 修改大纲等一般写入自动执行；" +
-                        "覆盖正文仍逐次确认。",
-                    onSelect = onSelect
-                )
-                PermissionOption(
-                    value = AgentWritePermissionPolicy.BATCH_CONFIRM,
-                    current = current,
-                    title = "一般写入批量确认",
-                    description = "一般写入可以合并预览、一次确认；高风险仍单独确认。",
-                    onSelect = onSelect
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
-        }
-    )
-}
-
-@Composable
-private fun PermissionOption(
-    value: String,
-    current: String,
-    title: String,
-    description: String,
-    onSelect: (String) -> Unit
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable { onSelect(value) }
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        RadioButton(
-            selected = current == value,
-            onClick = { onSelect(value) }
-        )
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                description,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
 
 // ---------------- 差异展示 ----------------
 
@@ -596,18 +528,20 @@ internal enum class DiffKind { SAME, ADDED, REMOVED }
 internal data class DiffLine(val kind: DiffKind, val text: String)
 
 @Composable
-private fun AgentWriteDiffView(before: String, after: String) {
+internal fun AgentWriteDiffView(before: String, after: String, scrollable: Boolean = true) {
     val lines = buildAgentWriteDiff(before, after)
+    val scrollState = rememberScrollState()
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     Column(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(max = 320.dp)
-            .verticalScroll(rememberScrollState())
+        Modifier.fillMaxWidth().then(
+            if (scrollable) Modifier.heightIn(max = 320.dp).verticalScroll(scrollState)
+            else Modifier
+        )
     ) {
         lines.forEach { line ->
             val color = when (line.kind) {
-                DiffKind.ADDED -> Color(0xFF2E7D32)
-                DiffKind.REMOVED -> Color(0xFFC62828)
+                DiffKind.ADDED -> if (dark) Color(0xFF81C784) else Color(0xFF2E7D32)
+                DiffKind.REMOVED -> if (dark) Color(0xFFEF9A9A) else Color(0xFFC62828)
                 DiffKind.SAME -> MaterialTheme.colorScheme.onSurfaceVariant
             }
             val prefix = when (line.kind) {
@@ -733,7 +667,7 @@ private fun RiskBadge(risk: String) {
     }
 }
 
-private fun confirmLabel(operationType: String): String = when (operationType) {
+internal fun confirmLabel(operationType: String): String = when (operationType) {
     AgentWriteOperationType.UPDATE_CHAPTER_SYNOPSIS -> "确认修改梗概"
     AgentWriteOperationType.UPDATE_CHAPTER_CONTENT -> "确认覆盖正文"
     AgentWriteOperationType.CREATE_OUTLINE_NODE -> "确认创建大纲节点"
@@ -762,12 +696,12 @@ private fun statusColor(status: String): Color = when (status) {
     else -> Color(0xFFF57C00)
 }
 
-private fun formatTime(time: Long): String = runCatching {
+internal fun agentWriteFormatTime(time: Long): String = runCatching {
     SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(time))
 }.getOrDefault("")
 
 /** 从 beforeSnapshot 中提取用于展示的原文；失败时返回空串 */
-private fun beforeContent(operation: AgentWriteOperation): String {
+internal fun beforeContent(operation: AgentWriteOperation): String {
     val raw = operation.beforeSnapshot
     return runCatching {
         val obj = kotlinx.serialization.json.Json.parseToJsonElement(raw)

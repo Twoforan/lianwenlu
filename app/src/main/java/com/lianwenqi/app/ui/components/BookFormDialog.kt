@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -30,18 +31,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,10 +61,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lianwenqi.app.R
+import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.BookGroup
+import com.lianwenqi.app.data.entity.Provider
+import com.lianwenqi.app.data.entity.ProviderKey
 import com.lianwenqi.app.data.style.StyleLibraryState
-import kotlinx.coroutines.launch
+import com.lianwenqi.app.ui.screens.ShelfCreateGroupDialog
 
 /** 「新建 / 编辑书籍」表单提交的结果 */
 data class BookFormResult(
@@ -77,6 +81,8 @@ data class BookFormResult(
     val groupId: Long?,
     /** 绑定的文风档案 id；0 表示不使用文风 */
     val styleId: Long = 0,
+    /** 绑定的 AI 模型 id；0 表示不绑定 */
+    val aiModelId: Long = 0,
     /** 封面装饰符号；null 表示按书籍自动轮换 */
     val coverGlyph: String? = null,
     /** 封面底部英文；空串表示不显示 */
@@ -115,6 +121,9 @@ fun BookFormDialog(
     groups: List<BookGroup>,
     /** 非 null 时展示「文风绑定」选择项；新建与编辑书籍均传入 */
     styleLibrary: StyleLibraryState? = null,
+    aiModels: List<AiModel> = emptyList(),
+    aiProviders: List<Provider> = emptyList(),
+    aiProviderKeys: List<ProviderKey> = emptyList(),
     onRetryStyleProfiles: () -> Unit = {},
     onPickCover: (Uri, (String?) -> Unit) -> Unit,
     /** 现场新建分组，返回新分组 id（创建后自动选中） */
@@ -130,6 +139,7 @@ fun BookFormDialog(
     var chapterPrefix by remember { mutableStateOf(initial?.chapterPrefix ?: "第%n章") }
     var groupId by remember { mutableStateOf(initial?.groupId) }
     var styleId by remember { mutableStateOf(initial?.styleId ?: 0L) }
+    var aiModelId by remember { mutableStateOf(initial?.aiModelId ?: 0L) }
     var coverGlyph by remember {
         mutableStateOf(initial?.coverGlyph ?: if (initial == null) "☾" else null)
     }
@@ -137,10 +147,10 @@ fun BookFormDialog(
     var coverTitleMode by remember { mutableStateOf(initial?.coverTitleMode ?: 0) }
     var designExpanded by remember { mutableStateOf(false) }
     var showStylePicker by remember { mutableStateOf(false) }
+    var showAiModelPicker by remember { mutableStateOf(false) }
     var showGroupMenu by remember { mutableStateOf(false) }
     // 现场新建分组：输入框非 null 时展示
     var newGroupName by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
@@ -152,6 +162,20 @@ fun BookFormDialog(
         styleId == 0L -> "不绑定"
         selectedStyle != null -> selectedStyle.profile.name
         else -> "已失效，请重新选择"
+    }
+    val selectedAiModel = aiModels.firstOrNull { it.id == aiModelId }
+    val aiModelName = when {
+        aiModelId == 0L -> "不绑定"
+        selectedAiModel != null -> selectedAiModel.displayName
+        else -> "已失效，请重新选择"
+    }
+    val sortedAiModels = remember(aiModels, aiProviders) {
+        aiModels.sortedWith(
+            compareBy<AiModel> { model -> aiProviders.firstOrNull { it.id == model.providerId }?.name.orEmpty() }
+                .thenBy { it.displayName.lowercase() }
+                .thenBy { it.name.lowercase() }
+                .thenBy { it.id }
+        )
     }
 
     // 与添加供应商一致，直接叠在当前页面上，保留背景并响应输入法避让。
@@ -369,6 +393,64 @@ fun BookFormDialog(
                             }
                         }
 
+                        Spacer(Modifier.height((14 * s).dp))
+                        FieldLabel("绑定 AI", s)
+                        Spacer(Modifier.height((6 * s).dp))
+                        SelectBox(aiModelName, s) { showAiModelPicker = !showAiModelPicker }
+                        if (showAiModelPicker) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = (220 * s).dp)
+                                    .clip(RoundedCornerShape((10 * s).dp))
+                                    .background(Color.White)
+                                    .border(1.dp, FieldBorder, RoundedCornerShape((10 * s).dp))
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                ModelOptionRow(
+                                    title = "不绑定",
+                                    subtitle = "沿用当前选择的模型",
+                                    selected = aiModelId == 0L,
+                                    s = s,
+                                    onClick = {
+                                        aiModelId = 0L
+                                        showAiModelPicker = false
+                                    }
+                                )
+                                if (sortedAiModels.isEmpty()) {
+                                    HorizontalDivider(color = CardBorder)
+                                    Text(
+                                        "暂无可用模型，请先在设置中添加模型",
+                                        modifier = Modifier.padding(horizontal = (12 * s).dp, vertical = (12 * s).dp),
+                                        fontSize = (10 * s).sp,
+                                        color = HintGray
+                                    )
+                                } else {
+                                    sortedAiModels.forEach { model ->
+                                        HorizontalDivider(color = CardBorder)
+                                        val providerName = aiProviders.firstOrNull { it.id == model.providerId }?.name
+                                            ?: "未知供应商"
+                                        val keyName = aiProviderKeys.firstOrNull { it.id == model.providerKeyId }?.name
+                                        val subtitle = buildList {
+                                            add(providerName)
+                                            if (!keyName.isNullOrBlank()) add(keyName)
+                                            if (model.displayName != model.name) add(model.name)
+                                        }.joinToString(" · ")
+                                        ModelOptionRow(
+                                            title = model.displayName,
+                                            subtitle = subtitle,
+                                            selected = model.id == aiModelId,
+                                            s = s,
+                                            onClick = {
+                                                aiModelId = model.id
+                                                showAiModelPicker = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         Spacer(Modifier.height((20 * s).dp))
                         SectionHeader("标题前缀", s)
                         Spacer(Modifier.height((8 * s).dp))
@@ -454,6 +536,7 @@ fun BookFormDialog(
                                                 chapterPrefix = chapterPrefix.ifBlank { "第%n章" },
                                                 groupId = groupId,
                                                 styleId = styleId,
+                                                aiModelId = aiModelId,
                                                 coverGlyph = coverGlyph,
                                                 coverEnglish = coverEnglish,
                                                 coverTitleMode = coverTitleMode
@@ -482,36 +565,13 @@ fun BookFormDialog(
         }
     }
 
-    // 现场新建分组：输入名称后确认，自动选中新分组
-    newGroupName?.let { pending ->
-        AlertDialog(
-            onDismissRequest = { newGroupName = null },
-            title = { Text("新建分组") },
-            text = {
-                OutlinedTextField(
-                    value = pending,
-                    onValueChange = { newGroupName = it },
-                    label = { Text("分组名称") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp)
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val name = pending.trim()
-                        if (name.isNotEmpty()) {
-                            scope.launch {
-                                groupId = onCreateGroup(name)
-                                newGroupName = null
-                            }
-                        }
-                    }
-                ) { Text("确定") }
-            },
-            dismissButton = {
-                TextButton(onClick = { newGroupName = null }) { Text("取消") }
-            }
+    // 现场新建分组：使用书架统一弹窗，创建后自动选中新分组
+    newGroupName?.let {
+        ShelfCreateGroupDialog(
+            night = false,
+            onDismiss = { newGroupName = null },
+            onCreate = onCreateGroup,
+            onCreated = { groupId = it; newGroupName = null }
         )
     }
 
@@ -781,7 +841,46 @@ private fun FormInput(
     }
 }
 
-/** 下拉选择框（分组 / 文风） */
+/** AI 模型选择项：主标题显示模型名，副标题显示供应商 / 密钥以区分同名模型。 */
+@Composable
+private fun ModelOptionRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    s: Float,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = (12 * s).dp, vertical = (9 * s).dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                fontSize = (11 * s).sp,
+                color = if (selected) Brand else Ink,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+            Text(
+                subtitle,
+                fontSize = (9 * s).sp,
+                color = HintGray,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+        }
+        if (selected) {
+            Icon(Icons.Filled.Check, "已选择", Modifier.size((14 * s).dp), tint = Brand)
+        }
+    }
+}
+
+/** 下拉选择框（分组 / 文风 / AI 模型） */
 @Composable
 private fun SelectBox(text: String, s: Float, onClick: () -> Unit) {
     val shape = RoundedCornerShape((10 * s).dp)

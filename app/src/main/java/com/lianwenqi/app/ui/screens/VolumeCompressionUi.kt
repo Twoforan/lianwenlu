@@ -1,9 +1,12 @@
 package com.lianwenqi.app.ui.screens
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,18 +15,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,9 +46,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
@@ -1083,7 +1096,7 @@ private fun CompressionCandidateDialog(
 }
 
 @Composable
-private fun CompressionSummaryDialog(
+internal fun CompressionSummaryDialog(
     summaryId: Long,
     volume: Volume,
     loadSummary: suspend (Long) -> VolumeSummary?,
@@ -1151,220 +1164,385 @@ private fun CompressionSummaryDialog(
         }
     }
 
-    AlertDialog(
+    val colors = bookDetailColors()
+    BookDetailWorkspaceDialog(
+        title = "整卷梗概",
+        subtitle = volume.title,
         onDismissRequest = { closeWithGuard() },
-        title = {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "整卷梗概 · ${volume.title}",
-                    modifier = Modifier.weight(1f),
-                    fontWeight = FontWeight.Bold
-                )
-                IconButton(onClick = { closeWithGuard() }) {
-                    Icon(Icons.Default.Close, contentDescription = "关闭")
+        footer = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (editing) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CompressionSummaryButton(
+                            label = "放弃",
+                            onClick = {
+                                text = current.effectiveContent
+                                editing = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        CompressionSummaryButton(
+                            label = "完成",
+                            onClick = { saveAndExitEdit() },
+                            modifier = Modifier.weight(1f),
+                            primary = true
+                        )
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CompressionSummaryButton(
+                            label = "历史",
+                            onClick = { showHistory = true },
+                            modifier = Modifier.weight(1f)
+                        )
+                        CompressionSummaryButton(
+                            label = "编辑",
+                            onClick = {
+                                text = current.effectiveContent
+                                editing = true
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        CompressionSummaryButton(
+                            label = "重试",
+                            onClick = { onRecompress(current.compressionSessionId) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    CompressionSummaryButton(
+                        label = "确认",
+                        onClick = {
+                            val sessionId = current.compressionSessionId
+                            if (dirty) {
+                                scope.launch { if (onSave(current.id, text)) onConfirmed(sessionId) }
+                            } else {
+                                onConfirmed(sessionId)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        primary = true
+                    )
                 }
             }
-        },
-        text = {
-            Column {
+        }
+    ) {
+        // 元信息、正文与完整用量一起滚动，为窄屏和键盘弹出时保留阅读空间。
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            CompressionSummaryCard(
+                title = if (current.userContent.isNotBlank()) "当前展示：你编辑的内容" else "当前展示：模型原文"
+            ) {
                 Text(
-                    "来源：${CompressionSourceMode.label(current.sourceType)} · " +
-                        "模型：${current.modelName.ifBlank { "未知" }}",
-                    style = MaterialTheme.typography.bodySmall
+                    "来源：${CompressionSourceMode.label(current.sourceType)}",
+                    color = colors.secondary, fontSize = 12.sp, lineHeight = 20.sp
+                )
+                Text(
+                    "模型：${current.modelName.ifBlank { "未知" }}",
+                    color = colors.secondary, fontSize = 12.sp, lineHeight = 20.sp
                 )
                 Text(
                     "参与 ${current.processedChapterCount}/${current.sourceChapterCount} 章 · " +
                         "生成于 ${formatTime(current.createdAt)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = colors.secondary, fontSize = 12.sp, lineHeight = 20.sp
                 )
-                Text(
-                    if (current.userContent.isNotBlank()) "当前展示：你编辑的内容" else "当前展示：模型原文",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                if (stale || missing > 0) {
+            }
+            if (stale || missing > 0) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.06f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.18f))
+                ) {
                     Text(
                         buildString {
                             append("已过期：章节内容或目录已变化")
                             if (missing > 0) append("；缺失 $missing 章")
                         },
-                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(14.dp),
+                        fontSize = 13.sp, lineHeight = 21.sp,
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-                Spacer(Modifier.height(8.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    if (editing) "编辑梗概" else "梗概正文",
+                    color = colors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold
+                )
                 if (editing) {
                     OutlinedTextField(
                         value = text,
                         onValueChange = { text = it },
-                        modifier = Modifier.fillMaxWidth().height(220.dp),
-                        label = { Text("直接编辑生效内容") }
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    usageLines.forEach { line ->
-                        Text(
-                            line,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 300.dp),
+                        label = { Text("直接编辑生效内容") },
+                        supportingText = { Text("点击「完成」保存本次编辑。", fontSize = 12.sp, lineHeight = 18.sp) },
+                        minLines = 12,
+                        shape = RoundedCornerShape(16.dp),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = colors.text, fontSize = 16.sp, lineHeight = 28.sp
+                        ),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = colors.text,
+                            unfocusedTextColor = colors.text,
+                            cursorColor = colors.accent,
+                            focusedBorderColor = colors.accent,
+                            unfocusedBorderColor = colors.divider,
+                            focusedLabelColor = colors.accent,
+                            unfocusedLabelColor = colors.secondary,
+                            focusedSupportingTextColor = colors.secondary,
+                            unfocusedSupportingTextColor = colors.secondary,
+                            focusedContainerColor = colors.page,
+                            unfocusedContainerColor = colors.page
                         )
-                    }
+                    )
                 } else {
-                    // 与候选确认弹窗一致：固定高度预览，内容在框内滚动，用量附在梗概末尾
-                    Surface(
-                        Modifier.fillMaxWidth().height(220.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        Column(
-                            Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(12.dp)
-                        ) {
-                            Text(current.effectiveContent, style = MaterialTheme.typography.bodyMedium)
-                            Spacer(Modifier.height(12.dp))
-                            HorizontalDivider()
-                            Spacer(Modifier.height(8.dp))
-                            usageLines.forEach { line ->
-                                Text(
-                                    line,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                    SelectionContainer {
+                        Text(
+                            current.effectiveContent,
+                            modifier = Modifier.fillMaxWidth(),
+                            color = colors.text, fontSize = 16.sp, lineHeight = 28.sp
+                        )
                     }
                 }
             }
-        },
-        confirmButton = {
-            if (editing) {
-                Button(onClick = { saveAndExitEdit() }) { Text("完成") }
-            } else {
-                Button(onClick = {
-                    val sessionId = current.compressionSessionId
-                    if (dirty) {
-                        scope.launch { if (onSave(current.id, text)) onConfirmed(sessionId) }
-                    } else {
-                        onConfirmed(sessionId)
-                    }
-                }) { Text("确认") }
-            }
-        },
-        dismissButton = {
-            Row {
-                if (editing) {
-                    TextButton(onClick = {
-                        text = current.effectiveContent
-                        editing = false
-                    }) { Text("放弃") }
-                } else {
-                    TextButton(onClick = { showHistory = true }) { Text("历史") }
-                    TextButton(onClick = {
-                        text = current.effectiveContent
-                        editing = true
-                    }) { Text("编辑") }
-                    TextButton(onClick = { onRecompress(current.compressionSessionId) }) { Text("重试") }
+            CompressionSummaryCard(title = "用量记录") {
+                usageLines.forEach { line ->
+                    Text(line, color = colors.secondary, fontSize = 12.sp, lineHeight = 20.sp)
                 }
             }
         }
-    )
+    }
 
     if (showHistory) {
-        AlertDialog(
+        BookDetailWorkspaceDialog(
+            title = "历史版本",
+            subtitle = "${volume.title} · ${versions.size} 个版本",
             onDismissRequest = { showHistory = false },
-            title = { Text("历史版本") },
-            text = {
-                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                    if (versions.isEmpty()) {
-                        Text("暂无历史版本", style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        versions.forEach { version ->
+            footer = {
+                CompressionSummaryButton(
+                    label = "关闭",
+                    onClick = { showHistory = false },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        ) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                if (versions.isEmpty()) {
+                    CompressionSummaryCard(title = "暂无历史版本") {
+                        Text("生成的梗概版本会保留在这里。", color = colors.secondary, fontSize = 13.sp, lineHeight = 21.sp)
+                    }
+                } else {
+                    versions.forEach { version ->
+                        CompressionSummaryCard(
+                            title = if (version.status == VolumeSummaryStatus.ACTIVE) "当前生效" else "归档版本"
+                        ) {
+                            Text(
+                                formatTime(version.createdAt),
+                                color = colors.secondary, fontSize = 12.sp, lineHeight = 20.sp
+                            )
+                            Text(
+                                version.effectiveContent,
+                                modifier = Modifier.fillMaxWidth(),
+                                color = colors.text, fontSize = 14.sp, lineHeight = 23.sp,
+                                maxLines = 3, overflow = TextOverflow.Ellipsis
+                            )
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.divider)
                             Row(
-                                Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        if (version.status == VolumeSummaryStatus.ACTIVE) "当前生效" else "归档版本",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                    Text(
-                                        "${formatTime(version.createdAt)} · " +
-                                            "${version.processedChapterCount} 章 · " +
-                                            (if (version.userContent.isNotBlank()) "含用户编辑" else "模型原文"),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                Text(
+                                    "${version.processedChapterCount} 章 · " +
+                                        (if (version.userContent.isNotBlank()) "含用户编辑" else "模型原文"),
+                                    modifier = Modifier.weight(1f),
+                                    color = colors.secondary, fontSize = 12.sp, lineHeight = 20.sp
+                                )
                                 if (version.status == VolumeSummaryStatus.ARCHIVED) {
-                                    TextButton(onClick = {
-                                        showHistory = false
-                                        restoreTarget = version
-                                    }) { Text("恢复") }
+                                    CompressionSummaryButton(
+                                        label = "恢复",
+                                        onClick = {
+                                            showHistory = false
+                                            restoreTarget = version
+                                        }
+                                    )
                                 } else {
-                                    Text("生效中", style = MaterialTheme.typography.bodySmall)
+                                    Text("生效中", color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                 }
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showHistory = false }) { Text("关闭") }
             }
-        )
+        }
     }
 
     if (restoreTarget != null) {
         AlertDialog(
             onDismissRequest = { restoreTarget = null },
-            title = { Text("恢复这个历史版本？") },
-            text = { Text("当前生效版本会转为归档；如果本次有未保存的编辑，将先提示保存。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    val target = restoreTarget
-                    restoreTarget = null
-                    scope.launch {
-                        if (dirty) {
-                            onSave(current.id, text)
-                        }
-                        if (target != null && onRestore(target.id)) {
-                            summary = loadSummary(target.id)
-                            freshness = loadFreshness(target.id)
-                            versions = loadVersions(volume.id)
-                            text = summary?.effectiveContent ?: ""
+            shape = RoundedCornerShape(20.dp),
+            containerColor = colors.page,
+            titleContentColor = colors.text,
+            textContentColor = colors.text,
+            tonalElevation = 0.dp,
+            title = { Text("恢复这个历史版本？", fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text(
+                        "当前生效版本会转为归档。本次未保存的编辑将先尝试保存。",
+                        color = colors.secondary, fontSize = 14.sp, lineHeight = 23.sp
+                    )
+                    restoreTarget?.let { target ->
+                        CompressionSummaryCard(title = formatTime(target.createdAt)) {
+                            Text(
+                                "${target.processedChapterCount} 章 · " +
+                                    (if (target.userContent.isNotBlank()) "含用户编辑" else "模型原文"),
+                                color = colors.secondary, fontSize = 12.sp, lineHeight = 20.sp
+                            )
                         }
                     }
-                }) { Text("恢复") }
+                }
             },
-            dismissButton = { TextButton(onClick = { restoreTarget = null }) { Text("取消") } }
+            confirmButton = {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CompressionSummaryButton(
+                        label = "取消",
+                        onClick = { restoreTarget = null },
+                        modifier = Modifier.weight(1f)
+                    )
+                    CompressionSummaryButton(
+                        label = "恢复",
+                        onClick = {
+                            val target = restoreTarget
+                            restoreTarget = null
+                            scope.launch {
+                                if (dirty) {
+                                    onSave(current.id, text)
+                                }
+                                if (target != null && onRestore(target.id)) {
+                                    summary = loadSummary(target.id)
+                                    freshness = loadFreshness(target.id)
+                                    versions = loadVersions(volume.id)
+                                    text = summary?.effectiveContent ?: ""
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        primary = true
+                    )
+                }
+            }
         )
     }
 
     if (unsavedPrompt) {
         AlertDialog(
             onDismissRequest = { unsavedPrompt = false },
-            title = { Text("有未保存的编辑") },
-            text = { Text("直接关闭将丢失本次编辑，是否先保存？") },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        onSave(current.id, text)
-                        unsavedPrompt = false
-                        onDismiss()
-                    }
-                }) { Text("保存并关闭") }
+            shape = RoundedCornerShape(20.dp),
+            containerColor = colors.page,
+            titleContentColor = colors.text,
+            textContentColor = colors.text,
+            tonalElevation = 0.dp,
+            title = { Text("有未保存的编辑", fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text("直接关闭将丢失本次编辑，是否先保存？", color = colors.secondary, fontSize = 14.sp, lineHeight = 23.sp)
             },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        unsavedPrompt = false
-                        onDismiss()
-                    }) { Text("放弃编辑") }
-                    TextButton(onClick = { unsavedPrompt = false }) { Text("继续编辑") }
+            confirmButton = {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CompressionSummaryButton(
+                        label = "保存并关闭",
+                        onClick = {
+                            scope.launch {
+                                onSave(current.id, text)
+                                unsavedPrompt = false
+                                onDismiss()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        primary = true
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CompressionSummaryButton(
+                            label = "放弃编辑",
+                            onClick = {
+                                unsavedPrompt = false
+                                onDismiss()
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        CompressionSummaryButton(
+                            label = "继续编辑",
+                            onClick = { unsavedPrompt = false },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun CompressionSummaryCard(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val colors = bookDetailColors()
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = colors.page,
+        contentColor = colors.text,
+        border = BorderStroke(1.dp, colors.divider)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, color = colors.accent, fontSize = 13.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun CompressionSummaryButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false
+) {
+    val colors = bookDetailColors()
+    val buttonModifier = modifier.heightIn(min = 48.dp)
+    val padding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+    if (primary) {
+        Button(
+            onClick = onClick,
+            modifier = buttonModifier,
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.accent,
+                contentColor = if (colors.page.luminance() < 0.5f) colors.page else Color.White
+            ),
+            contentPadding = padding
+        ) {
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            modifier = buttonModifier,
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text),
+            border = BorderStroke(1.dp, colors.divider),
+            contentPadding = padding
+        ) {
+            Text(label, fontSize = 14.sp, textAlign = TextAlign.Center)
+        }
     }
 }
 

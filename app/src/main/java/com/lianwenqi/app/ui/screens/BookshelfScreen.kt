@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -35,7 +36,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -50,7 +51,6 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LightMode
@@ -70,15 +70,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -92,17 +90,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lianwenqi.app.R
 import com.lianwenqi.app.data.BookSummary
 import com.lianwenqi.app.data.SortMode
 import com.lianwenqi.app.data.entity.Book
+import com.lianwenqi.app.data.entity.BookGroup
 import com.lianwenqi.app.ui.appViewModel
 import com.lianwenqi.app.ui.components.BookCover
 import com.lianwenqi.app.ui.components.BookFormDialog
@@ -180,9 +187,13 @@ fun BookshelfScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val books by vm.books.collectAsState()
-    val visibleBooks by vm.visibleBooks.collectAsState()
+    val shelfBooks by vm.shelfBooks.collectAsState()
     val groupFilter by vm.groupFilter.collectAsState()
+    val books = shelfBooks?.books.orEmpty()
+    val visibleBooks = remember(books, groupFilter) {
+        if (groupFilter == null) books else books.filter { it.book.groupId == groupFilter }
+    }
+    val previewMode by vm.previewMode.collectAsState()
     val listMode by vm.listMode.collectAsState()
     val night by vm.nightMode.collectAsState()
     /** 自定义书架背景图；null 时沿用默认纯色背景 */
@@ -191,6 +202,9 @@ fun BookshelfScreen(
     val sortAsc by vm.sortAsc.collectAsState()
     val groups by vm.groups.collectAsState()
     val styleLibrary by vm.styleLibrary.collectAsState()
+    val aiModels by vm.aiModels.collectAsState()
+    val aiProviders by vm.aiProviders.collectAsState()
+    val aiProviderKeys by vm.aiProviderKeys.collectAsState()
     val palette = if (night) DarkShelfPalette else LightShelfPalette
 
     var showCreate by remember { mutableStateOf(false) }
@@ -200,6 +214,8 @@ fun BookshelfScreen(
     var showExportDialog by remember { mutableStateOf(false) }
     var showGroupPicker by remember { mutableStateOf(false) }
     var showCreateGroup by remember { mutableStateOf(false) }
+    var showGroupManagement by remember { mutableStateOf(false) }
+    var deleteGroupTarget by remember { mutableStateOf<BookGroup?>(null) }
     var showGroupFilterMenu by remember { mutableStateOf(false) }
     var showBatchGroupPicker by remember { mutableStateOf(false) }
     var batchMode by remember { mutableStateOf(false) }
@@ -215,14 +231,42 @@ fun BookshelfScreen(
     var locateBookId by remember { mutableStateOf<Long?>(null) }
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
+    val appliedSort = shelfBooks?.let { it.sortMode to it.sortAsc }
+    var previousSort by remember { mutableStateOf(appliedSort) }
 
-    LaunchedEffect(visibleBooks, locateBookId, listMode) {
+    // 等新排序结果进入同一帧后再回顶，覆盖 Lazy 容器按旧书籍 key 保持位置的行为。
+    // 同时重置另一种布局，避免切换列表 / 图墙后回到旧的滚动位置；初次进入不干预恢复。
+    LaunchedEffect(appliedSort, visibleBooks, locateBookId, listMode) {
+        val current = appliedSort ?: return@LaunchedEffect
+        if (previousSort != null && previousSort != current) {
+            previousSort = current
+            locateBookId = null
+            listState.requestScrollToItem(0)
+            gridState.requestScrollToItem(0)
+            return@LaunchedEffect
+        }
+        previousSort = current
         val target = locateBookId ?: return@LaunchedEffect
         val index = visibleBooks.indexOfFirst { it.book.id == target }
         if (index >= 0) {
             if (listMode) listState.animateScrollToItem(index) else gridState.animateScrollToItem(index)
             locateBookId = null
         }
+    }
+
+    fun previewBook(bookId: Long) {
+        scope.launch {
+            val chapterId = vm.firstPreviewChapterId(bookId)
+            if (chapterId == null) {
+                Toast.makeText(context, "该书还没有章节", Toast.LENGTH_SHORT).show()
+            } else {
+                onPreviewBook(bookId, chapterId)
+            }
+        }
+    }
+
+    fun openBook(bookId: Long) {
+        if (previewMode) previewBook(bookId) else onOpenBook(bookId)
     }
 
     // 批量管理下按返回键退出多选
@@ -244,6 +288,26 @@ fun BookshelfScreen(
         }
     Scaffold(
         containerColor = if (customBackground != null) Color.Transparent else palette.page,
+        bottomBar = {
+            if (batchMode) {
+                ShelfBatchManagementPanel(
+                    selectedCount = selected.value.size,
+                    visibleCount = visibleBooks.size,
+                    allSelected = visibleBooks.isNotEmpty() && visibleBooks.all { it.book.id in selected.value },
+                    night = night,
+                    onToggleAll = {
+                        val allSelected = visibleBooks.all { it.book.id in selected.value }
+                        selected.value = if (allSelected) emptySet() else visibleBooks.map { it.book.id }.toSet()
+                    },
+                    onMoveToGroup = { showBatchGroupPicker = true },
+                    onDelete = { confirmBatchDelete = true },
+                    onDismiss = {
+                        batchMode = false
+                        selected.value = emptySet()
+                    }
+                )
+            }
+        },
         topBar = {
             Column(
                 modifier = Modifier
@@ -300,37 +364,44 @@ fun BookshelfScreen(
                                 borderColor = palette.iconButtonBorder
                             ) { showMoreMenu = true }
                             DropdownMenu(
-                            expanded = showMoreMenu,
-                            onDismissRequest = { showMoreMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(if (listMode) "图墙模式" else "列表模式") },
-                                leadingIcon = { Icon(Icons.Filled.GridView, null) },
-                                onClick = { vm.toggleListMode(); showMoreMenu = false }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("按时间") },
-                                onClick = {
-                                    vm.setSort(SortMode.TIME, asc = !sortAsc)
-                                    showMoreMenu = false
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("按名称") },
-                                onClick = {
-                                    vm.setSort(SortMode.NAME, asc = !sortAsc)
-                                    showMoreMenu = false
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(if (batchMode) "退出批量管理" else "批量管理") },
-                                onClick = { batchMode = !batchMode; showMoreMenu = false }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("创建分组") },
-                                onClick = { showCreateGroup = true; showMoreMenu = false }
-                            )
-                        }
+                                expanded = showMoreMenu,
+                                onDismissRequest = { showMoreMenu = false },
+                                modifier = Modifier.width(131.dp),
+                                offset = DpOffset(0.dp, 8.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, palette.chipBorder),
+                                containerColor = palette.card,
+                                tonalElevation = 0.dp,
+                                shadowElevation = 8.dp
+                            ) {
+                                ShelfMoreMenuItem(
+                                    text = if (listMode) "图墙模式" else "列表模式",
+                                    palette = palette,
+                                    onClick = { vm.toggleListMode(); showMoreMenu = false }
+                                )
+                                HorizontalDivider(color = palette.chipBorder, thickness = 1.dp)
+                                ShelfMoreMenuItem(
+                                    text = if (batchMode) "退出批量管理" else "批量管理",
+                                    palette = palette,
+                                    onClick = {
+                                        batchMode = !batchMode
+                                        selected.value = emptySet()
+                                        showMoreMenu = false
+                                    }
+                                )
+                                HorizontalDivider(color = palette.chipBorder, thickness = 1.dp)
+                                ShelfMoreMenuItem(
+                                    text = "创建分组",
+                                    palette = palette,
+                                    onClick = { showCreateGroup = true; showMoreMenu = false }
+                                )
+                                HorizontalDivider(color = palette.chipBorder, thickness = 1.dp)
+                                ShelfMoreMenuItem(
+                                    text = "分组管理",
+                                    palette = palette,
+                                    onClick = { showGroupManagement = true; showMoreMenu = false }
+                                )
+                            }
                     }
                 }
                 }
@@ -354,19 +425,35 @@ fun BookshelfScreen(
                             palette = palette,
                             onClick = { showGroupFilterMenu = true }
                         )
-                        DropdownMenu(
-                            expanded = showGroupFilterMenu,
-                            onDismissRequest = { showGroupFilterMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("全部分组") },
-                                onClick = { vm.setGroupFilter(null); showGroupFilterMenu = false }
-                            )
-                            groups.forEach { g ->
-                                DropdownMenuItem(
-                                    text = { Text(g.name) },
-                                    onClick = { vm.setGroupFilter(g.id); showGroupFilterMenu = false }
-                                )
+                        val menuContentDirection = LocalLayoutDirection.current
+                        // 右沿对齐、向左展开；菜单条目保留原有文字方向。
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                            DropdownMenu(
+                                expanded = showGroupFilterMenu,
+                                onDismissRequest = { showGroupFilterMenu = false },
+                                modifier = Modifier.width(131.dp),
+                                offset = DpOffset(0.dp, 8.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, palette.chipBorder),
+                                containerColor = palette.card,
+                                tonalElevation = 0.dp,
+                                shadowElevation = 8.dp
+                            ) {
+                                CompositionLocalProvider(LocalLayoutDirection provides menuContentDirection) {
+                                    ShelfMoreMenuItem(
+                                        text = "全部分组",
+                                        palette = palette,
+                                        onClick = { vm.setGroupFilter(null); showGroupFilterMenu = false }
+                                    )
+                                    groups.forEach { g ->
+                                        HorizontalDivider(color = palette.chipBorder, thickness = 1.dp)
+                                        ShelfMoreMenuItem(
+                                            text = g.name,
+                                            palette = palette,
+                                            onClick = { vm.setGroupFilter(g.id); showGroupFilterMenu = false }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -377,26 +464,55 @@ fun BookshelfScreen(
                         }
                         DropdownMenu(
                             expanded = showSortMenu,
-                            onDismissRequest = { showSortMenu = false }
+                            onDismissRequest = { showSortMenu = false },
+                            modifier = Modifier.width(131.dp),
+                            offset = DpOffset(0.dp, 8.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, palette.chipBorder),
+                            containerColor = palette.card,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 8.dp
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("按时间") },
-                                onClick = { vm.setSort(SortMode.TIME, sortAsc); showSortMenu = false }
+                            ShelfMoreMenuItem(
+                                text = "按时间",
+                                palette = palette,
+                                onClick = {
+                                    vm.setSort(SortMode.TIME, sortAsc)
+                                    showSortMenu = false
+                                }
                             )
-                            DropdownMenuItem(
-                                text = { Text("按名称") },
-                                onClick = { vm.setSort(SortMode.NAME, sortAsc); showSortMenu = false }
+                            HorizontalDivider(color = palette.chipBorder, thickness = 1.dp)
+                            ShelfMoreMenuItem(
+                                text = "按名称",
+                                palette = palette,
+                                onClick = {
+                                    vm.setSort(SortMode.NAME, sortAsc)
+                                    showSortMenu = false
+                                }
                             )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text("正序") },
-                                onClick = { vm.setSort(SortMode.valueOf(sortMode), true); showSortMenu = false }
+                            HorizontalDivider(color = palette.chipBorder, thickness = 1.dp)
+                            ShelfMoreMenuItem(
+                                text = "正序",
+                                palette = palette,
+                                onClick = {
+                                    vm.setSort(SortMode.valueOf(sortMode), true)
+                                    showSortMenu = false
+                                }
                             )
-                            DropdownMenuItem(
-                                text = { Text("倒序") },
-                                onClick = { vm.setSort(SortMode.valueOf(sortMode), false); showSortMenu = false }
+                            HorizontalDivider(color = palette.chipBorder, thickness = 1.dp)
+                            ShelfMoreMenuItem(
+                                text = "倒序",
+                                palette = palette,
+                                onClick = {
+                                    vm.setSort(SortMode.valueOf(sortMode), false)
+                                    showSortMenu = false
+                                }
                             )
                         }
+                    }
+                    Spacer(Modifier.width(11.dp))
+                    ShelfModeButton(previewMode = previewMode, palette = palette) {
+                        vm.togglePreviewMode()
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -415,7 +531,7 @@ fun BookshelfScreen(
                 } else if (listMode) {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().testTag("bookshelf-list"),
                         contentPadding = PaddingValues(start = 19.dp, end = 19.dp, bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -426,7 +542,7 @@ fun BookshelfScreen(
                                 batchMode = batchMode,
                                 palette = palette,
                                 onToggleCheck = { toggleSelection(selected, item.book.id) },
-                                onClick = { onOpenBook(item.book.id) },
+                                onClick = { openBook(item.book.id) },
                                 onMore = { sheetBook = item },
                                 onPin = { vm.togglePin(item.book) }
                             )
@@ -437,7 +553,7 @@ fun BookshelfScreen(
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(3),
                         state = gridState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().testTag("bookshelf-grid"),
                         contentPadding = PaddingValues(
                             start = 29.dp,
                             end = 29.dp,
@@ -454,7 +570,7 @@ fun BookshelfScreen(
                                 checked = item.book.id in selected.value,
                                 palette = palette,
                                 onToggleCheck = { toggleSelection(selected, item.book.id) },
-                                onClick = { onOpenBook(item.book.id) },
+                                onClick = { openBook(item.book.id) },
                                 onMore = { sheetBook = item },
                                 onPin = { vm.togglePin(item.book) }
                             )
@@ -463,71 +579,6 @@ fun BookshelfScreen(
                 }
             }
 
-            // 批量管理：多选后可删除所选 / 纳入分组
-            if (batchMode) {
-                val allSelected = visibleBooks.isNotEmpty() && visibleBooks.all { it.book.id in selected.value }
-                Surface(
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                    shadowElevation = 12.dp
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "已选 ${selected.value.size} 本",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(Modifier.weight(1f))
-                            TextButton(
-                                enabled = visibleBooks.isNotEmpty(),
-                                onClick = {
-                                    selected.value =
-                                        if (allSelected) emptySet()
-                                        else visibleBooks.map { it.book.id }.toSet()
-                                }
-                            ) { Text(if (allSelected) "取消全选" else "全选") }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        // 三个按钮等分一行：压缩内边距并禁止换行，避免「纳入分组」被挤成两行
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    batchMode = false
-                                    selected.value = emptySet()
-                                },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 4.dp)
-                            ) { Text("取消", maxLines = 1, softWrap = false) }
-                            OutlinedButton(
-                                onClick = { showBatchGroupPicker = true },
-                                enabled = selected.value.isNotEmpty(),
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 4.dp)
-                            ) {
-                                Text("纳入分组", maxLines = 1, softWrap = false)
-                            }
-                            Button(
-                                onClick = { confirmBatchDelete = true },
-                                enabled = selected.value.isNotEmpty(),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError
-                                ),
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 4.dp)
-                            ) {
-                                Text("删除", maxLines = 1, softWrap = false)
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -537,6 +588,9 @@ fun BookshelfScreen(
             initial = null,
             groups = groups,
             styleLibrary = styleLibrary,
+            aiModels = aiModels,
+            aiProviders = aiProviders,
+            aiProviderKeys = aiProviderKeys,
             onRetryStyleProfiles = vm::retryStyleProfiles,
             onPickCover = { uri, cb -> vm.pickCover(uri, cb) },
             onCreateGroup = { vm.createGroupAndGet(it) },
@@ -554,6 +608,7 @@ fun BookshelfScreen(
                     coverGlyph = r.coverGlyph,
                     coverEnglish = r.coverEnglish,
                     coverTitleMode = r.coverTitleMode,
+                    aiModelId = r.aiModelId,
                     onCreated = { id ->
                         showCreate = false
                         locateBookId = id
@@ -574,6 +629,9 @@ fun BookshelfScreen(
             initial = target,
             groups = groups,
             styleLibrary = styleLibrary,
+            aiModels = aiModels,
+            aiProviders = aiProviders,
+            aiProviderKeys = aiProviderKeys,
             onRetryStyleProfiles = vm::retryStyleProfiles,
             onPickCover = { uri, cb -> vm.pickCover(uri, cb) },
             onCreateGroup = { vm.createGroupAndGet(it) },
@@ -592,6 +650,7 @@ fun BookshelfScreen(
                     coverGlyph = r.coverGlyph,
                     coverEnglish = r.coverEnglish,
                     coverTitleMode = r.coverTitleMode,
+                    aiModelId = r.aiModelId,
                     onUpdated = {
                         editBookTarget = null
                         // 文风块在会话前缀里冻结：换绑 / 解绑只影响之后新建的对话
@@ -614,146 +673,106 @@ fun BookshelfScreen(
     }
     }
 
+    if (showGroupManagement) {
+        ShelfGroupManagementDialog(
+            night = night,
+            groups = groups,
+            bookCounts = groups.associate { group -> group.id to books.count { it.book.groupId == group.id } },
+            onDismiss = { showGroupManagement = false },
+            onSelect = { group ->
+                vm.setGroupFilter(group.id)
+                showGroupManagement = false
+            },
+            onCreate = {
+                showGroupManagement = false
+                showCreateGroup = true
+            },
+            onDelete = { group -> deleteGroupTarget = group }
+        )
+    }
+
     if (showCreateGroup) {
-        var name by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showCreateGroup = false },
-            title = { Text("创建分组") },
-            text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("分组名称") },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { if (name.isNotBlank()) vm.createGroup(name.trim()); showCreateGroup = false }
-                ) { Text("确定") }
-            },
-            dismissButton = { TextButton(onClick = { showCreateGroup = false }) { Text("取消") } }
+        ShelfCreateGroupDialog(
+            night = night,
+            onDismiss = { showCreateGroup = false },
+            onCreate = { name -> vm.createGroupAndGet(name) }
+        )
+    }
+
+    deleteGroupTarget?.let { group ->
+        ShelfDeleteGroupDialog(
+            night = night,
+            groupName = group.name,
+            bookCount = books.count { it.book.groupId == group.id },
+            onDismiss = { deleteGroupTarget = null },
+            onConfirm = {
+                vm.deleteGroup(group.id)
+                if (groupFilter == group.id) vm.setGroupFilter(null)
+                deleteGroupTarget = null
+            }
         )
     }
 
     sheetBook?.let { item ->
-        ModalBottomSheet(onDismissRequest = { sheetBook = null }) {
-            Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-                Text(
-                    item.book.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-                )
-                HorizontalDivider()
-                // 宫格操作：图标 + 文案，四列一行
-                val actions = listOf(
-                    SheetActionItem(Icons.Filled.MenuBook, "预览本书") {
-                        sheetBook = null
-                        scope.launch {
-                            val first = vm.chaptersOf(item.book.id).firstOrNull()
-                            if (first == null) {
-                                Toast.makeText(context, "该书还没有章节", Toast.LENGTH_SHORT).show()
-                            } else {
-                                onPreviewBook(item.book.id, first.id)
-                            }
-                        }
-                    },
-                    SheetActionItem(Icons.Filled.Edit, "编辑本书") {
-                        editBookTarget = item.book
-                        sheetBook = null
-                    },
-                    SheetActionItem(Icons.Filled.FileDownload, "导出书籍") { showExportDialog = true },
-                    SheetActionItem(Icons.Filled.DriveFileMove, "移至分组") { showGroupPicker = true },
-                    SheetActionItem(Icons.Filled.Share, "分享本书") {
-                        sheetBook = null
-                        scope.launch {
-                            val chapters = vm.chaptersOf(item.book.id)
-                            val volumes = vm.volumesOf(item.book.id)
-                            val f = ExportUtil.bookToTxt(context, item.book, volumes, chapters, singleFile = true)
-                            ExportUtil.shareFile(context, f, "text/plain", "分享书籍")
-                        }
-                    },
-                    SheetActionItem(Icons.Filled.VerticalAlignTop, if (item.book.pinned) "取消置顶" else "置顶本书") {
-                        vm.togglePin(item.book); sheetBook = null
-                    },
-                    SheetActionItem(Icons.Filled.ContentCopy, "复制本书") {
-                        copyTarget = item
-                        sheetBook = null
-                    },
-                    SheetActionItem(Icons.Filled.DeleteOutline, "删除本书", danger = true) {
-                        deleteTarget = item.book
-                        sheetBook = null
-                    }
-                )
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+        ShelfBookMoreSheet(
+            item = item,
+            night = night,
+            onDismiss = { sheetBook = null },
+            actions = listOf(
+                ShelfBookAction(
+                    Icons.Filled.MenuBook,
+                    if (previewMode) "进入详情" else "预览本书"
                 ) {
-                    actions.chunked(4).forEach { rowItems ->
-                        Row(Modifier.fillMaxWidth()) {
-                            rowItems.forEach { a -> SheetGridAction(a, Modifier.weight(1f)) }
-                            repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) }
-                        }
+                    sheetBook = null
+                    if (previewMode) onOpenBook(item.book.id) else previewBook(item.book.id)
+                },
+                ShelfBookAction(Icons.Filled.Edit, "编辑本书") {
+                    editBookTarget = item.book
+                    sheetBook = null
+                },
+                ShelfBookAction(Icons.Filled.FileDownload, "导出书籍") { showExportDialog = true },
+                ShelfBookAction(Icons.Filled.DriveFileMove, "移至分组") { showGroupPicker = true },
+                ShelfBookAction(Icons.Filled.Share, "分享本书") {
+                    sheetBook = null
+                    scope.launch {
+                        val chapters = vm.chaptersOf(item.book.id)
+                        val volumes = vm.volumesOf(item.book.id)
+                        val f = ExportUtil.bookToTxt(context, item.book, volumes, chapters, singleFile = true)
+                        ExportUtil.shareFile(context, f, "text/plain", "分享书籍")
+                    }
+                },
+                ShelfBookAction(Icons.Filled.VerticalAlignTop, if (item.book.pinned) "取消置顶" else "置顶本书") {
+                    vm.togglePin(item.book); sheetBook = null
+                },
+                ShelfBookAction(Icons.Filled.ContentCopy, "复制本书") {
+                    copyTarget = item
+                    sheetBook = null
+                },
+                ShelfBookAction(Icons.Filled.DeleteOutline, "删除本书", danger = true) {
+                    deleteTarget = item.book
+                    sheetBook = null
+                }
+            )
+        )
+    }
+
+    // 复制本书：仅替换弹窗展示，沿用原有复制与定位逻辑。
+    copyTarget?.let { target ->
+        ShelfCopyBookDialog(
+            book = target.book,
+            night = night,
+            onDismiss = { copyTarget = null },
+            onCopy = { copyOutline, copySummaries, copyContent ->
+                copyTarget = null
+                vm.copyBook(target.book.id, copyOutline, copySummaries, copyContent) { newId ->
+                    if (newId > 0) {
+                        Toast.makeText(context, "已复制为新书", Toast.LENGTH_SHORT).show()
+                        locateBookId = newId
+                    } else {
+                        Toast.makeText(context, "复制失败", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
-        }
-    }
-
-    // 复制本书：勾选要复制的内容（至少一项）
-    copyTarget?.let { target ->
-        var copyOutline by remember(target.book.id) { mutableStateOf(true) }
-        var copySummaries by remember(target.book.id) { mutableStateOf(false) }
-        var copyContent by remember(target.book.id) { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { copyTarget = null },
-            shape = RoundedCornerShape(24.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            title = { Text("复制《${target.book.title}》") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        "选择要复制到新书的内容：",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    CopyOptionRow(
-                        label = "复制本书大纲",
-                        checked = copyOutline,
-                        onCheckedChange = { copyOutline = it }
-                    )
-                    CopyOptionRow(
-                        label = "复制本书所有梗概（章节梗概 + 卷梗概）",
-                        checked = copySummaries,
-                        onCheckedChange = { copySummaries = it }
-                    )
-                    CopyOptionRow(
-                        label = "复制本书所有章节正文",
-                        checked = copyContent,
-                        onCheckedChange = { copyContent = it }
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = copyOutline || copySummaries || copyContent,
-                    onClick = {
-                        copyTarget = null
-                        vm.copyBook(target.book.id, copyOutline, copySummaries, copyContent) { newId ->
-                            if (newId > 0) {
-                                Toast.makeText(context, "已复制为新书", Toast.LENGTH_SHORT).show()
-                                locateBookId = newId
-                            } else {
-                                Toast.makeText(context, "复制失败", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                ) { Text("开始复制") }
-            },
-            dismissButton = { TextButton(onClick = { copyTarget = null }) { Text("取消") } }
         )
     }
 
@@ -819,58 +838,40 @@ fun BookshelfScreen(
     }
 
     if (showGroupPicker) {
-        AlertDialog(
-            onDismissRequest = { showGroupPicker = false },
-            title = { Text("移动到分组") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    ExportOption("（不分组）") {
-                        sheetBook?.let { vm.moveToGroup(it.book.id, null) }
-                        showGroupPicker = false; sheetBook = null
-                    }
-                    groups.forEach { g ->
-                        ExportOption(g.name) {
-                            sheetBook?.let { vm.moveToGroup(it.book.id, g.id) }
-                            showGroupPicker = false; sheetBook = null
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { showGroupPicker = false }) { Text("取消") } }
+        val target = sheetBook
+        ShelfMoveGroupDialog(
+            night = night,
+            groups = groups,
+            title = "移动到分组",
+            subtitle = target?.let { "选择《${it.book.title}》的新分组。" } ?: "选择书籍的新分组。",
+            initialGroupId = target?.book?.groupId,
+            hasInitialSelection = target != null,
+            onDismiss = { showGroupPicker = false },
+            onMove = { groupId ->
+                target?.let { vm.moveToGroup(it.book.id, groupId) }
+                showGroupPicker = false
+                sheetBook = null
+            }
         )
     }
 
     if (showBatchGroupPicker) {
-        AlertDialog(
-            onDismissRequest = { showBatchGroupPicker = false },
-            shape = RoundedCornerShape(24.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            title = { Text("纳入分组（已选 ${selected.value.size} 本）") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (groups.isEmpty()) {
-                        Text("暂无分组，可先在右上角菜单中创建分组")
-                    }
-                    ExportOption("（不分组）") {
-                        vm.moveBooksToGroup(selected.value, null)
-                        showBatchGroupPicker = false
-                        selected.value = emptySet()
-                        batchMode = false
-                    }
-                    groups.forEach { g ->
-                        ExportOption(g.name) {
-                            vm.moveBooksToGroup(selected.value, g.id)
-                            showBatchGroupPicker = false
-                            selected.value = emptySet()
-                            batchMode = false
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showBatchGroupPicker = false }) { Text("取消") }
+        val selectedIds = selected.value
+        val selectedGroupIds = books.filter { it.book.id in selectedIds }.map { it.book.groupId }.distinct()
+        val hasSingleCurrentGroup = selectedIds.isNotEmpty() && selectedGroupIds.size == 1
+        ShelfMoveGroupDialog(
+            night = night,
+            groups = groups,
+            title = "移动到分组",
+            subtitle = "为已选的 ${selectedIds.size} 本书选择目标分组。",
+            initialGroupId = selectedGroupIds.firstOrNull(),
+            hasInitialSelection = hasSingleCurrentGroup,
+            onDismiss = { showBatchGroupPicker = false },
+            onMove = { groupId ->
+                vm.moveBooksToGroup(selectedIds, groupId)
+                showBatchGroupPicker = false
+                selected.value = emptySet()
+                batchMode = false
             }
         )
     }
@@ -915,58 +916,6 @@ private fun doExport(
     }
 }
 
-/** 底部「更多」宫格的一项：图标 + 文案 */
-private data class SheetActionItem(
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
-    val label: String,
-    val danger: Boolean = false,
-    val onClick: () -> Unit
-)
-
-/** 底部「更多」宫格按钮：圆形底 + 图标 + 文案（参考系统图库风格） */
-@Composable
-private fun SheetGridAction(item: SheetActionItem, modifier: Modifier = Modifier) {
-    val tint = if (item.danger) MaterialTheme.colorScheme.error
-    else MaterialTheme.colorScheme.onSurface
-    Column(
-        modifier = modifier.clickable(onClick = item.onClick).padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = if (item.danger) MaterialTheme.colorScheme.errorContainer
-            else MaterialTheme.colorScheme.surfaceContainerHighest
-        ) {
-            Icon(
-                item.icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.padding(12.dp).size(22.dp)
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            item.label,
-            style = MaterialTheme.typography.labelMedium,
-            color = tint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-/** 「复制本书」弹窗里的一行复选项 */
-@Composable
-private fun CopyOptionRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = onCheckedChange)
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
 @Composable
 private fun ExportOption(text: String, onClick: () -> Unit) {
     Text(
@@ -976,6 +925,31 @@ private fun ExportOption(text: String, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(vertical = 12.dp)
     )
+}
+
+/** 参考书架设计稿的紧凑菜单行：34dp 高、12sp 黑体、左右 15dp 内边距 */
+@Composable
+private fun ShelfMoreMenuItem(
+    text: String,
+    palette: ShelfPalette,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 15.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Text(
+            text = text,
+            color = palette.mainText,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 /** 顶部方形图标按钮：36dp 白底描边 / 紫色新建按钮共用 */
@@ -1016,16 +990,17 @@ private fun SquareIconButton(
 /** 第二行白色胶囊：分组筛选 */
 @Composable
 private fun ToolbarChip(text: String, palette: ShelfPalette, onClick: () -> Unit) {
-    Row(
+    Box(
         modifier = Modifier
             .height(31.dp)
-            .widthIn(min = 75.dp)
+            .widthIn(min = 75.dp, max = 150.dp)
+            .testTag("bookshelf-group-filter")
             .clip(RoundedCornerShape(10.dp))
             .background(palette.chipBg)
             .border(1.dp, palette.chipBorder, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text,
@@ -1037,7 +1012,7 @@ private fun ToolbarChip(text: String, palette: ShelfPalette, onClick: () -> Unit
     }
 }
 
-/** 第二行紫色排序按钮：图标随当前排序方式与正倒序变化 */
+/** 第二行描边排序按钮：图标随当前排序方式与正倒序变化。 */
 @Composable
 private fun SortButton(
     sortMode: String,
@@ -1054,8 +1029,8 @@ private fun SortButton(
     Surface(
         modifier = Modifier.size(31.dp),
         shape = RoundedCornerShape(10.dp),
-        color = palette.accent,
-        shadowElevation = 5.dp
+        color = palette.iconButtonBg,
+        border = BorderStroke(1.dp, palette.iconButtonBorder)
     ) {
         Box(
             modifier = Modifier.fillMaxSize().clickable(onClick = onClick),
@@ -1064,7 +1039,37 @@ private fun SortButton(
             Image(
                 painter = painterResource(iconRes),
                 contentDescription = "排序方式",
+                colorFilter = ColorFilter.tint(palette.headerIcon),
                 modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+/** 当前入口模式：编辑用参考稿白色铅笔，预览用白色眼睛。 */
+@Composable
+private fun ShelfModeButton(previewMode: Boolean, palette: ShelfPalette, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.size(31.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = palette.accent,
+        shadowElevation = 5.dp
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics { stateDescription = if (previewMode) "预览模式" else "编辑模式" }
+                .clickable(role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(
+                    if (previewMode) R.drawable.ic_shelf_preview_mode else R.drawable.ic_shelf_edit_mode
+                ),
+                contentDescription = if (previewMode) "切换到编辑模式" else "切换到预览模式",
+                colorFilter = ColorFilter.tint(Color.White),
+                modifier = if (previewMode) Modifier.size(17.dp)
+                    else Modifier.size(width = 14.dp, height = 13.dp)
             )
         }
     }
@@ -1125,7 +1130,12 @@ private fun ShelfBookRow(
                                     if (checked) palette.accent else Color.Gray.copy(alpha = 0.45f),
                                     CircleShape
                                 )
-                                .clickable(onClick = onToggleCheck),
+                                .toggleable(
+                                    value = checked,
+                                    role = Role.Checkbox,
+                                    onValueChange = { onToggleCheck() }
+                                )
+                                .semantics { contentDescription = "选择《${item.book.title}》" },
                             contentAlignment = Alignment.Center
                         ) {
                             if (checked) {
