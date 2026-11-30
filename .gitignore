@@ -13,9 +13,27 @@ app/build
 # 签名文件与打包产物不入库
 /keystore
 *.apk
+/dist/
 
 # IDE / 编辑器本地配置
 /.trae
+/.vscode/
+/.FolderRemarks/
 
 # Kotlin 构建缓存
 .kotlin
+
+# UI 验证生成物与本地数据副本
+/.screenshots/
+/.local-backups/
+/preview/*.png
+/preview/*.xml
+/preview/*-ui-test-results.txt
+/preview/*.init.gradle
+/preview/*-ui/
+/mumu_screen*.png
+
+# JVM 崩溃报告与 APK 增量签名缓存
+hs_err_pid*.log
+replay_pid*.log
+*.apk.idsig
