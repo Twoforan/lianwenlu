@@ -30,22 +30,15 @@ import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Handyman
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +51,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -65,7 +59,7 @@ import androidx.compose.ui.unit.sp
 internal fun nextEditorPanel(current: String?, requested: String): String? =
     if (current == requested) null else requested
 
-/** 章节编辑工具栏：宽屏按稿件排列，键盘/窄屏时收纳次要操作。 */
+/** 章节编辑工具栏：窄屏压缩操作按钮尺寸，同时保留所有快捷操作。 */
 @Composable
 internal fun ChapterEditorHeader(
     title: String,
@@ -84,44 +78,40 @@ internal fun ChapterEditorHeader(
     onOpenAi: () -> Unit
 ) {
     val colors = bookDetailColors()
-    var menuOpen by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val compactLayout = compact || maxWidth < 380.dp
+        val compactActionWidth = if (maxWidth < 360.dp) 32.dp else 36.dp
         Column(
             Modifier.fillMaxWidth().background(colors.statusBar)
                 .windowInsetsPadding(WindowInsets.statusBars)
         ) {
             Row(
                 Modifier.fillMaxWidth()
-                    .height(if (compactLayout) 56.dp else 51.dp)
+                    .height(if (compactLayout) 44.dp else 48.dp)
                     .background(colors.page)
-                    .padding(horizontal = if (compactLayout) 8.dp else 7.dp),
+                    .padding(horizontal = if (compactLayout) 4.dp else 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (compactLayout) {
-                    EditorIconAction(Icons.AutoMirrored.Filled.ArrowBack, "返回书籍", onClick = onBack)
-                    Box(
-                        Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                            .clickable(role = Role.Button, onClickLabel = "修改章节标题", onClick = onEditTitle)
-                            .padding(horizontal = 4.dp, vertical = 6.dp)
+                    EditorToolbarAction(Icons.AutoMirrored.Filled.ArrowBack, "返回书籍", compact = true, compactWidth = compactActionWidth, onClick = onBack)
+                    EditorToolbarAction(Icons.Filled.Add, "新建章节", compact = true, compactWidth = compactActionWidth, onClick = onNewChapter)
+                    EditorToolbarAction(Icons.AutoMirrored.Filled.Undo, "撤回", enabled = canUndo, compact = true, compactWidth = compactActionWidth, onClick = onUndo)
+                    EditorToolbarAction(Icons.AutoMirrored.Filled.Redo, "还原", enabled = canRedo, compact = true, compactWidth = compactActionWidth, onClick = onRedo)
+                    Row(
+                        Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button, onClickLabel = "修改章节标题", onClick = onEditTitle),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
                     ) {
                         Text(
                             title.ifBlank { "未命名章节" }, color = colors.text,
-                            fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp, fontWeight = FontWeight.Medium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Box {
-                        EditorIconAction(Icons.Filled.MoreVert, "更多编辑操作", onClick = { menuOpen = true })
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(text = { Text("新建章节") }, onClick = { menuOpen = false; onNewChapter() })
-                            DropdownMenuItem(text = { Text("撤回") }, enabled = canUndo, onClick = { menuOpen = false; onUndo() })
-                            DropdownMenuItem(text = { Text("还原") }, enabled = canRedo, onClick = { menuOpen = false; onRedo() })
-                            DropdownMenuItem(text = { Text("预览") }, onClick = { menuOpen = false; onPreview() })
-                            DropdownMenuItem(text = { Text("回到顶部") }, onClick = { menuOpen = false; onScrollToTop() })
-                        }
-                    }
-                    EditorIconAction(Icons.AutoMirrored.Filled.Chat, "AI", accent = true, onClick = onOpenAi)
+                    EditorToolbarAction(Icons.Filled.Visibility, "预览", compact = true, compactWidth = compactActionWidth, onClick = onPreview)
+                    EditorToolbarAction(Icons.Filled.KeyboardArrowUp, "回到顶部", compact = true, compactWidth = compactActionWidth, onClick = onScrollToTop)
+                    EditorToolbarAction(Icons.AutoMirrored.Filled.Chat, "AI", accent = true, compact = true, compactWidth = compactActionWidth, onClick = onOpenAi)
                 } else {
                     EditorToolbarAction(Icons.AutoMirrored.Filled.ArrowBack, "返回书籍", onClick = onBack)
                     EditorToolbarAction(Icons.Filled.Add, "新建章节", onClick = onNewChapter)
@@ -155,11 +145,14 @@ private fun EditorToolbarAction(
     description: String,
     enabled: Boolean = true,
     accent: Boolean = false,
+    compact: Boolean = false,
+    compactWidth: Dp = 36.dp,
     onClick: () -> Unit
 ) {
     val colors = bookDetailColors()
     Box(
-        Modifier.width(40.dp).height(48.dp).clip(RoundedCornerShape(10.dp))
+        Modifier.width(if (compact) compactWidth else 40.dp)
+            .height(if (compact) 40.dp else 48.dp).clip(RoundedCornerShape(10.dp))
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
@@ -169,33 +162,7 @@ private fun EditorToolbarAction(
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            icon, description, Modifier.size(19.dp),
-            tint = when {
-                !enabled -> colors.secondary.copy(alpha = 0.35f)
-                accent -> colors.accent
-                else -> colors.text
-            }
-        )
-    }
-}
-
-@Composable
-private fun EditorIconAction(
-    icon: ImageVector,
-    description: String,
-    enabled: Boolean = true,
-    accent: Boolean = false,
-    onClick: () -> Unit
-) {
-    val colors = bookDetailColors()
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (accent) colors.accent.copy(alpha = 0.1f) else Color.Transparent)
-    ) {
-        Icon(
-            icon, description, Modifier.size(20.dp),
+            icon, description, Modifier.size(if (compact) 16.dp else 19.dp),
             tint = when {
                 !enabled -> colors.secondary.copy(alpha = 0.35f)
                 accent -> colors.accent

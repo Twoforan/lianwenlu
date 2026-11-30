@@ -19,10 +19,12 @@ import com.lianwenqi.app.data.style.SummarySentence
 import com.lianwenqi.app.util.FormatSettings
 import com.lianwenqi.app.util.StyleSettings
 import com.lianwenqi.app.util.TextTool
+import com.lianwenqi.app.util.readerFontFamily
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -71,8 +73,15 @@ class ChapterEditorViewModel(
     val format: StateFlow<FormatSettings> =
         prefs.format.stateIn(viewModelScope, SharingStarted.Eagerly, FormatSettings())
 
+    val importedFonts: StateFlow<Set<String>> =
+        prefs.readerSettings
+            .map { it.importedFonts }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
     val style: StateFlow<StyleSettings> =
-        prefs.style.stateIn(viewModelScope, SharingStarted.Eagerly, StyleSettings())
+        combine(prefs.style, importedFonts) { style, fonts ->
+            style.copy(fontFamily = readerFontFamily(style.fontLabel, fonts))
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, StyleSettings())
 
     val keepScreenOn: StateFlow<Boolean> =
         prefs.keepScreenOn.stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -215,6 +224,10 @@ class ChapterEditorViewModel(
 
     fun updateStyle(block: (StyleSettings) -> StyleSettings) = viewModelScope.launch {
         prefs.updateStyle(block)
+    }
+
+    fun addImportedFont(spec: String) = viewModelScope.launch {
+        prefs.addImportedFont(spec)
     }
 
     fun setKeepScreenOn(v: Boolean) = viewModelScope.launch { prefs.setKeepScreenOn(v) }

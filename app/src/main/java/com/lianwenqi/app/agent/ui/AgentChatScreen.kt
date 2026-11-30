@@ -47,7 +47,6 @@ import com.lianwenqi.app.ai.CacheRateCalculator
 import com.lianwenqi.app.ai.describe
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
@@ -69,7 +68,6 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -141,6 +139,10 @@ import com.lianwenqi.app.ui.components.QuickPromptPanel
 import com.lianwenqi.app.ui.components.ChatToolbar
 import com.lianwenqi.app.ui.components.ChatToolbarAction
 import com.lianwenqi.app.ui.components.ModelSetupReminder
+import com.lianwenqi.app.ui.components.PromptContextUsage
+import com.lianwenqi.app.ui.components.PromptDetailDialog
+import com.lianwenqi.app.ui.components.PromptDetailEmptyState
+import com.lianwenqi.app.ui.components.PromptDetailText
 import com.lianwenqi.app.ui.screens.AttachmentPreviewDialog
 import com.lianwenqi.app.ui.screens.BookPickerDialog
 import com.lianwenqi.app.ui.screens.ChatComposer
@@ -1838,18 +1840,7 @@ private fun AgentUsageLine(
     )
 }
 
-/** 提交日志标题下的上下文窗口用量说明；模型窗口或输入 token 未知时显示「未知」 */
-private fun agentContextUsageSummary(promptTokens: Int, contextWindow: Int): String {
-    val used = if (promptTokens >= 0) "%,d".format(promptTokens) else "未知"
-    val remain = if (promptTokens >= 0 && contextWindow > 0) {
-        "%,d".format((contextWindow - promptTokens).coerceAtLeast(0))
-    } else {
-        "未知"
-    }
-    return "上下文窗口占用：$used · 剩余：$remain"
-}
-
-/** 查看某条 Agent 回复提交给模型的完整输入；内容较长时可滚动、可选中复制 */
+/** 保留 Agent 的原始日志快照，兼容规划摘要 JSON 与分步骤执行记录。 */
 @Composable
 private fun AgentPromptLogDialog(
     content: String,
@@ -1857,38 +1848,23 @@ private fun AgentPromptLogDialog(
     contextWindow: Int,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text("提交日志")
-                Text(
-                    agentContextUsageSummary(promptTokens, contextWindow),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+    val context = LocalContext.current
+    PromptDetailDialog(
+        title = "提交日志",
+        subtitle = "Agent 请求记录 · 长按可选择文字",
+        icon = Icons.AutoMirrored.Filled.ReceiptLong,
+        onDismiss = onDismiss,
+        onCopy = if (content.isNotBlank()) ({ copyToClipboard(context, content) }) else null
+    ) {
+        PromptContextUsage(promptTokens, contextWindow)
+        if (content.isBlank()) {
+            PromptDetailEmptyState("本次回复没有记录提交日志")
+        } else {
+            key(content) {
+                PromptDetailText(content)
             }
-        },
-        text = {
-            SelectionContainer {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    Text(
-                        content.ifBlank { "本次回复没有记录提交日志" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
         }
-    )
+    }
 }
 
 private fun nodeStatusMark(status: String): String = when (status) {

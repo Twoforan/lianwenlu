@@ -4,12 +4,12 @@ import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -105,8 +105,11 @@ import androidx.compose.ui.unit.sp
 import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.ui.appViewModel
 import com.lianwenqi.app.util.ExportUtil
+import com.lianwenqi.app.util.IMPORTED_FONT_PREFIX
 import com.lianwenqi.app.util.NameGenerator
+import com.lianwenqi.app.util.ReaderImport
 import com.lianwenqi.app.util.TextTool
+import com.lianwenqi.app.util.importedName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -141,6 +144,20 @@ fun ChapterEditorScreen(
     val volumes by vm.volumes.collectAsState()
     val format by vm.format.collectAsState()
     val style by vm.style.collectAsState()
+    val importedFonts by vm.importedFonts.collectAsState()
+    val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { ReaderImport.importFont(context, uri) }
+                Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+                val spec = result.entry ?: return@launch
+                vm.addImportedFont(spec)
+                vm.updateStyle {
+                    it.copy(fontLabel = IMPORTED_FONT_PREFIX + importedName(spec))
+                }
+            }
+        }
+    }
     val keepScreenOn by vm.keepScreenOn.collectAsState()
     val outline by vm.outline.collectAsState()
     val oversizedChapter by vm.oversizedChapter.collectAsState()
@@ -566,8 +583,7 @@ fun ChapterEditorScreen(
                 AnimatedContent(
                     targetState = if (findVisible) null else panel,
                     transitionSpec = {
-                        (slideInVertically { height -> height } + fadeIn()) togetherWith
-                            (slideOutVertically { height -> height } + fadeOut())
+                        fadeIn() togetherWith fadeOut()
                     },
                     label = "chapter-editor-panel"
                 ) { targetPanel ->
@@ -579,7 +595,15 @@ fun ChapterEditorScreen(
                     ) {
                         StylePanel(
                             style = style,
-                            onStyle = { vm.updateStyle(it) }
+                            importedFonts = importedFonts,
+                            onStyle = { vm.updateStyle(it) },
+                            onImportFont = {
+                                runCatching {
+                                    fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream"))
+                                }.onFailure {
+                                    Toast.makeText(context, "无法打开字体选择器", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         )
                     }
                     "format" -> EditorPanelSheet(

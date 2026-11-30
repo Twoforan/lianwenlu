@@ -7,16 +7,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -75,9 +73,12 @@ import com.lianwenqi.app.agent.data.entity.AgentTaskStatus
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.Volume
 import com.lianwenqi.app.ui.appViewModel
+import com.lianwenqi.app.ui.components.CenteredDialog
+import com.lianwenqi.app.ui.components.CenteredDialogLayout
+import com.lianwenqi.app.ui.components.dialogContentTouchShield
 
 /**
- * F5 参考资料选择与管理（全屏 Dialog）。
+ * F5 参考资料选择与管理（居中弹窗）。
  *
  * 三类资料分开展示，不混在一个无法区分来源的列表里；
  * 已选列表同时展示会话级引用与当前任务实际使用的快照。
@@ -109,85 +110,89 @@ fun AgentReferenceScreen(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = AgentPageBackground
+        CenteredDialogLayout(
+            onDismissRequest = onDismiss,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
         ) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.statusBars)
+            Surface(
+                modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()
+                    .heightIn(max = minOf(maxHeight, 720.dp))
+                    .dialogContentTouchShield(),
+                shape = RoundedCornerShape(24.dp),
+                color = AgentPageBackground
             ) {
-                ReferencePageHeader(
-                    contextCount = extraRows.size,
-                    referenceCount = references.size,
-                    onSave = {
-                        onSave()
-                        onDismiss()
-                    },
-                    onDismiss = onDismiss
-                )
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 16.dp)
-                ) {
-                    Text(
-                        "整理本次任务的资料",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF17171B)
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "选择的内容会在 Agent 执行时作为上下文使用，也可以只登记来源而不注入正文。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AgentMuted
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    ReferenceSummary(
+                Column(Modifier.fillMaxWidth()) {
+                    ReferencePageHeader(
                         contextCount = extraRows.size,
                         referenceCount = references.size,
-                        taskReferenceCount = taskReferences.size
+                        onSave = {
+                            onSave()
+                            onDismiss()
+                        },
+                        onDismiss = onDismiss
+                    )
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 16.dp)
+                    ) {
+                        Text(
+                            "整理本次任务的资料",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF17171B)
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "选择的内容会在 Agent 执行时作为上下文使用，也可以只登记来源而不注入正文。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AgentMuted
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        ReferenceSummary(
+                            contextCount = extraRows.size,
+                            referenceCount = references.size,
+                            taskReferenceCount = taskReferences.size
+                        )
+                    }
+                    notice?.let { text ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                        ) {
+                            Row(
+                                Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = vm::clearNotice) { Text("关闭") }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    SelectedTab(
+                        references = references,
+                        statusMap = statusMap,
+                        taskReferences = taskReferences,
+                        books = books,
+                        onToggleMode = vm::toggleReferenceMode,
+                        onPreview = vm::preview,
+                        onRemove = vm::removeReference,
+                        extraRows = extraRows,
+                        onToggleExtraMode = onToggleExtraMode,
+                        onRemoveExtra = onRemoveExtra,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
-                notice?.let { text ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                    ) {
-                        Row(
-                            Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = vm::clearNotice) { Text("关闭") }
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-                SelectedTab(
-                    references = references,
-                    statusMap = statusMap,
-                    taskReferences = taskReferences,
-                    books = books,
-                    onToggleMode = vm::toggleReferenceMode,
-                    onPreview = vm::preview,
-                    onRemove = vm::removeReference,
-                    extraRows = extraRows,
-                    onToggleExtraMode = onToggleExtraMode,
-                    onRemoveExtra = onRemoveExtra,
-                    modifier = Modifier.weight(1f)
-                )
             }
         }
     }
@@ -571,16 +576,17 @@ private fun AgentExtraPreviewDialog(
     onRemove: () -> Unit
 ) {
     val hasContent = row.content.isNotBlank()
-    Dialog(onDismissRequest = onDismiss) {
+    CenteredDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp)
+    ) {
         Surface(
+            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
+                .heightIn(max = minOf(maxHeight, 560.dp)).dialogContentTouchShield(),
             shape = RoundedCornerShape(20.dp),
             tonalElevation = 6.dp
         ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 560.dp)
-            ) {
+            Column(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier
                         .fillMaxWidth()

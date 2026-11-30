@@ -69,9 +69,10 @@ internal fun ChapterSummaryCard(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val arrowRotation by animateFloatAsState(if (expanded) 180f else 0f, label = "summary-arrow")
+    val summaryTextColor = Color(0xFF555557)
     val summaryTextStyle = TextStyle(
-        color = colors.secondary,
-        fontSize = 12.sp,
+        color = summaryTextColor,
+        fontSize = 14.sp,
         lineHeight = 20.sp,
         lineHeightStyle = LineHeightStyle(
             alignment = LineHeightStyle.Alignment.Center,
@@ -125,7 +126,7 @@ internal fun ChapterSummaryCard(
                         Text(
                             summary.trim().ifBlank { "尚未添加章节梗概" },
                             modifier = Modifier.testTag("chapter-summary-preview"),
-                            color = colors.secondary,
+                            color = if (summary.isBlank()) colors.secondary else summaryTextColor,
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
                             maxLines = 1,
@@ -184,7 +185,7 @@ internal fun ChapterSummaryCard(
                                     if (summary.isEmpty()) {
                                         Text(
                                             "记录本章的主要情节、人物与伏笔…",
-                                            style = summaryTextStyle
+                                            style = summaryTextStyle.copy(color = colors.secondary)
                                         )
                                     }
                                     Box { inner() }

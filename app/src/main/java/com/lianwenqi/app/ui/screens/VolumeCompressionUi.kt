@@ -619,6 +619,7 @@ fun VolumeCompressionHost(
                 Text(
                     latest?.errorMessage?.ifBlank { "任务已停止" }
                         ?: "任务已停止，可恢复继续；已完成批次不会重复请求。",
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
                     style = MaterialTheme.typography.bodyMedium
                 )
             },
@@ -1228,7 +1229,7 @@ internal fun CompressionSummaryDialog(
     ) {
         // 元信息、正文与完整用量一起滚动，为窄屏和键盘弹出时保留阅读空间。
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
@@ -1330,7 +1331,7 @@ internal fun CompressionSummaryDialog(
             }
         ) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {

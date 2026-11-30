@@ -8,6 +8,8 @@
     <!-- F7：Agent 长任务通过 WorkManager 前台服务展示执行状态 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- 后台运行设置页用于申请电池优化白名单 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- 「检查更新」下载安装包后调起系统安装器 -->
@@ -43,11 +45,25 @@
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
-        <!-- 仅开关启用且有 AI 生成请求时运行，不在进程重建时空跑。 -->
+        <!-- 用户主动开启的连续写作会话；关闭开关才撤掉常驻通知，空闲时不持有唤醒锁。 -->
         <service
             android:name=".background.BackgroundRunningService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled continuous AI writing session with a persistent status notification and stop action; keeps interactive generation available between requests while the user works across apps. Idle sessions hold no wake lock. Disabled by default; stops when user opts out or notification/battery permission is revoked." />
+        </service>
+
+        <receiver
+            android:name=".background.BackgroundRunningReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- WorkManager 前台服务：Android 14+ 必须声明类型 -->
         <service

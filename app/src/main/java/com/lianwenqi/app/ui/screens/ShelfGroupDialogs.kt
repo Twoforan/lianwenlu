@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -55,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.lianwenqi.app.ui.components.DialogOutsideDismissLayer
+import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.data.entity.BookGroup
 import kotlinx.coroutines.launch
@@ -258,9 +257,8 @@ private fun GroupDialogFrame(
     title: String, subtitle: String, icon: ImageVector, colors: GroupDialogColors, onDismiss: () -> Unit,
     footer: @Composable RowScope.() -> Unit, content: @Composable ColumnScope.() -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            DialogOutsideDismissLayer(onDismiss)
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        CenteredDialogLayout(onDismissRequest = onDismiss) {
             Surface(
                 modifier = Modifier.fillMaxWidth(0.96f).widthIn(max = 460.dp)
                     .dialogContentTouchShield(),

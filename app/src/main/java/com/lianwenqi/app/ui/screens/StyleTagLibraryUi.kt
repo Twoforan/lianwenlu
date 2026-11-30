@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -82,6 +81,8 @@ import com.lianwenqi.app.data.StyleTagRules
 import com.lianwenqi.app.data.entity.StyleSampleChunk
 import com.lianwenqi.app.data.entity.StyleTag
 import com.lianwenqi.app.data.entity.StyleTagSource
+import com.lianwenqi.app.ui.components.CenteredDialogLayout
+import com.lianwenqi.app.ui.components.dialogContentTouchShield
 
 /** 与文风管理共用配色；业务状态与数据库操作由调用方持有。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -271,15 +272,16 @@ internal fun TagEditDialog(
     val normalizedName = StyleTagRules.normalizeName(name)
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        BoxWithConstraints(
-            Modifier.padding(horizontal = 16.dp, vertical = 20.dp),
-            contentAlignment = Alignment.Center
+        CenteredDialogLayout(
+            onDismissRequest = onDismiss,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
         ) {
             Surface(
                 modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()
-                    .heightIn(max = minOf(640.dp, maxHeight)).testTag("style-tag-edit-dialog"),
+                    .heightIn(max = minOf(640.dp, maxHeight)).testTag("style-tag-edit-dialog")
+                    .dialogContentTouchShield(),
                 shape = RoundedCornerShape(16.dp), color = palette.card, contentColor = palette.title,
                 border = BorderStroke(1.dp, palette.border), shadowElevation = 18.dp
             ) {

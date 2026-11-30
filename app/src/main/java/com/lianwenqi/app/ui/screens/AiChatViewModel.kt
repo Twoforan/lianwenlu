@@ -3137,12 +3137,16 @@ class AiChatViewModel(
         volumeSummaryCandidate.value = null
         val selectionVersion = ++modelSelectionVersion
         bookSelectionJob = viewModelScope.launch {
-            chatRepository.getSession(id)?.bookId?.let { bookId ->
+            val session = chatRepository.getSession(id) ?: return@launch
+            session.bookId?.let { bookId ->
                 if (_sessionId.value != id) return@launch
+                // 打开已绑定书籍的历史会话时，同步上下文书籍选择，避免会话与当前书籍不一致。
+                selectedBookIds.value = setOf(bookId)
                 applyBookModel(bookId, selectionVersion)
                 // 侧边助手：记住用户本次选中的本书会话，切章重建后仍回到这一条
                 if (bookId == sidePanelBookId()) lastSessionByBook[bookId] = id
                 loadBookContextNow(bookId)
+                restoreContextMemory()
                 // 目标卷随会话绑定的章节变化：按新目标卷重新计算前序卷推荐（手动排除仍保留）
                 applyVolumeSummaryRecommendations()
             }

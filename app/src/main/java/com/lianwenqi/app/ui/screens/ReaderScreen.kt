@@ -330,10 +330,16 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
     val progressInGroupIndex =
         progressGroup?.chapters?.indexOfFirst { it.id == currentId } ?: -1
 
-    // 菜单显示时保留系统栏；收起菜单后再按用户设置进入全屏阅读。
-    DisposableEffect(immersive, menuVisible) {
-        val window = view.context.findActivity()?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+    // 菜单收起时按设置切换系统栏；单独在页面离开时恢复，避免每次菜单切换都先显示再隐藏系统栏。
+    DisposableEffect(view) {
+        val controller = view.context.findActivity()?.window
+            ?.let { WindowCompat.getInsetsController(it, view) }
+        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+
+    LaunchedEffect(immersive, menuVisible, view) {
+        val controller = view.context.findActivity()?.window
+            ?.let { WindowCompat.getInsetsController(it, view) }
         if (immersive && !menuVisible) {
             controller?.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -341,7 +347,6 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
         } else {
             controller?.show(WindowInsetsCompat.Type.systemBars())
         }
-        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
     }
 
     LaunchedEffect(currentId) {

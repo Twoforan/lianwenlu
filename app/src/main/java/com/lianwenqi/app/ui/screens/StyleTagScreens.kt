@@ -22,15 +22,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -38,6 +41,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
@@ -86,6 +90,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
@@ -107,7 +113,9 @@ import com.lianwenqi.app.data.style.SummaryTagValidity
 import com.lianwenqi.app.data.style.SummarySentenceSegmenter
 import com.lianwenqi.app.data.style.SummarySentenceSplitter
 import com.lianwenqi.app.ui.appViewModel
+import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.DeleteConfirmDialog
+import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.util.shortHash
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1450,100 +1458,221 @@ private fun SummarySegmentTagDialog(
     onSave: (List<StyleTag>) -> Unit
 ) {
     var selected by remember(segment.index, selectedTagIds) { mutableStateOf(selectedTagIds) }
+    val colors = bookDetailColors()
+    val globalTags = candidates.filter { it.styleProfileId == GLOBAL_STYLE_TAG_SCOPE }
+    val profileTags = candidates.filter { it.styleProfileId != GLOBAL_STYLE_TAG_SCOPE }
+    val selectedCount = candidates.count { it.id in selected }
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("选择标签") },
-        text = {
-            Column {
-                Text(
-                    segment.text,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(8.dp))
-                if (candidates.isEmpty()) {
-                    Text(
-                        "全局标签库与当前文风档案都没有标签，请先在文风设置里创建标签。",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    val globalTags = candidates.filter { it.styleProfileId == GLOBAL_STYLE_TAG_SCOPE }
-                    val profileTags = candidates.filter { it.styleProfileId != GLOBAL_STYLE_TAG_SCOPE }
-                    Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                        TagChipGroup(
-                            label = "全局标签",
-                            tags = globalTags,
-                            selectedIds = selected,
-                            onToggle = { id ->
-                                selected = if (id in selected) selected - id else selected + id
-                            }
-                        )
-                        if (globalTags.isNotEmpty() && profileTags.isNotEmpty()) {
-                            Spacer(Modifier.height(12.dp))
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        CenteredDialogLayout(
+            onDismissRequest = onDismiss,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp)
+        ) {
+            Surface(
+                Modifier.widthIn(max = 480.dp).fillMaxWidth().heightIn(max = 680.dp)
+                    .dialogContentTouchShield(),
+                color = colors.page,
+                contentColor = colors.text,
+                shape = RoundedCornerShape(24.dp)
+            ) {
+                Column {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
+                                .background(colors.accent.copy(alpha = 0.09f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Outlined.Label, null, Modifier.size(20.dp), tint = colors.accent)
                         }
-                        TagChipGroup(
-                            label = "档案标签",
-                            tags = profileTags,
-                            selectedIds = selected,
-                            onToggle = { id ->
-                                selected = if (id in selected) selected - id else selected + id
+                        Column(Modifier.weight(1f)) {
+                            Text("选择标签", fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
+                            Text(
+                                "为当前句段添加或调整标签",
+                                color = colors.secondary,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp
+                            )
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Filled.Close, "关闭选择标签", Modifier.size(20.dp), tint = colors.secondary)
+                        }
+                    }
+                    HorizontalDivider(color = colors.divider)
+                    Column(
+                        Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (colors.page.luminance() < 0.5f) colors.statusBar else Color(0xFFF5F6FA),
+                            border = BorderStroke(1.dp, colors.divider)
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text("当前句段", color = colors.accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    segment.text,
+                                    color = colors.text,
+                                    fontSize = 12.sp,
+                                    lineHeight = 19.sp,
+                                    maxLines = 4,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                        )
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("可选标签", color = colors.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.weight(1f))
+                            Surface(shape = RoundedCornerShape(10.dp), color = colors.accent.copy(alpha = 0.09f)) {
+                                Text(
+                                    "已选 $selectedCount 个",
+                                    Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    color = colors.accent,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+
+                        if (candidates.isEmpty()) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (colors.page.luminance() < 0.5f) colors.statusBar else Color(0xFFF5F6FA),
+                                border = BorderStroke(1.dp, colors.divider)
+                            ) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Text("暂无可选标签", color = colors.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        "全局标签库与当前文风档案都没有标签，请先在文风设置里创建标签。",
+                                        color = colors.secondary,
+                                        fontSize = 11.sp,
+                                        lineHeight = 17.sp
+                                    )
+                                }
+                            }
+                        } else {
+                            TagChipGroup(
+                                label = "全局标签",
+                                tags = globalTags,
+                                selectedIds = selected,
+                                colors = colors,
+                                onToggle = { id -> selected = if (id in selected) selected - id else selected + id }
+                            )
+                            if (globalTags.isNotEmpty() && profileTags.isNotEmpty()) {
+                                HorizontalDivider(color = colors.divider)
+                            }
+                            TagChipGroup(
+                                label = "档案标签",
+                                tags = profileTags,
+                                selectedIds = selected,
+                                colors = colors,
+                                onToggle = { id -> selected = if (id in selected) selected - id else selected + id }
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = colors.divider)
+                    Row(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, colors.divider),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text)
+                        ) {
+                            Text("取消", fontSize = 14.sp)
+                        }
+                        Button(
+                            onClick = { onSave(candidates.filter { it.id in selected }) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accent,
+                                contentColor = if (colors.page.luminance() < 0.5f) colors.page else Color.White
+                            )
+                        ) {
+                            Text("保存", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(candidates.filter { it.id in selected }) }) {
-                Text("保存")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
+        }
+    }
 }
 
-/** 标签选择用的胶囊按钮组：选中实心、未选中空心描边，横排自动换行 */
+/** 按标签来源分组的多选胶囊；选中态沿用书籍详情的主题色。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TagChipGroup(
     label: String,
     tags: List<StyleTag>,
     selectedIds: Set<Long>,
+    colors: BookDetailColors,
     onToggle: (Long) -> Unit
 ) {
     if (tags.isEmpty()) return
-    Text(
-        label,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    Spacer(Modifier.height(6.dp))
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        tags.forEach { tag ->
-            val selected = tag.id in selectedIds
-            Surface(
-                shape = CircleShape,
-                color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.clickable { onToggle(tag.id) }
-            ) {
-                Text(
-                    tag.name,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
+    val selectedCount = tags.count { it.id in selectedIds }
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = colors.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.weight(1f))
+            Text("$selectedCount/${tags.size}", color = colors.secondary, fontSize = 10.sp)
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            tags.forEach { tag ->
+                val isSelected = tag.id in selectedIds
+                Surface(
+                    modifier = Modifier.toggleable(
+                        value = isSelected,
+                        role = Role.Checkbox,
+                        onValueChange = { onToggle(tag.id) }
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isSelected) colors.accent.copy(alpha = 0.09f) else colors.page,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSelected) colors.accent.copy(alpha = 0.42f) else colors.divider
+                    )
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (isSelected) {
+                            Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = colors.accent)
+                        }
+                        Text(
+                            tag.name,
+                            color = if (isSelected) colors.accent else colors.text,
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }

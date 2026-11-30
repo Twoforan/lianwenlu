@@ -68,7 +68,7 @@ internal fun GeneralSettingsTab(
         GeneralSettingItem("分卷压缩", "整卷梗概的默认来源、完成后是否更新大纲，以及大纲更新范围", R.drawable.ic_general_compression, onOpenCompression),
         GeneralSettingItem("长期记忆（书本向量化）", "书籍正文向量化后，发送时按本章梗概与提示词语义检索相关片段，作为参考资料写入本轮对话", R.drawable.ic_general_memory, onOpenMemory),
         GeneralSettingItem("文风管理", "管理文风档案、样本与标签", R.drawable.ic_general_style, onOpenStyle),
-        GeneralSettingItem("后台运行", "切出应用后继续生成；首次开启需允许电池不受限制", R.drawable.ic_general_background, onOpenBackgroundRunning)
+        GeneralSettingItem("后台运行", "查看电池、通知授权与常驻通知渠道状态；完成授权后可持续保持后台服务", R.drawable.ic_general_background, onOpenBackgroundRunning)
     )
 
     Column(

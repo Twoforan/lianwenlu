@@ -5,12 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -58,7 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.lianwenqi.app.ui.components.DialogOutsideDismissLayer
+import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.ui.components.BookCover
@@ -94,13 +92,12 @@ internal fun ShelfCopyBookDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        BoxWithConstraints(
-            Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 20.dp),
-            contentAlignment = Alignment.Center
+        CenteredDialogLayout(
+            onDismissRequest = onDismiss,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
         ) {
-            DialogOutsideDismissLayer(onDismiss)
             Surface(
                 modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()
                     .heightIn(max = minOf(680.dp, maxHeight)).testTag("shelf-copy-dialog")

@@ -12,15 +12,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -52,7 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.lianwenqi.app.ui.components.DialogOutsideDismissLayer
+import com.lianwenqi.app.ui.components.CenteredDialog
+import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 
 /** 管理页沿用目录的配色和标题尺寸，标题与动作各自占位以适应长标题。 */
@@ -101,15 +98,13 @@ internal fun BookDetailWorkspaceDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Box(Modifier.fillMaxSize()) {
-            DialogOutsideDismissLayer(onDismissRequest)
-            Box(
-                Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).imePadding()
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                contentAlignment = Alignment.Center
-            ) {
+        CenteredDialogLayout(
+            onDismissRequest = onDismissRequest,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+        ) {
             Surface(
-                modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight()
+                modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()
+                    .heightIn(max = minOf(maxHeight, 720.dp))
                     .dialogContentTouchShield(),
                 shape = RoundedCornerShape(24.dp),
                 color = colors.page,
@@ -132,12 +127,11 @@ internal fun BookDetailWorkspaceDialog(
                         }
                     }
                     HorizontalDivider(color = colors.divider)
-                    Column(Modifier.weight(1f).fillMaxWidth(), content = content)
+                    Column(Modifier.weight(1f, fill = false).fillMaxWidth(), content = content)
                     HorizontalDivider(color = colors.divider)
                     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) { footer() }
                 }
             }
-        }
         }
     }
 }
@@ -174,9 +168,13 @@ internal fun BookDetailActionMenu(
 ) {
     val colors = bookDetailColors()
     val error = MaterialTheme.colorScheme.error
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    CenteredDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 24.dp)
+    ) {
         Surface(
-            Modifier.padding(horizontal = 24.dp, vertical = 24.dp).widthIn(max = 440.dp).fillMaxWidth().heightIn(max = 640.dp),
+            Modifier.widthIn(max = 440.dp).fillMaxWidth()
+                .heightIn(max = minOf(maxHeight, 640.dp)).dialogContentTouchShield(),
             shape = RoundedCornerShape(24.dp), color = colors.page, contentColor = colors.text
         ) {
             Column {

@@ -1,7 +1,6 @@
 package com.lianwenqi.app.ui.components
 
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -16,12 +15,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,7 +30,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -58,6 +53,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lianwenqi.app.R
@@ -178,23 +174,12 @@ fun BookFormDialog(
         )
     }
 
-    // 与添加供应商一致，直接叠在当前页面上，保留背景并响应输入法避让。
-    BackHandler(onBack = onDismiss)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.32f))
-            .imePadding()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onDismiss() },
-        contentAlignment = Alignment.Center
-    ) {
+    // 使用原生居中窗口，由共享容器统一处理 safeDrawing 和 IME，避免页面导航栏影响定位。
+    CenteredDialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.94f)
+                .heightIn(max = maxHeight)
                 .padding(horizontal = 14.dp, vertical = 16.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -205,9 +190,9 @@ fun BookFormDialog(
             border = BorderStroke(1.dp, LineColor),
             shadowElevation = 16.dp
         ) {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val s = (maxWidth.value / 381f).coerceIn(0.9f, 1.5f)
-                Column(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxWidth()) {
                     // ---- 顶部栏 ----
                     Box(Modifier.fillMaxWidth().height((79 * s).dp)) {
                         Image(
@@ -249,7 +234,7 @@ fun BookFormDialog(
                     // ---- 可滚动表单 ----
                     Column(
                         Modifier
-                            .weight(1f)
+                            .weight(1f, fill = false)
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = (17 * s).dp)
                     ) {
@@ -352,30 +337,53 @@ fun BookFormDialog(
                             Column(Modifier.weight(1f)) {
                                 FieldLabel("所属分组", s)
                                 Spacer(Modifier.height((6 * s).dp))
-                                Box {
-                                    SelectBox(groupName, s) { showGroupMenu = true }
+                                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                    SelectBox(
+                                        text = groupName,
+                                        s = s,
+                                        expanded = showGroupMenu,
+                                        valueColor = if (groupId == null) LabelGray else Ink
+                                    ) { showGroupMenu = true }
+                                    // 沿用书架分组筛选的紧凑白底菜单，宽度与当前字段对齐。
                                     DropdownMenu(
                                         expanded = showGroupMenu,
-                                        onDismissRequest = { showGroupMenu = false }
+                                        onDismissRequest = { showGroupMenu = false },
+                                        modifier = Modifier
+                                            .width(maxWidth)
+                                            .heightIn(max = (240 * s).dp),
+                                        offset = DpOffset(0.dp, (8 * s).dp),
+                                        shape = RoundedCornerShape((10 * s).dp),
+                                        border = BorderStroke(1.dp, Color(0xFFE3E6EE)),
+                                        containerColor = Color.White,
+                                        tonalElevation = 0.dp,
+                                        shadowElevation = 8.dp
                                     ) {
-                                        DropdownMenuItem(
-                                            text = { Text("不分组") },
+                                        GroupMenuItem(
+                                            text = "不分组",
+                                            selected = groupId == null,
+                                            s = s,
                                             onClick = {
                                                 groupId = null
                                                 showGroupMenu = false
                                             }
                                         )
                                         groups.forEach { g ->
-                                            DropdownMenuItem(
-                                                text = { Text(g.name) },
+                                            HorizontalDivider(color = Color(0xFFE3E6EE))
+                                            GroupMenuItem(
+                                                text = g.name,
+                                                selected = groupId == g.id,
+                                                s = s,
                                                 onClick = {
                                                     groupId = g.id
                                                     showGroupMenu = false
                                                 }
                                             )
                                         }
-                                        DropdownMenuItem(
-                                            text = { Text("＋ 新建分组") },
+                                        HorizontalDivider(color = Color(0xFFE3E6EE))
+                                        GroupMenuItem(
+                                            text = "＋ 新建分组",
+                                            action = true,
+                                            s = s,
                                             onClick = {
                                                 showGroupMenu = false
                                                 newGroupName = ""
@@ -388,7 +396,12 @@ fun BookFormDialog(
                                 Column(Modifier.weight(1f)) {
                                     FieldLabel("文风绑定", s)
                                     Spacer(Modifier.height((6 * s).dp))
-                                    SelectBox(styleName, s) { showStylePicker = true }
+                                    SelectBox(
+                                        text = styleName,
+                                        s = s,
+                                        expanded = showStylePicker,
+                                        valueColor = if (selectedStyle == null) LabelGray else Ink
+                                    ) { showStylePicker = true }
                                 }
                             }
                         }
@@ -880,9 +893,47 @@ private fun ModelOptionRow(
     }
 }
 
+/** 与书架分组筛选一致的紧凑菜单行，补充当前选中标记。 */
+@Composable
+private fun GroupMenuItem(
+    text: String,
+    s: Float,
+    selected: Boolean = false,
+    action: Boolean = false,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height((34 * s).dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = (15 * s).dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.weight(1f),
+            color = if (selected || action) Brand else Color.Black,
+            fontSize = (12 * s).sp,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+        )
+        if (selected) {
+            Spacer(Modifier.width((6 * s).dp))
+            Icon(Icons.Filled.Check, "已选择", Modifier.size((14 * s).dp), tint = Brand)
+        }
+    }
+}
+
 /** 下拉选择框（分组 / 文风 / AI 模型） */
 @Composable
-private fun SelectBox(text: String, s: Float, onClick: () -> Unit) {
+private fun SelectBox(
+    text: String,
+    s: Float,
+    expanded: Boolean = false,
+    valueColor: Color = LabelGray,
+    onClick: () -> Unit
+) {
     val shape = RoundedCornerShape((10 * s).dp)
     Row(
         Modifier
@@ -890,7 +941,7 @@ private fun SelectBox(text: String, s: Float, onClick: () -> Unit) {
             .height((39 * s).dp)
             .clip(shape)
             .background(Color.White)
-            .border(1.dp, FieldBorder, shape)
+            .border(1.dp, if (expanded) BrandSoftBorder else FieldBorder, shape)
             .clickable { onClick() }
             .padding(horizontal = (14 * s).dp),
         verticalAlignment = Alignment.CenterVertically
@@ -898,12 +949,16 @@ private fun SelectBox(text: String, s: Float, onClick: () -> Unit) {
         Text(
             text,
             fontSize = (11 * s).sp,
-            color = LabelGray,
+            color = valueColor,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
             textAlign = TextAlign.Start
         )
-        Text("▾", fontSize = (10 * s).sp, color = LabelGray)
+        Text(
+            if (expanded) "▴" else "▾",
+            fontSize = (10 * s).sp,
+            color = if (expanded) Brand else LabelGray
+        )
     }
 }

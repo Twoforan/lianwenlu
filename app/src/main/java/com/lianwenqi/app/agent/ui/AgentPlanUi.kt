@@ -7,20 +7,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -72,7 +67,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import com.lianwenqi.app.ui.components.CenteredDialog
+import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.agent.data.entity.AgentBranchSource
 import com.lianwenqi.app.agent.data.entity.AgentTask
 import com.lianwenqi.app.agent.data.entity.AgentTaskStatus
@@ -818,7 +814,7 @@ fun AgentBranchBar(
     }
 }
 
-/** Agent 补充信息上拉面板：沿用应用内浮层，避免弹窗窗口尺寸异常。 */
+/** Agent 补充信息面板：使用居中窗口，并为长问题和键盘保留可滚动空间。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AgentClarificationSheet(
@@ -830,26 +826,17 @@ fun AgentClarificationSheet(
     var input by remember(clarification.id) { mutableStateOf("") }
     var expandedOptionIndex by remember(clarification.id) { mutableStateOf<Int?>(null) }
 
-    BoxWithConstraints(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.35f))
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() }
-            ) { onDismiss() }
+    CenteredDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
     ) {
-        val maxSheetHeight = minOf(437.dp, maxHeight * 0.6f)
+        val maxSheetHeight = minOf(437.dp, maxHeight)
         Surface(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .widthIn(max = 720.dp)
                 .fillMaxWidth()
                 .heightIn(max = maxSheetHeight)
-                .imePadding()
-                .clickable(
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() }
-                ) { },
+                .dialogContentTouchShield(),
             shape = RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp),
             color = colors.page,
             border = BorderStroke(1.dp, colors.line),
@@ -858,7 +845,6 @@ fun AgentClarificationSheet(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
                     .padding(horizontal = 24.dp)
             ) {
                 Box(
@@ -1207,14 +1193,16 @@ fun AgentPlanLibraryDialog(
     // 多选：选中若干计划书后一次性加入参考资料
     var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
     val detail = plans.firstOrNull { it.task.id == detailTaskId }
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 560.dp)
-                    .padding(16.dp)
-            ) {
+    CenteredDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
+                .heightIn(max = minOf(maxHeight, 560.dp)).dialogContentTouchShield(),
+            shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (detail == null) "计划书库" else "计划书",

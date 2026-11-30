@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -72,6 +71,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.lianwenqi.app.data.StyleSampleStyleStats
 import com.lianwenqi.app.data.entity.StyleProfile
 import com.lianwenqi.app.data.entity.StyleSampleRecord
+import com.lianwenqi.app.ui.components.CenteredDialogLayout
+import com.lianwenqi.app.ui.components.dialogContentTouchShield
 
 /** 样本页沿用档案页的白色浮卡、紫色图标底座及日夜间配色。 */
 @Composable
@@ -406,11 +407,15 @@ private fun SampleDialog(
     footer: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit
 ) {
     Dialog(onDismissRequest = { if (dismissEnabled) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
             dismissOnBackPress = dismissEnabled, dismissOnClickOutside = dismissEnabled)) {
-        BoxWithConstraints(Modifier.padding(horizontal = 16.dp, vertical = 20.dp), contentAlignment = Alignment.Center) {
+        CenteredDialogLayout(
+            onDismissRequest = { if (dismissEnabled) onDismiss() },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
+        ) {
             Surface(
-                Modifier.widthIn(max = 460.dp).fillMaxWidth().heightIn(max = minOf(720.dp, maxHeight)).testTag(tag),
+                Modifier.widthIn(max = 460.dp).fillMaxWidth().heightIn(max = minOf(720.dp, maxHeight))
+                    .testTag(tag).dialogContentTouchShield(),
                 shape = RoundedCornerShape(16.dp), color = palette.card, contentColor = palette.title,
                 border = BorderStroke(1.dp, palette.border), shadowElevation = 18.dp
             ) {

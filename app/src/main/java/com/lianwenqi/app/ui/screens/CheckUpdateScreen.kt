@@ -10,12 +10,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -70,6 +68,8 @@ import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.R
 import com.lianwenqi.app.ui.appViewModel
+import com.lianwenqi.app.ui.components.CenteredDialogLayout
+import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.update.UpdateCheckResult
 import com.lianwenqi.app.update.UpdateDownloadPhase
 import com.lianwenqi.app.update.UpdateDownloadState
@@ -275,12 +275,13 @@ internal fun CheckUpdateDialogContent(
         else -> colors.accent
     }
 
-    BoxWithConstraints(
-        Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 20.dp),
-        contentAlignment = Alignment.Center
+    CenteredDialogLayout(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
     ) {
         Surface(
-            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().heightIn(max = maxHeight),
+            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().heightIn(max = maxHeight)
+                .dialogContentTouchShield(),
             shape = RoundedCornerShape(16.dp),
             color = colors.surface,
             contentColor = colors.text,

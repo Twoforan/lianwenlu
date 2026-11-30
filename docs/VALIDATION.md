@@ -1,6 +1,32 @@
-# 工作区整理验证记录
+# 验证记录
 
-验证基于本轮整理后的源码，应用版本仍为 4.8.7（102）。本轮只创建本地提交，没有推送远端或发布版本。
+## 4.8.8 Release（versionCode 103）
+
+本次包含打包前工作区内全部源码与测试改动，创建本地发布提交；不推送远端、不移动已有 `v4.8.8` 标签，也不在设备上自动安装。
+
+使用 JDK 17 与 Gradle Wrapper 8.9 执行：
+
+```bash
+JAVA_HOME=/d/jdk17 ./gradlew --no-daemon --console=plain :app:assembleRelease :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintRelease
+```
+
+| 检查 | 结果 |
+| --- | --- |
+| 签名 Release APK 构建 | 通过，4.8.8 / versionCode 103，arm64-v8a，未启用 debuggable |
+| JVM 单元测试 | 78 个套件，共 635 项：634 通过、1 跳过、0 失败、0 错误 |
+| Android 测试 Kotlin 编译 | 通过；未在设备上执行 |
+| Release Lint | 0 errors、30 warnings |
+| APK 签名与升级证书 | 验证通过，证书与已有 4.8.7 安装包一致 |
+| APK 完整性与 ZIP 对齐 | ZIP 完整性与 16 KiB ZIP 对齐检查通过 |
+| 包名与系统版本 | `com.lianwenqi.app`，minSdk 26、targetSdk 35 |
+
+打包复核中修正了字体 Unicode cmap format 4 的段数组偏移及最小长度；测试样本补齐完整表头，增加仅终止段与截短数组回归。修正测试样本后先复现旧实现的 3 项失败，再修正实现并运行完整验证。唯一跳过项仍为需真实供应商配置的 `CacheHitProbeTest.probeRealProviderCache`，没有发起真实供应商探测。
+
+提交后重新打包并核对 APK 内的 VCS revision 与发布提交一致；交付文件位于被忽略的 `dist/`，同目录附 SHA-256 和构建记录。真机安装、通知与电池权限、后台/锁屏恢复、弹窗键盘与长文本交互及字体实际渲染由用户自行验证。
+
+## 历史工作区整理验证（4.8.7 / versionCode 102）
+
+以下为此前工作区整理时的验证记录；当时只创建本地提交，没有推送远端或发布版本。
 
 ## 已执行
 

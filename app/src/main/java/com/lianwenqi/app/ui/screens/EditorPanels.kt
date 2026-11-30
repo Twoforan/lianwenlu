@@ -59,6 +59,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -69,6 +71,9 @@ import com.lianwenqi.app.data.entity.OutlineCategory
 import com.lianwenqi.app.data.entity.OutlineItem
 import com.lianwenqi.app.data.entity.Volume
 import com.lianwenqi.app.util.StyleSettings
+import com.lianwenqi.app.util.IMPORTED_FONT_PREFIX
+import com.lianwenqi.app.util.importedName
+import com.lianwenqi.app.util.readerFontFamily
 import com.lianwenqi.app.util.TextTool
 
 internal val TextColors = listOf(
@@ -141,11 +146,17 @@ private fun EditorPanelSlider(
 @Composable
 fun StylePanel(
     style: StyleSettings,
-    onStyle: ((StyleSettings) -> StyleSettings) -> Unit
+    importedFonts: Set<String>,
+    onStyle: ((StyleSettings) -> StyleSettings) -> Unit,
+    onImportFont: () -> Unit
 ) {
     var showAllFonts by remember { mutableStateOf(false) }
     val primaryFonts = listOf("默认", "楷体", "衬线", "宋体")
     val extraFonts = listOf("等宽", "手写")
+    val importedFontChoices = importedFonts.sortedBy(::importedName).map { spec ->
+        val name = importedName(spec)
+        IMPORTED_FONT_PREFIX + name to name
+    }
 
     Column(
         Modifier.fillMaxWidth()
@@ -157,7 +168,12 @@ fun StylePanel(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("正文字体", color = EditorPanelMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.weight(1f))
-                Text("＋导入字体", color = EditorPanelAccent, fontSize = 11.sp)
+                Text(
+                    "＋导入字体",
+                    color = EditorPanelAccent,
+                    fontSize = 11.sp,
+                    modifier = Modifier.clickable(role = Role.Button, onClickLabel = "导入字体", onClick = onImportFont)
+                )
                 Spacer(Modifier.width(14.dp))
                 Text(
                     if (showAllFonts) "收起" else "展开全部字体",
@@ -167,16 +183,33 @@ fun StylePanel(
                 )
             }
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (primaryFonts + if (showAllFonts) extraFonts else emptyList()).forEach { label ->
-                    StyleFontChoice(
-                        label = label,
-                        selected = style.fontLabel == label,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            onStyle { it.copy(fontLabel = label, fontFamily = TextTool.fontFamilyOf(label)) }
+            val visibleFonts = (primaryFonts + if (showAllFonts) extraFonts else emptyList())
+                .map { it to it } + if (showAllFonts) {
+                importedFontChoices
+            } else {
+                importedFontChoices.filter { it.first == style.fontLabel }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                visibleFonts.chunked(4).forEach { fonts ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        fonts.forEach { (key, label) ->
+                            val fontFamily = if (key.startsWith(IMPORTED_FONT_PREFIX)) {
+                                readerFontFamily(key, importedFonts)
+                            } else {
+                                TextTool.fontFamilyOf(key)
+                            }
+                            StyleFontChoice(
+                                label = label,
+                                selected = style.fontLabel == key,
+                                fontFamily = fontFamily,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    onStyle { it.copy(fontLabel = key, fontFamily = fontFamily) }
+                                }
+                            )
                         }
-                    )
+                        repeat(4 - fonts.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
             }
         }
@@ -262,6 +295,7 @@ fun StylePanel(
 private fun StyleFontChoice(
     label: String,
     selected: Boolean,
+    fontFamily: FontFamily,
     modifier: Modifier,
     onClick: () -> Unit
 ) {
@@ -278,7 +312,7 @@ private fun StyleFontChoice(
             color = if (selected) EditorPanelAccent else Color(0xFF34343C),
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-            fontFamily = TextTool.fontFamilyOf(label),
+            fontFamily = fontFamily,
             maxLines = 1
         )
     }

@@ -9,13 +9,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -59,22 +61,17 @@ fun DeleteConfirmDialog(
 ) {
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.32f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { onDismiss() },
-            contentAlignment = Alignment.Center
+        CenteredDialogLayout(
+            onDismissRequest = onDismiss,
+            modifier = Modifier.background(Color.Black.copy(alpha = 0.32f))
         ) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp)
+                    .heightIn(max = maxHeight)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -90,84 +87,90 @@ fun DeleteConfirmDialog(
                         .padding(start = 19.dp, end = 19.dp, top = 24.dp, bottom = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // 删除图标
-                    Box(
-                        Modifier
-                            .size(54.dp)
-                            .background(Color(0xFFFFF1F1), RoundedCornerShape(18.dp)),
-                        contentAlignment = Alignment.Center
+                    Column(
+                        Modifier.weight(1f, fill = false).fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(
-                            painterResource(R.drawable.ic_delete_box),
-                            contentDescription = null,
-                            modifier = Modifier.size(width = 26.dp, height = 23.dp),
-                            tint = Color.Unspecified
-                        )
-                    }
-                    Spacer(Modifier.height(16.dp))
+                        // 删除图标
+                        Box(
+                            Modifier
+                                .size(54.dp)
+                                .background(Color(0xFFFFF1F1), RoundedCornerShape(18.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_delete_box),
+                                contentDescription = null,
+                                modifier = Modifier.size(width = 26.dp, height = 23.dp),
+                                tint = Color.Unspecified
+                            )
+                        }
+                        Spacer(Modifier.height(16.dp))
 
-                    // 标题
-                    Text(
-                        "删除$type",
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF202536),
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(12.dp))
-
-                    // 描述：确定删除 xxx 吗？
-                    Text(
-                        buildAnnotatedString {
-                            append("确定删除 ")
-                            withStyle(
-                                SpanStyle(
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF424A5D)
-                                )
-                            ) { append(name) }
-                            append(" 吗？")
-                        },
-                        fontSize = 12.sp,
-                        lineHeight = 20.sp,
-                        color = Color(0xFF737C90),
-                        textAlign = TextAlign.Center
-                    )
-                    if (note.isNotBlank()) {
+                        // 标题
                         Text(
-                            note,
-                            fontSize = 12.sp,
-                            lineHeight = 20.sp,
-                            color = noteColor,
+                            "删除$type",
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF202536),
                             textAlign = TextAlign.Center
                         )
-                    }
-                    Spacer(Modifier.height(15.dp))
+                        Spacer(Modifier.height(12.dp))
 
-                    // 警告提示
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFFFFF8F5), RoundedCornerShape(11.dp))
-                            .border(1.dp, Color(0xFFF9E9E3), RoundedCornerShape(11.dp))
-                            .padding(10.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_warning_triangle),
-                            contentDescription = null,
-                            modifier = Modifier.size(width = 14.dp, height = 12.dp),
-                            tint = Color.Unspecified
-                        )
-                        Spacer(Modifier.width(6.dp))
+                        // 描述：确定删除 xxx 吗？
                         Text(
-                            "此操作不可撤销，请谨慎操作",
-                            fontSize = 11.sp,
-                            color = Color(0xFFD98265)
+                            buildAnnotatedString {
+                                append("确定删除 ")
+                                withStyle(
+                                    SpanStyle(
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF424A5D)
+                                    )
+                                ) { append(name) }
+                                append(" 吗？")
+                            },
+                            fontSize = 12.sp,
+                            lineHeight = 20.sp,
+                            color = Color(0xFF737C90),
+                            textAlign = TextAlign.Center
                         )
+                        if (note.isNotBlank()) {
+                            Text(
+                                note,
+                                fontSize = 12.sp,
+                                lineHeight = 20.sp,
+                                color = noteColor,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        Spacer(Modifier.height(15.dp))
+
+                        // 警告提示
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFFFFF8F5), RoundedCornerShape(11.dp))
+                                .border(1.dp, Color(0xFFF9E9E3), RoundedCornerShape(11.dp))
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_warning_triangle),
+                                contentDescription = null,
+                                modifier = Modifier.size(width = 14.dp, height = 12.dp),
+                                tint = Color.Unspecified
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "此操作不可撤销，请谨慎操作",
+                                fontSize = 11.sp,
+                                color = Color(0xFFD98265)
+                            )
+                        }
+                        Spacer(Modifier.height(24.dp))
                     }
-                    Spacer(Modifier.height(24.dp))
 
                     // 底部按钮
                     Row(

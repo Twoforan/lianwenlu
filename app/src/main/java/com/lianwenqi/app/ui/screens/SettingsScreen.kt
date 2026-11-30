@@ -3,7 +3,6 @@ package com.lianwenqi.app.ui.screens
 import android.net.Uri
 import android.widget.Toast
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -50,15 +49,14 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -127,6 +125,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.R
+import com.lianwenqi.app.ui.components.CenteredDialog
 import com.lianwenqi.app.ui.components.DeleteConfirmDialog
 import com.lianwenqi.app.ai.AiError
 import com.lianwenqi.app.ai.AiException
@@ -430,7 +429,7 @@ fun SettingsScreen(
         }
     }
 
-    // 用 Box 承载页面与弹层：InputDialog 是组合内覆盖层，需叠在设置页之上才能拿到输入法 inset
+    // 弹窗使用独立原生窗口处理系统栏与键盘边距，定位不受页面布局影响。
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = settingsPageBackground(nightMode),
@@ -1689,11 +1688,11 @@ private fun ModelRowItem(
 }
 
 /**
- * 带输入框的弹层：内容区可滚动，并整体随输入法上移。
+ * 带输入框的原生居中弹窗：正文限高滚动，键盘弹出时在上方可用区域内居中。
  * 用于「预设提示词 / 提示词库」等长文本编辑：光标在屏幕下方时也不会被键盘遮住。
  *
- * 这里不使用 [androidx.compose.ui.window.Dialog]，而是直接叠在页面之上：
- * Dialog 窗口在本项目里拿不到输入法 inset，只有 Activity 内的组合才能让 [imePadding] 生效。
+ * [CenteredDialog] 使用 decorFitsSystemWindows = false 的窗口，处理对称系统栏边距与输入法 inset，
+ * 避免设置页的工具栏或底部导航栏 padding 限制弹窗定位。
  */
 @Composable
 private fun InputDialog(
@@ -1703,21 +1702,12 @@ private fun InputDialog(
     dismissButton: @Composable () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    BackHandler(onBack = onDismiss)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.32f))
-            .imePadding()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onDismiss() },
-        contentAlignment = Alignment.Center
-    ) {
+    CenteredDialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
+                .heightIn(max = maxHeight * 0.9f)
                 .padding(24.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -1819,23 +1809,13 @@ private fun ProviderDialog(
         onSave(provider, firstKey)
     }
 
-    BackHandler(onBack = onDismiss)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.32f))
-            .imePadding()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onDismiss() },
-        contentAlignment = Alignment.Center
-    ) {
+    CenteredDialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
+                .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                // 编辑时内容较少，按内容自适应高度；新建时保留较高的固定高度
-                .then(if (editing) Modifier else Modifier.fillMaxHeight(0.94f))
+                // 新建和编辑均按内容收缩，展开选项或键盘出现时只滚动表单。
+                .heightIn(max = maxHeight * 0.9f)
                 .padding(horizontal = 14.dp, vertical = 16.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -1846,7 +1826,7 @@ private fun ProviderDialog(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
             shadowElevation = 22.dp
         ) {
-            Column(Modifier.fillMaxWidth().then(if (editing) Modifier else Modifier.fillMaxSize())) {
+            Column(Modifier.fillMaxWidth()) {
                 // ---------- 头部：渐变四角星 + 标题 + 副标题 ----------
                 Row(
                     Modifier
@@ -1878,7 +1858,7 @@ private fun ProviderDialog(
                 // ---------- 内容区 ----------
                 Column(
                     Modifier
-                        .then(if (editing) Modifier else Modifier.weight(1f))
+                        .weight(1f, fill = false)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -2134,22 +2114,13 @@ internal fun KeyDialog(
         }
     }
 
-    BackHandler(onBack = onDismiss)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.32f))
-            .imePadding()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onDismiss() },
-        contentAlignment = Alignment.Center
-    ) {
+    CenteredDialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .heightIn(max = maxHeight * 0.9f)
+                .padding(horizontal = 16.dp, vertical = 16.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -2419,22 +2390,12 @@ private fun AddModelDialog(
         )
     }
 
-    BackHandler(onBack = onDismiss)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.32f))
-            .imePadding()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onDismiss() },
-        contentAlignment = Alignment.Center
-    ) {
+    CenteredDialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
-                .fillMaxHeight(0.92f)
+                .heightIn(max = maxHeight * 0.9f)
                 .padding(horizontal = 14.dp, vertical = 16.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -2445,7 +2406,7 @@ private fun AddModelDialog(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
             shadowElevation = 22.dp
         ) {
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxWidth()) {
                 // ---------- 头部：图标 + 标题 + 厂商·密钥 ----------
                 Row(
                     Modifier
@@ -2482,7 +2443,7 @@ private fun AddModelDialog(
                 // ---------- 内容区 ----------
                 Column(
                     Modifier
-                        .weight(1f)
+                        .weight(1f, fill = false)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -2836,22 +2797,12 @@ private fun ModelDetailDialog(
         )
     }
 
-    BackHandler(onBack = onDismiss)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.32f))
-            .imePadding()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onDismiss() },
-        contentAlignment = Alignment.Center
-    ) {
+    CenteredDialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
-                .fillMaxHeight(0.92f)
+                .heightIn(max = maxHeight * 0.9f)
                 .padding(horizontal = 14.dp, vertical = 16.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -2862,7 +2813,7 @@ private fun ModelDetailDialog(
             border = BorderStroke(1.dp, Color(0xFFEBEEF4)),
             shadowElevation = 16.dp
         ) {
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxWidth()) {
                 // 头部：与「添加模型」一致的图标 + 标题 + 副标题
                 Row(
                     Modifier
@@ -2901,7 +2852,7 @@ private fun ModelDetailDialog(
                 // 内容区
                 Column(
                     Modifier
-                        .weight(1f)
+                        .weight(1f, fill = false)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -3348,22 +3299,13 @@ private fun PromptDialog(
         )
     }
 
-    BackHandler(onBack = onDismiss)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.32f))
-            .imePadding()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onDismiss() },
-        contentAlignment = Alignment.Center
-    ) {
+    CenteredDialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .heightIn(max = maxHeight * 0.9f)
+                .padding(horizontal = 16.dp, vertical = 16.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -3406,6 +3348,7 @@ private fun PromptDialog(
                 // 内容区
                 Column(
                     Modifier
+                        .weight(1f, fill = false)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 17.dp, vertical = 14.dp),

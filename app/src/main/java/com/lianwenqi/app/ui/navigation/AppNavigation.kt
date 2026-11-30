@@ -269,7 +269,7 @@ fun RootNavHost() {
 
         dialog(
             route = Routes.UPDATE,
-            dialogProperties = DialogProperties(usePlatformDefaultWidth = false)
+            dialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
         ) { entry ->
             val navigation = remember(rootNav, entry) {
                 ScreenNavigation(rootNav, entry)

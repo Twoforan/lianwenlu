@@ -168,7 +168,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.lianwenqi.app.R
-import com.lianwenqi.app.ui.components.DialogOutsideDismissLayer
+import com.lianwenqi.app.ui.components.CenteredDialogLayout
+import com.lianwenqi.app.ui.components.PromptContextUsage
+import com.lianwenqi.app.ui.components.PromptDetailDialog
+import com.lianwenqi.app.ui.components.PromptDetailEmptyState
+import com.lianwenqi.app.ui.components.PromptDetailNode as LogNode
+import com.lianwenqi.app.ui.components.PromptDetailSectionTitle as LogSectionTitle
+import com.lianwenqi.app.ui.components.PromptDetailText
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.ui.components.ChatToolOption
 import com.lianwenqi.app.ui.components.ChatToolsDialog
@@ -1117,8 +1123,8 @@ fun AiAssistantDrawer(
 ) {
     if (visible) BookDetailSystemBars(bookDetailColors())
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // 设计稿中的侧栏在 440dp 画布上保留约 34dp 遮罩，面板宽度约 406dp。
-        val panelWidth = (maxWidth - 34.dp).coerceAtLeast(0.dp).coerceAtMost(406.dp)
+        // 在 440dp 画布上保留 16dp 遮罩；宽屏下侧栏最多扩展至 480dp。
+        val panelWidth = (maxWidth - 16.dp).coerceAtLeast(0.dp).coerceAtMost(480.dp)
         AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
             Box(
                 Modifier
@@ -1227,7 +1233,7 @@ private fun AiAssistantPanel(
 
     // 底部按钮对应的展开面板：context / outline / prompt
     var openPanel by remember { mutableStateOf<String?>(null) }
-    // 文件清单的展开状态（0 收起 / 1 表格 / 2 txt）；与上方展开面板互斥
+    // 文件清单在弹窗中显示（0 关闭 / 1 表格 / 2 TXT）
     var manifestState by remember { mutableIntStateOf(0) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -1278,7 +1284,7 @@ private fun AiAssistantPanel(
                     .fillMaxWidth()
                     .heightIn(max = headerMaxHeight)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 27.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
@@ -1295,15 +1301,16 @@ private fun AiAssistantPanel(
                     ) {
                         Text("AI", color = colors.accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
-                    ModelSelectorChip(
-                        models = models,
-                        providers = providers,
-                        activeId = activeModelId,
-                        maxLabelWidth = 72.dp,
-                        onSelect = { vm.setModel(it) },
-                        modifier = Modifier.width(115.dp)
-                    )
-                    Spacer(Modifier.weight(1f))
+                    Box(Modifier.weight(1f)) {
+                        ModelSelectorChip(
+                            models = models,
+                            providers = providers,
+                            activeId = activeModelId,
+                            maxLabelWidth = 112.dp,
+                            onSelect = { vm.setModel(it) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     ReferenceAssistantIconButton(
                         icon = Icons.Filled.Visibility,
                         contentDescription = "预览",
@@ -1341,7 +1348,7 @@ private fun AiAssistantPanel(
                 ) {
                     Row(
                         Modifier
-                            .widthIn(max = 205.dp)
+                            .widthIn(max = 245.dp)
                             .height(31.dp)
                             .clip(RoundedCornerShape(18.dp))
                             .background(colors.page)
@@ -1456,6 +1463,7 @@ private fun AiAssistantPanel(
                     onViewPrompt = { promptTarget = it },
                     onStop = { vm.stopCurrentWork() },
                     generationStage = generationStage,
+                    bodyTextColor = Color.Black,
                     // 「重新生成」识别出生成轮次时，生成的梗概同样可一键写回本章
                     onWriteToChapter = onWriteToChapter,
                     // 「写入梗概」只对本章的回答生效，避免在别的章节的抽屉里误写到当前章节
@@ -1614,30 +1622,31 @@ private fun AiAssistantPanel(
                 Modifier.fillMaxWidth().heightIn(max = footerMaxHeight)
                     .background(Color.White)
                     .verticalScroll(rememberScrollState())
-                    .padding(start = 27.dp, end = 27.dp, top = 26.dp, bottom = 12.dp)
+                    .padding(start = 12.dp, end = 12.dp, top = 26.dp, bottom = 12.dp)
             ) {
-            // 共用输入区边界；内容放得下时首尾贴齐，大字体下仍可横向滚动。
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // 四个选择项等分当前宽度，避免窄屏时按钮被横向裁切。
             Row(
-                Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SelectorButton("上下文", openPanel == "context", modifier = Modifier.width(82.dp)) {
+                SelectorButton("上下文", openPanel == "context", modifier = Modifier.weight(1f)) {
                     openPanel = if (openPanel == "context") null else "context"
                     manifestState = 0
                 }
-                SelectorButton("大纲", openPanel == "outline", modifier = Modifier.width(77.dp)) {
+                SelectorButton("大纲", openPanel == "outline", modifier = Modifier.weight(1f)) {
                     openPanel = if (openPanel == "outline") null else "outline"
                     manifestState = 0
                 }
                 SmallChip(
                     "长期记忆", memoryRetrieval, { vm.toggleMemoryRetrieval() },
                     enabled = memoryToolReady && memoryVectorizing == null,
-                    modifier = Modifier.width(75.dp)
+                    modifier = Modifier.weight(1f)
                 )
-                SmallChip("文风样本", styleEnabled, { vm.toggleStyleEnabled() }, modifier = Modifier.width(75.dp))
-            }
+                SmallChip(
+                    "文风样本", styleEnabled, { vm.toggleStyleEnabled() },
+                    modifier = Modifier.weight(1f)
+                )
             }
             Spacer(Modifier.height(18.dp))
 
@@ -1647,68 +1656,96 @@ private fun AiAssistantPanel(
                 )
             }
 
-            // 输入框常驻
-            ChatComposer(
-                value = input,
-                onValueChange = { vm.input.value = it },
-                placeholder = "说点什么吧……",
-                // 输入时就近提供同一个发送动作，不依赖滚到操作区底部。
-                showSend = panelImeBottomPx > 0,
-                sendEnabled = !sending && input.isNotBlank(),
-                onSend = {
-                    focusManager.clearFocus()
-                    keyboard?.hide()
-                    vm.send()
-                },
-                modifier = Modifier.border(
-                    1.dp,
-                    if (colors.page.luminance() >= 0.5f) Color(0xFFEAECEF) else colors.divider,
-                    RoundedCornerShape(10.dp)
-                ),
-                containerColor = if (colors.page.luminance() >= 0.5f) Color(0xFFF5F6FA) else colors.page,
-                contentColor = colors.text,
-                placeholderColor = colors.secondary,
-                cursorColor = colors.accent
-            )
-            Spacer(Modifier.height(18.dp))
+            val manifestChapters = selChapters.map { id ->
+                ManifestChapterRow(
+                    title = chapters.firstOrNull { it.id == id }?.title ?: "（章节已删除）",
+                    summary = summaryAll || id in selSummary,
+                    content = contentAll || id in selContent
+                )
+            }
+            val manifestOutline = selOutline.map { id ->
+                outline.firstOrNull { it.id == id }
+                    ?.let { "${outlineCategoryLabel(it.category)}·${it.title}" } ?: "（大纲已删除）"
+            }
+            val manifestVolumeSummaries = selVolumeSummaries.map { id ->
+                activeVolumeSummaries.firstOrNull { it.id == id }
+                    ?.let { s -> "${volumes.firstOrNull { it.id == s.volumeId }?.title ?: "分卷"} · 整卷梗概" }
+                    ?: "（卷梗概已失效）"
+            }
+            val manifestCount = manifestChapters.size + manifestOutline.size + manifestVolumeSummaries.size
 
-            // 所选文件的反馈：文件清单 → 表格 → 生成的 txt
-            ContextManifest(
-                snapshot = ContextSnapshot(
-                    chapterIds = selChapters.toList(),
-                    outlineIds = selOutline.toList(),
-                    summaryChapterIds = selSummary.toList(),
-                    contentChapterIds = selContent.toList(),
-                    summaryAll = summaryAll,
-                    contentAll = contentAll,
-                    volumeSummaryIds = selVolumeSummaries.toList()
-                ),
-                chapters = chapters,
-                outline = outline,
-                volumeSummaryLabels = activeVolumeSummaries.associate { s ->
-                    s.id to "${volumes.firstOrNull { it.id == s.volumeId }?.title ?: "分卷"} · 整卷梗概"
-                },
-                expandedState = manifestState,
-                onExpandedChange = { v ->
-                    manifestState = v
-                    // 展开文件清单时收起上方面板，避免把聊天区压缩得过小
-                    if (v != 0) openPanel = null
-                },
-                preview = { vm.contextPreview() },
-                compactAssistant = true,
-                showWhenEmpty = false,
-                modifier = Modifier.padding(bottom = 24.dp)
-            )
-
-            // 参考稿：四个底部动作保持 70dp 宽，使用均匀留白；窄屏可横向滚动。
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // 输入框旁仅保留轻量清单入口，清单内容按需放入弹窗展示。
             Row(
-                Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ChatComposer(
+                    value = input,
+                    onValueChange = { vm.input.value = it },
+                    placeholder = "说点什么吧……",
+                    // 输入时就近提供同一个发送动作，不依赖滚到操作区底部。
+                    showSend = panelImeBottomPx > 0,
+                    sendEnabled = !sending && input.isNotBlank(),
+                    onSend = {
+                        focusManager.clearFocus()
+                        keyboard?.hide()
+                        vm.send()
+                    },
+                    modifier = Modifier.weight(1f).border(
+                        1.dp,
+                        if (colors.page.luminance() >= 0.5f) Color(0xFFEAECEF) else colors.divider,
+                        RoundedCornerShape(10.dp)
+                    ),
+                    containerColor = if (colors.page.luminance() >= 0.5f) Color(0xFFF5F6FA) else colors.page,
+                    contentColor = colors.text,
+                    placeholderColor = colors.secondary,
+                    cursorColor = colors.accent
+                )
+                if (manifestCount > 0) {
+                    Box(
+                        Modifier
+                            .padding(bottom = 5.dp)
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (colors.page.luminance() >= 0.5f) Color(0xFFF0EDFF) else colors.page)
+                            .clickable {
+                                focusManager.clearFocus()
+                                keyboard?.hide()
+                                manifestState = if (manifestState == 0) 1 else 0
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Filled.ReceiptLong,
+                            contentDescription = "查看文件清单（${manifestCount}项）",
+                            modifier = Modifier.size(19.dp),
+                            tint = colors.accent
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            if (manifestState != 0 && manifestCount > 0) {
+                ContextManifestDialog(
+                    state = manifestState,
+                    onStateChange = { manifestState = it },
+                    chapterRows = manifestChapters,
+                    outlineRows = manifestOutline,
+                    volumeSummaryRows = manifestVolumeSummaries,
+                    preview = { vm.contextPreview() },
+                    onDismiss = { manifestState = 0 }
+                )
+            }
+
+            // 四个常用动作等分工具栏宽度，窄屏也无需横向滚动。
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AssistantBarAction(
-                    modifier = Modifier.width(70.dp),
+                    modifier = Modifier.weight(1f),
                     selected = openPanel == "prompt",
                     onClick = {
                         focusManager.clearFocus()
@@ -1717,12 +1754,12 @@ private fun AiAssistantPanel(
                         manifestState = 0
                     },
                     iconRes = R.drawable.ic_chat_shortcut,
-                    iconSize = 15.dp,
+                    iconSize = 13.dp,
                     contentDescription = "快捷提示词",
                     label = "快捷"
                 )
                 AssistantBarAction(
-                    modifier = Modifier.width(70.dp),
+                    modifier = Modifier.weight(1f),
                     enabled = !generationRunning && !sending,
                     onClick = {
                         focusManager.clearFocus()
@@ -1736,7 +1773,7 @@ private fun AiAssistantPanel(
                     label = "梗概"
                 )
                 AssistantBarAction(
-                    modifier = Modifier.width(70.dp),
+                    modifier = Modifier.weight(1f),
                     enabled = !generationRunning && !sending,
                     onClick = {
                         focusManager.clearFocus()
@@ -1750,7 +1787,7 @@ private fun AiAssistantPanel(
                     label = "正文"
                 )
                 AssistantBarAction(
-                    modifier = Modifier.width(70.dp),
+                    modifier = Modifier.weight(1f),
                     primary = true,
                     enabled = !sending && input.isNotBlank(),
                     onClick = {
@@ -1759,11 +1796,10 @@ private fun AiAssistantPanel(
                         vm.send()
                     },
                     icon = Icons.AutoMirrored.Filled.Send,
-                    iconSize = 15.dp,
+                    iconSize = 13.dp,
                     contentDescription = "发送",
                     label = "发送"
                 )
-            }
             }
             // 独立停止入口不挤压四个常用动作，也保留原有发送按钮及启用条件。
             if (generationRunning) {
@@ -1923,23 +1959,23 @@ private fun SelectorButton(label: String, open: Boolean, modifier: Modifier = Mo
     val colors = bookDetailColors()
     val shape = RoundedCornerShape(24.dp)
     Row(
-        modifier.height(36.dp)
+        modifier.height(32.dp)
             .clip(shape)
             .background(if (open) colors.accent.copy(alpha = 0.1f) else colors.page)
             .border(1.dp, if (open) colors.accent.copy(alpha = 0.45f) else colors.divider, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
         Text(
-            label, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp,
+            label, fontSize = 10.sp, lineHeight = 13.sp, letterSpacing = 0.sp,
             color = if (open) colors.accent else colors.text,
             maxLines = 1, softWrap = false
         )
         Icon(
             if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-            null, Modifier.size(12.dp), tint = if (open) colors.accent else colors.secondary
+            null, Modifier.size(10.dp), tint = if (open) colors.accent else colors.secondary
         )
     }
 }
@@ -1998,7 +2034,7 @@ private fun AssistantBarAction(
     primary: Boolean = false,
     icon: ImageVector? = null,
     iconRes: Int? = null,
-    iconSize: Dp = 17.dp,
+    iconSize: Dp = 14.dp,
     contentDescription: String? = null,
     label: String? = null
 ) {
@@ -2012,7 +2048,7 @@ private fun AssistantBarAction(
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = modifier
-            .height(36.dp)
+            .height(32.dp)
             .clip(shape)
             .background(
                 when {
@@ -2031,7 +2067,7 @@ private fun AssistantBarAction(
                 shape
             )
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = if (label == null) 0.dp else 6.dp),
+            .padding(horizontal = if (label == null) 0.dp else 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
@@ -2043,8 +2079,8 @@ private fun AssistantBarAction(
             }
         }
         if (label != null) {
-            Spacer(Modifier.width(4.dp))
-            Text(label, color = tint, fontSize = 11.sp, maxLines = 1, softWrap = false)
+            Spacer(Modifier.width(2.dp))
+            Text(label, color = tint, fontSize = 9.sp, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -2102,17 +2138,17 @@ private fun SmallChip(
     val colors = bookDetailColors()
     val shape = RoundedCornerShape(24.dp)
     Row(
-        modifier.height(36.dp)
+        modifier.height(32.dp)
             .clip(shape)
             .background(if (selected) colors.accent.copy(alpha = 0.1f) else colors.page)
             .border(1.dp, if (selected) colors.accent.copy(alpha = 0.45f) else colors.divider, shape)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
         Text(
-            label, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp,
+            label, fontSize = 10.sp, lineHeight = 13.sp, letterSpacing = 0.sp,
             color = if (enabled && selected) colors.accent else colors.secondary.copy(alpha = if (enabled) 1f else 0.38f),
             maxLines = 1, softWrap = false
         )
@@ -2127,14 +2163,14 @@ private fun EmptyVectorizeAskDialog(
     val shape = RoundedCornerShape(24.dp)
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            DialogOutsideDismissLayer(onDismiss)
+        CenteredDialogLayout(onDismissRequest = onDismiss) {
             Column(
                 Modifier
                     .widthIn(max = 440.dp)
                     .fillMaxWidth()
+                    .heightIn(max = maxHeight * 0.9f)
                     .padding(horizontal = 20.dp)
                     .clip(shape)
                     .background(PickerSurface)
@@ -2171,20 +2207,25 @@ private fun EmptyVectorizeAskDialog(
                     }
                 }
                 HorizontalDivider(color = PickerLine)
-                Text(
-                    "现在为全书建立向量索引吗？完成后即可使用记忆检索；如果开启了范围限定，接下来还可以选择检索章节。",
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
-                    color = PickerInk,
-                    fontSize = 14.sp,
-                    lineHeight = 21.sp
-                )
-                Text(
-                    "暂不开启会取消本次记忆检索。",
-                    modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
-                    color = PickerMuted,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                )
+                Column(
+                    Modifier.weight(1f, fill = false).fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        "现在为全书建立向量索引吗？完成后即可使用记忆检索；如果开启了范围限定，接下来还可以选择检索章节。",
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                        color = PickerInk,
+                        fontSize = 14.sp,
+                        lineHeight = 21.sp
+                    )
+                    Text(
+                        "暂不开启会取消本次记忆检索。",
+                        modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
+                        color = PickerMuted,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp
+                    )
+                }
                 HorizontalDivider(color = PickerLine)
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
@@ -3178,7 +3219,7 @@ private fun GenerationDialogHost(
         is GenerationDialog.Notice -> AlertDialog(
             onDismissRequest = { vm.cancelGeneration() },
             title = { Text("无法生成") },
-            text = { Text(d.text) },
+            text = { Text(d.text, modifier = Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = { TextButton(onClick = { vm.cancelGeneration() }) { Text("确定") } }
         )
 
@@ -3409,76 +3450,11 @@ internal fun ChapterGroupCard(
     }
 }
 
-/** 日志弹窗中的分组标题（预设日志 / 上下文日志 / 本轮提示词日志） */
-@Composable
-private fun LogSectionTitle(text: String) {
-    Text(
-        text,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp, bottom = 2.dp),
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary
-    )
-}
-
-/**
- * 日志弹窗中的一个可展开节点（默认收起）。
- * 头部为「箭头 + 标题」，展开后在其下方缩进渲染 [content]（子节点 / 纯文本）。
- */
-@Composable
-private fun LogNode(
-    title: String,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { expanded = !expanded }
-                .padding(vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                if (expanded) Icons.Filled.KeyboardArrowDown
-                else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = if (expanded) "收起" else "展开",
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                title,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium
-            )
-        }
-        if (expanded) {
-            Column(
-                Modifier.padding(start = 20.dp, bottom = 4.dp),
-                content = content
-            )
-        }
-    }
-}
-
-/** 日志弹窗中的纯文本节点：标题可展开，展开后显示 [text]（为空时显示占位） */
+/** 日志弹窗中的纯文本节点：保留默认收起，并支持长按选择正文。 */
 @Composable
 private fun LogTextNode(title: String, text: String) {
     LogNode(title) {
-        Text(
-            text.ifBlank { "（空）" },
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .padding(8.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        PromptDetailText(text.ifBlank { "（空）" })
     }
 }
 
@@ -3512,17 +3488,6 @@ private fun splitHistoryChapterNodes(text: String, label: String): List<Pair<Str
     }
 }
 
-/** 提交日志标题下的上下文窗口用量说明；模型窗口或输入 token 未知时显示「未知」 */
-private fun contextUsageSummary(promptTokens: Int, contextWindow: Int): String {
-    val used = if (promptTokens >= 0) "%,d".format(promptTokens) else "未知"
-    val remain = if (promptTokens >= 0 && contextWindow > 0) {
-        "%,d".format((contextWindow - promptTokens).coerceAtLeast(0))
-    } else {
-        "未知"
-    }
-    return "上下文窗口占用：$used · 剩余：$remain"
-}
-
 /**
  * 「查看日志」弹窗（标题「提交日志」）：按「预设日志 → 上下文日志 → 本轮提示词日志」
  * 三层回显本轮发送时的提示词，所有节点默认收起、逐层展开。
@@ -3534,140 +3499,93 @@ private fun PromptLogDialog(
     contextWindow: Int,
     onClose: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = {
-            Column {
-                Text("提交日志")
-                Text(
-                    contextUsageSummary(promptTokens, contextWindow),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        text = {
-            if (log == null) {
-                Text("本轮没有记录提示词日志（旧消息或未发送成功）")
-            } else {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 440.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    // 一、预设日志：会话建立时冻结、每轮复用
-                    LogSectionTitle("预设日志")
-                    LogTextNode("预设提示词", log.systemPrompt)
-                    LogTextNode("自定义前缀", log.customPrefix)
-                    LogNode("大纲内容") {
-                        if (log.outlines.isEmpty()) {
-                            Text(
-                                "（未勾选大纲）",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            log.outlines.forEach { node ->
-                                LogTextNode(node.title.ifBlank { "大纲条目" }, node.text)
-                            }
-                        }
-                    }
-                    if (log.context.isNotBlank()) {
-                        LogTextNode("上下文内容", log.context)
-                    } else {
-                        LogNode("上下文内容") {
-                            Text(
-                                "（未勾选章节梗概 / 正文）",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    // 二、上下文日志：「历史对话前缀」本轮实际注入的内容
-                    // 历史梗概 / 历史正文按章节拆成可展开节点（第N章梗概 / 第N章正文），
-                    // 与实际注入顺序一致：先各章梗概，再各章正文，最后历史对话
-                    LogSectionTitle("上下文日志")
-                    if (log.historySummary.isNotBlank()) {
-                        splitHistoryChapterNodes(log.historySummary, "梗概").forEach { (title, content) ->
-                            LogTextNode(title, content)
-                        }
-                    }
-                    if (log.historyContent.isNotBlank()) {
-                        splitHistoryChapterNodes(log.historyContent, "正文").forEach { (title, content) ->
-                            LogTextNode(title, content)
-                        }
-                    }
-                    if (log.historyDialogue.isNotBlank()) LogTextNode("历史对话", log.historyDialogue)
-                    if (log.historySummary.isBlank() &&
-                        log.historyContent.isBlank() &&
-                        log.historyDialogue.isBlank()
-                    ) {
-                        Text(
-                            "（无历史内容）",
-                            modifier = Modifier.padding(vertical = 4.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    // 三、本轮提示词日志：本轮新拼入的部分
-                    LogSectionTitle("本轮提示词日志")
-                    LogTextNode("本章梗概", log.summary)
-                    if (log.memory.isNotBlank()) LogTextNode("记忆检索参考资料", log.memory)
-                    if (log.autoOutline.isNotBlank()) LogTextNode("新增大纲参考资料", log.autoOutline)
-                    // 文风样本只在当轮请求中使用，这里仅回显本轮实际提交的内容
-                    if (log.styleSamples.isNotBlank()) LogTextNode("文风样本", log.styleSamples)
-                    LogTextNode("用户提示词部分", log.userPrompt)
-
-                    // 四、工具与响应日志：排查「工具没触发 / 工具写成正文」一类问题
-                    if (log.tools.isNotEmpty()) {
-                        LogSectionTitle("工具日志")
-                        LogTextNode("本轮工具", log.tools.joinToString("、"))
-                    }
-                    if (log.rawResponse.isNotBlank()) {
-                        LogTextNode("原始响应摘要", log.rawResponse)
+    PromptDetailDialog(
+        title = "提交日志",
+        subtitle = "查看本轮提交内容，点击条目逐层展开",
+        icon = Icons.Filled.ReceiptLong,
+        onDismiss = onClose
+    ) {
+        PromptContextUsage(promptTokens, contextWindow)
+        if (log == null) {
+            PromptDetailEmptyState("本轮没有记录提示词日志（旧消息或未发送成功）")
+        } else {
+            // 一、预设日志：会话建立时冻结、每轮复用
+            LogSectionTitle("预设日志")
+            LogTextNode("预设提示词", log.systemPrompt)
+            LogTextNode("自定义前缀", log.customPrefix)
+            LogNode("大纲内容") {
+                if (log.outlines.isEmpty()) {
+                    PromptDetailText("（未勾选大纲）")
+                } else {
+                    log.outlines.forEach { node ->
+                        LogTextNode(node.title.ifBlank { "大纲条目" }, node.text)
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text("关闭") } }
-    )
+            LogTextNode("上下文内容", log.context.ifBlank { "（未勾选章节梗概 / 正文）" })
+
+            // 二、上下文日志：按实际注入顺序展示各章梗概、正文与历史对话
+            LogSectionTitle("上下文日志")
+            if (log.historySummary.isNotBlank()) {
+                splitHistoryChapterNodes(log.historySummary, "梗概").forEach { (title, content) ->
+                    LogTextNode(title, content)
+                }
+            }
+            if (log.historyContent.isNotBlank()) {
+                splitHistoryChapterNodes(log.historyContent, "正文").forEach { (title, content) ->
+                    LogTextNode(title, content)
+                }
+            }
+            if (log.historyDialogue.isNotBlank()) LogTextNode("历史对话", log.historyDialogue)
+            if (log.historySummary.isBlank() &&
+                log.historyContent.isBlank() &&
+                log.historyDialogue.isBlank()
+            ) {
+                PromptDetailText("（无历史内容）")
+            }
+
+            // 三、本轮提示词日志：本轮新拼入的部分
+            LogSectionTitle("本轮提示词日志")
+            LogTextNode("本章梗概", log.summary)
+            if (log.memory.isNotBlank()) LogTextNode("记忆检索参考资料", log.memory)
+            if (log.autoOutline.isNotBlank()) LogTextNode("新增大纲参考资料", log.autoOutline)
+            // 文风样本只在当轮请求中使用，这里仅回显本轮实际提交的内容
+            if (log.styleSamples.isNotBlank()) LogTextNode("文风样本", log.styleSamples)
+            LogTextNode("用户提示词部分", log.userPrompt)
+
+            // 四、工具与响应日志：排查「工具没触发 / 工具写成正文」一类问题
+            if (log.tools.isNotEmpty() || log.rawResponse.isNotBlank()) {
+                LogSectionTitle("工具日志")
+                if (log.tools.isNotEmpty()) {
+                    LogTextNode("本轮工具", log.tools.joinToString("、"))
+                }
+                if (log.rawResponse.isNotBlank()) {
+                    LogTextNode("原始响应摘要", log.rawResponse)
+                }
+            }
+        }
+    }
 }
 
 /** 「查看本轮提示词」弹窗：只回显本轮实际发送的完整提示词，可整段复制 */
 @Composable
 private fun PromptTextDialog(log: PromptLog?, onCopy: (String) -> Unit, onClose: () -> Unit) {
     val text = log?.fullPrompt.orEmpty()
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("本轮提示词") },
-        text = {
-            if (text.isBlank()) {
-                Text("本轮没有记录提示词（旧消息或未发送成功）")
-            } else {
-                key(text) {
-                    SelectionContainer {
-                        Text(
-                            text,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 440.dp)
-                                .verticalScroll(rememberScrollState()),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
+    PromptDetailDialog(
+        title = "本轮提示词",
+        subtitle = if (text.isBlank()) "查看本轮实际发送的提示词" else "共 ${text.length} 字符 · 长按可选择文字",
+        icon = Icons.Filled.Article,
+        onDismiss = onClose,
+        onCopy = if (text.isNotBlank()) ({ onCopy(text) }) else null
+    ) {
+        if (text.isBlank()) {
+            PromptDetailEmptyState("本轮没有记录提示词（旧消息或未发送成功）")
+        } else {
+            key(text) {
+                PromptDetailText(text)
             }
-        },
-        confirmButton = {
-            if (text.isNotBlank()) {
-                TextButton(onClick = { onCopy(text) }) { Text("复制") }
-            }
-            TextButton(onClick = onClose) { Text("关闭") }
         }
-    )
+    }
 }
 
 /** 对话项上的临时 UI 状态：待确认删除的消息、正在内联编辑的回答 */
@@ -3722,6 +3640,7 @@ private fun ChatMessageItem(
     /** 正在流式生成的正文 / 思考内容（实时显示） */
     streamingContent: String,
     streamingReasoning: String,
+    bodyTextColor: Color? = null,
     /** 生成正文的阶段提示；为空时回退成「正在生成」 */
     generationStage: String? = null,
     ui: MessageUiState,
@@ -3845,7 +3764,7 @@ private fun ChatMessageItem(
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = bodyTextColor ?: MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
                         // 长按可选中并复制消息内容；key 随 selectionReset 变化时重建以取消选中
@@ -3854,7 +3773,8 @@ private fun ChatMessageItem(
                                 Text(
                                     text = msg.content,
                                     modifier = Modifier.fillMaxWidth(),
-                                    style = MaterialTheme.typography.bodyMedium
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = bodyTextColor ?: MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -3875,6 +3795,7 @@ private fun ChatMessageItem(
                         reasoning = streamingReasoning,
                         modelName = modelName,
                         stage = generationStage,
+                        bodyTextColor = bodyTextColor,
                         onStop = onStop
                     )
                 } else {
@@ -3886,6 +3807,7 @@ private fun ChatMessageItem(
                             sending = sending,
                             ui = ui,
                             collapsed = replyCollapsed,
+                            bodyTextColor = bodyTextColor,
                             onToggleCollapsed = { replyCollapsed = !replyCollapsed },
                             onRegenerate = onRegenerate,
                             onCopy = onCopy,
@@ -3912,6 +3834,7 @@ private fun ChatMessageItem(
                 sending = sending,
                 ui = ui,
                 collapsed = collapsed,
+                bodyTextColor = bodyTextColor,
                 onToggleCollapsed = { collapsed = !collapsed },
                 onRegenerate = onRegenerate,
                 onCopy = onCopy,
@@ -3937,6 +3860,7 @@ private fun AssistantBlock(
     sending: Boolean,
     ui: MessageUiState,
     collapsed: Boolean,
+    bodyTextColor: Color?,
     onToggleCollapsed: () -> Unit,
     onRegenerate: (Long) -> Unit,
     onCopy: (String) -> Unit,
@@ -4046,7 +3970,7 @@ private fun AssistantBlock(
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = bodyTextColor ?: MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
                 if (msg.reasoning.isNotBlank()) {
@@ -4056,7 +3980,8 @@ private fun AssistantBlock(
                 // 回答正文：整条折叠由操作栏的「小收起」负责，章节级折叠见 ChapterGroupCard
                 AnswerBlock(
                     content = msg.content,
-                    resetKey = ui.selectionReset
+                    resetKey = ui.selectionReset,
+                    bodyTextColor = bodyTextColor
                 )
                 Spacer(Modifier.height(6.dp))
                 // 模型独占一行；token 消耗与缓存命中率另起一行，避免和模型名挤在一起
@@ -4376,13 +4301,14 @@ private fun ThinkingBlock(reasoning: String) {
  * 正文不再单独收起：历史对话由所属章节分组统一收起（见 [ChapterGroupCard]）。
  */
 @Composable
-private fun AnswerBlock(content: String, resetKey: Int) {
+private fun AnswerBlock(content: String, resetKey: Int, bodyTextColor: Color? = null) {
     // 长按可选中并复制回答内容；key 随 resetKey 变化时重建以取消选中
     key(resetKey) {
         SelectionContainer {
             Text(
                 content,
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                color = bodyTextColor ?: MaterialTheme.colorScheme.onSurface
             )
         }
     }
@@ -4395,6 +4321,7 @@ private fun RespondingBlock(
     reasoning: String,
     modelName: String,
     stage: String?,
+    bodyTextColor: Color? = null,
     onStop: () -> Unit
 ) {
     var dots by remember { mutableIntStateOf(1) }
@@ -4419,7 +4346,11 @@ private fun RespondingBlock(
             Spacer(Modifier.height(6.dp))
         }
         if (content.isNotBlank()) {
-            AnswerBlock(content = content, resetKey = 0)
+            AnswerBlock(
+                content = content,
+                resetKey = 0,
+                bodyTextColor = bodyTextColor
+            )
             Spacer(Modifier.height(6.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -4531,6 +4462,91 @@ internal fun ContextManifest(
         showWhenEmpty = showWhenEmpty,
         modifier = modifier
     )
+}
+
+/** 侧边栏 AI 的上下文清单弹窗；清单与 TXT 预览共用同一份实际上下文。 */
+@Composable
+private fun ContextManifestDialog(
+    state: Int,
+    onStateChange: (Int) -> Unit,
+    chapterRows: List<ManifestChapterRow>,
+    outlineRows: List<String>,
+    volumeSummaryRows: List<String>,
+    preview: suspend () -> String,
+    onDismiss: () -> Unit
+) {
+    val total = chapterRows.size + outlineRows.size + volumeSummaryRows.size
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        CenteredDialogLayout(
+            onDismissRequest = onDismiss,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            val maxCardHeight = (maxHeight - 24.dp).coerceAtLeast(240.dp)
+            val contentMaxHeight = (maxCardHeight - 140.dp).coerceAtLeast(100.dp).coerceAtMost(520.dp)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 480.dp)
+                    .heightIn(max = maxCardHeight)
+                    .dialogContentTouchShield(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shadowElevation = 18.dp
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 14.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("文件清单", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                "共 $total 项上下文内容",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Filled.Close, contentDescription = "关闭文件清单")
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = state == 1,
+                            onClick = { onStateChange(1) },
+                            label = { Text("清单") }
+                        )
+                        FilterChip(
+                            selected = state == 2,
+                            onClick = { onStateChange(2) },
+                            label = { Text("查看 TXT") }
+                        )
+                        Spacer(Modifier.weight(1f))
+                        CopyContextAction(text = preview, compact = true)
+                    }
+                    ContextManifestContent(
+                        state = state,
+                        chapterRows = chapterRows,
+                        outlineRows = outlineRows,
+                        volumeSummaryRows = volumeSummaryRows,
+                        preview = preview,
+                        maxContentHeight = contentMaxHeight
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** 表格与 TXT 共用设计稿中的浅灰外壳，操作行始终保留在卡片顶部。 */
@@ -4701,7 +4717,8 @@ private fun ContextManifestContent(
     outlineRows: List<String>,
     volumeSummaryRows: List<String>,
     preview: suspend () -> String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    maxContentHeight: Dp = 160.dp
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val muted = if (dark) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF70798C)
@@ -4711,7 +4728,7 @@ private fun ContextManifestContent(
             modifier
                 .fillMaxWidth()
                 .padding(start = 7.dp, end = 7.dp, top = 6.dp, bottom = 8.dp)
-                .heightIn(max = 160.dp)
+                .heightIn(max = maxContentHeight)
                 .verticalScroll(rememberScrollState())
         ) {
             if (volumeSummaryRows.isNotEmpty()) {
@@ -4748,7 +4765,7 @@ private fun ContextManifestContent(
                     .clip(shape)
                     .background(if (dark) MaterialTheme.colorScheme.surface else Color.White)
                     .border(1.dp, if (dark) MaterialTheme.colorScheme.outlineVariant else Color(0xFFEFF1F5), shape)
-                    .heightIn(min = 72.dp, max = 160.dp)
+                    .heightIn(min = 72.dp, max = maxContentHeight)
                     .verticalScroll(rememberScrollState())
             ) {
                 SelectionContainer {
@@ -4885,12 +4902,11 @@ internal fun BookPickerDialog(
         onDismissRequest = {
             if (showCreate) showCreate = false else onDismiss()
         },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            DialogOutsideDismissLayer {
-                if (showCreate) showCreate = false else onDismiss()
-            }
+        CenteredDialogLayout(onDismissRequest = {
+            if (showCreate) showCreate = false else onDismiss()
+        }) {
             val maxCardHeight = (maxHeight - 24.dp).coerceAtLeast(300.dp)
             Column(
                 Modifier
@@ -5225,10 +5241,9 @@ internal fun ChapterPickerDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            DialogOutsideDismissLayer(onDismiss)
+        CenteredDialogLayout(onDismissRequest = onDismiss) {
             val maxCardHeight = (maxHeight - 24.dp).coerceAtLeast(240.dp)
             Column(
                 Modifier
@@ -5360,11 +5375,10 @@ internal fun OutlinePickerDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         // 卡片限制在屏幕可用高度内，列表独立滚动，底部操作始终可见。
-        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            DialogOutsideDismissLayer(onDismiss)
+        CenteredDialogLayout(onDismissRequest = onDismiss) {
             val maxCardHeight = (maxHeight - 24.dp).coerceAtLeast(200.dp)
             Column(
                 Modifier
@@ -5592,10 +5606,9 @@ private fun MemoryScopePickerDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            DialogOutsideDismissLayer(onDismiss)
+        CenteredDialogLayout(onDismissRequest = onDismiss) {
             val maxCardHeight = (maxHeight - 24.dp).coerceAtLeast(200.dp)
             Column(
                 Modifier

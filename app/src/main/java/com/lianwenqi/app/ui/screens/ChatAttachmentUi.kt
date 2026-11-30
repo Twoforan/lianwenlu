@@ -4,7 +4,6 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,18 +11,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -55,7 +50,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -68,6 +62,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.SubcomposeAsyncImage
 import com.lianwenqi.app.R
+import com.lianwenqi.app.ui.components.CenteredDialogLayout
+import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.data.AttachmentStore
 import com.lianwenqi.app.data.ChatAttachment
 import java.io.File
@@ -236,14 +232,14 @@ internal fun AttachmentPreviewDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Box(
-            Modifier.fillMaxSize().pointerInput(onDismiss) { detectTapGestures { onDismiss() } }
-                .windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 16.dp, vertical = 12.dp),
-            contentAlignment = Alignment.Center
+        CenteredDialogLayout(
+            onDismissRequest = onDismiss,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Surface(
-                modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight(0.92f)
-                    .pointerInput(Unit) { detectTapGestures { /* Keep taps inside the preview. */ } },
+                modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()
+                    .heightIn(max = minOf(maxHeight, 720.dp))
+                    .dialogContentTouchShield(),
                 shape = RoundedCornerShape(24.dp), color = colors.surface, contentColor = colors.text
             ) {
                 Column {
@@ -259,8 +255,15 @@ internal fun AttachmentPreviewDialog(
                     }
                     HorizontalDivider(color = colors.border)
                     // 文件信息也参与滚动，横屏或放大字号时仍为底部操作保留空间。
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(colors.canvas)) {
-                        val imageHeight = (maxHeight - 32.dp).coerceIn(180.dp, 480.dp)
+                    BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxWidth().background(colors.canvas)) {
+                        val maxImageHeight = (maxHeight - 32.dp).coerceIn(1.dp, 480.dp)
+                        val imageHeight = if (state.imageWidth > 0 && state.imageHeight > 0) {
+                            ((maxWidth - 32.dp).coerceAtLeast(1.dp) *
+                                (state.imageHeight.toFloat() / state.imageWidth) + 32.dp)
+                                .coerceIn(1.dp, maxImageHeight)
+                        } else {
+                            minOf(180.dp, maxImageHeight)
+                        }
                         val scroll = remember(attachment.path) { androidx.compose.foundation.ScrollState(0) }
                         Column(Modifier.fillMaxWidth().verticalScroll(scroll)) {
                             Row(
@@ -357,7 +360,7 @@ private fun AttachmentPreviewMessage(
     message: String? = null
 ) {
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
+        Modifier.fillMaxWidth().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
     ) {

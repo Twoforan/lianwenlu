@@ -256,7 +256,7 @@ class Prefs(private val context: Context) {
     /** 书架默认使用编辑模式；切换后记住阅读入口偏好。 */
     val shelfPreviewMode: Flow<Boolean> = context.dataStore.data.map { it[K.shelfPreviewMode] ?: false }
     val keepScreenOn: Flow<Boolean> = context.dataStore.data.map { it[K.keepScreenOn] ?: false }
-    /** 后台运行开关；仅表示用户是否启用，系统电池优化权限由页面实时检测。 */
+    /** 用户对常驻后台写作会话的选择；电池、通知授权及通知渠道由控制器实时核验。 */
     val backgroundRunning: Flow<Boolean> = context.dataStore.data.map { it[K.backgroundRunning] ?: false }
 
     /** 书架背景图路径；null 表示使用默认背景 */

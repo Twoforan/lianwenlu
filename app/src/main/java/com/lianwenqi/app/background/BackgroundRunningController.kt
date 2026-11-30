@@ -2,8 +2,6 @@ package com.lianwenqi.app.background
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
-import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.lianwenqi.app.data.Prefs
 import kotlinx.coroutines.CompletableDeferred
@@ -25,7 +23,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * Application-owned request guard. All service state is confined to Main; the mutex serializes
  * preference changes and request entry/exit while a service-start acknowledgement is pending.
- * Restoring an enabled preference never starts an idle service.
+ * An enabled setting owns a continuous, visible service, including between AI requests.
  */
 class BackgroundRunningController(
     context: Context,
@@ -37,6 +35,9 @@ class BackgroundRunningController(
     private val requests = ActiveAiRequests()
     private val mutableError = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = mutableError.asStateFlow()
+    private val mutableRunning = MutableStateFlow(false)
+    /** True only after Android has actually promoted the service to the foreground. */
+    val running: StateFlow<Boolean> = mutableRunning.asStateFlow()
 
     private var enabled = false
     private var blockedByFailure = false
@@ -58,7 +59,7 @@ class BackgroundRunningController(
         }
     }
 
-    /** An explicit enable requires the current battery-optimization exemption. */
+    /** Persist enabled only after checking every system permission and starting the notification. */
     suspend fun setEnabled(enabled: Boolean): Result<Unit> =
         withContext(NonCancellable + Dispatchers.Main.immediate) {
             mutex.withLock {
@@ -68,10 +69,10 @@ class BackgroundRunningController(
                         stopLocked()
                         prefs.setBackgroundRunning(false)
                     } else {
-                        check(hasPermission()) { PERMISSION_ERROR }
+                        requirePermissions()
                         blockedByFailure = false
                         this@BackgroundRunningController.enabled = true
-                        if (requests.count > 0) ensureServiceLocked()
+                        ensureServiceLocked()
                         // Persist true only after any necessary service start has actually succeeded.
                         prefs.setBackgroundRunning(true)
                         check(this@BackgroundRunningController.enabled && !blockedByFailure) {
@@ -89,13 +90,18 @@ class BackgroundRunningController(
 
     /** Called on app resume and preference emissions, including process-start restoration. */
     fun refresh() {
-        scope.launch(Dispatchers.Main.immediate) {
-            mutex.withLock {
-                try {
-                    reconcileLocked()
-                } catch (cause: Exception) {
-                    failLocked(cause)
-                }
+        scope.launch { restore() }
+    }
+
+    /** Boot/package-replaced receiver also uses the same persisted consent and permission gate. */
+    suspend fun restore(): Result<Unit> = withContext(NonCancellable + Dispatchers.Main.immediate) {
+        mutex.withLock {
+            try {
+                reconcileLocked()
+                Result.success(Unit)
+            } catch (cause: Exception) {
+                failLocked(cause)
+                Result.failure(cause)
             }
         }
     }
@@ -106,6 +112,7 @@ class BackgroundRunningController(
             try {
                 // Reading here also covers a request arriving before initial preference collection.
                 reconcileLocked()
+                service?.setActiveRequestCount(requests.count)
             } catch (cause: Exception) {
                 failLocked(cause)
             }
@@ -116,7 +123,11 @@ class BackgroundRunningController(
     override suspend fun end(token: Long) = withContext(Dispatchers.Main.immediate) {
         mutex.withLock {
             requests.end(token)
-            if (requests.count == 0) stopLocked()
+            // Finishing the last request releases its wake lock, not the user's background session.
+            runCatching { service?.setActiveRequestCount(requests.count) }.onFailure { cause ->
+                failLocked(cause)
+            }
+            Unit
         }
     }
 
@@ -132,9 +143,9 @@ class BackgroundRunningController(
             prefs.setBackgroundRunning(false)
             return
         }
-        check(hasPermission()) { PERMISSION_ERROR }
+        requirePermissions()
         enabled = true
-        if (requests.count > 0) ensureServiceLocked() else stopLocked()
+        ensureServiceLocked()
     }
 
     private suspend fun ensureServiceLocked() {
@@ -161,6 +172,7 @@ class BackgroundRunningController(
     private fun stopLocked() {
         val running = service
         service = null
+        mutableRunning.value = false
         if (running != null) running.stopProtection()
         // Also cancel a start intent that has not reached onStartCommand yet.
         runCatching { context.stopService(Intent(context, BackgroundRunningService::class.java)) }
@@ -176,30 +188,50 @@ class BackgroundRunningController(
         runCatching { prefs.setBackgroundRunning(false) }
     }
 
-    private fun hasPermission(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.M || runCatching {
-            context.getSystemService(PowerManager::class.java)
-                ?.isIgnoringBatteryOptimizations(context.packageName) == true
-        }.getOrDefault(false)
+    private fun requirePermissions() {
+        val state = BackgroundRunningPermissions.read(context)
+        check(state.canRun) { state.missingPermissionMessage ?: "后台运行权限未允许" }
+    }
 
-    /** Main-thread Android callback; deliberately does not take the suspended caller's mutex. */
+    private fun attachService(candidate: BackgroundRunningService) {
+        requirePermissions()
+        candidate.startProtection()
+        candidate.setActiveRequestCount(requests.count)
+        service = candidate
+        mutableRunning.value = true
+        mutableError.value = null
+    }
+
+    /** A pending explicit start must acknowledge without taking its suspended caller's mutex. */
     internal fun onServiceStart(candidate: BackgroundRunningService) {
         val attempt = starting
-        if (attempt != null && attempt.candidate == null) attempt.candidate = candidate
-        if (!enabled || blockedByFailure || requests.count == 0 || !hasPermission()) {
-            val cause = IllegalStateException("后台运行条件已失效，请检查电池优化权限后重新开启")
-            if (attempt?.candidate === candidate) {
-                attempt.acknowledgement.complete(Result.failure(cause))
+        if (attempt != null) {
+            if (attempt.candidate == null) attempt.candidate = candidate
+            val result = runCatching {
+                check(enabled && !blockedByFailure) { "后台运行已关闭" }
+                attachService(candidate)
             }
-            candidate.stopProtection()
-            if (enabled && !hasPermission()) onServiceFailure(candidate, cause)
+            if (attempt.candidate === candidate) attempt.acknowledgement.complete(result)
+            if (result.isFailure) onServiceFailure(candidate, result.exceptionOrNull()!!)
             return
         }
-        val result = runCatching { candidate.startProtection() }
-        if (result.isSuccess) service = candidate
-        if (attempt?.candidate === candidate) attempt.acknowledgement.complete(result)
-        if (result.isFailure) {
-            onServiceFailure(candidate, result.exceptionOrNull()!!)
+        // START_STICKY can recreate the service with a null intent before preference collection.
+        // Read persisted consent here; never depend on the new controller's default false value.
+        scope.launch(Dispatchers.Main.immediate) {
+            mutex.withLock {
+                try {
+                    if (!prefs.backgroundRunning.first() || blockedByFailure) {
+                        candidate.stopProtection()
+                    } else {
+                        requirePermissions()
+                        enabled = true
+                        attachService(candidate)
+                    }
+                } catch (cause: Exception) {
+                    candidate.stopProtection()
+                    failLocked(cause)
+                }
+            }
         }
     }
 
@@ -211,6 +243,7 @@ class BackgroundRunningController(
             return
         }
         if (service === candidate) service = null
+        mutableRunning.value = false
         enabled = false
         blockedByFailure = true
         mutableError.value = cause.message ?: "后台运行服务已停止，请回到应用后重新开启"
@@ -226,12 +259,14 @@ class BackgroundRunningController(
 
     internal fun onServiceDestroyed(candidate: BackgroundRunningService) {
         if (service === candidate) {
-            onServiceFailure(candidate, IllegalStateException("后台运行服务被系统停止，请回到应用后重新开启"))
+            service = null
+            mutableRunning.value = false
+            // Keep explicit user consent for Android's sticky restart; explicit stop/failure clears it.
+            mutableError.value = "后台服务已停止，等待系统恢复；也可回到应用重新开启"
         }
     }
 
     private companion object {
         const val START_TIMEOUT_MS = 4_000L
-        const val PERMISSION_ERROR = "请先允许应用不受电池优化限制，再开启后台运行"
     }
 }

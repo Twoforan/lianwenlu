@@ -9,8 +9,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -90,6 +91,7 @@ private val StyleShape = RoundedCornerShape(10.dp)
 private val BuiltInReaderFonts = listOf("默认", "楷体", "衬线", "宋体")
 
 /** 阅读样式底部抽屉：固定标题，设置区内部滚动，直接复用阅读器的独立偏好。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ReaderStylePanel(
     style: StyleSettings,
@@ -225,30 +227,28 @@ internal fun ReaderStylePanel(
                         }
                     }
                 } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            ReaderBackgroundPresets.forEach { preset ->
-                                StyleBackgroundCard(
-                                    model = preset.resId, label = preset.label,
-                                    selected = reader.backgroundImage == preset.key,
-                                    onClick = { onReader { it.copy(backgroundType = ReaderBackgroundType.IMAGE, backgroundImage = preset.key) } }
-                                )
-                            }
-                            reader.importedImages.sortedBy(::importedName).forEach { spec ->
-                                val name = importedName(spec)
-                                val key = IMPORTED_IMAGE_PREFIX + name
-                                StyleBackgroundCard(
-                                    model = readerBackgroundModel(key, reader.importedImages), label = name,
-                                    selected = reader.backgroundImage == key,
-                                    onClick = { onReader { it.copy(backgroundType = ReaderBackgroundType.IMAGE, backgroundImage = key) } },
-                                    onLongClick = { pendingDelete = spec }
-                                )
-                            }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        ReaderBackgroundPresets.forEach { preset ->
+                            StyleBackgroundCard(
+                                model = preset.resId, label = preset.label,
+                                selected = reader.backgroundImage == preset.key,
+                                onClick = { onReader { it.copy(backgroundType = ReaderBackgroundType.IMAGE, backgroundImage = preset.key) } }
+                            )
                         }
-                        // 导入入口固定在右侧，不随预设和已导入图片数量移出首屏。
+                        reader.importedImages.sortedBy(::importedName).forEach { spec ->
+                            val name = importedName(spec)
+                            val key = IMPORTED_IMAGE_PREFIX + name
+                            StyleBackgroundCard(
+                                model = readerBackgroundModel(key, reader.importedImages), label = name,
+                                selected = reader.backgroundImage == key,
+                                onClick = { onReader { it.copy(backgroundType = ReaderBackgroundType.IMAGE, backgroundImage = key) } },
+                                onLongClick = { pendingDelete = spec }
+                            )
+                        }
                         StyleImportImageCard(onImportImage)
                     }
                 }
@@ -314,24 +314,16 @@ private fun StylePanelHeader(onDismiss: () -> Unit) {
 
 @Composable
 private fun StyleFontHeader(expanded: Boolean, onImport: () -> Unit, onToggle: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val expandLabel = if (expanded) "收起全部字体" else "展开全部字体"
-        if (maxWidth < 320.dp || LocalDensity.current.fontScale > 1.4f) {
-            Column {
-                StyleLabel("正文字体")
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    StyleTextAction("+导入字体", onImport)
-                    StyleTextAction(expandLabel, onToggle)
-                }
-            }
-        } else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                StyleLabel("正文字体", Modifier.weight(1f))
-                StyleTextAction("+导入字体", onImport)
-                Spacer(Modifier.width(12.dp))
-                StyleTextAction(expandLabel, onToggle)
-            }
-        }
+    val expandLabel = if (expanded) "收起全部字体" else "展开全部字体"
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "正文字体", modifier = Modifier.weight(1f), color = StyleMuted,
+            fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
+        StyleTextAction("+导入字体", onImport)
+        Spacer(Modifier.width(12.dp))
+        StyleTextAction(expandLabel, onToggle)
     }
 }
 
@@ -344,6 +336,7 @@ private fun StyleLabel(text: String, modifier: Modifier = Modifier) {
 private fun StyleTextAction(text: String, onClick: () -> Unit) {
     Text(
         text, color = StyleAccent, fontSize = 12.sp, lineHeight = 18.sp,
+        maxLines = 1, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.clip(StyleShape).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp)
     )
 }
