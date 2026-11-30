@@ -76,6 +76,8 @@ class Prefs(private val context: Context) {
         val listMode = booleanPreferencesKey("list_mode")
         val shelfPreviewMode = booleanPreferencesKey("shelf_preview_mode")
         val keepScreenOn = booleanPreferencesKey("keep_screen_on")
+        // 后台运行：开启后由前台服务提升进程优先级，避免切出应用时生成请求被系统回收
+        val backgroundRunning = booleanPreferencesKey("background_running")
 
         // 书架背景图：空表示使用默认背景；非空为应用私有目录中的图片绝对路径
         val shelfBgImage = stringPreferencesKey("shelf_bg_image")
@@ -254,6 +256,8 @@ class Prefs(private val context: Context) {
     /** 书架默认使用编辑模式；切换后记住阅读入口偏好。 */
     val shelfPreviewMode: Flow<Boolean> = context.dataStore.data.map { it[K.shelfPreviewMode] ?: false }
     val keepScreenOn: Flow<Boolean> = context.dataStore.data.map { it[K.keepScreenOn] ?: false }
+    /** 后台运行开关；仅表示用户是否启用，系统电池优化权限由页面实时检测。 */
+    val backgroundRunning: Flow<Boolean> = context.dataStore.data.map { it[K.backgroundRunning] ?: false }
 
     /** 书架背景图路径；null 表示使用默认背景 */
     val shelfBackgroundImage: Flow<String?> = context.dataStore.data.map { prefs ->
@@ -554,6 +558,7 @@ class Prefs(private val context: Context) {
     suspend fun setListMode(v: Boolean) = writePrefs { it[K.listMode] = v }
     suspend fun setShelfPreviewMode(v: Boolean) = writePrefs { it[K.shelfPreviewMode] = v }
     suspend fun setKeepScreenOn(v: Boolean) = writePrefs { it[K.keepScreenOn] = v }
+    suspend fun setBackgroundRunning(v: Boolean) = writePrefs { it[K.backgroundRunning] = v }
 
     /** 设置书架背景图路径；传 null 表示恢复默认背景 */
     suspend fun setShelfBackgroundImage(path: String?) = writePrefs { prefs ->

@@ -1,6 +1,8 @@
 package com.lianwenqi.app.ai
 
 import android.util.Log
+import com.lianwenqi.app.background.AiRequestGuard
+import com.lianwenqi.app.background.withRequest
 import com.lianwenqi.app.data.entity.ApiType
 import com.lianwenqi.app.data.entity.ChatRole
 import com.lianwenqi.app.data.entity.Provider
@@ -31,7 +33,8 @@ import kotlin.coroutines.resumeWithException
 
 /** OpenAI 兼容的 AI 客户端：支持 chat completions 与 responses 两种接口 */
 class AiClient(
-    private val client: OkHttpClient = defaultClient()
+    private val client: OkHttpClient = defaultClient(),
+    private val requestGuard: AiRequestGuard = AiRequestGuard.Noop
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -158,7 +161,7 @@ class AiClient(
         onDelta: ((String, String) -> Unit)? = null,
         /** 本轮是否请求模型内置的联网搜索（仅 chat/completions 支持，随 tools 一起发送） */
         webSearch: Boolean = false
-    ): AiResult =
+    ): AiResult = requestGuard.withRequest {
         withContext(Dispatchers.IO) {
             endpoint.blockedReason?.let { return@withContext AiResult.fail(it) }
             val apiKey = endpoint.apiKey
@@ -207,6 +210,7 @@ class AiClient(
                 if (retry.success) retry.copy(toolsUnsupported = true) else retry
             } else first
         }
+    }
 
     /**
      * 判断流式请求失败是否因为供应商不支持 SSE。

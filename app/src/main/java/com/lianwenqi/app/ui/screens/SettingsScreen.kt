@@ -316,7 +316,8 @@ fun SettingsScreen(
     onOpenManual: () -> Unit = {},
     onOpenUpdate: () -> Unit = {},
     onOpenCompression: () -> Unit = {},
-    onOpenPersonalization: () -> Unit = {}
+    onOpenPersonalization: () -> Unit = {},
+    onOpenBackgroundRunning: () -> Unit = {}
 ) {
     val vm = appViewModel { SettingsViewModel(it) }
     val providers by vm.providers.collectAsState()
@@ -492,7 +493,8 @@ fun SettingsScreen(
                             onOpenAiTools = onOpenAiTools,
                             onOpenCompression = onOpenCompression,
                             onOpenMemory = onOpenMemory,
-                            onOpenStyle = onOpenStyle
+                            onOpenStyle = onOpenStyle,
+                            onOpenBackgroundRunning = onOpenBackgroundRunning
                         )
                         if (false) Column(
                         Modifier
@@ -1840,7 +1842,7 @@ private fun ProviderDialog(
                     indication = null
                 ) { },
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
+            color = Color.White,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
             shadowElevation = 22.dp
         ) {
@@ -2153,7 +2155,7 @@ internal fun KeyDialog(
                     indication = null
                 ) { },
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
+            color = Color.White,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
             shadowElevation = 22.dp
         ) {
@@ -2439,7 +2441,7 @@ private fun AddModelDialog(
                     indication = null
                 ) { },
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
+            color = Color.White,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
             shadowElevation = 22.dp
         ) {

@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -21,9 +23,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,13 +40,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,6 +52,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -63,7 +65,6 @@ import com.lianwenqi.app.agent.data.dao.AgentMaterialMessageRow
 import com.lianwenqi.app.agent.data.dao.AgentReferenceChapterRow
 import com.lianwenqi.app.agent.data.dao.AgentToolMaterialRow
 import com.lianwenqi.app.agent.data.entity.AgentMaterialCandidate
-import com.lianwenqi.app.agent.data.entity.AgentReferenceLimits
 import com.lianwenqi.app.agent.data.entity.AgentReferenceMode
 import com.lianwenqi.app.agent.data.entity.AgentReferenceSourceType
 import com.lianwenqi.app.agent.data.entity.AgentSession
@@ -110,71 +111,83 @@ fun AgentReferenceScreen(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(Modifier.fillMaxSize()) {
-            Scaffold(
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                topBar = {
-                    TopAppBar(
-                        title = { Text("已选资料") },
-                        actions = {
-                            TextButton(
-                                onClick = {
-                                    onSave()
-                                    onDismiss()
-                                }
-                            ) { Text("保存") }
-                            IconButton(onClick = onDismiss) {
-                                Icon(Icons.Filled.Close, contentDescription = "关闭")
-                            }
-                        }
-                    )
-                }
-            ) { padding ->
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = AgentPageBackground
+        ) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+            ) {
+                ReferencePageHeader(
+                    contextCount = extraRows.size,
+                    referenceCount = references.size,
+                    onSave = {
+                        onSave()
+                        onDismiss()
+                    },
+                    onDismiss = onDismiss
+                )
                 Column(
                     Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 16.dp)
                 ) {
-                    val contextCount = extraRows.size
                     Text(
-                        "任务上下文 $contextCount 项 · 参考资料 ${references.size}/" +
-                            "${AgentReferenceLimits.MAX_SESSION_REFERENCES} 条（CONTEXT 注入，REFERENCE_ONLY 只登记）",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                        "整理本次任务的资料",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF17171B)
                     )
-                    notice?.let { text ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TextButton(onClick = vm::clearNotice) { Text("关闭") }
-                            }
-                        }
-                    }
-                    SelectedTab(
-                        references = references,
-                        statusMap = statusMap,
-                        taskReferences = taskReferences,
-                        books = books,
-                        onToggleMode = vm::toggleReferenceMode,
-                        onPreview = vm::preview,
-                        onRemove = vm::removeReference,
-                        extraRows = extraRows,
-                        onToggleExtraMode = onToggleExtraMode,
-                        onRemoveExtra = onRemoveExtra
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "选择的内容会在 Agent 执行时作为上下文使用，也可以只登记来源而不注入正文。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AgentMuted
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    ReferenceSummary(
+                        contextCount = extraRows.size,
+                        referenceCount = references.size,
+                        taskReferenceCount = taskReferences.size
                     )
                 }
+                notice?.let { text ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        Row(
+                            Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = vm::clearNotice) { Text("关闭") }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                SelectedTab(
+                    references = references,
+                    statusMap = statusMap,
+                    taskReferences = taskReferences,
+                    books = books,
+                    onToggleMode = vm::toggleReferenceMode,
+                    onPreview = vm::preview,
+                    onRemove = vm::removeReference,
+                    extraRows = extraRows,
+                    onToggleExtraMode = onToggleExtraMode,
+                    onRemoveExtra = onRemoveExtra,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
@@ -183,6 +196,129 @@ fun AgentReferenceScreen(
         ReferencePreviewDialog(resolved = resolved, onDismiss = vm::dismissPreview)
     }
 }
+
+@Composable
+private fun ReferencePageHeader(
+    contextCount: Int,
+    referenceCount: Int,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Surface(
+        color = Color.White,
+        shadowElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .padding(start = 16.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                color = Color(0xFFF0EFFF),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.size(38.dp)
+            ) {
+                Icon(
+                    Icons.Filled.AttachFile,
+                    contentDescription = null,
+                    tint = AgentAccent,
+                    modifier = Modifier.padding(9.dp)
+                )
+            }
+            Column(
+                Modifier
+                    .padding(start = 10.dp)
+                    .weight(1f)
+            ) {
+                Text(
+                    "已选资料",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF17171B)
+                )
+                Text(
+                    "$contextCount 项上下文 · $referenceCount 条引用",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AgentMuted
+                )
+            }
+            Button(
+                onClick = onSave,
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)
+            ) {
+                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("保存")
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Filled.Close, contentDescription = "关闭", tint = AgentMuted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReferenceSummary(
+    contextCount: Int,
+    referenceCount: Int,
+    taskReferenceCount: Int
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        ReferenceSummaryCard(
+            title = "任务上下文",
+            value = contextCount,
+            hint = "本次会话选择",
+            modifier = Modifier.weight(1f)
+        )
+        ReferenceSummaryCard(
+            title = "会话引用",
+            value = referenceCount,
+            hint = if (taskReferenceCount > 0) "执行快照 $taskReferenceCount 条" else "等待任务执行时校验",
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun ReferenceSummaryCard(
+    title: String,
+    value: Int,
+    hint: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        color = Color.White,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, Color(0xFFE3E6EE))
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.labelMedium, color = AgentMuted)
+            Spacer(Modifier.height(3.dp))
+            Text(
+                value.toString(),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = AgentAccent
+            )
+            Text(
+                hint,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = AgentMuted
+            )
+        }
+    }
+}
+
 
 // ---------------- 已选 ----------------
 
@@ -208,14 +344,24 @@ internal fun SelectedTab(
     onRemove: (AgentSessionReference) -> Unit,
     extraRows: List<AgentSelectedExtraRow> = emptyList(),
     onToggleExtraMode: (AgentSelectedExtraRow) -> Unit = {},
-    onRemoveExtra: (AgentSelectedExtraRow) -> Unit = {}
+    onRemoveExtra: (AgentSelectedExtraRow) -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
     val hasContextSelection = extraRows.isNotEmpty()
     var previewRow by remember { mutableStateOf<AgentSelectedExtraRow?>(null) }
-    LazyColumn(Modifier.fillMaxSize()) {
-        // Agent 模式下的上下文选择：章节 / 卷梗概 / 大纲 / 历史 Agent
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            bottom = 24.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         extraRows.groupBy { it.group }.forEach { (group, rows) ->
-            item(key = "extra-header-$group") { SectionHeader("$group（${rows.size}）") }
+            item(key = "extra-header-$group") {
+                SectionHeader(text = group, count = rows.size)
+            }
             items(rows, key = { it.key }) { row ->
                 SelectedContextRow(
                     row = row,
@@ -223,37 +369,40 @@ internal fun SelectedTab(
                     onToggleMode = { onToggleExtraMode(row) },
                     onRemove = { onRemoveExtra(row) }
                 )
-                HorizontalDivider()
             }
         }
         if (taskReferences.isNotEmpty()) {
             item {
-                SectionHeader("当前任务实际使用（${taskReferences.size} 条，执行期间冻结）")
+                SectionHeader(
+                    text = "当前任务实际使用",
+                    count = taskReferences.size,
+                    supporting = "执行期间冻结"
+                )
             }
             items(taskReferences, key = { "task-${it.id}" }) { reference ->
                 TaskReferenceRow(
                     reference = reference,
                     bookTitle = books.firstOrNull { it.id == reference.bookId }?.title
                 )
-                HorizontalDivider()
             }
-            item { SectionHeader("会话级引用（${references.size} 条）") }
+            item {
+                SectionHeader(
+                    text = "会话级引用",
+                    count = references.size,
+                    supporting = "可随时调整"
+                )
+            }
+        } else if (references.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    text = "会话级引用",
+                    count = references.size,
+                    supporting = "可随时调整"
+                )
+            }
         }
         if (references.isEmpty() && taskReferences.isEmpty() && !hasContextSelection) {
-            item {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 48.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "尚未选择资料。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            item { EmptySelectedState() }
         } else {
             items(references, key = { it.id }) { reference ->
                 SelectedReferenceRow(
@@ -263,7 +412,6 @@ internal fun SelectedTab(
                     onPreview = { onPreview(reference) },
                     onRemove = { onRemove(reference) }
                 )
-                HorizontalDivider()
             }
         }
     }
@@ -280,6 +428,49 @@ internal fun SelectedTab(
     }
 }
 
+@Composable
+private fun EmptySelectedState() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = Color.White,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, Color(0xFFE3E6EE))
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 34.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Surface(
+                color = Color(0xFFF0EFFF),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.size(52.dp)
+            ) {
+                Icon(
+                    Icons.Filled.AttachFile,
+                    contentDescription = null,
+                    tint = AgentAccent,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "还没有选择资料",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "返回 Agent 页面，从章节、大纲或历史任务中添加上下文。",
+                style = MaterialTheme.typography.bodySmall,
+                color = AgentMuted,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+    }
+}
+
 /** 已选上下文的一条资料：点击查看全文，右侧模式标注 + 移除按钮 */
 @Composable
 private fun SelectedContextRow(
@@ -288,37 +479,87 @@ private fun SelectedContextRow(
     onToggleMode: () -> Unit,
     onRemove: () -> Unit
 ) {
-    Row(
-        Modifier
+    Surface(
+        modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        color = Color.White,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, Color(0xFFE3E6EE))
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                row.detail,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                row.title,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        AssistChip(
-            onClick = onToggleMode,
-            label = {
-                Text(
-                    if (row.mode == AgentReferenceMode.CONTEXT) "CONTEXT" else "REFERENCE_ONLY"
+        Row(
+            Modifier.padding(start = 14.dp, top = 13.dp, end = 6.dp, bottom = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                color = Color(0xFFF0EFFF),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    Icons.Filled.AttachFile,
+                    contentDescription = null,
+                    tint = AgentAccent,
+                    modifier = Modifier.padding(9.dp)
                 )
             }
-        )
-        IconButton(onClick = onRemove) {
-            Icon(Icons.Filled.Close, contentDescription = "移除")
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(horizontal = 10.dp)
+            ) {
+                Text(
+                    row.detail,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = AgentAccent
+                )
+                Text(
+                    row.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "点击查看全文",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AgentMuted
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                ReferenceModeChip(mode = row.mode, onClick = onToggleMode)
+                IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Filled.Close, contentDescription = "移除", tint = AgentMuted)
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun ReferenceModeChip(
+    mode: String,
+    onClick: () -> Unit
+) {
+    val isContext = mode == AgentReferenceMode.CONTEXT
+    val chipColor = if (isContext) Color(0xFFF0EFFF) else Color(0xFFF2F3F6)
+    val textColor = if (isContext) AgentAccent else AgentMuted
+    Surface(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        color = chipColor,
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        Text(
+            if (isContext) "CONTEXT" else "仅登记",
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = textColor
+        )
     }
 }
 
@@ -398,13 +639,45 @@ private fun AgentExtraPreviewDialog(
 }
 
 @Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-    )
+private fun SectionHeader(
+    text: String,
+    count: Int,
+    supporting: String? = null
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF292A33)
+        )
+        Spacer(Modifier.width(8.dp))
+        Surface(
+            color = Color(0xFFF0EFFF),
+            shape = RoundedCornerShape(8.dp)
+        ) {
+            Text(
+                count.toString(),
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = AgentAccent
+            )
+        }
+        supporting?.let {
+            Spacer(Modifier.weight(1f))
+            Text(
+                it,
+                style = MaterialTheme.typography.labelSmall,
+                color = AgentMuted
+            )
+        }
+    }
 }
 
 @Composable
@@ -416,50 +689,79 @@ private fun SelectedReferenceRow(
     onRemove: () -> Unit
 ) {
     val isContext = reference.referenceMode == AgentReferenceMode.CONTEXT
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                AgentContextSource.label(reference.sourceType),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.weight(1f))
-            FilterChip(
-                selected = isContext,
-                onClick = onToggleMode,
-                label = { Text(if (isContext) "CONTEXT" else "REFERENCE_ONLY") }
-            )
-        }
-        Text(
-            status?.displayTitle ?: reference.titleSnapshot,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+    val isInvalid = status?.valid == false
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = Color.White,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(
+            1.dp,
+            if (isInvalid) MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+            else Color(0xFFE3E6EE)
         )
-        val sourceLine = listOfNotNull(
-            status?.bookTitle?.takeIf { it.isNotBlank() },
-            status?.volumeTitle?.takeIf { it.isNotBlank() },
-            status?.chapterTitle?.takeIf { it.isNotBlank() }
-        ).joinToString(" · ")
-        if (sourceLine.isNotBlank()) {
-            Text(
-                "来源：$sourceLine",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Text(
-            referenceStatusText(status),
-            style = MaterialTheme.typography.labelSmall,
-            color = if (status?.valid == false) {
-                MaterialTheme.colorScheme.error
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 13.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    color = if (isInvalid) MaterialTheme.colorScheme.errorContainer else Color(0xFFF0EFFF),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        Icons.Filled.AttachFile,
+                        contentDescription = null,
+                        tint = if (isInvalid) MaterialTheme.colorScheme.error else AgentAccent,
+                        modifier = Modifier.padding(7.dp)
+                    )
+                }
+                Text(
+                    AgentContextSource.label(reference.sourceType),
+                    modifier = Modifier.padding(start = 9.dp).weight(1f),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isInvalid) MaterialTheme.colorScheme.error else AgentAccent
+                )
+                ReferenceModeChip(
+                    mode = if (isContext) AgentReferenceMode.CONTEXT else AgentReferenceMode.REFERENCE_ONLY,
+                    onClick = onToggleMode
+                )
             }
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = onPreview) { Text("查看") }
-            TextButton(onClick = onRemove) { Text("移除") }
+            Spacer(Modifier.height(9.dp))
+            Text(
+                status?.displayTitle ?: reference.titleSnapshot,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = Color(0xFF292A33)
+            )
+            val sourceLine = listOfNotNull(
+                status?.bookTitle?.takeIf { it.isNotBlank() },
+                status?.volumeTitle?.takeIf { it.isNotBlank() },
+                status?.chapterTitle?.takeIf { it.isNotBlank() }
+            ).joinToString(" · ")
+            if (sourceLine.isNotBlank()) {
+                Text(
+                    sourceLine,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = AgentMuted
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                referenceStatusText(status),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isInvalid) MaterialTheme.colorScheme.error else AgentMuted
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onPreview) { Text("查看") }
+                TextButton(onClick = onRemove) { Text("移除") }
+            }
         }
     }
 }
@@ -469,29 +771,67 @@ private fun TaskReferenceRow(
     reference: AgentTaskReference,
     bookTitle: String?
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(
-            "${AgentContextSource.label(reference.sourceType)} · " +
-                reference.sourceTitleSnapshot.ifBlank { "来源 #${reference.sourceId}" },
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Text(
-            buildString {
-                append("来源书籍：${bookTitle ?: "未知书籍"}")
-                append(" · 模式：${reference.referenceMode}")
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            taskReferenceStatusText(reference),
-            style = MaterialTheme.typography.labelSmall,
-            color = if (reference.validated && !reference.valid) {
-                MaterialTheme.colorScheme.error
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
+    val invalid = reference.validated && !reference.valid
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = Color(0xFFF8F8FB),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, Color(0xFFE3E6EE))
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 13.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    color = Color(0xFFEFF0F5),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = "已冻结",
+                        tint = AgentMuted,
+                        modifier = Modifier.padding(7.dp)
+                    )
+                }
+                Text(
+                    AgentContextSource.label(reference.sourceType),
+                    modifier = Modifier.padding(start = 9.dp).weight(1f),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = AgentMuted
+                )
+                Surface(
+                    color = Color(0xFFEFF0F5),
+                    shape = RoundedCornerShape(9.dp)
+                ) {
+                    Text(
+                        "执行快照",
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AgentMuted
+                    )
+                }
             }
-        )
+            Spacer(Modifier.height(9.dp))
+            Text(
+                reference.sourceTitleSnapshot.ifBlank { "来源 #${reference.sourceId}" },
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = Color(0xFF292A33)
+            )
+            Text(
+                "${bookTitle ?: "未知书籍"} · ${reference.referenceMode}",
+                style = MaterialTheme.typography.labelSmall,
+                color = AgentMuted
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                taskReferenceStatusText(reference),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (invalid) MaterialTheme.colorScheme.error else AgentMuted
+            )
+        }
     }
 }
 

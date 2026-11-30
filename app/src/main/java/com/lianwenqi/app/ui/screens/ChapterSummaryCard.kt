@@ -35,6 +35,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -43,7 +45,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,6 +69,16 @@ internal fun ChapterSummaryCard(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val arrowRotation by animateFloatAsState(if (expanded) 180f else 0f, label = "summary-arrow")
+    val summaryTextStyle = TextStyle(
+        color = colors.secondary,
+        fontSize = 12.sp,
+        lineHeight = 20.sp,
+        lineHeightStyle = LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.None
+        ),
+        platformStyle = PlatformTextStyle(includeFontPadding = false)
+    )
     val toggle = {
         if (expanded) {
             focusManager.clearFocus()
@@ -161,19 +175,31 @@ internal fun ChapterSummaryCard(
                             .heightIn(min = 90.dp)
                             .testTag("chapter-summary-input")
                             .semantics { contentDescription = "章节梗概内容" },
-                        textStyle = TextStyle(color = colors.secondary, fontSize = 12.sp, lineHeight = 20.sp),
+                        textStyle = summaryTextStyle,
                         cursorBrush = SolidColor(colors.accent),
                         decorationBox = { inner ->
-                            Box {
-                                if (summary.isEmpty()) {
-                                    Text(
-                                        "记录本章的主要情节、人物与伏笔…",
-                                        color = colors.secondary,
-                                        fontSize = 12.sp,
-                                        lineHeight = 20.sp
-                                    )
+                            // 空输入与中文提示可能使用不同的回退字体，按实际首行基线对齐。
+                            Layout(
+                                content = {
+                                    if (summary.isEmpty()) {
+                                        Text(
+                                            "记录本章的主要情节、人物与伏笔…",
+                                            style = summaryTextStyle
+                                        )
+                                    }
+                                    Box { inner() }
                                 }
-                                inner()
+                            ) { measurables, constraints ->
+                                val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+                                val input = measurables.last().measure(childConstraints)
+                                val hint = if (summary.isEmpty()) measurables.first().measure(childConstraints) else null
+                                val hintY = hint?.let { input[FirstBaseline] - it[FirstBaseline] } ?: 0
+                                val height = maxOf(input.height, hint?.let { it.height + hintY } ?: 0)
+                                    .coerceIn(constraints.minHeight, constraints.maxHeight)
+                                layout(constraints.maxWidth, height) {
+                                    hint?.placeRelative(0, hintY)
+                                    input.placeRelative(0, 0)
+                                }
                             }
                         }
                     )

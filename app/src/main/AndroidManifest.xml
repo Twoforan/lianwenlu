@@ -8,6 +8,8 @@
     <!-- F7：Agent 长任务通过 WorkManager 前台服务展示执行状态 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- 后台运行设置页用于申请电池优化白名单 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- 「检查更新」下载安装包后调起系统安装器 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -40,6 +42,12 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- 仅开关启用且有 AI 生成请求时运行，不在进程重建时空跑。 -->
+        <service
+            android:name=".background.BackgroundRunningService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- WorkManager 前台服务：Android 14+ 必须声明类型 -->
         <service

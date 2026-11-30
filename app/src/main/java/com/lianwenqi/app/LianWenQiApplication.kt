@@ -48,6 +48,7 @@ import com.lianwenqi.app.ai.LocalEngineHolder
 import com.lianwenqi.app.ai.LocalModelStore
 import com.lianwenqi.app.ai.MemoryEmbeddingGateway
 import com.lianwenqi.app.ai.RemoteEmbeddingGateway
+import com.lianwenqi.app.background.BackgroundRunningController
 import com.lianwenqi.app.data.AppDatabase
 import com.lianwenqi.app.data.AttachmentStore
 import com.lianwenqi.app.data.BackupRepository
@@ -87,8 +88,11 @@ class AppContainer(val app: Application) {
     val database: AppDatabase = AppDatabase.get(app)
     /** 当前进程启动时间；用于判断上一进程遗留的执行租约 */
     val processStartedAt: Long = System.currentTimeMillis()
-    val aiClient: AiClient = AiClient()
     val prefs: Prefs = Prefs(app)
+    /** 应用级协程域：不随页面销毁中断，同时承载后台运行开关恢复。 */
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val backgroundRunningController = BackgroundRunningController(app, prefs, appScope)
+    val aiClient: AiClient = AiClient(requestGuard = backgroundRunningController)
     /** 书架背景图：私有目录持久化与替换删除 */
     val shelfBackgroundStore: ShelfBackgroundStore = ShelfBackgroundStore(app)
     /** AI 聊天背景图：使用独立私有目录，与书架背景互不覆盖 */
@@ -100,8 +104,6 @@ class AppContainer(val app: Application) {
     /** F7：唯一的应用级任务调度器；页面与恢复扫描都只能通过它安排执行 */
     val agentTaskScheduler: AgentTaskScheduler = WorkManagerAgentTaskScheduler(app)
 
-    /** 应用级协程域：压缩任务、启动恢复与后台向量化都在此执行，不随页面销毁中断 */
-    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val backupRepository: BackupRepository = BackupRepository(database, app, prefs)
     val chatRepository: ChatRepository = ChatRepository(database)
     /** Agent 独立会话体系：只读写 agent_* 表，不依赖普通聊天仓库 */

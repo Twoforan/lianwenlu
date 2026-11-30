@@ -253,7 +253,7 @@ internal fun EditorPanelSheet(
     val maxHeight = minOf(437.dp, LocalConfiguration.current.screenHeightDp.dp * 0.6f)
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         color = Color.White,
         tonalElevation = 4.dp
     ) {

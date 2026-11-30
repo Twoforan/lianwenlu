@@ -1045,18 +1045,9 @@ private fun NormalAiChatScreen(
     }
     // 本书从未向量化时勾选记忆检索：先问是否向量化全书，再决定是否勾选
     if (memoryEmptyAsk) {
-        AlertDialog(
-            onDismissRequest = { vm.resolveEmptyVectorizeAsk(false) },
-            title = { Text("当前书本没有向量化") },
-            text = {
-                Text(
-                    "当前书本还没有向量化，是否开启向量化？\n\n" +
-                        "选「可以」：开始向量化全书，完成后（如开启限定范围）再选择检索章节并勾选记忆检索；\n" +
-                        "选「不可以」：取消记忆检索勾选。"
-                )
-            },
-            confirmButton = { TextButton(onClick = { vm.resolveEmptyVectorizeAsk(true) }) { Text("可以") } },
-            dismissButton = { TextButton(onClick = { vm.resolveEmptyVectorizeAsk(false) }) { Text("不可以") } }
+        EmptyVectorizeAskDialog(
+            onDismiss = { vm.resolveEmptyVectorizeAsk(false) },
+            onEnable = { vm.resolveEmptyVectorizeAsk(true) }
         )
     }
     // 记忆检索相关提示（如未选择书籍）
@@ -1705,9 +1696,9 @@ private fun AiAssistantPanel(
                 },
                 preview = { vm.contextPreview() },
                 compactAssistant = true,
-                showWhenEmpty = false
+                showWhenEmpty = false,
+                modifier = Modifier.padding(bottom = 24.dp)
             )
-            Spacer(Modifier.height(24.dp))
 
             // 参考稿：四个底部动作保持 70dp 宽，使用均匀留白；窄屏可横向滚动。
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -1802,18 +1793,9 @@ private fun AiAssistantPanel(
         )
     }
     if (memoryEmptyAsk) {
-        AlertDialog(
-            onDismissRequest = { vm.resolveEmptyVectorizeAsk(false) },
-            title = { Text("当前书本没有向量化") },
-            text = {
-                Text(
-                    "当前书本还没有向量化，是否开启向量化？\n\n" +
-                        "选「可以」：开始向量化全书，完成后（如开启限定范围）再选择检索章节并勾选记忆检索；\n" +
-                        "选「不可以」：取消记忆检索勾选。"
-                )
-            },
-            confirmButton = { TextButton(onClick = { vm.resolveEmptyVectorizeAsk(true) }) { Text("可以") } },
-            dismissButton = { TextButton(onClick = { vm.resolveEmptyVectorizeAsk(false) }) { Text("不可以") } }
+        EmptyVectorizeAskDialog(
+            onDismiss = { vm.resolveEmptyVectorizeAsk(false) },
+            onEnable = { vm.resolveEmptyVectorizeAsk(true) }
         )
     }
     // 记忆检索相关提示（如未选择书籍）
@@ -2134,6 +2116,106 @@ private fun SmallChip(
             color = if (enabled && selected) colors.accent else colors.secondary.copy(alpha = if (enabled) 1f else 0.38f),
             maxLines = 1, softWrap = false
         )
+    }
+}
+
+@Composable
+private fun EmptyVectorizeAskDialog(
+    onDismiss: () -> Unit,
+    onEnable: () -> Unit
+) {
+    val shape = RoundedCornerShape(24.dp)
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            DialogOutsideDismissLayer(onDismiss)
+            Column(
+                Modifier
+                    .widthIn(max = 440.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .clip(shape)
+                    .background(PickerSurface)
+                    .border(1.dp, PickerBorder, shape)
+                    .dialogContentTouchShield()
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 16.dp, bottom = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).background(PickerSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = null,
+                            tint = PickerPurple,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "当前书本没有向量化",
+                            color = PickerInk,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text("开启记忆检索", color = PickerMuted, fontSize = 12.sp)
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, contentDescription = "关闭", tint = PickerMuted)
+                    }
+                }
+                HorizontalDivider(color = PickerLine)
+                Text(
+                    "现在为全书建立向量索引吗？完成后即可使用记忆检索；如果开启了范围限定，接下来还可以选择检索章节。",
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                    color = PickerInk,
+                    fontSize = 14.sp,
+                    lineHeight = 21.sp
+                )
+                Text(
+                    "暂不开启会取消本次记忆检索。",
+                    modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
+                    color = PickerMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+                HorizontalDivider(color = PickerLine)
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(Color.White)
+                            .border(1.dp, PickerBorder, RoundedCornerShape(15.dp))
+                            .clickable(onClick = onDismiss)
+                            .padding(vertical = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("暂不开启", color = PickerInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(Brush.linearGradient(listOf(PickerPurple2, PickerPurple)))
+                            .clickable(onClick = onEnable)
+                            .padding(vertical = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("开启向量化", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
     }
 }
 
