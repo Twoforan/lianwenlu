@@ -246,7 +246,9 @@ cd lianwenlu
 ./gradlew assembleDebug
 ```
 
-要求：JDK 17+，Android SDK 35。
+要求：使用 **JDK 17**（Gradle 8.9 不支持本机可能安装的 JDK 25）、Android SDK 35、NDK 27.2.12479018、CMake 3.22.1。JDK 路径通过 `JAVA_HOME` 或本机 `~/.gradle/gradle.properties` 配置，不写入项目级配置。
+
+Windows 终端使用 `gradlew.bat`；Git Bash / Linux / macOS 使用 `./gradlew`。代码目录、验证命令和本地产物整理规则见 [开发工作区说明](docs/WORKSPACE.md)。
 
 > 签名说明：仓库不含 release 签名文件。本地打包 release 时，在 `local.properties` 中配置：
 >

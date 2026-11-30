@@ -1,0 +1,27 @@
+章节编辑页图标（10 个 SVG）
+
+来源：当前项目章节编辑页实际使用的 AndroidX Compose Material Icons 1.7.5。
+逐条转换项目依赖版本的 Kotlin 矢量路径，保留原始坐标、曲线、相对命令及非零填充规则。
+透明背景，标准 24 × 24 viewBox，可无损缩放。默认颜色由 currentColor 决定（通常为黑色）。
+调整 SVG 根元素的 width、height 可改变尺寸；将 fill="currentColor" 改为 fill="#颜色值" 可固定颜色。
+AI聊天、撤回、还原按中文界面显示方向导出。页面按钮的底色、文字标签与禁用态不属于图标。
+查看对应放大镜 Search；预览对应眼睛 Visibility。
+
+图标对应关系：
+01-一键排版.svg — Icons.Filled.AutoFixHigh — 1 path(s), 43 commands
+02-样式.svg — Icons.Filled.Brush — 1 path(s), 15 commands
+03-排版.svg — Icons.Filled.Settings — 1 path(s), 46 commands
+04-查看.svg — Icons.Filled.Search — 1 path(s), 20 commands
+05-工具箱.svg — Icons.Filled.Handyman — 2 path(s), 42 commands
+06-预览.svg — Icons.Filled.Visibility — 1 path(s), 18 commands
+07-AI聊天.svg — Icons.AutoMirrored.Filled.Chat — 1 path(s), 28 commands
+08-撤回.svg — Icons.AutoMirrored.Filled.Undo — 1 path(s), 11 commands
+09-还原.svg — Icons.AutoMirrored.Filled.Redo — 1 path(s), 11 commands
+10-新建章节.svg — Icons.Filled.Add — 1 path(s), 14 commands
+
+源代码定位：app/src/main/java/com/lianwenqi/app/ui/screens/ChapterEditorChrome.kt
+
+Copyright 2024 The Android Open Source Project.
+图标路径采用 Apache License 2.0，完整许可见 LICENSE.txt。转换为 SVG 时已变更文件格式。
+来源构件：androidx.compose.material:material-icons-core-android:1.7.5
+          androidx.compose.material:material-icons-extended-android:1.7.5

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2024 The Android Open Source Project. Apache-2.0; see LICENSE.txt.
+     Converted from Compose Material Icons 1.7.5: Icons.AutoMirrored.Filled.Redo. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="还原">
+  <title>还原</title>
+  <path fill-rule="nonzero" d="M 18.4 10.6 C 16.55 8.99 14.15 8.0 11.5 8.0 c -4.65 0.0 -8.58 3.03 -9.96 7.22 L 3.9 16.0 c 1.05 -3.19 4.05 -5.5 7.6 -5.5 c 1.95 0.0 3.73 0.72 5.12 1.88 L 13.0 16.0 h 9.0 V 7.0 l -3.6 3.6 Z"/>
+</svg>
