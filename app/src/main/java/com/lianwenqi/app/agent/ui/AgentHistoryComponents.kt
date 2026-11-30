@@ -98,12 +98,14 @@ internal fun AgentHistoryDialog(onDismiss: () -> Unit, content: @Composable Colu
     ) {
         CenteredDialogLayout(
             onDismissRequest = onDismiss,
-            modifier = Modifier.testTag("history-dialog-overlay")
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp)
+                .testTag("history-dialog-overlay")
         ) {
+            // maxHeight 已扣除系统栏、键盘和外边距；长列表只在卡片内部滚动。
+            val maxCardHeight = minOf(600.dp, maxHeight * 0.85f)
             Surface(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp)
-                    .widthIn(max = 440.dp).fillMaxWidth()
-                    .heightIn(max = (maxHeight - 48.dp).coerceAtLeast(1.dp).coerceAtMost(720.dp))
+                modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()
+                    .heightIn(max = maxCardHeight)
                     .testTag("history-dialog-card")
                     .dialogContentTouchShield(),
                 shape = RoundedCornerShape(18.dp),

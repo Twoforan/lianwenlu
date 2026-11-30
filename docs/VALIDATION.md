@@ -1,5 +1,24 @@
 # 验证记录
 
+## 4.8.9 Release（versionCode 104）
+
+使用 Temurin JDK 17.0.20.1 与 Gradle Wrapper 8.9 执行：
+
+```bash
+JAVA_HOME=/d/jdk17 PATH=/d/jdk17/bin:$PATH ./gradlew --no-daemon --console=plain :app:assembleRelease :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintRelease
+```
+
+| 检查 | 结果 |
+| --- | --- |
+| Release APK 构建 | 通过，4.8.9 / versionCode 104，包名 `com.lianwenqi.app`，arm64-v8a，release 构建 |
+| JVM 单元测试 | 635 项：634 通过、1 跳过、0 失败、0 错误 |
+| Android 测试 Kotlin 编译 | 通过；未在设备或模拟器上执行 |
+| Release Lint | 0 errors、30 warnings |
+| Release 签名配置 | Gradle `signingReport` 的 SHA-256 与既有 4.8.8 发布证书一致 |
+| Git 空白检查 | `git diff --check` 通过 |
+
+唯一跳过项为需真实供应商配置的 `CacheHitProbeTest.probeRealProviderCache`；本次没有发起真实供应商探测。真机安装、后台运行权限/重启恢复、弹窗键盘与长文本交互及字体实际渲染未验证。
+
 ## 4.8.8 Release（versionCode 103）
 
 本次包含打包前工作区内全部源码与测试改动，创建本地发布提交；不推送远端、不移动已有 `v4.8.8` 标签，也不在设备上自动安装。

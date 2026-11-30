@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -174,13 +175,15 @@ fun BookFormDialog(
         )
     }
 
-    // 使用原生居中窗口，由共享容器统一处理 safeDrawing 和 IME，避免页面导航栏影响定位。
-    CenteredDialog(onDismissRequest = onDismiss) {
+    // 先扣除安全区域、键盘和外边距，再限制卡片高度，避免长表单把底部操作栏挤出屏幕。
+    CenteredDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 16.dp)
+    ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = maxHeight)
-                .padding(horizontal = 14.dp, vertical = 16.dp)
+                .height(minOf(720.dp, maxHeight * 0.9f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -190,9 +193,9 @@ fun BookFormDialog(
             border = BorderStroke(1.dp, LineColor),
             shadowElevation = 16.dp
         ) {
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
                 val s = (maxWidth.value / 381f).coerceIn(0.9f, 1.5f)
-                Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxSize()) {
                     // ---- 顶部栏 ----
                     Box(Modifier.fillMaxWidth().height((79 * s).dp)) {
                         Image(
@@ -231,10 +234,10 @@ fun BookFormDialog(
                         )
                     }
 
-                    // ---- 可滚动表单 ----
+                    // ---- 可滚动表单：仅占标题栏和操作栏之间的剩余高度 ----
                     Column(
                         Modifier
-                            .weight(1f, fill = false)
+                            .weight(1f)
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = (17 * s).dp)
                     ) {

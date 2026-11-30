@@ -10,7 +10,7 @@
 - **内置《炼文炉 · 使用说明书》**：首次启动自动生成在书架上，覆盖全部功能，可阅读 / 导出，也可作为 AI 上下文书籍直接提问用法；随 App 版本自动更新
 - **自动化（Agent 模式）**：新任务、编辑重发与重新生成统一自动执行，按需调用工具并展示全过程；写入小说数据前仍按权限策略生成预览并确认，支持后台执行与进程恢复。旧计划和计划书库保留，打开历史计划不会自动执行
 - **后台运行**：开启后通过常驻状态通知保持后台写作会话，切出应用后可继续 AI 请求；需允许通知、后台运行通知渠道及电池不受限制，空闲时不持有唤醒锁，可从通知直接关闭
-- 当前版本：**v4.8.8**（versionCode 103，minSdk 26 / targetSdk 35），安装包见 [Releases](https://github.com/Twoforan/lianwenlu/releases/latest)
+- 当前版本：**v4.8.9**（versionCode 104，minSdk 26 / targetSdk 35），安装包见 [Releases](https://github.com/Twoforan/lianwenlu/releases/latest)
 
 ---
 
