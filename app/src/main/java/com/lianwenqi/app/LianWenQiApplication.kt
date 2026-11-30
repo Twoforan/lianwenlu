@@ -91,6 +91,12 @@ class AppContainer(val app: Application) {
     val prefs: Prefs = Prefs(app)
     /** 书架背景图：私有目录持久化与替换删除 */
     val shelfBackgroundStore: ShelfBackgroundStore = ShelfBackgroundStore(app)
+    /** AI 聊天背景图：使用独立私有目录，与书架背景互不覆盖 */
+    val aiChatBackgroundStore: ShelfBackgroundStore = ShelfBackgroundStore(
+        app,
+        storageDirectory = "ai_chat_bg",
+        filePrefix = "ai_chat_bg"
+    )
     /** F7：唯一的应用级任务调度器；页面与恢复扫描都只能通过它安排执行 */
     val agentTaskScheduler: AgentTaskScheduler = WorkManagerAgentTaskScheduler(app)
 

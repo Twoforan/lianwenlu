@@ -13,15 +13,19 @@ import java.io.FileOutputStream
 import java.util.UUID
 
 /**
- * 书架背景图的本地持久化。
+ * 本地背景图的持久化。
  *
- * 用户选中的图片经校验、缩放（最长边 1920px）后复制到应用私有目录，
+ * 可通过独立目录和文件名前缀管理不同页面的背景；用户选中的图片经校验、缩放（最长边 1920px）后复制到应用私有目录，
  * DataStore 只保存文件路径，不依赖相册返回的临时 Content URI。
  */
-class ShelfBackgroundStore(private val context: Context) {
+class ShelfBackgroundStore(
+    private val context: Context,
+    private val storageDirectory: String = "shelf_bg",
+    private val filePrefix: String = "shelf_bg"
+) {
 
     private val dir: File
-        get() = File(context.filesDir, "shelf_bg").apply { mkdirs() }
+        get() = File(context.filesDir, storageDirectory).apply { mkdirs() }
 
     /** 图片文件是否可用（存在且非空），读取配置时用于回退判断 */
     fun isUsable(path: String?): Boolean {
@@ -60,7 +64,7 @@ class ShelfBackgroundStore(private val context: Context) {
                 drawBitmap(decoded, 0f, 0f, null)
             }
             decoded.recycle()
-            val target = File(dir, "shelf_bg_${UUID.randomUUID().toString().take(8)}.jpg")
+            val target = File(dir, "${filePrefix}_${UUID.randomUUID().toString().take(8)}.jpg")
             try {
                 FileOutputStream(target).use { out ->
                     opaque.compress(Bitmap.CompressFormat.JPEG, 90, out)

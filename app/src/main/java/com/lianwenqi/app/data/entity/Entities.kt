@@ -48,7 +48,10 @@ data class Book(
     val coverEnglish: String = "LIANWENLU",
     /** 封面书名显示方式：0 完整书名，1 仅前 4 个字 */
     @ColumnInfo(defaultValue = "0")
-    val coverTitleMode: Int = 0
+    val coverTitleMode: Int = 0,
+    /** 本书默认使用的 AI 模型；0 表示不绑定，沿用当前选择 */
+    @ColumnInfo(defaultValue = "0")
+    val aiModelId: Long = 0
 )
 
 /** 文风样本来源类型 */
@@ -271,7 +274,10 @@ data class ProviderKey(
     val apiKey: String = "",
     val enabled: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    /** 当前密钥使用的接口协议；新密钥默认使用 OpenAI Chat Completions。 */
+    @ColumnInfo(defaultValue = "'CHAT_COMPLETIONS'")
+    val apiType: ApiType = ApiType.CHAT_COMPLETIONS
 ) {
     /** 脱敏展示：保留前后少量字符，永远不展示完整密钥 */
     val maskedKey: String

@@ -80,6 +80,9 @@ interface BookDao {
     @Query("UPDATE book SET groupId = :groupId WHERE id = :id")
     suspend fun setGroup(id: Long, groupId: Long?)
 
+    @Query("UPDATE book SET groupId = NULL WHERE groupId = :groupId")
+    suspend fun clearGroup(groupId: Long)
+
     @Query("UPDATE book SET updatedAt = :time, lastChapterId = :chapterId, lastChapterTitle = :chapterTitle WHERE id = :id")
     suspend fun touch(id: Long, time: Long, chapterId: Long?, chapterTitle: String?)
 
@@ -93,6 +96,10 @@ interface BookDao {
     /** 删除文风档案前，批量解绑所有引用它的书籍，避免留下无效绑定 */
     @Query("UPDATE book SET styleId = 0 WHERE styleId = :styleId")
     suspend fun clearStyle(styleId: Long)
+
+    /** 删除 AI 模型时解除书籍绑定，避免留下无效模型引用 */
+    @Query("UPDATE book SET aiModelId = 0 WHERE aiModelId = :modelId")
+    suspend fun clearAiModel(modelId: Long)
 
     /** 绑定该文风档案的书籍数量 */
     @Query("SELECT COUNT(*) FROM book WHERE styleId = :styleId")

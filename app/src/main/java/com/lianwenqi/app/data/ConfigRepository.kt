@@ -1,5 +1,6 @@
 package com.lianwenqi.app.data
 
+import androidx.room.withTransaction
 import com.lianwenqi.app.ai.AiClient
 import com.lianwenqi.app.ai.AiError
 import com.lianwenqi.app.ai.AiException
@@ -131,7 +132,10 @@ class ConfigRepository(
      * - 被删的是当前使用模型 → 清空 activeModelId。
      */
     private suspend fun removeModel(model: AiModel) {
-        modelDao.deleteById(model.id)
+        db.withTransaction {
+            db.bookDao().clearAiModel(model.id)
+            modelDao.deleteById(model.id)
+        }
         if (model.isDefault && modelDao.getAll().none { it.isDefault }) {
             modelDao.getFirst()?.let { modelDao.update(it.copy(isDefault = true)) }
         }
@@ -191,7 +195,7 @@ class ConfigRepository(
                 else -> null
             },
             modelName = model.name,
-            apiType = provider.apiType,
+            apiType = key?.apiType ?: provider.apiType,
             temperature = model.temperature,
             maxTokens = model.maxTokens,
             maxContext = model.maxContext,

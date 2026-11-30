@@ -78,6 +78,14 @@ class BookRepository(
 
     suspend fun allBooks(): List<Book> = bookDao.getAll()
 
+    private suspend fun requireAiModel(aiModelId: Long) {
+        if (aiModelId != 0L) {
+            requireNotNull(db.aiModelDao().getById(aiModelId)) {
+                "所选 AI 模型已不存在，请重新选择或改为「不绑定」"
+            }
+        }
+    }
+
     /**
      * 新建书籍：同时创建首卷与首章。[styleId] 为 0 表示不绑定文风档案。
      * 绑定非 0 档案时在同一事务内校验档案存在，避免写入悬空引用。
@@ -93,8 +101,10 @@ class BookRepository(
         styleId: Long = 0,
         coverGlyph: String? = null,
         coverEnglish: String = "LIANWENLU",
-        coverTitleMode: Int = 0
+        coverTitleMode: Int = 0,
+        aiModelId: Long = 0
     ): Long = db.withTransaction {
+        requireAiModel(aiModelId)
         if (styleId != 0L) {
             requireNotNull(styleProfileDao.getById(styleId)) { "文风档案不存在：$styleId" }
         }
@@ -110,7 +120,8 @@ class BookRepository(
                 styleId = styleId,
                 coverGlyph = coverGlyph,
                 coverEnglish = coverEnglish,
-                coverTitleMode = coverTitleMode
+                coverTitleMode = coverTitleMode,
+                aiModelId = aiModelId
             )
         )
         val volumeId = volumeDao.insert(
@@ -177,6 +188,7 @@ class BookRepository(
                 coverGlyph = src.coverGlyph,
                 coverEnglish = src.coverEnglish,
                 coverTitleMode = src.coverTitleMode,
+                aiModelId = src.aiModelId.takeIf { db.aiModelDao().getById(it) != null } ?: 0,
                 createdAt = now,
                 updatedAt = now
             )
@@ -275,6 +287,7 @@ class BookRepository(
      */
     suspend fun updateBook(book: Book): Boolean = db.withTransaction {
         if (bookDao.getById(book.id) == null) return@withTransaction false
+        requireAiModel(book.aiModelId)
         if (book.styleId != 0L) {
             requireNotNull(styleProfileDao.getById(book.styleId)) { "文风档案不存在：${book.styleId}" }
         }
@@ -291,7 +304,10 @@ class BookRepository(
 
     fun observeGroups() = groupDao.observeAll()
     suspend fun createGroup(name: String) = groupDao.insert(BookGroup(name = name))
-    suspend fun deleteGroup(id: Long) = groupDao.delete(BookGroup(id = id, name = ""))
+    suspend fun deleteGroup(id: Long) = db.withTransaction {
+        bookDao.clearGroup(id)
+        groupDao.delete(BookGroup(id = id, name = ""))
+    }
 
     // ---------------- 分卷 / 章节 ----------------
 

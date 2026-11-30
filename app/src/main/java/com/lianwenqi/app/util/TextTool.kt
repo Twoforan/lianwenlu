@@ -31,7 +31,9 @@ data class FormatSettings(
     /** 智能标点：成对标点补全 */
     val autoPair: Boolean = true,
     /** 智能标点：冒号紧随双引号 */
-    val colonFollowQuote: Boolean = true
+    val colonFollowQuote: Boolean = true,
+    /** 编辑页正文行底参考线，只影响显示 */
+    val textBaseline: Boolean = false
 )
 
 data class StyleSettings(
@@ -159,9 +161,9 @@ object TextTool {
     }
 
     fun fontFamilyOf(label: String): FontFamily = when (label) {
-        "衬线" -> FontFamily.Serif
+        "衬线", "宋体" -> FontFamily.Serif
+        "楷体", "手写" -> FontFamily.Cursive
         "等宽" -> FontFamily.Monospace
-        "手写" -> FontFamily.Cursive
         else -> FontFamily.Default
     }
 

@@ -74,10 +74,13 @@ class Prefs(private val context: Context) {
         val sortMode = stringPreferencesKey("sort_mode")
         val sortAsc = booleanPreferencesKey("sort_asc")
         val listMode = booleanPreferencesKey("list_mode")
+        val shelfPreviewMode = booleanPreferencesKey("shelf_preview_mode")
         val keepScreenOn = booleanPreferencesKey("keep_screen_on")
 
         // 书架背景图：空表示使用默认背景；非空为应用私有目录中的图片绝对路径
         val shelfBgImage = stringPreferencesKey("shelf_bg_image")
+        // AI 聊天背景图：独立于书架背景，仅用于 AI 聊天界面
+        val aiChatBgImage = stringPreferencesKey("ai_chat_bg_image")
 
         val lineSpacing = floatPreferencesKey("fmt_line_spacing")
         val indent = intPreferencesKey("fmt_indent")
@@ -85,6 +88,7 @@ class Prefs(private val context: Context) {
         val quickLocate = booleanPreferencesKey("fmt_quick_locate")
         val autoPair = booleanPreferencesKey("fmt_auto_pair")
         val colonQuote = booleanPreferencesKey("fmt_colon_quote")
+        val textBaseline = booleanPreferencesKey("fmt_text_baseline")
         val padH = intPreferencesKey("fmt_pad_h")
         val padBottom = intPreferencesKey("fmt_pad_bottom")
 
@@ -247,11 +251,17 @@ class Prefs(private val context: Context) {
     val sortMode: Flow<String> = context.dataStore.data.map { it[K.sortMode] ?: "TIME" }
     val sortAsc: Flow<Boolean> = context.dataStore.data.map { it[K.sortAsc] ?: false }
     val listMode: Flow<Boolean> = context.dataStore.data.map { it[K.listMode] ?: true }
+    /** 书架默认使用编辑模式；切换后记住阅读入口偏好。 */
+    val shelfPreviewMode: Flow<Boolean> = context.dataStore.data.map { it[K.shelfPreviewMode] ?: false }
     val keepScreenOn: Flow<Boolean> = context.dataStore.data.map { it[K.keepScreenOn] ?: false }
 
     /** 书架背景图路径；null 表示使用默认背景 */
     val shelfBackgroundImage: Flow<String?> = context.dataStore.data.map { prefs ->
         prefs[K.shelfBgImage]?.takeIf { it.isNotBlank() }
+    }
+    /** AI 聊天背景图路径；null 表示使用默认背景 */
+    val aiChatBackgroundImage: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[K.aiChatBgImage]?.takeIf { it.isNotBlank() }
     }
     val activeModelId: Flow<Long> = context.dataStore.data.map { it[K.activeModelId] ?: 0L }
     val lastBookId: Flow<Long> = context.dataStore.data.map { it[K.lastBookId] ?: 0L }
@@ -500,18 +510,19 @@ class Prefs(private val context: Context) {
         )
     }
 
-    val format: Flow<com.lianwenqi.app.util.FormatSettings> = context.dataStore.data.map {
-        com.lianwenqi.app.util.FormatSettings(
-            lineSpacing = it[K.lineSpacing] ?: 1.5f,
-            paddingHorizontal = it[K.padH] ?: 16,
-            paddingBottom = it[K.padBottom] ?: 24,
-            indent = it[K.indent] ?: 2,
-            blankLines = it[K.blankLines] ?: 0,
-            quickLocate = it[K.quickLocate] ?: true,
-            autoPair = it[K.autoPair] ?: true,
-            colonFollowQuote = it[K.colonQuote] ?: true
-        )
-    }
+    val format: Flow<com.lianwenqi.app.util.FormatSettings> = context.dataStore.data.map(::editorFormatOf)
+
+    private fun editorFormatOf(prefs: Preferences) = FormatSettings(
+        lineSpacing = prefs[K.lineSpacing] ?: 1.5f,
+        paddingHorizontal = prefs[K.padH] ?: 16,
+        paddingBottom = prefs[K.padBottom] ?: 24,
+        indent = prefs[K.indent] ?: 2,
+        blankLines = prefs[K.blankLines] ?: 0,
+        quickLocate = prefs[K.quickLocate] ?: true,
+        autoPair = prefs[K.autoPair] ?: true,
+        colonFollowQuote = prefs[K.colonQuote] ?: true,
+        textBaseline = prefs[K.textBaseline] ?: false
+    )
 
     val style: Flow<com.lianwenqi.app.util.StyleSettings> = context.dataStore.data.map {
         val label = it[K.fontLabel] ?: "默认"
@@ -541,11 +552,16 @@ class Prefs(private val context: Context) {
     suspend fun setSortMode(v: String) = writePrefs { it[K.sortMode] = v }
     suspend fun setSortAsc(v: Boolean) = writePrefs { it[K.sortAsc] = v }
     suspend fun setListMode(v: Boolean) = writePrefs { it[K.listMode] = v }
+    suspend fun setShelfPreviewMode(v: Boolean) = writePrefs { it[K.shelfPreviewMode] = v }
     suspend fun setKeepScreenOn(v: Boolean) = writePrefs { it[K.keepScreenOn] = v }
 
     /** 设置书架背景图路径；传 null 表示恢复默认背景 */
     suspend fun setShelfBackgroundImage(path: String?) = writePrefs { prefs ->
         if (path.isNullOrBlank()) prefs.remove(K.shelfBgImage) else prefs[K.shelfBgImage] = path
+    }
+    /** 设置 AI 聊天背景图路径；传 null 表示恢复默认背景 */
+    suspend fun setAiChatBackgroundImage(path: String?) = writePrefs { prefs ->
+        if (path.isNullOrBlank()) prefs.remove(K.aiChatBgImage) else prefs[K.aiChatBgImage] = path
     }
     suspend fun setActiveModelId(v: Long) = writePrefs { it[K.activeModelId] = v }
     suspend fun setReaderImmersive(v: Boolean) = writePrefs { it[K.readerImmersive] = v }
@@ -664,9 +680,9 @@ class Prefs(private val context: Context) {
     }
 
     suspend fun updateFormat(block: (com.lianwenqi.app.util.FormatSettings) -> com.lianwenqi.app.util.FormatSettings) {
-        val cur = format.firstValue()
-        val next = block(cur)
         writePrefs {
+            // 在同一次事务内读取和更新，避免滑杆与辅助按钮的连续操作互相覆盖。
+            val next = block(editorFormatOf(it))
             it[K.lineSpacing] = next.lineSpacing
             it[K.padH] = next.paddingHorizontal
             it[K.padBottom] = next.paddingBottom
@@ -675,6 +691,7 @@ class Prefs(private val context: Context) {
             it[K.quickLocate] = next.quickLocate
             it[K.autoPair] = next.autoPair
             it[K.colonQuote] = next.colonFollowQuote
+            it[K.textBaseline] = next.textBaseline
         }
     }
 
