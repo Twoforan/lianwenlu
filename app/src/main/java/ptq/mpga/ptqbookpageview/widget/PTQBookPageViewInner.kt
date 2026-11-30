@@ -7,7 +7,7 @@ import android.util.Log
 import androidx.annotation.ColorLong
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.TweenSpec
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -87,8 +87,11 @@ private enum class PageState {
 
 //翻页器组件的流程状态
 private enum class State {
-    Idle, EnterAnimStart, Draggable, ExitAnimStart, ExitAnimPreStart
+    Idle, EnterAnimStart, Draggable, ExitAnimStart
 }
+
+/** 只记录上一帧的计算历史；写入它不应额外触发一次 Compose 重组。 */
+private class FrameValue<T>(var value: T)
 
 /**
  * @param bounds 组件宽高
@@ -112,19 +115,14 @@ internal fun PTQBookPageViewInner(
     val viewHeight = bounds.height
     val viewWidth = bounds.width
 
-    //扭曲格点数
-    val bitmapMeshCount by remember(bounds, localConfig.distortionInterval) {
-        mutableStateOf(
-            Pair(
-                ((viewWidth / 720) * viewWidth / localConfig.distortionInterval).toInt(), //对比720*1200的手机乘一个比例
-                ((viewHeight / 1600) * viewHeight / localConfig.distortionInterval).toInt(),
-            )
-        )
+    // 网格间距按像素线性增长；额外乘屏幕比例会让分辨率翻倍时顶点数增长到 16 倍。
+    val bitmapMeshCount = remember(bounds, localConfig.distortionInterval) {
+        pageCurlMeshCount(viewWidth, viewHeight, localConfig.distortionInterval)
     }
     //connect时的下采样数
     val distortedEdgeDownSampling by remember(bounds, localConfig.distortionInterval) {
         mutableStateOf(
-            (viewHeight * viewWidth * localConfig.distortionInterval / 1600 / 720).toInt()
+            (viewHeight * viewWidth * localConfig.distortionInterval / 1600 / 720).toInt().coerceAtLeast(1)
         )
     }
 
@@ -146,7 +144,7 @@ internal fun PTQBookPageViewInner(
     //当前状态
     var pageState by remember { mutableStateOf(PageState.Loose) }
     //要绘制的所有点，绝对系
-    var allPoints by remember { mutableStateOf(AllPoints.default(absO)) }
+    val allPoints = remember { FrameValue(AllPoints.default(absO)) }
     //要绘制的Path，采用remember缓存，而没有使用drawWithCache
     val pathResult by remember {
         mutableStateOf(
@@ -198,6 +196,14 @@ internal fun PTQBookPageViewInner(
     var exitPreStartState by remember { mutableStateOf(false) }
     //点击翻页则匀一下进出时间
     var animDuration by remember { mutableStateOf(arrayOf(animEnterDuration, animExitDuration)) }
+    // 每一次动画都有独立序号，即使上一段结束与下一段开始发生在同一帧也必须重新运行。
+    var animationRun by remember { mutableStateOf(0L) }
+    var animFloatRatio by remember { mutableStateOf(0f) }
+    fun startAnimation(nextState: State) {
+        animFloatRatio = 0f
+        animationRun++
+        state = nextState
+    }
 
     //（在进入State.Draggable之前）是否被responseDragWhen终止，为true意味着无任何响应（不执行退出动画）
     var interruptedInDrag by remember { mutableStateOf(false) }
@@ -206,11 +212,13 @@ internal fun PTQBookPageViewInner(
     var dragGestureStarted by remember { mutableStateOf(false) }
     //当前是否有手指按在屏幕上（用于判断「非 Idle 状态」是用户还在操作，还是流程已丢失）
     var gestureInProgress by remember { mutableStateOf(false) }
+    // 最多保存最近一次点击 / 音量键意图，截图或动画忙碌时不吞输入，也不无限排队。
+    var pendingTurn by remember { mutableStateOf<Pair<Point, Boolean>?>(null) }
 
     //动画的初始和最终状态
     var animStartAndEndPoint by remember { mutableStateOf(DragEvent(absO.copy(), absO.copy())) }
     //动画的上一个点origin（这里的last是“上一个”的意思，不是“最后”的意思）
-    var animLastPoint by remember { mutableStateOf(absO.copy()) }
+    val animLastPoint = remember { FrameValue(absO.copy()) }
     //定时，拖动多久后开始播放动画
     var time by remember { mutableStateOf(0L) }
 
@@ -229,8 +237,8 @@ internal fun PTQBookPageViewInner(
 
     //退出动画lambda
     val exeExitAnim = rememberUpdatedState {
-        val startPoint = if (!upsideDown) allPoints.J else allPoints.J.getSymmetricalPointAbout(lBCPerpendicularBisector)
-        f = maxOf(0f, allPoints.J.distanceTo(allPoints.H))
+        val startPoint = if (!upsideDown) allPoints.value.J else allPoints.value.J.getSymmetricalPointAbout(lBCPerpendicularBisector)
+        f = maxOf(0f, allPoints.value.J.distanceTo(allPoints.value.H))
         val y = if (!upsideDown) viewHeight - f else f
 
         val dragBehavior = callbacks.dragBehavior
@@ -258,9 +266,9 @@ internal fun PTQBookPageViewInner(
             animStartAndEndPoint = DragEvent(startPoint.copy(), if (!isLeftLeave) Point(dragXRange.end, y) else Point(-dragXRange.end / 2, y))
         }
 
-        animLastPoint = startPoint.copy()
+        animLastPoint.value = startPoint.copy()
         pageState = PageState.Loose
-        state = State.ExitAnimStart
+        startAnimation(State.ExitAnimStart)
     }
 
     //所有流程的最后，所有状态复位：动画正常结束与「卡死自救」共用
@@ -268,13 +276,13 @@ internal fun PTQBookPageViewInner(
         curDragEvent = DragEvent(absO.copy(), absO.copy())
         state = State.Idle
         exitPreStartState = false
-        allPoints = AllPoints.default(absO)
+        allPoints.value = AllPoints.default(absO)
         upsideDown = false
         pageState = PageState.Loose
         time = 0L
         theta = 0f
         f = 0f
-        animLastPoint = absO.copy()
+        animLastPoint.value = absO.copy()
         animStartAndEndPoint = DragEvent(absO.copy(), absO.copy())
         animDuration = arrayOf(animEnterDuration, animExitDuration)
         isNextOrPrevious = null
@@ -286,35 +294,52 @@ internal fun PTQBookPageViewInner(
     //兜底自愈：只要「没有手指按着」却仍停在非 Idle 状态超过 1s，说明这一步流程
     //（动画完成回调 / 手势收尾）已经丢了，直接复位。无论卡在 Draggable 还是
     //进入 / 退出动画，都会自动回到可翻页状态，不需要重启应用。
-    LaunchedEffect(state, gestureInProgress) {
-        if (state != State.Idle && !gestureInProgress) {
+    LaunchedEffect(state, gestureInProgress, animationRun) {
+        val watchedRun = animationRun
+        val watchedState = state
+        if (watchedState != State.Idle && !gestureInProgress) {
             delay(1000)
-            if (state != State.Idle && !gestureInProgress) resetToIdle()
+            if (animationRun == watchedRun && state == watchedState && !gestureInProgress) resetToIdle()
         }
     }
 
-    //动画
-    val animFloatRatio by animateFloatAsState(targetValue = if (state == State.EnterAnimStart || state == State.ExitAnimStart) 1f else 0f, finishedListener = {
-        //动画结束时触发的回调
-        when (state) {
-            State.EnterAnimStart -> {
-                state = if (exitPreStartState) State.ExitAnimPreStart else State.Draggable
-            }
+    val latestOnNext = rememberUpdatedState(onNext)
+    val latestOnPrevious = rememberUpdatedState(onPrevious)
+    // 显式从 0 开始每一段动画，不依赖组合是否来得及观察到中间的 Idle / target=0。
+    // 旧版把所有入场、出场都映射为 target=1，连翻时相同 target 会吞掉新动画和完成回调。
+    LaunchedEffect(state, animationRun) {
+        val runningState = state
+        val runningId = animationRun
+        if (runningState != State.EnterAnimStart && runningState != State.ExitAnimStart) {
+            return@LaunchedEffect
+        }
+        animate(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = TweenSpec<Float>(
+                easing = LinearEasing,
+                durationMillis = if (runningState == State.EnterAnimStart) animDuration[0] else animDuration[1]
+            )
+        ) { value, _ ->
+            if (animationRun == runningId && state == runningState) animFloatRatio = value
+        }
+        // 新手势或兜底复位已接管时，旧动画不能再写进度或提交翻页。
+        if (animationRun != runningId || state != runningState) return@LaunchedEffect
 
+        when (runningState) {
+            State.EnterAnimStart -> {
+                if (exitPreStartState) exeExitAnim.value() else state = State.Draggable
+            }
             State.ExitAnimStart -> {
                 val fireNext = isNextOrPrevious
+                val startedFromRight = isRightToLeftWhenStart
                 resetToIdle()
-                if (fireNext == true) onNext() else if (fireNext == false) onPrevious()
-                isRightToLeftWhenStartLast = isRightToLeftWhenStart
+                isRightToLeftWhenStartLast = startedFromRight
+                if (fireNext == true) latestOnNext.value() else if (fireNext == false) latestOnPrevious.value()
             }
-
-            State.ExitAnimPreStart -> { //确保animFloatRatio回到0f
-                exeExitAnim.value()
-            }
-
-            else -> {}
+            else -> Unit
         }
-    }, animationSpec = TweenSpec(easing = LinearEasing, durationMillis = if (state == State.EnterAnimStart) animDuration[0] else if (state == State.ExitAnimStart) animDuration[1] else 0))
+    }
 
     //拖动结束lambda
     val onDragEnd = rememberUpdatedState {
@@ -363,9 +388,7 @@ internal fun PTQBookPageViewInner(
 
     //执行一次完整的点击翻页动画，点击与音量键等程序化翻页共用
     fun animateTurn(touchPoint: Point, isLeftToRight: Boolean) {
-        if (state != State.Idle || !controller.isRenderOk() || localConfig.disabled) {
-            return
-        }
+        if (localConfig.disabled) return
 
         if (!dragXRange.contains(touchPoint.x)) {
             return
@@ -377,6 +400,12 @@ internal fun PTQBookPageViewInner(
         if (touchPoint.y <= tapYDelta) {
             return
         }
+
+        if (state != State.Idle || !controller.isRenderOk()) {
+            pendingTurn = touchPoint.copy() to isLeftToRight
+            return
+        }
+        pendingTurn = null
 
         if (controller.currentPage >= controller.totalPage - 1 && !isLeftToRight) {
             onNext()
@@ -391,14 +420,25 @@ internal fun PTQBookPageViewInner(
         val startPoint = Point(x = if (isLeftToRight) -dragXRange.end * 0.5f else dragXRange.end, y = if (isLeftToRight) touchPoint.y - tapYDelta else touchPoint.y)
         f = viewHeight - touchPoint.y.absoluteValue
         val endPoint = Point(x = if (isLeftToRight) dragXRange.end else -dragXRange.end * 0.5f, y = if (isLeftToRight) touchPoint.y else touchPoint.y - tapYDelta)
-        animLastPoint = startPoint.copy()
+        animLastPoint.value = startPoint.copy()
         animStartAndEndPoint = DragEvent(startPoint.copy(), endPoint.copy())
         pageState = PageState.Loose
         animDuration = arrayOf(animEnterDuration, animEnterDuration + animExitDuration)
-        state = State.ExitAnimStart
+        startAnimation(State.ExitAnimStart)
 
         isRightToLeftWhenStart = !isLeftToRight
         isNextOrPrevious = !isLeftToRight
+    }
+
+    val cacheReady = controller.isRenderOk()
+    LaunchedEffect(state, cacheReady, pendingTurn, localConfig.disabled) {
+        if (localConfig.disabled) {
+            pendingTurn = null
+        } else if (state == State.Idle && cacheReady) {
+            val pending = pendingTurn
+            pendingTurn = null
+            if (pending != null) animateTurn(pending.first, pending.second)
+        }
     }
 
     //程序化翻页入口：在当前页中间高度模拟一次点击，复用上面的点击翻页动画
@@ -548,8 +588,8 @@ internal fun PTQBookPageViewInner(
                                 upsideDown = true
                                 f = viewHeight - f
                             }
-                            animLastPoint = animStartAndEndPoint.originTouchPoint.copy()
-                            state = State.EnterAnimStart
+                            animLastPoint.value = animStartAndEndPoint.originTouchPoint.copy()
+                            startAnimation(State.EnterAnimStart)
                         }
                     }
 
@@ -599,8 +639,8 @@ internal fun PTQBookPageViewInner(
             val dragEvent = when (state) {
                 State.EnterAnimStart, State.ExitAnimStart -> {
                     val curPoint = animStartAndEndPoint.originTouchPoint + animStartAndEndPoint.dragDelta * animFloatRatio
-                    val animDragEvent = DragEvent(animLastPoint, curPoint)
-                    animLastPoint = curPoint
+                    val animDragEvent = DragEvent(animLastPoint.value, curPoint)
+                    animLastPoint.value = curPoint
                     animDragEvent
                 }
 
@@ -664,9 +704,9 @@ internal fun PTQBookPageViewInner(
             val currentBitmap = if (isRightToLeftWhenStart) distortBitmap else backgroundBitmap
 
             val nonNullAllPoints = newAllPoints ?: if (upsideDownChange) { //处理垂直抖动，重新计算一遍
-                buildStateLoose(absO.copy(), upsideDownDragEvent, Point(viewWidth, viewHeight), f, upsideDown, state) { _, _, _ -> } ?: allPoints
+                buildStateLoose(absO.copy(), upsideDownDragEvent, Point(viewWidth, viewHeight), f, upsideDown, state) { _, _, _ -> } ?: allPoints.value
             } else {
-                allPoints
+                allPoints.value
             }
 
             var upsideDownAllPoints = if (upsideDown) nonNullAllPoints.getSymmetricalPointAboutLine(lBCPerpendicularBisector) else nonNullAllPoints
@@ -677,10 +717,10 @@ internal fun PTQBookPageViewInner(
             //如果newAllPoint为空，或者页面完全垂直，则舍弃本轮，使用上一轮的点重新计算
             if (newAllPoints != null) {
                 if (distortedEdges[0].isNotEmpty()) {
-                    allPoints = newAllPoints
+                    allPoints.value = newAllPoints
                 } else {
                     //newAllPoints不为null意味着使用的是本轮的点计算的，因此重算一次，如果为null则已经用的是allPoints算的了，不需要重算
-                    upsideDownAllPoints = if (upsideDown) allPoints.getSymmetricalPointAboutLine(lBCPerpendicularBisector) else allPoints
+                    upsideDownAllPoints = if (upsideDown) allPoints.value.getSymmetricalPointAboutLine(lBCPerpendicularBisector) else allPoints.value
                     val lastAll = upsideDownAllPoints.toCartesianSystem().buildDistortionPoints(viewWidth, viewHeight, bitmapMeshCount.first, bitmapMeshCount.second, upsideDown)
                     distortedEdges = lastAll.first
                     distortedVertices = lastAll.second
@@ -718,7 +758,7 @@ internal fun PTQBookPageViewInner(
                     if (((upsideDownAllPoints.W.y - upsideDownAllPoints.Z.y) / viewHeight).absoluteValue < shadow3VerticalThreshold) {
                         //绘制synthesizedBitmap
 //                        nativeCanvas.drawBitmap(controller.bitmapSynthesizer.synthesizedBitmap, 0f, 0f, frameworkPaint)
-//                        controller.bitmapSynthesizer.synthesize(backgroundBitmap, allPoints.W, allPoints.Z, allPoints.S, upsideDown)
+//                        controller.bitmapSynthesizer.synthesize(backgroundBitmap, allPoints.value.W, allPoints.value.Z, allPoints.value.S, upsideDown)
                         nativeCanvas.drawBitmap(backgroundBitmap, 0f, 0f, frameworkPaint)
 
                         //画阴影区域3，在synthesizedBitmap之上
@@ -739,7 +779,7 @@ internal fun PTQBookPageViewInner(
                     } else {
                         //画底页
 //                        nativeCanvas.drawBitmap(controller.bitmapSynthesizer.synthesizedBitmap, 0f, 0f, frameworkPaint)
-//                        controller.bitmapSynthesizer.synthesize(backgroundBitmap, allPoints.W, allPoints.Z, allPoints.S, upsideDown)
+//                        controller.bitmapSynthesizer.synthesize(backgroundBitmap, allPoints.value.W, allPoints.value.Z, allPoints.value.S, upsideDown)
                         nativeCanvas.drawBitmap(backgroundBitmap, 0f, 0f, frameworkPaint)
 
                         //画阴影区域3
@@ -1472,7 +1512,6 @@ private fun AllPoints.buildDistortionPoints(
 ): Pair<Array<List<Float>>, FloatArray> {
     val size = (meshWidthCount + 1) * (meshHeightCount + 1) * 2
     val vertices = FloatArray(size)
-    val originalVertices = FloatArray(size)
 
     val kCH = Line.withTwoPoints(C, H).k
     val lWZ = Line.withKAndOnePoint(-1 / kCH, W)
@@ -1488,21 +1527,9 @@ private fun AllPoints.buildDistortionPoints(
     val absC = C.toAbsoluteSystem()
     val absH = H.toAbsoluteSystem()
     val kCHAbsolute = Line.withTwoPoints(absC, absH).k
-
-    var index = 0
-    (0..meshHeightCount).forEach { i ->
-        val y = height * i / meshHeightCount
-        (0..meshWidthCount).forEach { j ->
-            val x = width * j / meshWidthCount
-            //vertices格式为[x1,y1] [x2,y2] [x3,y3]
-            val xIndex = index * 2
-            vertices[xIndex] = x
-            vertices[xIndex + 1] = y
-            originalVertices[xIndex] = x
-            originalVertices[xIndex + 1]
-            index++
-        }
-    }
+    // 同一帧所有顶点共用这两个分母，不必逐点创建 Point / Line 并重复开方。
+    val distanceDivisor = (1 + lWZ.k.pow(2)).pow(0.5f)
+    val extensionDivisor = (1 + kCHAbsolute * kCHAbsolute).pow(0.5f)
 
     val ZTNPoints = mutableListOf<Float>()
     val NVJPoints = mutableListOf<Float>()
@@ -1513,65 +1540,60 @@ private fun AllPoints.buildDistortionPoints(
     val WSMRange = FloatRange(E.x, W.x)
     val MUIRange = FloatRange(Ir.x, E.x)
 
-    val bottomMinXIndex = (meshWidthCount + 1) * meshHeightCount * 2
+    for (i in 0..meshHeightCount) {
+        val y = height * i / meshHeightCount
+        for (j in 0..meshWidthCount) {
+            val x = width * j / meshWidthCount
+            val xIndex = (i * (meshWidthCount + 1) + j) * 2
+            val cartesianY = -y
+            var distortedX = x
+            var distortedY = y
+            val shouldDistort = if (!isUpsideDown) {
+                lWZ.k * x + lWZ.b > cartesianY
+            } else {
+                lWZ.k * x + lWZ.b < cartesianY
+            }
 
-    (0 until size / 2).forEach { i ->
-        val xIndex = i + i
-        val yIndex = xIndex + 1
-        val x = vertices[xIndex]
-        val y = vertices[yIndex]
-
-        val absG = Point(x, y)
-        val G = Point(x, y).toCartesianSystem()
-
-        if (!isUpsideDown) {
-            if (!G.isBelow(lWZ)) return@forEach
-        } else {
-            if (!G.isAbove(lWZ)) return@forEach
-        }
-
-        val d = G.distanceTo(lWZ)
-        val absQ = absG.getExtensionPointInAbs(Line.withKAndOnePoint(kCHAbsolute, absG), d - r * sin(d * delta / r))
-
-        //如果是最右侧边界点
-        if ((xIndex / 2 + 1) % (meshWidthCount + 1) == 0) {
-            when {
-                NVJRange.contains(G.y) -> {
-                    NVJPoints.apply {
-                        add(absQ.x)
-                        add(absQ.y)
-                    }
+            if (shouldDistort) {
+                val d = (lWZ.k * x - cartesianY + lWZ.b).absoluteValue / distanceDivisor
+                val extension = d - r * sin(d * delta / r)
+                // 保留原来 getExtensionPointInAbs 的退化斜率处理与浮点运算顺序。
+                if (kCHAbsolute.isNaN()) {
+                    distortedY = y + extension
+                } else {
+                    distortedX = x - extension / extensionDivisor
+                    distortedY = kCHAbsolute * distortedX + (y - kCHAbsolute * x)
                 }
 
-                ZTNRange.contains(G.y) -> {
-                    ZTNPoints.apply {
-                        add(absQ.x)
-                        add(absQ.y)
+                if (j == meshWidthCount) {
+                    when {
+                        NVJRange.contains(cartesianY) -> {
+                            NVJPoints.add(distortedX)
+                            NVJPoints.add(distortedY)
+                        }
+                        ZTNRange.contains(cartesianY) -> {
+                            ZTNPoints.add(distortedX)
+                            ZTNPoints.add(distortedY)
+                        }
+                    }
+                } else if (if (!isUpsideDown) i == meshHeightCount else i == 0) {
+                    when {
+                        WSMRange.contains(x) -> {
+                            WSMPoints.add(distortedX)
+                            WSMPoints.add(distortedY)
+                        }
+                        MUIRange.contains(x) -> {
+                            MUIPoints.add(distortedX)
+                            MUIPoints.add(distortedY)
+                        }
                     }
                 }
             }
-        }
-        //如果是最下（上）侧边界点
-        else if (if (!isUpsideDown) xIndex >= bottomMinXIndex else xIndex <= 2 * meshWidthCount) {
-            when {
-                WSMRange.contains(G.x) -> {
-                    WSMPoints.apply {
-                        add(absQ.x)
-                        add(absQ.y)
-                    }
-                }
 
-                MUIRange.contains(G.x) -> {
-                    MUIPoints.apply {
-                        add(absQ.x)
-                        add(absQ.y)
-                    }
-                }
-            }
+            // 非弯曲区域也写入基础坐标，合并原来的初始化与变形两次网格遍历。
+            vertices[xIndex] = distortedX
+            vertices[xIndex + 1] = distortedY
         }
-
-        vertices[xIndex] = absQ.x
-        vertices[yIndex] = absQ.y
     }
 
     return Pair(arrayOf(NVJPoints, ZTNPoints, WSMPoints, MUIPoints), vertices)

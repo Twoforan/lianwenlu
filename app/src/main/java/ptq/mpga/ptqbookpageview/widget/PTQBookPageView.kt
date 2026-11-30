@@ -109,7 +109,8 @@ fun PTQBookPageView(
                         var recomposeTrigger by remember { mutableStateOf(0L) }
 
                         controller.exeRecompositionBlock = {
-                            recomposeTrigger = System.currentTimeMillis()
+                            // 同一毫秒内也可能连续完成截图，时间戳相同会吞掉下一次重组通知。
+                            recomposeTrigger++
                         }
 
                         Box(

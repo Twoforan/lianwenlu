@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.util.Log
 import androidx.annotation.IntRange
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 private const val TAG = "PTQBookPageBitmapController"
 
@@ -23,6 +26,7 @@ internal class PTQBookPageBitmapController(@IntRange(from = 0L) var totalPage: I
 
     //需要获取的页面，以及对应的BufferIndex
     private var needBitmapPages = mutableListOf<Pair<Int, Int>>()
+    private var renderReady by mutableStateOf(true)
 
     //每个 Buffer 里当前存的是哪一页，-1 表示还没有内容
     private val bufferPage = intArrayOf(-1, -1, -1)
@@ -58,47 +62,44 @@ internal class PTQBookPageBitmapController(@IntRange(from = 0L) var totalPage: I
             needs.add(Pair(page + 1, 2))
         }
 
-        if (!reuseBuffers(page, needs)) {
+        if (!reuseBuffers(needs)) {
             bufferPage.fill(-1)
         }
         needBitmapPages = needs
+        renderReady = needs.isEmpty()
     }
 
-    /**
-     * 翻页时复用上一页已经画好的 Bitmap：向后翻只需重画新的后一页，向前翻只需重画新的前一页。
-     * 原来每翻一页都要把前后三页全部重画一遍，长文本页面上这一项就是主要卡顿来源。
-     */
-    private fun reuseBuffers(page: Int, needs: MutableList<Pair<Int, Int>>): Boolean {
-        if (needs.size != 3) return false
+    /** 按实际页码复用所有已就绪的位图，首页 / 末页缺少一侧缓存时也只补拍缺页。 */
+    private fun reuseBuffers(needs: MutableList<Pair<Int, Int>>): Boolean {
         if (bufferTotalPage != totalPage) return false
         if (bufferWidth <= 1 || bufferHeight <= 1) return false
-        if (!canReuse(0) || !canReuse(1) || !canReuse(2)) return false
 
-        if (bufferPage[1] == page - 1 && bufferPage[2] == page) {
-            // 向后翻一页：新前一页←原当前页，新当前页←原后一页，只需重画新的后一页
-            bitmapBuffer[0] = bitmapBuffer[1]
-            bitmapBuffer[1] = bitmapBuffer[2]
-            bitmapBuffer[2] = null
-            bufferPage[0] = page - 1
-            bufferPage[1] = page
-            bufferPage[2] = -1
-            needs.clear()
-            needs.add(Pair(page + 1, 2))
-            return true
+        val previousBitmaps = bitmapBuffer.copyOf()
+        val previousPages = bufferPage.copyOf()
+        val reusable = BooleanArray(3) { canReuse(it) }
+        val used = BooleanArray(3)
+        val sourceForSlot = IntArray(3) { -1 }
+        for ((page, slot) in needs) {
+            val source = (0..2).firstOrNull {
+                !used[it] && reusable[it] && previousPages[it] == page
+            } ?: continue
+            sourceForSlot[slot] = source
+            used[source] = true
         }
-        if (bufferPage[0] == page && bufferPage[1] == page + 1) {
-            // 向前翻一页：新后一页←原当前页，新当前页←原前一页，只需重画新的前一页
-            bitmapBuffer[2] = bitmapBuffer[1]
-            bitmapBuffer[1] = bitmapBuffer[0]
-            bitmapBuffer[0] = null
-            bufferPage[2] = page + 1
-            bufferPage[1] = page
-            bufferPage[0] = -1
-            needs.clear()
-            needs.add(Pair(page - 1, 0))
-            return true
+        // 没有命中页码的槽位使用剩余位图作为工作区，不丢弃整屏分配。
+        for (slot in 0..2) {
+            if (sourceForSlot[slot] >= 0) continue
+            val source = (0..2).first { !used[it] }
+            sourceForSlot[slot] = source
+            used[source] = true
         }
-        return false
+        for (slot in 0..2) {
+            val source = sourceForSlot[slot]
+            bitmapBuffer[slot] = previousBitmaps[source]
+            bufferPage[slot] = if (reusable[source]) previousPages[source] else -1
+        }
+        needs.removeAll { (page, slot) -> bufferPage[slot] == page }
+        return true
     }
 
     private fun canReuse(which: Int): Boolean {
@@ -197,6 +198,8 @@ internal class PTQBookPageBitmapController(@IntRange(from = 0L) var totalPage: I
         }
 
         canvas.let {
+            // 复用的 RGB_565 位图恢复为新分配时的底色，避免透明 / 局部内容留下旧页像素。
+            bitmapBuffer[first.second]!!.eraseColor(0)
             it.setBitmap(bitmapBuffer[first.second]!!)
             render(it)
             it.setBitmap(null)
@@ -210,7 +213,8 @@ internal class PTQBookPageBitmapController(@IntRange(from = 0L) var totalPage: I
 
         // List.removeFirst() 是 Java 21 的 SequencedCollection API，在 Android 低版本上不可用
         needBitmapPages.removeAt(0)
-        if (needBitmapPages.isEmpty()) return
+        renderReady = needBitmapPages.isEmpty()
+        if (renderReady) return
         exeRecompositionBlock?.let { it() }
     }
 
@@ -233,7 +237,7 @@ internal class PTQBookPageBitmapController(@IntRange(from = 0L) var totalPage: I
         return bitmapBuffer[which]!!
     }
 
-    fun isRenderOk() = needBitmapPages.isEmpty()
+    fun isRenderOk() = renderReady
 }
 
 ///**
