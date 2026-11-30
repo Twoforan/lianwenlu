@@ -34,6 +34,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Only explicit in-app actions / our immutable notification PendingIntent can enter. -->
+        <activity
+            android:name=".update.UpdateInstallActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- WorkManager 前台服务：Android 14+ 必须声明类型 -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

@@ -2,17 +2,29 @@ package com.lianwenqi.app.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /** 检查更新的结果 */
 sealed class UpdateCheckResult {
@@ -37,7 +49,11 @@ data class UpdateInfo(
     /** 安装包下载地址；发布里没有 apk 附件时为 null */
     val apkUrl: String?,
     /** 安装包文件名 */
-    val apkName: String
+    val apkName: String,
+    /** GitHub 附件大小；未知为 0。 */
+    val apkSizeBytes: Long = 0L,
+    /** GitHub 提供的 SHA-256；没有摘要时仍校验长度、ZIP 和包签名。 */
+    val apkSha256: String? = null
 )
 
 @Serializable
@@ -52,7 +68,9 @@ private data class GhRelease(
 @Serializable
 private data class GhAsset(
     val name: String = "",
-    @SerialName("browser_download_url") val url: String = ""
+    @SerialName("browser_download_url") val url: String = "",
+    val size: Long = 0L,
+    val digest: String? = null
 )
 
 /**
@@ -74,7 +92,7 @@ class UpdateChecker(private val context: Context) {
     }.getOrNull().orEmpty().ifBlank { "0" }
 
     /** 当前已安装的 versionCode（版本名命名不一致时用它比较更可靠） */
-    private fun currentVersionCode(): Long = runCatching {
+    internal fun currentVersionCode(): Long = runCatching {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
             info.longVersionCode
@@ -123,7 +141,11 @@ class UpdateChecker(private val context: Context) {
                                         releaseNotes = release.body.trim(),
                                         htmlUrl = release.htmlUrl,
                                         apkUrl = apk?.url,
-                                        apkName = apk?.name ?: "lianwenlu-$latest.apk"
+                                        apkName = apk?.name ?: "lianwenlu-$latest.apk",
+                                        apkSizeBytes = apk?.size?.coerceAtLeast(0L) ?: 0L,
+                                        apkSha256 = apk?.digest
+                                            ?.takeIf { it.startsWith("sha256:", ignoreCase = true) }
+                                            ?.substringAfter(':')
                                     )
                                 )
                             }
@@ -131,6 +153,8 @@ class UpdateChecker(private val context: Context) {
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: IOException) {
             UpdateCheckResult.Failed("检查失败：无法连接网络（${e.message ?: "未知错误"}）")
         } catch (e: Throwable) {
@@ -139,36 +163,96 @@ class UpdateChecker(private val context: Context) {
     }
 
     /**
-     * 下载安装包到缓存目录（exports 目录已由 FileProvider 暴露）。
-     * [onProgress] 回调（已下载字节, 总字节；总字节未知时为 0）。
+     * 下载至私有持久目录。取消会立即取消 OkHttp Call；临时文件、损坏文件不会成为可安装 APK。
+     * [onProgress] 在下载线程回调（已下载字节, 总字节；未知为 0）。
      */
+    @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun downloadApk(
         info: UpdateInfo,
         onProgress: (Long, Long) -> Unit = { _, _ -> }
-    ): File = withContext(Dispatchers.IO) {
-        val url = info.apkUrl ?: throw IOException("该版本未提供安装包")
+    ): File {
+        val url = info.apkUrl?.toHttpUrlOrNull()
+            ?.takeIf { it.isHttps } ?: throw IOException("安装包下载地址无效，必须使用 HTTPS")
         val request = Request.Builder().url(url).header("User-Agent", "LianWenLu-Android").build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("下载失败：服务器返回 ${response.code}")
-            val body = response.body ?: throw IOException("下载失败：响应为空")
-            val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-            val file = File(dir, info.apkName)
-            body.byteStream().use { input ->
-                file.outputStream().use { output ->
-                    val total = body.contentLength()
-                    val buffer = ByteArray(16 * 1024)
-                    var read = 0L
-                    while (true) {
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        output.write(buffer, 0, n)
-                        read += n
-                        onProgress(read, if (total > 0) total else 0L)
+        val call = client.newCall(request)
+        return suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    continuation.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    var downloadedApk: File? = null
+                    try {
+                        val apk = response.use {
+                            if (!response.isSuccessful) {
+                                throw IOException("下载失败：服务器返回 ${response.code}")
+                            }
+                            if (!response.request.url.isHttps) throw IOException("不允许不安全的下载重定向")
+                            val body = response.body ?: throw IOException("下载失败：响应为空")
+                            body.byteStream().use { input ->
+                                UpdateDownloadFiles.writeVerified(
+                                    directory = File(context.filesDir, UPDATE_DIRECTORY),
+                                    fileName = UpdateDownloadFiles.apkFileName(info),
+                                    input = input,
+                                    responseLength = body.contentLength(),
+                                    expectedLength = info.apkSizeBytes,
+                                    expectedSha256 = info.apkSha256,
+                                    checkActive = {
+                                        if (!continuation.isActive) throw CancellationException("更新下载已取消")
+                                    },
+                                    onProgress = onProgress,
+                                    verifyPackage = ::verifyInstallableApk
+                                ).also { downloadedApk = it }
+                            }
+                        }
+                        // Covers cancellation after atomic publication but before the caller receives it.
+                        continuation.resume(apk) { apk.delete() }
+                    } catch (e: Throwable) {
+                        downloadedApk?.delete()
+                        continuation.resumeWithException(e)
                     }
                 }
-            }
-            file
+            })
         }
+    }
+
+    @Suppress("DEPRECATION")
+    internal fun archiveVersionCode(apk: File): Long {
+        val info = context.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
+            ?: throw IOException("安装包无法解析，请重新下载")
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+    }
+
+    @Suppress("DEPRECATION")
+    internal fun verifyInstallableApk(apk: File) {
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else PackageManager.GET_SIGNATURES
+        val manager = context.packageManager
+        val archive = manager.getPackageArchiveInfo(apk.absolutePath, flags)
+            ?: throw IOException("安装包无法解析，请重新下载")
+        if (archive.packageName != context.packageName) throw IOException("安装包与当前应用不匹配")
+        val installed = manager.getPackageInfo(context.packageName, flags)
+        fun certificates(info: android.content.pm.PackageInfo): Set<String> {
+            val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.signingInfo?.let {
+                    if (it.hasMultipleSigners()) it.apkContentsSigners else it.signingCertificateHistory
+                }
+            } else info.signatures
+            return signatures.orEmpty().map { signature ->
+                MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
+                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            }.toSet()
+        }
+        val currentSigners = certificates(installed)
+        val incomingSigners = certificates(archive)
+        val multipleSigners = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            (installed.signingInfo?.hasMultipleSigners() == true || archive.signingInfo?.hasMultipleSigners() == true)
+        if (currentSigners.isEmpty() || incomingSigners.isEmpty() ||
+            (if (multipleSigners) currentSigners != incomingSigners else currentSigners.intersect(incomingSigners).isEmpty())
+        ) throw IOException("安装包签名与当前应用不一致，不能覆盖安装")
     }
 
     /** 把下载好的安装包交给系统安装器（走 FileProvider，需 REQUEST_INSTALL_PACKAGES 权限） */
@@ -199,8 +283,9 @@ class UpdateChecker(private val context: Context) {
         return false
     }
 
-    private companion object {
+    companion object {
+        internal const val UPDATE_DIRECTORY = "updates"
         /** 本仓库坐标：GitHub Releases 即更新源 */
-        const val REPO = "Twoforan/lianwenlu"
+        private const val REPO = "Twoforan/lianwenlu"
     }
 }
