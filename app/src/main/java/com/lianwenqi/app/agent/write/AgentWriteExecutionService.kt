@@ -7,6 +7,9 @@ import com.lianwenqi.app.agent.data.entity.AgentWriteOperation
 import com.lianwenqi.app.agent.data.entity.AgentWriteOperationStatus
 import com.lianwenqi.app.agent.data.entity.AgentWriteOperationType
 import com.lianwenqi.app.agent.data.entity.AgentWritePermissionPolicy
+import com.lianwenqi.app.agent.rules.AgentPreferenceRuleRepository
+import com.lianwenqi.app.agent.rules.AgentPreferenceRuleWritePolicy
+import com.lianwenqi.app.agent.rules.AgentPreferenceRuleWriter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -73,7 +76,9 @@ class AgentWriteExecutionService(
     /** 仅从书籍的大纲标签列表移除分类，不删除条目 */
     private val removeOutlineCategory: suspend (Long, String) -> Unit = { _, _ -> },
     /** 删除分类及其下全部条目 */
-    private val deleteOutlineCategory: suspend (Long, String) -> Unit = { _, _ -> }
+    private val deleteOutlineCategory: suspend (Long, String) -> Unit = { _, _ -> },
+    /** 与操作记录共用数据库事务；规则变更不能绕过现有确认状态机。 */
+    private val preferenceRules: AgentPreferenceRuleRepository? = null
 ) {
 
     private val mutexes = ConcurrentHashMap<Long, Mutex>()
@@ -171,6 +176,9 @@ class AgentWriteExecutionService(
                 require(operation.executionStatus == AgentWriteOperationStatus.SUCCEEDED) {
                     "只有成功写入的操作可以撤销，当前为 ${operation.executionStatus}"
                 }
+                require(operation.operationType !in AgentPreferenceRuleWritePolicy.operationTypes) {
+                    "规则变更需通过新的高风险确认操作修改"
+                }
                 require(operation.reversible) { "该操作不支持撤销" }
                 transactionRunner.run {
                     val current = operations.get(operationId)
@@ -200,7 +208,13 @@ class AgentWriteExecutionService(
 
     // ---------------- 冲突检测 ----------------
 
+    private fun preferenceRuleWriter(): AgentPreferenceRuleWriter =
+        AgentPreferenceRuleWriter(checkNotNull(preferenceRules) { "规则仓库尚未配置" })
+
     private suspend fun detectConflict(operation: AgentWriteOperation): String? {
+        if (operation.operationType in AgentPreferenceRuleWritePolicy.operationTypes) {
+            return preferenceRuleWriter().detectConflict(operation)
+        }
         return when (operation.operationType) {
             AgentWriteOperationType.UPDATE_CHAPTER_SYNOPSIS -> {
                 val before = decodeChapter(operation.beforeSnapshot)
@@ -479,6 +493,11 @@ class AgentWriteExecutionService(
     }
 
     private suspend fun performWrite(operation: AgentWriteOperation) {
+        if (operation.operationType in AgentPreferenceRuleWritePolicy.operationTypes) {
+            val result = preferenceRuleWriter().apply(operation)
+            operations.markSucceeded(operation.id, result.afterSnapshot, result.createdTargetId)
+            return
+        }
         when (operation.operationType) {
             AgentWriteOperationType.UPDATE_CHAPTER_SYNOPSIS -> {
                 val before = decodeChapter(operation.beforeSnapshot)

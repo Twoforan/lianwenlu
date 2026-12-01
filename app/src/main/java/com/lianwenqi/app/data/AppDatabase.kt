@@ -23,6 +23,8 @@ import com.lianwenqi.app.agent.data.entity.AgentTask
 import com.lianwenqi.app.agent.data.entity.AgentTaskReference
 import com.lianwenqi.app.agent.data.entity.AgentToolExecution
 import com.lianwenqi.app.agent.data.entity.AgentWriteOperation
+import com.lianwenqi.app.agent.rules.AgentPreferenceRule
+import com.lianwenqi.app.agent.rules.AgentPreferenceRuleDao
 import com.lianwenqi.app.data.dao.AiModelDao
 import com.lianwenqi.app.data.dao.BookDao
 import com.lianwenqi.app.data.dao.BookGroupDao
@@ -102,9 +104,10 @@ import com.lianwenqi.app.data.entity.VolumeSummary
         AgentWriteOperation::class,
         AgentModelRequest::class,
         AgentRecoveryLog::class,
-        AgentClarification::class
+        AgentClarification::class,
+        AgentPreferenceRule::class
     ],
-    version = 38,
+    version = 39,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -132,6 +135,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun agentTaskDao(): AgentTaskDao
     /** F4 只读工具专用查询 */
     abstract fun agentReadDao(): AgentReadDao
+    /** 全局 Agent 规则偏好，不绑定书籍。 */
+    abstract fun agentPreferenceRuleDao(): AgentPreferenceRuleDao
 
     companion object {
         @Volatile
@@ -1334,6 +1339,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** 38 → 39：新增全局 Agent 规则偏好；历史数据库不自动启用任何规则。 */
+        internal val MIGRATION_38_39 = object : Migration(38, 39) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS agent_preference_rule (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "content TEXT NOT NULL, " +
+                        "enabled INTEGER NOT NULL, " +
+                        "createdAt INTEGER NOT NULL, " +
+                        "updatedAt INTEGER NOT NULL)"
+                )
+            }
+        }
+
         /**
          * 修复历史遗留的超长行：整本正文被冻结进会话前缀、超长提示词日志 / 正文等，
          * 单行超过 SQLite CursorWindow（2MB）上限后读取会抛 SQLiteBlobTooBigException 直接闪退。
@@ -1361,7 +1380,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "lianwenqi.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38).addCallback(REPAIR_OVERSIZED_ROWS).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39).addCallback(REPAIR_OVERSIZED_ROWS).build().also { INSTANCE = it }
             }
     }
 }

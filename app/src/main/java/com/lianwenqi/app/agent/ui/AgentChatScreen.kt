@@ -173,6 +173,7 @@ fun AgentChatScreen(
     val historicalArtifacts by vm.historicalArtifacts.collectAsState()
     val agentTaskModelId by vm.agentTaskModelId.collectAsState()
     val agentContentModelId by vm.agentContentModelId.collectAsState()
+    val preferenceRules by vm.preferenceRules.collectAsState()
     val planning by vm.planning.collectAsState()
     val sendingTask by vm.sendingTask.collectAsState()
     val planningTaskId by vm.planningTaskId.collectAsState()
@@ -227,6 +228,7 @@ fun AgentChatScreen(
 
     var showHistory by remember { mutableStateOf(false) }
     var showAgentSettings by remember { mutableStateOf(false) }
+    var showPreferenceRules by remember { mutableStateOf(false) }
     var showBookPicker by remember { mutableStateOf(false) }
     var showChapterPicker by remember { mutableStateOf(false) }
     var showOutlinePicker by remember { mutableStateOf(false) }
@@ -1020,7 +1022,7 @@ fun AgentChatScreen(
         )
     }
 
-    if (showAgentSettings) {
+    if (showAgentSettings && !showPreferenceRules) {
         AgentModelSettingsDialog(
             models = models,
             providers = providers,
@@ -1028,7 +1030,21 @@ fun AgentChatScreen(
             contentModelId = agentContentModelId,
             onSelectTaskModel = vm::setAgentTaskModel,
             onSelectContentModel = vm::setAgentContentModel,
+            preferenceRulesState = preferenceRules,
+            onManagePreferenceRules = { showPreferenceRules = true },
             onDismiss = { showAgentSettings = false }
+        )
+    }
+    if (showPreferenceRules) {
+        AgentPreferenceRulesDialog(
+            state = preferenceRules,
+            onCreate = vm::createPreferenceRule,
+            onUpdate = vm::updatePreferenceRule,
+            onSetEnabled = vm::setPreferenceRulesEnabled,
+            onDelete = vm::deletePreferenceRules,
+            onClearError = vm::clearPreferenceRuleError,
+            onRetry = vm::retryPreferenceRules,
+            onDismiss = { showPreferenceRules = false }
         )
     }
 

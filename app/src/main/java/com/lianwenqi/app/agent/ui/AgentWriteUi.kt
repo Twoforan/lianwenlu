@@ -655,6 +655,7 @@ private fun RiskBadge(risk: String) {
     val (label, color) = when (risk) {
         AgentWriteRiskLevel.HIGH_RISK_WRITE -> "高风险" to Color(0xFFC62828)
         AgentWriteRiskLevel.DESTRUCTIVE -> "破坏性" to Color(0xFFB71C1C)
+        AgentWriteRiskLevel.LOW_RISK_WRITE -> "低风险" to Color(0xFF2E7D32)
         else -> "一般写入" to Color(0xFF2E7D32)
     }
     Surface(color = color.copy(alpha = 0.12f)) {
@@ -680,6 +681,10 @@ internal fun confirmLabel(operationType: String): String = when (operationType) 
     AgentWriteOperationType.DELETE_CHAPTER -> "确认删除章节"
     AgentWriteOperationType.CREATE_VOLUME -> "确认新建分卷"
     AgentWriteOperationType.DELETE_VOLUME -> "确认删除分卷"
+    AgentWriteOperationType.CREATE_PREFERENCE_RULE -> "确认新增规则"
+    AgentWriteOperationType.UPDATE_PREFERENCE_RULE -> "确认编辑规则"
+    AgentWriteOperationType.DELETE_PREFERENCE_RULE -> "确认删除规则"
+    AgentWriteOperationType.SET_PREFERENCE_RULE_ENABLED -> "确认切换规则状态"
     else -> "确认写入"
 }
 

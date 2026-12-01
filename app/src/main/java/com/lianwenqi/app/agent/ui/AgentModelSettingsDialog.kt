@@ -62,6 +62,8 @@ internal fun AgentModelSettingsDialog(
     contentModelId: Long,
     onSelectTaskModel: (Long) -> Unit,
     onSelectContentModel: (Long) -> Unit,
+    preferenceRulesState: AgentPreferenceRulesUiState,
+    onManagePreferenceRules: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = agentHistoryPalette()
@@ -81,7 +83,7 @@ internal fun AgentModelSettingsDialog(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("自动化设置", color = colors.ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                Text("配置任务执行与正文生成模型", color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp)
+                Text("配置执行模型与全局规则偏好", color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp)
             }
             IconButton(onClick = onDismiss) {
                 Icon(Icons.Filled.Close, "关闭自动化设置", Modifier.size(20.dp), tint = colors.muted)
@@ -116,6 +118,7 @@ internal fun AgentModelSettingsDialog(
                 followLabel = "跟随任务模型",
                 onSelect = onSelectContentModel
             )
+            AgentPreferenceRulesCard(preferenceRulesState, onManagePreferenceRules)
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp)

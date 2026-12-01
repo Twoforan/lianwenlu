@@ -5,13 +5,12 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.lianwenqi.app.agent.data.entity.AgentWriteOperation
@@ -159,9 +158,7 @@ class AgentWritePreviewDialogUiTest {
         val approve = compose.onNodeWithText("确认修改梗概")
         val before = approve.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         compose.onNodeWithText("拒绝").assertIsDisplayed()
-        compose.onNodeWithTag("agent-write-preview-content")
-            .performScrollToNode(hasText("+ 长梗概预览段落 36"))
-        compose.onNodeWithText("+ 长梗概预览段落 36").assertIsDisplayed()
+        compose.onNodeWithText("+ 长梗概预览段落 36").performScrollTo().assertIsDisplayed()
         val after = approve.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertEquals(before.top, after.top, 1f)
         assertEquals(before.bottom, after.bottom, 1f)

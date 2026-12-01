@@ -6,13 +6,16 @@ import androidx.room.PrimaryKey
 
 /** 写入风险等级；高风险与破坏性操作不受一般写入自动授权影响 */
 object AgentWriteRiskLevel {
+    /** 仅用于新增默认关闭的偏好规则；不改变当前生效行为。 */
+    const val LOW_RISK_WRITE = "LOW_RISK_WRITE"
     const val NORMAL_WRITE = "NORMAL_WRITE"
     const val HIGH_RISK_WRITE = "HIGH_RISK_WRITE"
     const val DESTRUCTIVE = "DESTRUCTIVE"
 
-    val all: List<String> = listOf(NORMAL_WRITE, HIGH_RISK_WRITE, DESTRUCTIVE)
+    val all: List<String> = listOf(LOW_RISK_WRITE, NORMAL_WRITE, HIGH_RISK_WRITE, DESTRUCTIVE)
 
-    fun requiresExplicitConfirmation(risk: String): Boolean = risk != NORMAL_WRITE
+    fun requiresExplicitConfirmation(risk: String): Boolean =
+        risk != LOW_RISK_WRITE && risk != NORMAL_WRITE
 }
 
 /** Agent 写入权限策略；默认每次询问 */
@@ -47,9 +50,10 @@ object AgentWritePermissionPolicy {
         else -> "每次操作都询问"
     }
 
-    /** 只有一般写入 + AUTO_ALLOW_NORMAL 可以自动执行 */
+    /** 默认关闭的新增规则为低风险；其他一般写入仍服从既有授权策略。 */
     fun canAutoExecute(risk: String, policy: String): Boolean =
-        risk == AgentWriteRiskLevel.NORMAL_WRITE && policy == AUTO_ALLOW_NORMAL
+        risk == AgentWriteRiskLevel.LOW_RISK_WRITE ||
+            (risk == AgentWriteRiskLevel.NORMAL_WRITE && policy == AUTO_ALLOW_NORMAL)
 }
 
 /** 写入操作类型 */
@@ -66,6 +70,10 @@ object AgentWriteOperationType {
     const val DELETE_CHAPTER = "DELETE_CHAPTER"
     const val CREATE_VOLUME = "CREATE_VOLUME"
     const val DELETE_VOLUME = "DELETE_VOLUME"
+    const val CREATE_PREFERENCE_RULE = "CREATE_PREFERENCE_RULE"
+    const val UPDATE_PREFERENCE_RULE = "UPDATE_PREFERENCE_RULE"
+    const val DELETE_PREFERENCE_RULE = "DELETE_PREFERENCE_RULE"
+    const val SET_PREFERENCE_RULE_ENABLED = "SET_PREFERENCE_RULE_ENABLED"
 
     fun label(value: String): String = when (value) {
         UPDATE_CHAPTER_SYNOPSIS -> "修改章节梗概"
@@ -80,6 +88,10 @@ object AgentWriteOperationType {
         DELETE_CHAPTER -> "删除章节"
         CREATE_VOLUME -> "新建分卷"
         DELETE_VOLUME -> "删除分卷"
+        CREATE_PREFERENCE_RULE -> "新增偏好规则"
+        UPDATE_PREFERENCE_RULE -> "编辑偏好规则"
+        DELETE_PREFERENCE_RULE -> "删除偏好规则"
+        SET_PREFERENCE_RULE_ENABLED -> "切换偏好规则状态"
         else -> value
     }
 }
@@ -89,6 +101,7 @@ object AgentWriteTargetType {
     const val CHAPTER = "CHAPTER"
     const val OUTLINE = "OUTLINE"
     const val VOLUME = "VOLUME"
+    const val PREFERENCE_RULE = "PREFERENCE_RULE"
 }
 
 /** 权限状态（由本地权限系统写入，模型不可声明） */

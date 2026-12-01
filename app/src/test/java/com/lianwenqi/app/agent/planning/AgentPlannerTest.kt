@@ -1,6 +1,10 @@
 package com.lianwenqi.app.agent.planning
 
+import com.lianwenqi.app.agent.context.AgentContextCompressor
+import com.lianwenqi.app.agent.rules.AgentPreferenceRule
 import com.lianwenqi.app.ai.AiError
+import com.lianwenqi.app.data.entity.ChatRole
+import kotlinx.coroutines.CancellationException
 import com.lianwenqi.app.ai.AiResult
 import com.lianwenqi.app.ai.ModelEndpoint
 import com.lianwenqi.app.data.entity.ApiType
@@ -48,6 +52,129 @@ class AgentPlannerTest {
           ]
         }
     """.trimIndent()
+
+    @Test
+    fun 修复请求和继续规划均重新读取启停规则() = runBlocking {
+        var loads = 0
+        var calls = 0
+        val client = AgentModelClient(
+            endpointFor = { endpoint },
+            invoke = { _, turns ->
+                calls++
+                val system = turns.first { it.role == ChatRole.SYSTEM }.content
+                assertTrue(system.contains("本轮用户的明确指令"))
+                if (calls == 1) {
+                    assertTrue(system.contains("规则第一版"))
+                    AiResult.ok("需要修复的非JSON")
+                } else {
+                    assertFalse(system.contains("规则第一版"))
+                    assertFalse(system.contains("已禁用规则"))
+                    if (calls == 2) assertTrue(system.contains("规则第二版"))
+                    else assertFalse(system.contains("规则第二版"))
+                    AiResult.ok(validPlan)
+                }
+            }
+        )
+        val planner = AgentPlanner(client, preferenceRulesProvider = {
+            loads++
+            when (loads) {
+                1 -> listOf(preferenceRule("规则第一版"))
+                2 -> listOf(preferenceRule("规则第二版"), preferenceRule("已禁用规则", false))
+                else -> emptyList()
+            }
+        })
+        val first = planner.plan(1L, "明确本轮要求", "", null, attachmentText = "附件资料")
+        assertTrue(first is AgentPlanningResult.Success)
+        assertTrue(first.trace.systemPrompt.contains("规则第二版"))
+        assertTrue(planner.plan(1L, "继续任务", "", null) is AgentPlanningResult.Success)
+        assertEquals(3, loads)
+        assertEquals(3, calls)
+    }
+
+    @Test
+    fun 压缩后规划系统规则仍完整保留() = runBlocking {
+        val compressorClient = AgentModelClient(
+            endpointFor = { endpoint },
+            invoke = { _, _ -> AiResult.ok("压缩后普通资料") }
+        )
+        val client = AgentModelClient(
+            endpointFor = { endpoint.copy(contextWindow = 4096) },
+            invoke = { _, turns ->
+                assertTrue(turns.first().content.contains("保留偏好原文"))
+                assertTrue(turns.any { it.content.contains("压缩后普通资料") })
+                AiResult.ok(validPlan)
+            }
+        )
+        val result = AgentPlanner(
+            client,
+            contextCompressor = AgentContextCompressor(compressorClient, triggerRatio = 0.01f),
+            preferenceRulesProvider = { listOf(preferenceRule("保留偏好原文")) }
+        ).plan(1L, "资料很多".repeat(100), "", null)
+        assertTrue(result is AgentPlanningResult.Success)
+        assertTrue(result.trace.systemPrompt.contains("保留偏好原文"))
+    }
+
+    @Test
+    fun 首次或修复前规则读取失败均不再请求模型() = runBlocking {
+        for (failAt in 1..2) {
+            var loads = 0
+            var calls = 0
+            val client = AgentModelClient(
+                endpointFor = { endpoint },
+                invoke = { _, _ -> calls++; AiResult.ok("需要修复") }
+            )
+            val planner = AgentPlanner(client, preferenceRulesProvider = {
+                loads++
+                if (loads == failAt) error("数据库不可读")
+                emptyList()
+            })
+            val result = planner.plan(1L, "目标", "", null)
+            assertTrue(result is AgentPlanningResult.Failure)
+            assertTrue((result as AgentPlanningResult.Failure).message.contains("偏好规则加载失败"))
+            assertEquals(failAt - 1, calls)
+        }
+    }
+
+    @Test
+    fun 拆分修复前规则读取失败不能回退为旧计划成功() = runBlocking {
+        var loads = 0
+        var calls = 0
+        val oversized = validPlan.replace("确定核查范围", "读取12个节点")
+        val client = AgentModelClient(
+            endpointFor = { endpoint },
+            invoke = { _, _ -> calls++; AiResult.ok(oversized) }
+        )
+        val result = AgentPlanner(client, preferenceRulesProvider = {
+            loads++
+            if (loads == 2) error("规则读取失败")
+            listOf(preferenceRule("旧轮偏好"))
+        }).plan(1L, "目标", "", null)
+        assertTrue(result is AgentPlanningResult.Failure)
+        assertTrue((result as AgentPlanningResult.Failure).message.contains("偏好规则加载失败"))
+        assertEquals(2, loads)
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun 规则读取取消不会转成规划失败() = runBlocking {
+        val cancellation = CancellationException("停止规划")
+        var called = false
+        val client = AgentModelClient(
+            endpointFor = { endpoint },
+            invoke = { _, _ -> called = true; AiResult.ok(validPlan) }
+        )
+        try {
+            AgentPlanner(client, preferenceRulesProvider = { throw cancellation })
+                .plan(1L, "目标", "", null)
+            org.junit.Assert.fail("取消必须传播")
+        } catch (e: CancellationException) {
+            org.junit.Assert.assertSame(cancellation, e)
+        }
+        assertFalse(called)
+    }
+
+    private fun preferenceRule(content: String, enabled: Boolean = true) =
+        AgentPreferenceRule(1L, content, enabled, 1L, 1L)
 
     private fun plannerReturning(content: String): AgentPlanner {
         val client = AgentModelClient(

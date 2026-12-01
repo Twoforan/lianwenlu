@@ -1,5 +1,27 @@
 # 验证记录
 
+## 4.9.0 Release（versionCode 105）
+
+本次包含发布前工作区已有的全局规则偏好、聊天/阅读界面、自定义取色器与字体管理更新，以及书籍预览页收起字体列表显示前 8 个的修复。
+
+使用 Temurin JDK 17.0.20.1 与 Gradle Wrapper 8.9 执行：
+
+```bash
+JAVA_HOME=/d/jdk17 PATH=/d/jdk17/bin:$PATH ./gradlew --no-daemon --console=plain :app:assembleRelease :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintRelease
+```
+
+| 检查 | 结果 |
+| --- | --- |
+| Release APK 构建 | 通过，4.9.0 / versionCode 105，包名 `com.lianwenqi.app`，arm64-v8a |
+| JVM 单元测试 | 81 个套件，共 658 项：657 通过、1 跳过、0 失败、0 错误 |
+| Android 测试 Kotlin 编译 | 通过；模拟器离线，未执行设备仪器测试 |
+| Release Lint | 0 errors、30 warnings |
+| APK 签名 | `apksigner verify` 通过；证书 SHA-256 与既有 4.8.9 发布证书一致 |
+| APK 完整性与 ZIP 对齐 | ZIP 完整性与 16 KiB ZIP 对齐检查通过 |
+| 字体收起逻辑 | 合并内置字体与已排序导入字体后取前 8 个，继续每行 4 个排列；展开时展示完整列表 |
+
+唯一跳过项仍为需真实供应商配置的 `CacheHitProbeTest.probeRealProviderCache`，未发起真实供应商探测。未在真机或模拟器上验证两行字体的实际渲染、数据库迁移及新增界面交互。
+
 ## 4.8.9 Release（versionCode 104）
 
 使用 Temurin JDK 17.0.20.1 与 Gradle Wrapper 8.9 执行：

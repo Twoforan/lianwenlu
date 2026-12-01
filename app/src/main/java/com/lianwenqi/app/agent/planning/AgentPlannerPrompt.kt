@@ -2,6 +2,8 @@ package com.lianwenqi.app.agent.planning
 
 import com.lianwenqi.app.agent.execution.AgentExecutionPolicy
 import com.lianwenqi.app.agent.model.AgentCapabilityCatalog
+import com.lianwenqi.app.agent.rules.AgentPreferenceRule
+import com.lianwenqi.app.agent.rules.AgentPreferenceRulePrompt
 import com.lianwenqi.app.data.entity.Book
 
 /**
@@ -19,7 +21,10 @@ object AgentPlannerPrompt {
     /** 附件正文注入上限；超出部分不进入上下文，避免挤占任务目标 */
     const val MAX_ATTACHMENT_CHARS = 6_000
 
-    fun systemPrompt(): String = buildString {
+    fun systemPrompt(preferenceRules: List<AgentPreferenceRule> = emptyList()): String =
+        AgentPreferenceRulePrompt.prepend(baseSystemPrompt(), preferenceRules)
+
+    private fun baseSystemPrompt(): String = buildString {
         appendLine("你是炼文炉（小说写作软件）中的任务规划 Agent。")
         appendLine("你的职责是理解用户目标，并拆分出可检查、可审核的执行计划。")
         appendLine()

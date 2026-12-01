@@ -2,16 +2,36 @@ package com.lianwenqi.app.agent.execution
 
 import com.lianwenqi.app.agent.model.AgentPlan
 import com.lianwenqi.app.agent.model.AgentPlanStep
+import com.lianwenqi.app.agent.rules.AgentPreferenceRule
+import com.lianwenqi.app.agent.rules.AgentPreferenceRulePrompt
+import com.lianwenqi.app.ai.ChatTurn
+import com.lianwenqi.app.data.entity.ChatRole
 
 /**
  * F4 执行 Prompt。
  *
- * System 稳定；User 包含任务、计划、当前步骤、前置结果和工具结果。
+ * System 保留应用约束并在每次请求前刷新用户偏好；User 包含任务、计划和工具结果。
  * 不读取普通聊天历史或侧边栏会话。
  */
 object AgentExecutionPrompt {
 
-    fun systemPrompt(): String = """
+    /** 每个请求（含网络重试及恢复任务）替换系统块，避免保留旧启停状态。 */
+    internal suspend fun refreshSystemPrompt(
+        turns: MutableList<ChatTurn>,
+        autoMode: Boolean,
+        preferenceRulesProvider: suspend () -> List<AgentPreferenceRule>
+    ) {
+        val rules = AgentPreferenceRulePrompt.load(preferenceRulesProvider)
+        val system = if (autoMode) systemPromptAuto(rules) else systemPrompt(rules)
+        val index = turns.indexOfFirst { it.role == ChatRole.SYSTEM }
+        check(index >= 0) { "执行上下文缺少系统指令" }
+        turns[index] = turns[index].copy(content = system)
+    }
+
+    fun systemPrompt(preferenceRules: List<AgentPreferenceRule> = emptyList()): String =
+        AgentPreferenceRulePrompt.prepend(baseSystemPrompt(), preferenceRules)
+
+    private fun baseSystemPrompt(): String = """
         你是炼文炉（小说写作软件）中的执行 Agent。
         你的职责是依据已确认的计划步骤，调用提供的工具获取小说资料、生成草稿或提出受控写入，并基于真实工具结果完成步骤。
         必须遵守：
@@ -40,7 +60,10 @@ object AgentExecutionPrompt {
     """.trimIndent()
 
     /** 自动模式：像普通聊天助手一样自然对话，不暴露计划 / 步骤等内部概念 */
-    fun systemPromptAuto(): String = """
+    fun systemPromptAuto(preferenceRules: List<AgentPreferenceRule> = emptyList()): String =
+        AgentPreferenceRulePrompt.prepend(baseSystemPromptAuto(), preferenceRules)
+
+    private fun baseSystemPromptAuto(): String = """
         你是炼文炉（小说写作软件）里的 AI 助手，正在和作者自然聊天。
         必须遵守：
         1. 优先直接回答用户的问题；需要查看小说资料时调用只读工具，不要编造内容。

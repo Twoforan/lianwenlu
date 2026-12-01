@@ -27,6 +27,8 @@ import com.lianwenqi.app.agent.planning.AgentModelClient
 import com.lianwenqi.app.agent.planning.AgentPlanParser
 import com.lianwenqi.app.agent.planning.AgentPlanValidator
 import com.lianwenqi.app.agent.planning.AgentPlanner
+import com.lianwenqi.app.agent.rules.AgentPreferenceRuleRepository
+import com.lianwenqi.app.agent.rules.AgentPreferenceRuleTools
 import com.lianwenqi.app.agent.tool.AgentGenerationTools
 import com.lianwenqi.app.agent.tool.AgentInteractionTools
 import com.lianwenqi.app.agent.tool.AgentReadOnlyTools
@@ -109,6 +111,8 @@ class AppContainer(val app: Application) {
     /** Agent 独立会话体系：只读写 agent_* 表，不依赖普通聊天仓库 */
     val agentSessionRepository: AgentSessionRepository = AgentSessionRepository(database)
     val agentReferenceRepository: AgentReferenceRepository = AgentReferenceRepository(database)
+    /** 全局自动化偏好规则；UI、规划、执行与生成工具共用同一数据源。 */
+    val agentPreferenceRuleRepository = AgentPreferenceRuleRepository(database)
     /** F5：会话引用的只读来源访问与任务级快照 */
     val agentReferenceSourceRepository: AgentReferenceSourceRepository =
         AgentReferenceSourceRepository(database)
@@ -148,7 +152,8 @@ class AppContainer(val app: Application) {
         modelClient = agentModelClient,
         parser = agentPlanParser,
         validator = agentPlanValidator,
-        contextCompressor = agentContextCompressor
+        contextCompressor = agentContextCompressor,
+        preferenceRulesProvider = { agentPreferenceRuleRepository.enabled() }
     )
     val outlineRepository: OutlineRepository = OutlineRepository(database)
     val configRepository: ConfigRepository = ConfigRepository(database, aiClient, prefs)
@@ -293,7 +298,8 @@ class AppContainer(val app: Application) {
             if (category in current) {
                 prefs.setOutlineCategories(bookId, current - category)
             }
-        }
+        },
+        preferenceRules = agentPreferenceRuleRepository
     )
     /** F7：写入中断恢复核对；只读业务数据，不自动确认或重放写入 */
     val agentWriteRecoveryService: AgentWriteRecoveryService = AgentWriteRecoveryService(
@@ -345,6 +351,13 @@ class AppContainer(val app: Application) {
             ).create()
         )
         registerAll(
+            AgentPreferenceRuleTools(
+                rulesOf = { agentPreferenceRuleRepository.all() },
+                ruleOf = { agentPreferenceRuleRepository.get(it) },
+                propose = { agentWriteExecutionService.propose(it) }
+            ).create()
+        )
+        registerAll(
             AgentInteractionTools(
                 createClarification = { taskId, question, options ->
                     agentTaskRepository.createClarification(
@@ -386,7 +399,8 @@ class AppContainer(val app: Application) {
                 },
                 summaryWordRange = { prefs.genSummaryWordRange.first() },
                 contentWordRange = { prefs.genContentWordRange.first() },
-                generationService = chapterGenerationService
+                generationService = chapterGenerationService,
+                preferenceRulesProvider = { agentPreferenceRuleRepository.enabled() }
             ).create()
         )
     }
@@ -446,7 +460,8 @@ class AppContainer(val app: Application) {
         leases = agentExecutionLeaseRepository,
         modelRequests = agentModelRequestRepository,
         contextCompressor = agentContextCompressor,
-        attachmentStore = AttachmentStore(context)
+        attachmentStore = AttachmentStore(context),
+        preferenceRulesProvider = { agentPreferenceRuleRepository.enabled() }
     )
 
     /** F7：后台执行生命周期编排与用户控制入口（使用 lazy 避免容器初始化顺序问题） */

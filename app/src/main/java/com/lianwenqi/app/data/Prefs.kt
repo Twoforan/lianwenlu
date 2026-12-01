@@ -14,6 +14,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.lianwenqi.app.data.entity.ContextSnapshot
 import com.lianwenqi.app.data.entity.decodeContextSnapshot
 import com.lianwenqi.app.util.FormatSettings
+import com.lianwenqi.app.util.IMPORTED_FONT_PREFIX
 import com.lianwenqi.app.util.IMPORTED_IMAGE_PREFIX
 import com.lianwenqi.app.util.ReaderBackgroundType
 import com.lianwenqi.app.util.ReaderPageStyle
@@ -758,6 +759,16 @@ class Prefs(private val context: Context) {
         val cur = it[K.rImportedFonts] ?: emptySet()
         val name = importedName(spec)
         it[K.rImportedFonts] = cur.filterNot { old -> importedName(old) == name }.toSet() + spec
+    }
+
+    /** 删除导入字体记录；若当前样式正在使用该字体则回退到默认字体 */
+    suspend fun removeImportedFont(spec: String) = writePrefs {
+        val cur = it[K.rImportedFonts] ?: emptySet()
+        val name = importedName(spec)
+        it[K.rImportedFonts] = cur.filterNot { old -> importedName(old) == name }.toSet()
+        val label = IMPORTED_FONT_PREFIX + name
+        if (it[K.fontLabel] == label) it[K.fontLabel] = "默认"
+        if (it[K.rFontLabel] == label) it[K.rFontLabel] = "默认"
     }
 
     /** 记录导入背景图；同名旧图会被新路径覆盖 */

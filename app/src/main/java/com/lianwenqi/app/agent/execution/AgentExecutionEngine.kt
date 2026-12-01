@@ -36,6 +36,8 @@ import com.lianwenqi.app.agent.planning.AgentModelClient
 import com.lianwenqi.app.agent.planning.AgentModelResponse
 import com.lianwenqi.app.agent.planning.AgentPlanParser
 import com.lianwenqi.app.agent.planning.AgentPlanValidator
+import com.lianwenqi.app.agent.rules.AgentPreferenceRule
+import com.lianwenqi.app.agent.rules.AgentPreferenceRuleLoadException
 import com.lianwenqi.app.agent.tool.AgentExecutionContext
 import com.lianwenqi.app.agent.tool.AgentToolExecutionOutcome
 import com.lianwenqi.app.agent.tool.AgentToolExecutor
@@ -116,7 +118,8 @@ class AgentExecutionEngine(
     /** 上下文自动压缩；为空表示不启用 */
     private val contextCompressor: AgentContextCompressor? = null,
     /** 任务附件（图片 / 文件）读取；为空表示本次执行不注入附件 */
-    private val attachmentStore: AttachmentStore? = null
+    private val attachmentStore: AttachmentStore? = null,
+    private val preferenceRulesProvider: suspend () -> List<AgentPreferenceRule> = { emptyList() }
 ) {
 
     suspend fun execute(
@@ -463,6 +466,7 @@ class AgentExecutionEngine(
                         round = stepRounds - 1,
                         modelId = modelId,
                         modelName = "",
+                        autoMode = autoMode,
                         turns = turns,
                         toolSpecs = toolSpecs,
                         options = options
@@ -756,10 +760,10 @@ class AgentExecutionEngine(
             }
             throw e
         } catch (e: Throwable) {
-            val kind = if (e is ExecutionFailure) {
-                e.kind
-            } else {
-                AgentFailureClassifier.fromThrowable(e)
+            val kind = when (e) {
+                is ExecutionFailure -> e.kind
+                is AgentPreferenceRuleLoadException -> AgentFailureKind.DATABASE
+                else -> AgentFailureClassifier.fromThrowable(e)
             }
             val message = e.message ?: AgentFailureKind.label(kind)
             if (options.owner.isNotBlank()) {
@@ -1066,13 +1070,16 @@ class AgentExecutionEngine(
         round: Int,
         modelId: Long,
         modelName: String,
-        turns: List<ChatTurn>,
+        autoMode: Boolean,
+        turns: MutableList<ChatTurn>,
         toolSpecs: List<com.lianwenqi.app.ai.AiToolSpec>,
         options: AgentExecutionOptions
     ): AgentModelCallResult {
         var attempt = 1
         while (true) {
             checkControl(taskId, options)
+            // 在压缩之后、每次实际请求之前重读；失败时不创建模型请求或执行后续写入。
+            AgentExecutionPrompt.refreshSystemPrompt(turns, autoMode, preferenceRulesProvider)
             val request = modelRequests?.begin(
                 taskId = taskId,
                 nodeId = nodeId,

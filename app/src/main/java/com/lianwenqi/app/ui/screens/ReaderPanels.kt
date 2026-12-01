@@ -1,12 +1,9 @@
 package com.lianwenqi.app.ui.screens
 
-import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,19 +15,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,10 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -349,137 +340,4 @@ private fun ProgressSummary(
         }
     }
 }
-
-/** 字体 / 背景自定义颜色弹窗：色环选色相 + 内嵌方块选饱和度与明度 */
-@Composable
-fun ReaderColorPickerDialog(
-    title: String,
-    initial: Int,
-    onConfirm: (Int) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val hsv = remember(initial) {
-        FloatArray(3).also { AndroidColor.colorToHSV(initial, it) }
-    }
-    var hue by remember(initial) { mutableFloatStateOf(hsv[0]) }
-    var saturation by remember(initial) { mutableFloatStateOf(hsv[1].coerceIn(0f, 1f)) }
-    var value by remember(initial) { mutableFloatStateOf(hsv[2].coerceIn(0f, 1f)) }
-    val argb = AndroidColor.HSVToColor(floatArrayOf(hue, saturation, value))
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    Modifier
-                        .size(236.dp)
-                        .pointerInput(Unit) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown()
-                                fun apply(pos: Offset) {
-                                    val center = Offset(size.width / 2f, size.height / 2f)
-                                    val dx = pos.x - center.x
-                                    val dy = pos.y - center.y
-                                    val dist = kotlin.math.hypot(dx, dy)
-                                    val minSide = kotlin.math.min(size.width, size.height).toFloat()
-                                    val outer = minSide / 2f
-                                    val inner = outer - minSide * 0.13f
-                                    val half = outer - minSide * 0.30f
-                                    if (dist in inner..outer) {
-                                        var angle = Math.toDegrees(
-                                            kotlin.math.atan2(dy.toDouble(), dx.toDouble())
-                                        ).toFloat()
-                                        if (angle < 0f) angle += 360f
-                                        hue = angle
-                                    } else if (kotlin.math.abs(dx) <= half && kotlin.math.abs(dy) <= half) {
-                                        saturation = ((dx + half) / (half * 2f)).coerceIn(0f, 1f)
-                                        value = (1f - (dy + half) / (half * 2f)).coerceIn(0f, 1f)
-                                    }
-                                }
-                                apply(down.position)
-                                down.consume()
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.pressed } ?: break
-                                    apply(change.position)
-                                    change.consume()
-                                }
-                            }
-                        }
-                ) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val center = this.center
-                        val outer = size.minDimension / 2f
-                        val ringStroke = size.minDimension * 0.13f
-                        val r = outer - ringStroke / 2f
-                        for (i in 0 until 360) {
-                            drawArc(
-                                color = Color(
-                                    AndroidColor.HSVToColor(floatArrayOf(i.toFloat(), 0.92f, 0.96f))
-                                ),
-                                startAngle = i.toFloat(),
-                                sweepAngle = 1.3f,
-                                useCenter = false,
-                                topLeft = Offset(center.x - r, center.y - r),
-                                size = Size(r * 2, r * 2),
-                                style = Stroke(width = ringStroke)
-                            )
-                        }
-                        val half = outer - ringStroke * 2.3f
-                        val topLeft = Offset(center.x - half, center.y - half)
-                        val square = Size(half * 2, half * 2)
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                listOf(
-                                    Color.White,
-                                    Color(AndroidColor.HSVToColor(floatArrayOf(hue, 1f, 1f)))
-                                )
-                            ),
-                            topLeft = topLeft,
-                            size = square
-                        )
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black)
-                            ),
-                            topLeft = topLeft,
-                            size = square
-                        )
-                        val sel = Offset(
-                            center.x - half + saturation * half * 2,
-                            center.y - half + (1f - value) * half * 2
-                        )
-                        drawCircle(
-                            color = Color.White,
-                            radius = 8.dp.toPx(),
-                            center = sel,
-                            style = Stroke(width = 2.5.dp.toPx())
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(28.dp)
-                            .background(Color(argb), CircleShape)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text("#%06X".format(0xFFFFFF and argb), style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(0xFF000000.toInt() or (argb and 0xFFFFFF)) }) {
-                Text("确定")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        }
-    )
-}
-
 

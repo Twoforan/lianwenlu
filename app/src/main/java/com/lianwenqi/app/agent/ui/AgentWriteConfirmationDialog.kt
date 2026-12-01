@@ -41,6 +41,7 @@ import com.lianwenqi.app.agent.data.entity.AgentWriteOperationStatus
 import com.lianwenqi.app.agent.data.entity.AgentWriteOperationType
 import com.lianwenqi.app.agent.data.entity.AgentWritePermissionPolicy
 import com.lianwenqi.app.agent.data.entity.AgentWriteRiskLevel
+import com.lianwenqi.app.agent.data.entity.AgentWriteTargetType
 
 /** 待确认写入沿用 Agent 现有弹窗容器；权限和执行判断仍由原回调负责。 */
 @Composable
@@ -90,7 +91,7 @@ internal fun AgentWriteConfirmationDialog(
             }
             pending.forEach { operation ->
                 key(operation.id) {
-                    AgentWriteSection {
+                    AgentWriteSection(Modifier.testTag("agent-write-confirmation-${operation.id}")) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             AgentWriteRiskLabel(operation)
                             Text(AgentWriteOperationStatus.label(operation.executionStatus), color = colors.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
@@ -192,6 +193,11 @@ internal fun AgentRiskWritePreviewDialog(
             }
             AgentWriteSection {
                 when (operation.operationType) {
+                    AgentWriteOperationType.DELETE_PREFERENCE_RULE,
+                    AgentWriteOperationType.SET_PREFERENCE_RULE_ENABLED -> {
+                        AgentWriteSectionTitle("规则变更")
+                        Text(operation.proposedContent, color = colors.ink, fontSize = 13.sp, lineHeight = 20.sp)
+                    }
                     AgentWriteOperationType.CREATE_OUTLINE_NODE -> {
                         AgentWriteSectionTitle("新建内容")
                         OutlineFieldsPreview(operation.proposedContent)
@@ -266,9 +272,9 @@ private fun AgentWriteDialogHeading(title: String, subtitle: String, warning: Bo
 }
 
 @Composable
-private fun AgentWriteSection(content: @Composable ColumnScope.() -> Unit) {
+private fun AgentWriteSection(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val colors = agentHistoryPalette()
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = colors.surface, border = BorderStroke(1.dp, colors.line)) {
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = colors.surface, border = BorderStroke(1.dp, colors.line)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 }
@@ -282,7 +288,12 @@ private fun AgentWriteSectionTitle(title: String) {
 private fun AgentWriteTarget(operation: AgentWriteOperation, compact: Boolean = false) {
     val colors = agentHistoryPalette()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("目标书籍 · ${operation.bookTitleSnapshot}", color = colors.muted, fontSize = 11.sp, lineHeight = 17.sp, maxLines = if (compact) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+        Text(
+            if (operation.targetType == AgentWriteTargetType.PREFERENCE_RULE) "作用范围 · 全局规则偏好"
+            else "目标书籍 · ${operation.bookTitleSnapshot}",
+            color = colors.muted, fontSize = 11.sp, lineHeight = 17.sp,
+            maxLines = if (compact) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis
+        )
         Text(operation.targetTitleSnapshot, color = colors.ink, fontSize = 14.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, maxLines = if (compact) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -295,6 +306,7 @@ private fun AgentWriteRiskLabel(operation: AgentWriteOperation) {
     val label = when (operation.riskLevel) {
         AgentWriteRiskLevel.DESTRUCTIVE -> "破坏性操作"
         AgentWriteRiskLevel.HIGH_RISK_WRITE -> "高风险"
+        AgentWriteRiskLevel.LOW_RISK_WRITE -> "低风险"
         else -> "一般写入"
     }
     Text(label, Modifier.background(tint.copy(alpha = 0.1f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp), color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium)
@@ -311,7 +323,8 @@ private fun AgentWriteWarning(message: String) {
     }
 }
 
-private fun AgentWriteOperation.requiresRiskConfirmation(): Boolean = riskLevel != AgentWriteRiskLevel.NORMAL_WRITE
+private fun AgentWriteOperation.requiresRiskConfirmation(): Boolean =
+    AgentWriteRiskLevel.requiresExplicitConfirmation(riskLevel)
 
 private fun AgentWriteOperation.isAwaitingDecision(): Boolean =
     executionStatus == AgentWriteOperationStatus.WAITING_CONFIRMATION || executionStatus == AgentWriteOperationStatus.PROPOSED

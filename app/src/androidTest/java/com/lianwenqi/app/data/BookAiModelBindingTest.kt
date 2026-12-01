@@ -46,7 +46,7 @@ class BookAiModelBindingTest {
     }
 
     @After
-    fun tearDown() = runBlocking {
+    fun tearDown(): Unit = runBlocking {
         db.close()
         prefs.setActiveModelId(previousActiveModelId)
         context.deleteDatabase(migrationDbName)
@@ -137,15 +137,13 @@ class BookAiModelBindingTest {
                 cursor.getString(0)
             }
             val legacyBookSql = currentBookSql
-                .replace(
-                    "CREATE TABLE IF NOT EXISTS `book`",
-                    "CREATE TABLE `book_v37`"
-                )
+                .replace("`book`", "`book_v37`")
                 .replace(
                     ", `aiModelId` INTEGER NOT NULL DEFAULT 0",
                     ""
                 )
             check(legacyBookSql != currentBookSql) { "Could not construct the v37 book table schema" }
+            check(legacyBookSql.contains("`book_v37`")) { "The temporary v37 book table must have a distinct name" }
             check(!legacyBookSql.contains("aiModelId")) { "The v37 book table must not contain aiModelId" }
             raw.execSQL(legacyBookSql)
             val legacyColumns = listOf(
@@ -164,11 +162,11 @@ class BookAiModelBindingTest {
         }
 
         current = Room.databaseBuilder(context, AppDatabase::class.java, migrationDbName)
-            .addMigrations(AppDatabase.MIGRATION_37_38)
+            .addMigrations(AppDatabase.MIGRATION_37_38, AppDatabase.MIGRATION_38_39)
             .allowMainThreadQueries()
             .build()
         try {
-            assertEquals(38, current.openHelper.writableDatabase.version)
+            assertEquals(39, current.openHelper.writableDatabase.version)
             val migrated = current.bookDao().getById(bookId)
             assertNotNull(migrated)
             assertEquals("legacy-book", migrated!!.title)

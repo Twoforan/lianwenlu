@@ -22,6 +22,11 @@ object AgentCapabilityCatalog {
     val all: List<AgentCapability> = listOf(
         AgentCapability("READ_STORY_CONTEXT", "读取小说上下文", "读取当前书籍的章节、梗概或正文作为分析依据"),
         AgentCapability("READ_BOOK_INFO", "读取书籍信息", "读取书籍标题、简介等基本信息"),
+        AgentCapability("READ_PREFERENCE_RULES", "读取偏好规则", "读取全局偏好规则的ID、内容与启用状态"),
+        AgentCapability("CREATE_PREFERENCE_RULE", "新增偏好规则", "低风险新增默认关闭的全局规则；不直接启用"),
+        AgentCapability("UPDATE_PREFERENCE_RULE", "编辑偏好规则", "编辑全局规则内容（高风险，逐项确认）"),
+        AgentCapability("DELETE_PREFERENCE_RULE", "删除偏好规则", "删除全局规则（高风险，逐项确认）"),
+        AgentCapability("SET_PREFERENCE_RULE_ENABLED", "启停偏好规则", "启用或关闭全局规则（高风险，逐项确认）"),
         AgentCapability("READ_OUTLINE", "读取大纲", "读取作品大纲条目"),
         AgentCapability("READ_CHAPTER_SYNOPSIS", "读取章节梗概", "读取指定章节的梗概"),
         AgentCapability("READ_CHAPTER_CONTENT", "读取章节正文", "读取指定章节正文"),

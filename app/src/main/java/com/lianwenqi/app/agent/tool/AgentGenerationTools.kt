@@ -1,6 +1,9 @@
 package com.lianwenqi.app.agent.tool
 
 import com.lianwenqi.app.agent.data.jsonPayload
+import com.lianwenqi.app.agent.rules.AgentPreferenceRule
+import com.lianwenqi.app.agent.rules.AgentPreferenceRuleLoadException
+import com.lianwenqi.app.agent.rules.AgentPreferenceRulePrompt
 import com.lianwenqi.app.ai.ChapterGenerationService
 import com.lianwenqi.app.data.outlineFieldsForDisplay
 import com.lianwenqi.app.data.entity.Book
@@ -31,7 +34,8 @@ class AgentGenerationTools(
     private val modelIdOfContent: (suspend (Long) -> Long?)? = null,
     private val summaryWordRange: suspend () -> IntRange,
     private val contentWordRange: suspend () -> IntRange,
-    private val generationService: ChapterGenerationService
+    private val generationService: ChapterGenerationService,
+    private val preferenceRulesProvider: suspend () -> List<AgentPreferenceRule> = { emptyList() }
 ) {
 
     /**
@@ -68,12 +72,17 @@ class AgentGenerationTools(
         }
         val modelId = modelIdOfTask(context.taskId)
             ?: return@AgentTool AgentToolResult.fail("当前任务未关联可用模型")
+        val systemPrefix = try {
+            generationSystemPrefix(bookId)
+        } catch (e: AgentPreferenceRuleLoadException) {
+            return@AgentTool AgentToolResult.fail(e.message.orEmpty())
+        }
         val result = generationService.generateSynopsis(
             modelId = modelId,
             chapterTitle = chapter.title,
             instruction = args.string("instruction").trim().take(MAX_INSTRUCTION_CHARS),
             range = summaryWordRange(),
-            styleBlock = styleBlockOf(bookId),
+            styleBlock = systemPrefix,
             referenceBlock = buildSynopsisReference(book, chapter),
             onDelta = streamingKeepAlive
         )
@@ -130,6 +139,11 @@ class AgentGenerationTools(
         val modelId = modelIdOfContent?.invoke(context.taskId)
             ?: modelIdOfTask(context.taskId)
             ?: return@AgentTool AgentToolResult.fail("当前任务未关联可用模型")
+        val systemPrefix = try {
+            generationSystemPrefix(bookId)
+        } catch (e: AgentPreferenceRuleLoadException) {
+            return@AgentTool AgentToolResult.fail(e.message.orEmpty())
+        }
         val result = generationService.generateContent(
             modelId = modelId,
             chapterTitle = chapter.title,
@@ -138,7 +152,7 @@ class AgentGenerationTools(
             outlineBlock = buildContentReference(book, chapter),
             memoryBlock = buildMemoryBlock(bookId, summary),
             range = contentWordRange(),
-            styleBlock = styleBlockOf(bookId),
+            styleBlock = systemPrefix,
             onDelta = streamingKeepAlive
         )
         if (!result.success) {
@@ -151,6 +165,12 @@ class AgentGenerationTools(
             over = result.over,
             under = result.under
         )
+    }
+
+    /** 共享生成服务把 styleBlock 放在首条 SYSTEM；规则置于文风与所有普通资料之前。 */
+    private suspend fun generationSystemPrefix(bookId: Long): String {
+        val rules = AgentPreferenceRulePrompt.load(preferenceRulesProvider)
+        return AgentPreferenceRulePrompt.prepend(styleBlockOf(bookId), rules)
     }
 
     private fun generationOk(

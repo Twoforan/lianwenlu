@@ -236,6 +236,8 @@ class ReaderViewModel(container: AppContainer, private val bookId: Long) : ViewM
 
     fun addImportedFont(spec: String) = viewModelScope.launch { prefs.addImportedFont(spec) }
 
+    fun removeImportedFont(spec: String) = viewModelScope.launch { prefs.removeImportedFont(spec) }
+
     fun addImportedImage(spec: String) = viewModelScope.launch { prefs.addImportedImage(spec) }
 
     fun removeImportedImage(spec: String) = viewModelScope.launch { prefs.removeImportedImage(spec) }
@@ -287,7 +289,6 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
     var currentId by remember { mutableStateOf(chapterId) }
     var chapterPageCount by remember { mutableIntStateOf(1) }
     var menuVisible by remember { mutableStateOf(!immersive) }
-    var headerHeight by remember { mutableStateOf(ReaderHeaderHeight) }
     var panel by remember { mutableStateOf<String?>(null) }
     ReaderSystemBars(menuVisible = menuVisible, readingBackground = Color(style.backgroundColor))
     // 目录：右上角入口，从右侧滑出的抽屉
@@ -330,17 +331,17 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
     val progressInGroupIndex =
         progressGroup?.chapters?.indexOfFirst { it.id == currentId } ?: -1
 
-    // 菜单收起时按设置切换系统栏；单独在页面离开时恢复，避免每次菜单切换都先显示再隐藏系统栏。
+    // 全屏只由阅读设置控制，菜单和面板始终覆盖在原书页上；离开页面时恢复系统栏。
     DisposableEffect(view) {
         val controller = view.context.findActivity()?.window
             ?.let { WindowCompat.getInsetsController(it, view) }
         onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
     }
 
-    LaunchedEffect(immersive, menuVisible, view) {
+    LaunchedEffect(immersive, view) {
         val controller = view.context.findActivity()?.window
             ?.let { WindowCompat.getInsetsController(it, view) }
-        if (immersive && !menuVisible) {
+        if (immersive) {
             controller?.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller?.hide(WindowInsetsCompat.Type.systemBars())
@@ -497,13 +498,8 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
     ) {
         ReaderBackgroundLayer(style, settings)
 
-        // 菜单显示时为稿件中的上下导航留出空间，避免遮住章节标题和正文。
-        Box(
-            Modifier.fillMaxSize().padding(
-                top = if (menuVisible) headerHeight else 0.dp,
-                bottom = if (menuVisible) ReaderBottomBarHeight else 0.dp
-            )
-        ) {
+        // 菜单 / 面板只覆盖书页，不改变正文视口，避免开合时重新分页或改变阅读位置。
+        Box(Modifier.fillMaxSize()) {
             when (settings.pageStyle) {
                 ReaderPageStyle.SCROLL -> ScrollReader(
                     chapters = chapters,
@@ -622,8 +618,7 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
                 onCatalog = {
                     focusRequester.requestFocus()
                     catalogOpen = true
-                },
-                onContentHeight = { headerHeight = it }
+                }
             )
         }
 

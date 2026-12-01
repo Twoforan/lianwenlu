@@ -4,6 +4,9 @@ import com.lianwenqi.app.agent.context.AgentContextCompressor
 import com.lianwenqi.app.agent.model.AgentPlan
 import com.lianwenqi.app.agent.model.AgentPlanParseResult
 import com.lianwenqi.app.agent.model.AgentPlanValidationResult
+import com.lianwenqi.app.agent.rules.AgentPreferenceRule
+import com.lianwenqi.app.agent.rules.AgentPreferenceRuleLoadException
+import com.lianwenqi.app.agent.rules.AgentPreferenceRulePrompt
 import com.lianwenqi.app.ai.ChatTurn
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.ChatRole
@@ -50,7 +53,8 @@ class AgentPlanner(
     private val parser: AgentPlanParser = AgentPlanParser(),
     private val validator: AgentPlanValidator = AgentPlanValidator(),
     /** 计划模式上下文自动压缩；为空表示不启用 */
-    private val contextCompressor: AgentContextCompressor? = null
+    private val contextCompressor: AgentContextCompressor? = null,
+    private val preferenceRulesProvider: suspend () -> List<AgentPreferenceRule> = { emptyList() }
 ) {
 
     /** 规划前按需压缩上下文；压缩失败时保留原消息并继续，避免规划直接不可用 */
@@ -88,7 +92,42 @@ class AgentPlanner(
             clarificationAnswers,
             previousPlanJson
         )
-        val response = modelClient.complete(modelId, compressIfNeeded(modelId, request.turns))
+        return try {
+            planRequest(modelId, request)
+        } catch (e: AgentPreferenceRuleLoadException) {
+            AgentPlanningResult.Failure(
+                message = e.message.orEmpty(),
+                trace = AgentModelResponse(
+                    success = false,
+                    modelId = modelId,
+                    errorMessage = e.message.orEmpty()
+                ).traceOf(request)
+            )
+        }
+    }
+
+    /** 所有规划请求（包括修复）都重读规则，不复用上一轮的启停快照。 */
+    private suspend fun prepareRequest(
+        modelId: Long,
+        request: AgentPlanningRequest
+    ): AgentPlanningRequest {
+        val rules = AgentPreferenceRulePrompt.load(preferenceRulesProvider)
+        val system = AgentPlannerPrompt.systemPrompt(rules)
+        val currentTurns = request.turns.map { turn ->
+            if (turn.role == ChatRole.SYSTEM) turn.copy(content = system) else turn
+        }
+        return request.copy(
+            turns = compressIfNeeded(modelId, currentTurns),
+            systemPrompt = system
+        )
+    }
+
+    private suspend fun planRequest(
+        modelId: Long,
+        originalRequest: AgentPlanningRequest
+    ): AgentPlanningResult {
+        val request = prepareRequest(modelId, originalRequest)
+        val response = modelClient.complete(modelId, request.turns)
         if (!response.success) {
             return AgentPlanningResult.Failure(
                 message = response.errorMessage.ifBlank { "模型规划请求失败" },
@@ -103,7 +142,7 @@ class AgentPlanner(
         }
 
         // 一次自动修复：模型可能返回空计划 / 非 JSON 说明文字，要求它只输出完整 JSON
-        val repairRequest = AgentPlanningRequest(
+        val repairRequest = prepareRequest(modelId, AgentPlanningRequest(
             turns = request.turns + listOf(
                 ChatTurn(ChatRole.ASSISTANT, response.content.take(4_000)),
                 ChatTurn(
@@ -115,8 +154,8 @@ class AgentPlanner(
             ),
             systemPrompt = request.systemPrompt,
             userPrompt = request.userPrompt + "\n\n【修复要求】只输出完整计划 JSON。"
-        )
-        val retry = modelClient.complete(modelId, compressIfNeeded(modelId, repairRequest.turns))
+        ))
+        val retry = modelClient.complete(modelId, repairRequest.turns)
         return if (retry.success) {
             parseAndValidate(retry, repairRequest)
         } else {
@@ -129,7 +168,7 @@ class AgentPlanner(
 
     /**
      * 计划结构有效、但存在单步批量过大的步骤时，要求模型拆分后重新给计划。
-     * 修复失败（请求或解析异常）返回 null，调用方保留原计划。
+     * 模型请求或解析失败返回 null，调用方保留原计划；规则加载失败必须向外传播。
      */
     private suspend fun repairSplitSteps(
         modelId: Long,
@@ -138,7 +177,7 @@ class AgentPlanner(
         request: AgentPlanningRequest
     ): AgentPlanningResult? {
         val hints = current.validation.splitSuggestions
-        val splitRequest = AgentPlanningRequest(
+        val splitRequest = prepareRequest(modelId, AgentPlanningRequest(
             turns = request.turns + listOf(
                 ChatTurn(ChatRole.ASSISTANT, response.content.take(4_000)),
                 ChatTurn(
@@ -154,8 +193,8 @@ class AgentPlanner(
             ),
             systemPrompt = request.systemPrompt,
             userPrompt = request.userPrompt + "\n\n【修复要求】拆分批量过大的步骤后，只输出完整计划 JSON。"
-        )
-        val retry = modelClient.complete(modelId, compressIfNeeded(modelId, splitRequest.turns))
+        ))
+        val retry = modelClient.complete(modelId, splitRequest.turns)
         if (!retry.success) return null
         val repaired = parseAndValidate(retry, splitRequest)
         return if (repaired is AgentPlanningResult.Success) repaired else null

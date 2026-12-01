@@ -72,6 +72,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -150,6 +151,7 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
     private val writeConfirmationGate = container.agentWriteConfirmationGate
     private val recoveryLogRepository = container.agentRecoveryLogRepository
     private val modelRequestRepository = container.agentModelRequestRepository
+    private val preferenceRuleRepository = container.agentPreferenceRuleRepository
     private val styleRepository = container.styleRepository
     private val outlineRepository = container.outlineRepository
     private val volumeSummaryRepository = container.volumeSummaryRepository
@@ -512,6 +514,65 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
     /** 设置里配置的正文生成模型；0 表示跟随任务模型 */
     val agentContentModelId: StateFlow<Long> = prefs.agentContentModelId
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
+    private val _preferenceRules = MutableStateFlow(AgentPreferenceRulesUiState())
+    val preferenceRules: StateFlow<AgentPreferenceRulesUiState> = _preferenceRules.asStateFlow()
+    private var preferenceRulesJob: Job? = null
+
+    init {
+        retryPreferenceRules()
+    }
+
+    /** 只观察仓库中的真实状态；读取失败在设置界面显示并允许重试。 */
+    fun retryPreferenceRules() {
+        preferenceRulesJob?.cancel()
+        _preferenceRules.update { it.copy(loading = true, error = null) }
+        preferenceRulesJob = viewModelScope.launch {
+            preferenceRuleRepository.observeAll()
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    _preferenceRules.update { it.copy(loading = false, error = error.message ?: "规则读取失败，请重试") }
+                }
+                .collect { rules -> _preferenceRules.update { it.copy(rules = rules, loading = false) } }
+        }
+    }
+
+    fun clearPreferenceRuleError() {
+        _preferenceRules.update { it.copy(error = null) }
+    }
+
+    fun createPreferenceRule(content: String, enabled: Boolean = false, onSuccess: () -> Unit = {}) {
+        mutatePreferenceRules(onSuccess) { preferenceRuleRepository.create(content, enabled); Unit }
+    }
+
+    fun updatePreferenceRule(id: Long, content: String, onSuccess: () -> Unit = {}) {
+        mutatePreferenceRules(onSuccess) { preferenceRuleRepository.update(id, content) }
+    }
+
+    fun setPreferenceRulesEnabled(ids: List<Long>, enabled: Boolean, onSuccess: () -> Unit = {}) {
+        mutatePreferenceRules(onSuccess) { preferenceRuleRepository.setEnabled(ids, enabled) }
+    }
+
+    fun deletePreferenceRules(ids: List<Long>, onSuccess: () -> Unit = {}) {
+        mutatePreferenceRules(onSuccess) { preferenceRuleRepository.delete(ids) }
+    }
+
+    private fun mutatePreferenceRules(onSuccess: () -> Unit, mutation: suspend () -> Unit) {
+        if (_preferenceRules.value.saving) return
+        _preferenceRules.update { it.copy(saving = true, error = null) }
+        viewModelScope.launch {
+            try {
+                mutation()
+                onSuccess()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _preferenceRules.update { it.copy(error = error.message ?: "规则保存失败，请重试") }
+            } finally {
+                _preferenceRules.update { it.copy(saving = false) }
+            }
+        }
+    }
 
     /** 当前生效模型：会话模型 > 本次手动选择 > 设置中的任务模型 > 普通聊天当前模型 */
     val currentModelId: StateFlow<Long> =

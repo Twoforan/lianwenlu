@@ -153,12 +153,8 @@ internal fun ReaderStylePanel(
                     val name = importedName(it)
                     IMPORTED_FONT_PREFIX + name to name
                 }
-                // 收起时仍保留当前导入字体，让选择状态始终可见。
-                val visibleFonts = BuiltInReaderFonts.map { it to it } + if (fontsExpanded) {
-                    importedFonts
-                } else {
-                    importedFonts.filter { it.first == style.fontLabel }
-                }
+                val allFonts = BuiltInReaderFonts.map { it to it } + importedFonts
+                val visibleFonts = if (fontsExpanded) allFonts else allFonts.take(8)
                 Column(verticalArrangement = Arrangement.spacedBy(0.dp), modifier = Modifier.selectableGroup()) {
                     visibleFonts.chunked(4).forEach { fonts ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

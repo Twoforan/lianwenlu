@@ -597,6 +597,7 @@ fun ChapterEditorScreen(
                             style = style,
                             importedFonts = importedFonts,
                             onStyle = { vm.updateStyle(it) },
+                            onDeleteFont = { vm.removeImportedFont(it) },
                             onImportFont = {
                                 runCatching {
                                     fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream"))

@@ -236,13 +236,10 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun AiChatScreen(initialBookId: Long?) {
-    val context = LocalContext.current
-    val prefs = remember(context) { context.appContainer.prefs }
-    val mode by prefs.aiChatMode.collectAsState(initial = AgentChatMode.NORMAL)
-    val scope = rememberCoroutineScope()
-    val onModeChange: (String) -> Unit = { next ->
-        if (next != mode) scope.launch { prefs.setAiChatMode(next) }
-    }
+    val vm = appViewModel(key = "ai-mode") { AiChatModeViewModel(it.prefs) }
+    val savedMode by vm.mode.collectAsState()
+    val mode = savedMode ?: return
+    val onModeChange: (String) -> Unit = vm::setMode
     if (mode == AgentChatMode.AGENT) {
         AgentChatScreen(onModeChange = onModeChange)
     } else {
@@ -3707,16 +3704,6 @@ private fun ChatMessageItem(
                             ui.pendingDeleteId = null
                             collapsed = !collapsed
                         }
-                        // 快捷收起本条用户消息对应的 AI 回复，免去滚动到回答操作栏
-                        if (activeReply != null && !generating) {
-                            AiReplyCollapseAction(
-                                collapsed = replyCollapsed,
-                                onClick = {
-                                    ui.pendingDeleteId = null
-                                    replyCollapsed = !replyCollapsed
-                                }
-                            )
-                        }
                         Spacer(Modifier.weight(1f))
                         // 生成中把翻页器翻到“新的一页”，生成完成后即可在历史版本间回看
                         val total = entry.variants.size + if (generating) 1 else 0
@@ -3735,7 +3722,18 @@ private fun ChatMessageItem(
                                 }
                             )
                         }
-                    }
+                    },
+                    topEndAction = if (activeReply != null && !generating) {
+                        {
+                            AiReplyCollapseAction(
+                                collapsed = replyCollapsed,
+                                onClick = {
+                                    ui.pendingDeleteId = null
+                                    replyCollapsed = !replyCollapsed
+                                }
+                            )
+                        }
+                    } else null
                 ) {
                     // 本轮附件：只在气泡上方显示文件名，图片与文件正文本身随请求发送
                     val attachCtx = LocalContext.current
@@ -4028,6 +4026,7 @@ private fun AssistantBlock(
 internal fun MessageCard(
     ai: Boolean,
     tools: @Composable RowScope.() -> Unit,
+    topEndAction: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -4052,10 +4051,16 @@ internal fun MessageCard(
             .background(background, shape)
             .border(1.dp, borderColor, shape)
     ) {
-        Column(
+        Row(
             Modifier.fillMaxWidth().padding(start = 15.dp, end = 13.dp, top = 10.dp, bottom = 10.dp),
-            content = content
-        )
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(Modifier.weight(1f), content = content)
+            if (topEndAction != null) {
+                Spacer(Modifier.width(8.dp))
+                topEndAction()
+            }
+        }
         HorizontalDivider(color = borderColor)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             Row(

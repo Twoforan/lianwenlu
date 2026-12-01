@@ -3,6 +3,8 @@ package com.lianwenqi.app.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +62,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +76,7 @@ import com.lianwenqi.app.data.entity.OutlineCategory
 import com.lianwenqi.app.data.entity.OutlineItem
 import com.lianwenqi.app.data.entity.Volume
 import com.lianwenqi.app.util.StyleSettings
+import com.lianwenqi.app.ui.components.DeleteConfirmDialog
 import com.lianwenqi.app.util.IMPORTED_FONT_PREFIX
 import com.lianwenqi.app.util.importedName
 import com.lianwenqi.app.util.readerFontFamily
@@ -148,9 +154,13 @@ fun StylePanel(
     style: StyleSettings,
     importedFonts: Set<String>,
     onStyle: ((StyleSettings) -> StyleSettings) -> Unit,
-    onImportFont: () -> Unit
+    onImportFont: () -> Unit,
+    onDeleteFont: (String) -> Unit
 ) {
     var showAllFonts by remember { mutableStateOf(false) }
+    var pendingDeleteFont by remember { mutableStateOf<String?>(null) }
+    var textColorDialog by remember { mutableStateOf(false) }
+    var bgColorDialog by remember { mutableStateOf(false) }
     val primaryFonts = listOf("默认", "楷体", "衬线", "宋体")
     val extraFonts = listOf("等宽", "手写")
     val importedFontChoices = importedFonts.sortedBy(::importedName).map { spec ->
@@ -176,19 +186,15 @@ fun StylePanel(
                 )
                 Spacer(Modifier.width(14.dp))
                 Text(
-                    if (showAllFonts) "收起" else "展开全部字体",
+                    if (showAllFonts) "收起全部字体" else "展开全部字体",
                     color = EditorPanelAccent,
                     fontSize = 11.sp,
-                    modifier = Modifier.clickable { showAllFonts = !showAllFonts }
+                    modifier = Modifier.clickable(role = Role.Button) { showAllFonts = !showAllFonts }
                 )
             }
             Spacer(Modifier.height(12.dp))
-            val visibleFonts = (primaryFonts + if (showAllFonts) extraFonts else emptyList())
-                .map { it to it } + if (showAllFonts) {
-                importedFontChoices
-            } else {
-                importedFontChoices.filter { it.first == style.fontLabel }
-            }
+            val allFonts = (primaryFonts + extraFonts).map { it to it } + importedFontChoices
+            val visibleFonts = if (showAllFonts) allFonts else allFonts.take(8)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 visibleFonts.chunked(4).forEach { fonts ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -198,11 +204,13 @@ fun StylePanel(
                             } else {
                                 TextTool.fontFamilyOf(key)
                             }
+                            val importedSpec = importedFonts.firstOrNull { importedName(it) == label }
                             StyleFontChoice(
                                 label = label,
                                 selected = style.fontLabel == key,
                                 fontFamily = fontFamily,
                                 modifier = Modifier.weight(1f),
+                                onLongClick = importedSpec?.let { spec -> { pendingDeleteFont = spec } },
                                 onClick = {
                                     onStyle { it.copy(fontLabel = key, fontFamily = fontFamily) }
                                 }
@@ -281,30 +289,74 @@ fun StylePanel(
         }
 
         HorizontalDivider(color = EditorPanelOutline)
-        EditorPanelColorSection("文字颜色", TextColors, style.textColor) { color ->
+        EditorPanelColorSection("文字颜色", TextColors, style.textColor, onCustom = { textColorDialog = true }) { color ->
             onStyle { it.copy(textColor = color) }
         }
         HorizontalDivider(color = EditorPanelOutline)
-        EditorPanelColorSection("阅读背景", BgColors, style.backgroundColor) { color ->
+        EditorPanelColorSection("阅读背景", BgColors, style.backgroundColor, onCustom = { bgColorDialog = true }) { color ->
             onStyle { it.copy(backgroundColor = color) }
         }
     }
+
+    if (textColorDialog) {
+        ReaderColorPickerDialog(
+            title = "自定义字体颜色", initial = style.textColor,
+            onConfirm = { color ->
+                onStyle { it.copy(textColor = color) }
+                textColorDialog = false
+            },
+            onDismiss = { textColorDialog = false }
+        )
+    }
+    if (bgColorDialog) {
+        ReaderColorPickerDialog(
+            title = "自定义阅读背景", initial = style.backgroundColor,
+            onConfirm = { color ->
+                onStyle { it.copy(backgroundColor = color) }
+                bgColorDialog = false
+            },
+            onDismiss = { bgColorDialog = false }
+        )
+    }
+    pendingDeleteFont?.let { spec ->
+        DeleteConfirmDialog(
+            type = "字体",
+            name = importedName(spec),
+            note = "删除后将从阅读预览和章节编辑的字体列表中移除。",
+            onConfirm = { onDeleteFont(spec); pendingDeleteFont = null },
+            onDismiss = { pendingDeleteFont = null }
+        )
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun StyleFontChoice(
     label: String,
     selected: Boolean,
     fontFamily: FontFamily,
     modifier: Modifier,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(10.dp)
     Box(
-        modifier.height(34.dp).clip(shape)
+        modifier.semantics {
+            contentDescription = if (onLongClick == null) "$label 字体" else "$label 字体，长按删除"
+            this.selected = selected
+        }.height(34.dp).clip(shape)
             .background(if (selected) Color(0xFFF0EDFF) else EditorPanelField)
             .border(1.dp, if (selected) Color(0xFFD9D1F8) else EditorPanelOutline, shape)
-            .clickable(onClickLabel = "选择${label}字体", onClick = onClick),
+            .then(
+                if (onLongClick == null) Modifier.clickable(onClickLabel = "选择${label}字体", onClick = onClick)
+                else Modifier.combinedClickable(
+                    role = Role.RadioButton,
+                    onClickLabel = "选择${label}字体",
+                    onLongClickLabel = "删除${label}字体",
+                    onLongClick = onLongClick,
+                    onClick = onClick
+                )
+            ),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -350,12 +402,33 @@ private fun StyleToggle(mark: String, label: String, selected: Boolean, modifier
 }
 
 @Composable
-private fun EditorPanelColorSection(title: String, colors: List<Int>, selected: Int, onPick: (Int) -> Unit) {
+private fun EditorPanelColorSection(
+    title: String,
+    colors: List<Int>,
+    selected: Int,
+    onCustom: () -> Unit,
+    onPick: (Int) -> Unit
+) {
     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = EditorPanelMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.weight(1f))
-            Text("自定义", color = EditorPanelAccent, fontSize = 11.sp)
+            Row(
+                Modifier.clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClickLabel = "自定义$title", onClick = onCustom)
+                    .semantics { contentDescription = "自定义$title" }
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (selected !in colors) {
+                    Box(
+                        Modifier.size(14.dp).background(Color(selected), CircleShape)
+                            .border(1.dp, EditorPanelOutline, CircleShape)
+                    )
+                }
+                Text("自定义", color = EditorPanelAccent, fontSize = 11.sp)
+            }
         }
         Spacer(Modifier.height(10.dp))
         ColorRow(colors, selected, onPick)

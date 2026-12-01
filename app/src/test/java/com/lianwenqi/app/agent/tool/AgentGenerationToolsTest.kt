@@ -1,6 +1,9 @@
 package com.lianwenqi.app.agent.tool
 
+import com.lianwenqi.app.agent.rules.AgentPreferenceRule
 import com.lianwenqi.app.ai.AiResult
+import com.lianwenqi.app.data.entity.ChatRole
+import kotlinx.coroutines.CancellationException
 import com.lianwenqi.app.ai.ChapterGenerationService
 import com.lianwenqi.app.data.encodeOutlineFields
 import com.lianwenqi.app.data.entity.Book
@@ -40,6 +43,7 @@ class AgentGenerationToolsTest {
     private fun tools(
         chapter: Chapter = this.chapter,
         reply: String = "生成结果",
+        preferenceRulesProvider: suspend () -> List<AgentPreferenceRule> = { emptyList() },
         onRequest: (List<com.lianwenqi.app.ai.ChatTurn>, Long) -> Unit = { _, _ -> }
     ): List<AgentTool> = AgentGenerationTools(
         bookOf = { if (it == book.id) book else null },
@@ -56,7 +60,8 @@ class AgentGenerationToolsTest {
         generationService = ChapterGenerationService { modelId, request, _ ->
             onRequest(request.turns, modelId)
             AiResult.ok(reply)
-        }
+        },
+        preferenceRulesProvider = preferenceRulesProvider
     ).create()
 
     private fun context() = AgentExecutionContext(
@@ -66,6 +71,75 @@ class AgentGenerationToolsTest {
         bookId = book.id,
         nodeId = 4L
     )
+
+    @Test
+    fun 两个生成工具每次均加载最新规则且优先于普通资料() = runBlocking {
+        var current = listOf(preferenceRule("使用短句"), preferenceRule("禁用内容", false))
+        var loads = 0
+        val requests = mutableListOf<List<com.lianwenqi.app.ai.ChatTurn>>()
+        val allTools = tools(preferenceRulesProvider = { loads++; current }) { turns, _ ->
+            requests += turns
+        }
+        val args = AgentToolArgs(buildJsonObject {
+            put("chapterId", chapter.id)
+            put("instruction", "本轮明确要求长句")
+        })
+        for (tool in allTools) {
+            current = listOf(preferenceRule("使用短句"), preferenceRule("禁用内容", false))
+            assertTrue(tool.execute(args, context()).success)
+            val first = requests.last()
+            assertEquals(ChatRole.SYSTEM, first.first().role)
+            val system = first.first().content
+            assertTrue(system.indexOf("使用短句") < system.indexOf("【文风约束】"))
+            assertFalse(system.contains("禁用内容"))
+            assertTrue(system.contains("本轮用户的明确指令"))
+            assertTrue(system.contains("不能跳过受控写入、预览和用户确认"))
+            assertTrue(first.any { it.role == ChatRole.USER && it.content.contains("本轮明确要求长句") })
+            val all = first.joinToString("\n") { it.content }
+            assertTrue(all.indexOf("使用短句") < all.indexOf("主角"))
+            current = listOf(preferenceRule("使用短句", false), preferenceRule("改用对白"))
+            assertTrue(tool.execute(args, context()).success)
+            val refreshed = requests.last().first().content
+            assertFalse(refreshed.contains("使用短句"))
+            assertTrue(refreshed.contains("改用对白"))
+        }
+        assertEquals(4, loads)
+        assertEquals(4, requests.size)
+    }
+
+    @Test
+    fun 规则加载失败时两个生成工具均失败且不发送模型请求() = runBlocking {
+        var calls = 0
+        val allTools = tools(preferenceRulesProvider = { error("读取失败") }) { _, _ -> calls++ }
+        for (tool in allTools) {
+            val result = tool.execute(
+                AgentToolArgs(buildJsonObject { put("chapterId", chapter.id) }), context()
+            )
+            assertFalse(result.success)
+            assertTrue(result.errorMessage.contains("偏好规则加载失败"))
+            assertNull(result.writeOperationId)
+        }
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun 规则加载取消时两个生成工具均传播原始取消异常() = runBlocking {
+        val cancellation = CancellationException("停止生成")
+        var calls = 0
+        val allTools = tools(preferenceRulesProvider = { throw cancellation }) { _, _ -> calls++ }
+        for (tool in allTools) {
+            try {
+                tool.execute(AgentToolArgs(buildJsonObject { put("chapterId", chapter.id) }), context())
+                org.junit.Assert.fail("取消必须传播")
+            } catch (e: CancellationException) {
+                org.junit.Assert.assertSame(cancellation, e)
+            }
+        }
+        assertEquals(0, calls)
+    }
+
+    private fun preferenceRule(content: String, enabled: Boolean = true) =
+        AgentPreferenceRule(1L, content, enabled, 1L, 1L)
 
     @Test
     fun 生成梗概只返回草稿不写入() = runBlocking {

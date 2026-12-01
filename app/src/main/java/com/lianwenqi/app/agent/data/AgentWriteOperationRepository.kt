@@ -8,6 +8,7 @@ import com.lianwenqi.app.agent.data.entity.AgentWriteOperationStatus
 import com.lianwenqi.app.agent.data.entity.AgentWritePermissionPolicy
 import com.lianwenqi.app.agent.data.entity.AgentWritePermissionStatus
 import com.lianwenqi.app.agent.data.entity.AgentWriteRiskLevel
+import com.lianwenqi.app.agent.rules.AgentPreferenceRuleWritePolicy
 import com.lianwenqi.app.data.AppDatabase
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.put
@@ -61,6 +62,9 @@ class AgentWriteOperationRepository(private val db: AppDatabase) {
             val existing = dao.findWriteOperationByKey(draft.idempotencyKey)
             if (existing != null) return@withTransaction existing
             require(draft.taskId > 0) { "taskId 不合法" }
+            AgentPreferenceRuleWritePolicy.validate(
+                draft.operationType, draft.targetType, draft.riskLevel, draft.reversible
+            )
             val unresolved = dao.countWriteOperationsWithStatuses(
                 draft.taskId,
                 AgentWriteOperationStatus.unresolved

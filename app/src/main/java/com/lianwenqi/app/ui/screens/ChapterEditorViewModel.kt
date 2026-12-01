@@ -230,6 +230,10 @@ class ChapterEditorViewModel(
         prefs.addImportedFont(spec)
     }
 
+    fun removeImportedFont(spec: String) = viewModelScope.launch {
+        prefs.removeImportedFont(spec)
+    }
+
     fun setKeepScreenOn(v: Boolean) = viewModelScope.launch { prefs.setKeepScreenOn(v) }
 
     suspend fun searchInBook(keyword: String): List<Chapter> = bookRepository.searchInBook(bookId, keyword)

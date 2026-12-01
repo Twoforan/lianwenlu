@@ -36,8 +36,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -116,19 +114,14 @@ internal fun ReaderTopBar(
     bookTitle: String,
     chapterTitle: String,
     onBack: () -> Unit,
-    onCatalog: () -> Unit,
-    onContentHeight: (Dp) -> Unit = {}
+    onCatalog: () -> Unit
 ) {
     val colors = readerChromeColors()
-    val density = LocalDensity.current
     Column(
         Modifier.fillMaxWidth().background(colors.statusBar)
             .windowInsetsPadding(WindowInsets.statusBars)
     ) {
         Surface(
-            modifier = Modifier.onSizeChanged { size ->
-                onContentHeight(with(density) { size.height.toDp() })
-            },
             color = colors.surface,
             contentColor = colors.text
         ) {

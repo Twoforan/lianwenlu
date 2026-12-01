@@ -69,14 +69,14 @@ fun AgentWritePolicyDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                "此设置只影响后续写入提议，不回溯已确认操作。覆盖正文、高风险与破坏性操作始终需要确认。",
+                "此设置只影响后续一般写入，不回溯已确认操作。新增默认关闭的偏好规则为低风险，可直接保存；编辑、删除和启停规则，以及覆盖正文等高风险操作始终需要逐项确认。",
                 color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp,
                 modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
             )
             AgentWritePermissionOption(
                 title = "每次操作都询问",
                 level = "低权限",
-                description = "每一项写入都需确认后才执行，适合希望逐项把关的场景。",
+                description = "一般写入逐项确认后执行；新增默认关闭的规则可直接保存。适合希望逐项把关的场景。",
                 policy = AgentWritePermissionPolicy.ASK_EVERY_TIME,
                 selected = current == AgentWritePermissionPolicy.ASK_EVERY_TIME,
                 onClick = { onSelect(AgentWritePermissionPolicy.ASK_EVERY_TIME) }
