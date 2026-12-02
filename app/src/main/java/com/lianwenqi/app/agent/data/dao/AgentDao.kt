@@ -97,6 +97,20 @@ interface AgentDao {
     )
     suspend fun lastMessageOfKind(taskId: Long, kind: String): AgentMessage?
 
+    /** 草稿预览重试幂等；必须在 Repository 的插入事务内查询。 */
+    @Query(
+        "SELECT id FROM agent_message WHERE sessionId = :sessionId AND taskId = :taskId " +
+            "AND kind = 'CONTENT_PREVIEW' AND role = 'ASSISTANT' AND content = :content " +
+            "ORDER BY sequence ASC, id ASC LIMIT 1"
+    )
+    suspend fun findContentPreview(sessionId: Long, taskId: Long, content: String): Long?
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM agent_message WHERE sessionId = :sessionId " +
+            "AND taskId = :taskId AND kind = 'CONTENT_PREVIEW' AND role = 'ASSISTANT')"
+    )
+    suspend fun hasContentPreview(sessionId: Long, taskId: Long): Boolean
+
     /** F5：历史 Agent 消息候选；只取正文片段，避免加载 promptLog 与整段长文本 */
     @Query(
         "SELECT id, sessionId, taskId, role, kind, sequence, " +

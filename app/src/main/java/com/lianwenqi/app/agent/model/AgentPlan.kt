@@ -1,5 +1,7 @@
 package com.lianwenqi.app.agent.model
 
+import com.lianwenqi.app.agent.novel.AgentNovelBatch
+import com.lianwenqi.app.agent.novel.AgentNovelExtractionSpec
 import kotlinx.serialization.Serializable
 
 /** 计划风险等级 */
@@ -46,7 +48,9 @@ data class AgentPlan(
     val clarificationQuestions: List<String> = emptyList(),
     /** 需要澄清时可展示的候选回答；用户也可以自行输入 */
     val clarificationOptions: List<String> = emptyList(),
-    val steps: List<AgentPlanStep> = emptyList()
+    val steps: List<AgentPlanStep> = emptyList(),
+    /** 应用生成的分批拆书清单；只保存来源与范围，不复制长篇正文。 */
+    val novelExtraction: AgentNovelExtractionSpec? = null
 )
 
 @Serializable
@@ -57,7 +61,8 @@ data class AgentPlanStep(
     val capabilityKey: String = "",
     val expectedOutput: String = "",
     val dependencies: List<String> = emptyList(),
-    val riskLevel: String = AgentRiskLevel.LOW
+    val riskLevel: String = AgentRiskLevel.LOW,
+    val novelBatch: AgentNovelBatch? = null
 )
 
 /** 计划解析结果 */

@@ -13,6 +13,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+/** 文风档案的创建方式；旧有单次分析继续使用 ANALYSIS。 */
+enum class StyleAnalysisMode { ANALYSIS, DISTILLATION }
+
 /** 一次成功分析、尚未保存为档案的草稿 */
 data class StyleAnalysisDraft(
     val analysis: StyleAnalysis,
@@ -23,7 +26,9 @@ data class StyleAnalysisDraft(
     val modelName: String,
     /** 实际请求使用的模型标识（供应商侧 model 名称） */
     val modelIdentifier: String,
-    val sampling: StyleSamplePlan
+    val sampling: StyleSamplePlan,
+    val mode: StyleAnalysisMode = StyleAnalysisMode.ANALYSIS,
+    val batchCount: Int = 1
 )
 
 sealed interface StyleAnalysisOutcome {

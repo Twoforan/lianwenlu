@@ -159,6 +159,7 @@ fun BookDetailScreen(
     val chapterWordCounts by vm.chapterWordCounts.collectAsState()
     val totalWords = remember(chapterWordCounts) { chapterWordCounts.values.sum() }
     val outline by vm.outline.collectAsState()
+    val expandedOutlineIds by vm.expandedOutlineIds.collectAsState()
     val categories by vm.categories.collectAsState()
     val lastOpenedChapterId by vm.lastOpenedChapterId.collectAsState()
 
@@ -279,6 +280,7 @@ fun BookDetailScreen(
                 pagerState = detailPagerState,
                 catalogContent = {
                     CatalogTab(
+                        bookId = bookId,
                         volumes = volumes,
                         chapters = chapters,
                         chapterWordCounts = chapterWordCounts,
@@ -327,6 +329,8 @@ fun BookDetailScreen(
                     OutlineTab(
                         bookId = bookId,
                         outline = outline,
+                        expandedItemIds = expandedOutlineIds,
+                        onToggleExpanded = { id, expanded -> vm.setOutlineExpanded(id, expanded) },
                         categories = categories,
                         loadFields = { c -> vm.outlineFields(c) ?: defaultOutlineFields(c) },
                         onSaveFields = { c, names -> vm.saveOutlineFields(c, names) },
@@ -415,9 +419,36 @@ fun BookDetailScreen(
     }
 }
 
+internal fun catalogChapterItemIndex(
+    chapterId: Long?,
+    volumes: List<Volume>,
+    chaptersByVolume: Map<Long?, List<Chapter>>,
+    collapsedVolumeIds: Set<Long>,
+    looseChapters: List<Chapter>
+): Int? {
+    if (chapterId == null) return null
+    var index = 0
+    volumes.forEach { volume ->
+        index++ // 分卷标题
+        if (volume.id !in collapsedVolumeIds) {
+            val volumeChapters = chaptersByVolume[volume.id].orEmpty()
+            val chapterOffset = volumeChapters.indexOfFirst { it.id == chapterId }
+            if (chapterOffset >= 0) return index + chapterOffset
+            index += volumeChapters.size + 1 // 章节行 +「新建章节」行
+        }
+    }
+    if (looseChapters.isNotEmpty()) {
+        index++ // 「未分卷」标题
+        val chapterOffset = looseChapters.indexOfFirst { it.id == chapterId }
+        if (chapterOffset >= 0) return index + chapterOffset
+    }
+    return null
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CatalogTab(
+    bookId: Long,
     volumes: List<Volume>,
     chapters: List<Chapter>,
     chapterWordCounts: Map<Long, Int>,
@@ -437,15 +468,17 @@ private fun CatalogTab(
     onCompressVolume: (Volume) -> Unit
 ) {
     // 默认只展开「上次在编辑页打开的章节」所属的分卷，其他分卷收起；
-    // 还没有记录时展开第一章所在分卷。用户手动展开 / 收起后记入 collapsedOverride，不再随数据变化重置
+    // 还没有有效记录时展开第一章所在分卷。手动展开 / 收起后记入 collapsedOverride。
     val defaultCollapsed = remember(volumes, chapters, lastChapterId) {
-        val lastId = lastChapterId
+        val rememberedId = lastChapterId?.takeIf { id -> chapters.any { it.id == id } }
+        val lastId = rememberedId
             ?: chapters.minByOrNull { it.sortOrder }?.id
             ?: chapters.firstOrNull()?.id
         val lastVolumeId = chapters.firstOrNull { it.id == lastId }?.volumeId
         volumes.map { it.id }.filter { it != lastVolumeId }.toSet()
     }
-    var collapsedOverride by remember { mutableStateOf<Set<Long>?>(null) }
+    // 打开章节后，新的「上次章节」记忆优先于本次页面生命周期内的手动覆盖状态。
+    var collapsedOverride by remember(bookId, lastChapterId) { mutableStateOf<Set<Long>?>(null) }
     val collapsed = collapsedOverride ?: defaultCollapsed
     var menuTarget by remember { mutableStateOf<Any?>(null) }
     var renameTarget by remember { mutableStateOf<Any?>(null) }
@@ -464,9 +497,19 @@ private fun CatalogTab(
         }
     }
     val looseChapters = remember(chapters) { chapters.filter { it.volumeId == null } }
+    val listState = rememberLazyListState()
+    val restoredChapterIndex = remember(lastChapterId, volumeList, chaptersByVolume, collapsed, looseChapters) {
+        catalogChapterItemIndex(lastChapterId, volumeList, chaptersByVolume, collapsed, looseChapters)
+    }
+    LaunchedEffect(bookId, lastChapterId, restoredChapterIndex) {
+        if (lastChapterId != null && restoredChapterIndex != null) {
+            listState.scrollToItem(restoredChapterIndex)
+        }
+    }
 
     val detailColors = bookDetailColors()
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
@@ -648,7 +691,9 @@ internal fun OutlineTab(
     onDelete: (Long) -> Unit,
     onMove: (OutlineItem, String) -> Unit,
     onToggleUpdatable: (OutlineItem) -> Unit,
-    onTogglePinned: (OutlineItem) -> Unit
+    onTogglePinned: (OutlineItem) -> Unit,
+    expandedItemIds: Set<Long> = emptySet(),
+    onToggleExpanded: ((Long, Boolean) -> Unit)? = null
 ) {
     var category by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<OutlineItem?>(null) }
@@ -774,6 +819,10 @@ internal fun OutlineTab(
                 items(visibleItems, key = { it.id }) { item ->
                     OutlineRow(
                         item = item,
+                        expanded = if (onToggleExpanded != null) item.id in expandedItemIds else null,
+                        onToggleExpanded = onToggleExpanded?.let { toggle ->
+                            { expanded -> toggle(item.id, expanded) }
+                        },
                         onEdit = { category = item.category; editing = item; showEditor = true },
                         onMove = { itemToMove = item },
                         onDelete = { itemToDelete = item },
@@ -993,7 +1042,10 @@ internal fun OutlineRow(
     onMove: () -> Unit,
     onDelete: () -> Unit,
     onTogglePinned: () -> Unit,
-    onToggleUpdatable: () -> Unit
+    onToggleUpdatable: () -> Unit,
+    expanded: Boolean? = null,
+    onToggleExpanded: ((Boolean) -> Unit)? = null,
+    showManagementActions: Boolean = true
 ) {
     val structured = remember(item.content) { isStructuredOutlineContent(item.content) }
     val pairs = remember(item.content, structured) {
@@ -1008,9 +1060,14 @@ internal fun OutlineRow(
     val blocks = remember(legacyText) {
         if (legacyText.isBlank()) emptyList() else buildOutlineBlocks(legacyText)
     }
-    var expanded by remember(item.id) { mutableStateOf(false) }
+    var localExpanded by remember(item.id) { mutableStateOf(false) }
+    val isExpanded = expanded ?: localExpanded
+    val toggleExpanded: (Boolean) -> Unit = { next ->
+        if (expanded == null) localExpanded = next
+        onToggleExpanded?.invoke(next)
+    }
     var overflowed by remember(item.id, item.content) { mutableStateOf(false) }
-    val canExpand = if (structured) pairs.size > 2 || overflowed else blocks.size > OUTLINE_PREVIEW_BLOCKS
+    val canExpand = isExpanded || (if (structured) pairs.size > 2 || overflowed else blocks.size > OUTLINE_PREVIEW_BLOCKS)
     val detailColors = bookDetailColors()
     // 两字字段沿用设计稿的29dp间距，较长的自定义字段适当加宽。
     val fieldWidth = ((pairs.maxOfOrNull { it.first.length } ?: 2).coerceIn(2, 6) * 11 + 7).dp
@@ -1028,31 +1085,36 @@ internal fun OutlineRow(
                     .then(
                         if (canExpand) Modifier.clickable(
                             role = Role.Button,
-                            onClickLabel = if (expanded) "收起大纲条目" else "展开大纲条目"
-                        ) { expanded = !expanded } else Modifier
+                            onClickLabel = if (isExpanded) "收起大纲条目" else "展开大纲条目"
+                        ) { toggleExpanded(!isExpanded) } else Modifier
                     )
                     .padding(start = 13.dp, end = 5.dp, top = 8.dp, bottom = 5.dp)
             ) {
-                OutlineItemHeader(label = label, onMove = onMove, onDelete = onDelete)
+                OutlineItemHeader(
+                    label = label,
+                    onMove = onMove,
+                    onDelete = onDelete,
+                    showManagementActions = showManagementActions
+                )
 
                 if (structured && pairs.isNotEmpty()) {
                     Column(
                         Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 2.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        val shownPairs = if (expanded) pairs else pairs.take(2)
+                        val shownPairs = if (isExpanded) pairs else pairs.take(2)
                         shownPairs.forEach { (field, value) ->
                             Row(verticalAlignment = Alignment.Top) {
                                 Text(
                                     field, Modifier.width(fieldWidth), fontSize = 11.sp, lineHeight = 18.sp,
                                     color = detailColors.secondary.copy(alpha = 0.65f),
-                                    maxLines = if (expanded) Int.MAX_VALUE else 1,
+                                    maxLines = if (isExpanded) Int.MAX_VALUE else 1,
                                     overflow = TextOverflow.Ellipsis,
                                     onTextLayout = { if (it.hasVisualOverflow) overflowed = true }
                                 )
                                 Text(
                                     value, Modifier.weight(1f), fontSize = 12.sp, lineHeight = 18.sp,
-                                    color = Color(0xFF6A6A6A), maxLines = if (expanded) Int.MAX_VALUE else 1,
+                                    color = Color(0xFF6A6A6A), maxLines = if (isExpanded) Int.MAX_VALUE else 1,
                                     overflow = TextOverflow.Ellipsis,
                                     onTextLayout = { if (it.hasVisualOverflow) overflowed = true }
                                 )
@@ -1064,7 +1126,7 @@ internal fun OutlineRow(
                         Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 2.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        val shown = if (expanded) blocks else blocks.take(OUTLINE_PREVIEW_BLOCKS)
+                        val shown = if (isExpanded) blocks else blocks.take(OUTLINE_PREVIEW_BLOCKS)
                         shown.forEach { block -> OutlineContentBlockView(block) }
                     }
                 }
@@ -1075,10 +1137,10 @@ internal fun OutlineRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.End
                     ) {
-                        Text(if (expanded) "收起" else "点击展开全部", color = detailColors.secondary, fontSize = 9.sp)
+                        Text(if (isExpanded) "收起" else "点击展开全部", color = detailColors.secondary, fontSize = 9.sp)
                         Icon(
                             Icons.Filled.KeyboardArrowDown, null,
-                            Modifier.padding(start = 2.dp).size(12.dp).rotate(if (expanded) 180f else 0f),
+                            Modifier.padding(start = 2.dp).size(12.dp).rotate(if (isExpanded) 180f else 0f),
                             tint = detailColors.secondary
                         )
                     }
@@ -1091,7 +1153,8 @@ internal fun OutlineRow(
                 updatable = item.updatable,
                 onTogglePinned = onTogglePinned,
                 onToggleUpdatable = onToggleUpdatable,
-                onEdit = onEdit
+                onEdit = onEdit,
+                showManagementActions = showManagementActions
             )
         }
     }

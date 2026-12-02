@@ -51,7 +51,13 @@ data class AgentModelResponse(
 class AgentModelClient(
     private val endpointFor: suspend (Long) -> ModelEndpoint?,
     private val invoke: suspend (ModelEndpoint, List<ChatTurn>) -> AiResult,
-    private val invokeWithTools: (suspend (ModelEndpoint, List<ChatTurn>, List<AiToolSpec>) -> AiResult)? = null
+    private val invokeWithTools: (suspend (ModelEndpoint, List<ChatTurn>, List<AiToolSpec>) -> AiResult)? = null,
+    private val invokeWithToolsStreaming: (suspend (
+        ModelEndpoint,
+        List<ChatTurn>,
+        List<AiToolSpec>,
+        (String, String) -> Unit
+    ) -> AiResult)? = null
 ) {
 
     /** F3 规划请求：不携带工具 */
@@ -62,9 +68,10 @@ class AgentModelClient(
     suspend fun completeWithTools(
         modelId: Long,
         turns: List<ChatTurn>,
-        tools: List<AiToolSpec>
+        tools: List<AiToolSpec>,
+        onDelta: ((String, String) -> Unit)? = null
     ): AgentModelResponse =
-        runRequest(modelId, turns, tools = tools)
+        runRequest(modelId, turns, tools = tools, onDelta = onDelta)
 
     /** 当前模型单次最大输出 token；<= 0 表示不限输出 */
     suspend fun outputTokenLimit(modelId: Long): Int =
@@ -77,7 +84,8 @@ class AgentModelClient(
     private suspend fun runRequest(
         modelId: Long,
         turns: List<ChatTurn>,
-        tools: List<AiToolSpec>?
+        tools: List<AiToolSpec>?,
+        onDelta: ((String, String) -> Unit)? = null
     ): AgentModelResponse {
         val base = endpointFor(modelId)
             ?: return AgentModelResponse(
@@ -89,7 +97,7 @@ class AgentModelClient(
             systemPrompt = "",
             temperature = AGENT_TEMPERATURE
         )
-        if (tools != null && invokeWithTools == null) {
+        if (tools != null && invokeWithTools == null && invokeWithToolsStreaming == null) {
             return AgentModelResponse(
                 success = false,
                 errorMessage = "Agent 工具调用入口未配置",
@@ -101,8 +109,13 @@ class AgentModelClient(
         }
         val started = System.nanoTime()
         val result = try {
-            if (tools == null) invoke(endpoint, turns)
-            else invokeWithTools!!.invoke(endpoint, turns, tools)
+            if (tools == null) {
+                invoke(endpoint, turns)
+            } else if (onDelta != null && invokeWithToolsStreaming != null) {
+                invokeWithToolsStreaming.invoke(endpoint, turns, tools, onDelta)
+            } else {
+                invokeWithTools!!.invoke(endpoint, turns, tools)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {

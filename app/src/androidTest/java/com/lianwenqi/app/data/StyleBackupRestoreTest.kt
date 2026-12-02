@@ -5,7 +5,10 @@ import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.lianwenqi.app.data.entity.Prompt
+import com.lianwenqi.app.data.entity.PromptType
 import com.lianwenqi.app.data.entity.StyleProfile
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -21,6 +24,7 @@ class StyleBackupRestoreTest {
     private lateinit var context: Context
     private lateinit var prefs: Prefs
     private val opened = mutableListOf<AppDatabase>()
+    private val temporaryFiles = mutableListOf<File>()
 
     @Before
     fun setUp() {
@@ -31,7 +35,11 @@ class StyleBackupRestoreTest {
     @After
     fun tearDown() {
         opened.forEach { runCatching { it.close() } }
+        temporaryFiles.forEach { runCatching { it.delete() } }
     }
+
+    private fun temporaryZip(prefix: String): File =
+        File.createTempFile(prefix, ".zip", context.cacheDir).also { temporaryFiles += it }
 
     private fun newDb(): AppDatabase {
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
@@ -59,14 +67,20 @@ class StyleBackupRestoreTest {
         styleRepo1.bindBook(bookId, styleId)
 
         val backupRepo1 = BackupRepository(db1, context, prefs)
-        val file = backupRepo1.createBackupZip()
+        val file = temporaryZip("style-binding-")
+        backupRepo1.writeBackupTo(Uri.fromFile(file), setOf(BackupSections.BOOKS))
         val payload = backupRepo1.readBackup(Uri.fromFile(file))
         assertEquals(1, payload.styleProfiles.size)
         assertEquals(styleId, payload.books.single().styleId)
         assertEquals("冷峻叙事", payload.styleProfiles.single().name)
 
+        // 该测试只验证文风与绑定，避免恢复测试写入真实 DataStore 的大纲偏好。
+        val payloadWithoutOutlinePrefs = payload.copy(
+            books = payload.books.map { it.copy(outlineCategories = emptyList(), outlineFields = emptyMap()) }
+        )
+
         val db2 = newDb()
-        val result = BackupRepository(db2, context, prefs).restore(payload, overwrite = false)
+        val result = BackupRepository(db2, context, prefs).restore(payloadWithoutOutlinePrefs, overwrite = false)
         assertEquals(1, result.created)
 
         val restoredProfiles = db2.styleProfileDao().getAll()
@@ -78,6 +92,106 @@ class StyleBackupRestoreTest {
         assertEquals(restoredProfiles.single().id, restoredBook.styleId)
         assertEquals("样书", restoredBook.title)
         assertEquals(1, db2.chapterDao().getByBook(restoredBook.id).size)
+    }
+
+    @Test
+    fun 仅文风档案的Zip可读回并恢复来源元数据() = runBlocking {
+        val source = newDb()
+        val sourceRepo = StyleRepository(source)
+        val sourceMeta = """{"mode":"DISTILLATION","coverage":"FULL","batchCount":4}"""
+        val analysisJson = """{"schemaVersion":2,"overview":"完整蒸馏"}"""
+        sourceRepo.createProfile(
+            StyleProfile(
+                name = "独立蒸馏档案",
+                sourceType = "CHAPTERS",
+                sourceMeta = sourceMeta,
+                analysisJson = analysisJson,
+                analysisVersion = 2,
+                modelName = "fixture-model"
+            )
+        )
+
+        val file = temporaryZip("style-only-")
+        val backup = BackupRepository(source, context, prefs)
+        backup.writeBackupTo(Uri.fromFile(file), setOf(BackupSections.BOOKS))
+        val payload = backup.readBackup(Uri.fromFile(file))
+
+        assertTrue(payload.books.isEmpty())
+        assertEquals(1, payload.styleProfiles.size)
+        // sections 缺失的旧备份仍应从 styleProfiles 推断出 BOOKS。
+        assertEquals(
+            setOf(BackupSections.BOOKS),
+            backup.availableSections(payload.copy(sections = emptyList()))
+        )
+
+        val restoredDb = newDb()
+        val result = BackupRepository(restoredDb, context, prefs).restore(payload, overwrite = false)
+        assertEquals(0, result.created)
+        val restored = restoredDb.styleProfileDao().getAll().single()
+        assertEquals("独立蒸馏档案", restored.name)
+        assertEquals("CHAPTERS", restored.sourceType)
+        assertEquals(sourceMeta, restored.sourceMeta)
+        assertEquals(analysisJson, restored.analysisJson)
+        assertEquals(2, restored.analysisVersion)
+    }
+
+    @Test
+    fun 混合提示词与文风档案但无书籍时都能恢复() = runBlocking {
+        val source = newDb()
+        StyleRepository(source).createProfile(
+            StyleProfile(
+                name = "无书籍蒸馏档案",
+                sourceType = "WHOLE_BOOK",
+                sourceMeta = """{"mode":"DISTILLATION","batchCount":1}""",
+                analysisJson = """{"schemaVersion":2,"overview":"档案内容"}""",
+                analysisVersion = 2
+            )
+        )
+        source.promptDao().insert(Prompt(title = "恢复提示", content = "保留提示内容", type = PromptType.QUICK))
+
+        val file = temporaryZip("style-prompt-")
+        val backup = BackupRepository(source, context, prefs)
+        backup.writeBackupTo(
+            Uri.fromFile(file),
+            setOf(BackupSections.BOOKS, BackupSections.PROMPTS)
+        )
+        val payload = backup.readBackup(Uri.fromFile(file))
+        assertTrue(payload.books.isEmpty())
+        assertEquals(1, payload.styleProfiles.size)
+        assertEquals(1, payload.prompts.size)
+
+        val restoredDb = newDb()
+        val result = BackupRepository(restoredDb, context, prefs).restore(payload, overwrite = false)
+        assertEquals(0, result.created)
+        assertEquals(1, result.prompts)
+        assertEquals(1, restoredDb.styleProfileDao().getAll().size)
+        assertEquals("保留提示内容", restoredDb.promptDao().getAll().single().content)
+    }
+
+    @Test
+    fun 显式不选择Books时不恢复文风档案但仍恢复提示词() = runBlocking {
+        val source = newDb()
+        StyleRepository(source).createProfile(StyleProfile(name = "应被跳过的档案"))
+        source.promptDao().insert(Prompt(title = "只恢复提示", content = "提示正文", type = PromptType.QUICK))
+
+        val file = temporaryZip("style-selection-")
+        val backup = BackupRepository(source, context, prefs)
+        backup.writeBackupTo(
+            Uri.fromFile(file),
+            setOf(BackupSections.BOOKS, BackupSections.PROMPTS)
+        )
+        val payload = backup.readBackup(Uri.fromFile(file))
+        val restoredDb = newDb()
+        val result = BackupRepository(restoredDb, context, prefs).restore(
+            payload = payload,
+            overwrite = false,
+            sections = setOf(BackupSections.PROMPTS)
+        )
+
+        assertEquals(0, result.created)
+        assertEquals(1, result.prompts)
+        assertTrue(restoredDb.styleProfileDao().getAll().isEmpty())
+        assertEquals("提示正文", restoredDb.promptDao().getAll().single().content)
     }
 
     @Test

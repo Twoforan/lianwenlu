@@ -733,7 +733,7 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
  * 读完一章继续滑动，下一章正文自然接在下方；反向滑动即可回到上一章。
  */
 @Composable
-private fun ScrollReader(
+internal fun ScrollReader(
     chapters: List<Chapter>,
     initialIndex: Int,
     jumpIndex: Int,
@@ -863,7 +863,7 @@ private data class ReaderPage(val startChar: Int, val text: AnnotatedString)
  * [ReaderPageStyle.NONE] 直接切换；[ReaderPageStyle.COVER] 新页固定、旧页滑出覆盖。
  */
 @Composable
-private fun PagedReader(
+internal fun PagedReader(
     chapter: Chapter?,
     style: StyleSettings,
     format: FormatSettings,

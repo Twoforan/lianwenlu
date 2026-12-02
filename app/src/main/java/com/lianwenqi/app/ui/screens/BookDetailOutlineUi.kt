@@ -40,7 +40,8 @@ import com.lianwenqi.app.R
 internal fun OutlineItemHeader(
     label: String,
     onMove: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    showManagementActions: Boolean = true
 ) {
     val colors = bookDetailColors()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -62,7 +63,9 @@ internal fun OutlineItemHeader(
             fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
-        OutlineItemHeaderActions(onMove = onMove, onDelete = onDelete)
+        if (showManagementActions) {
+            OutlineItemHeaderActions(onMove = onMove, onDelete = onDelete)
+        }
     }
 }
 
@@ -85,7 +88,8 @@ internal fun OutlineItemActions(
     updatable: Boolean,
     onTogglePinned: () -> Unit,
     onToggleUpdatable: () -> Unit,
-    onEdit: () -> Unit
+    onEdit: () -> Unit,
+    showManagementActions: Boolean = true
 ) {
     val colors = bookDetailColors()
     Row(
@@ -93,8 +97,10 @@ internal fun OutlineItemActions(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        OutlineStatusAction(R.drawable.ic_outline_pin, "常驻化", pinned, onTogglePinned)
-        OutlineStatusAction(R.drawable.ic_outline_update, "可更新", updatable, onToggleUpdatable)
+        if (showManagementActions) {
+            OutlineStatusAction(R.drawable.ic_outline_pin, "常驻化", pinned, onTogglePinned)
+            OutlineStatusAction(R.drawable.ic_outline_update, "可更新", updatable, onToggleUpdatable)
+        }
         Spacer(Modifier.weight(1f))
         Box(
             Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(6.dp))

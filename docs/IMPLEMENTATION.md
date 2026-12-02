@@ -1,0 +1,108 @@
+# 当前实现索引
+
+本索引描述仓库源码中已有的功能，便于从需求找到代码和测试；不是待开发清单，也不等于某个历史 APK 的功能清单。源码版本为 **4.9.0 / versionCode 105**，Room 为 **v39**。发布之后的工作区改动见 [更新日志「未发布」](../CHANGELOG.md#未发布)，实际验证范围见 [验证记录](VALIDATION.md)。
+
+以下源码路径除特别标注外，均相对于 `app/src/main/java/com/lianwenqi/app/`。使用方法见 [项目 README](../README.md) 与 [内置说明书](../app/src/main/assets/manual.txt)，目录和构建规范见 [工作区说明](WORKSPACE.md)。
+
+## 1. 总体结构
+
+当前为单个 Android `:app` 模块，使用 MVVM + Repository，单 Activity + Compose Navigation。`AppContainer` 手动组装仓储、服务与任务协调器，普通聊天和 Agent 共用模型客户端等基础能力，但各自保存会话与任务数据。
+
+```text
+MainActivity / LianWenQiApplication
+  └─ AppContainer：数据库、偏好、客户端、仓储、任务协调器
+      ├─ ui/navigation → ui/screens → ViewModel → Repository / Service
+      ├─ 普通聊天 → SendChatMessageUseCase / ChapterGenerationService → AiClient
+      ├─ 自动化 → AgentChatViewModel → Controller / Scheduler → Runner / Engine
+      │    └─ Context / Tool / Rules / Write → Repository → Room
+      ├─ 分卷压缩 / 大纲同步 → Coordinator → Service → 候选 / 差异确认
+      └─ 后台保护 / 更新下载 → Android Service / WorkManager
+```
+
+入口：[MainActivity](../app/src/main/java/com/lianwenqi/app/MainActivity.kt)、[应用与依赖容器](../app/src/main/java/com/lianwenqi/app/LianWenQiApplication.kt)、[导航](../app/src/main/java/com/lianwenqi/app/ui/navigation/)、[数据库](../app/src/main/java/com/lianwenqi/app/data/AppDatabase.kt)。
+
+## 2. 功能与代码对应
+
+| 功能 | 已有实现与主要入口 | 关键数据/服务 |
+| --- | --- | --- |
+| 书架与书籍 | `BookshelfScreen` / `BookshelfViewModel`：封面、分组、置顶、排序、编辑/预览模式、删除与复制选项 | `BookRepository`；复制可选大纲/全部梗概/正文，复制大纲时另迁移分类偏好 |
+| 目录与分卷 | `BookDetailScreen`、`BookDetailCatalogUi`、`BookDetailManagementUi`：卷章创建、移动、排序、合并与批量管理 | `BookDetailViewModel` / `BookRepository`；大纲展开与最近章节偏好在 `Prefs` |
+| 作品大纲 | `BookDetailOutlineUi` / `BookDetailOutlineCreationUi`：分类、字段、常驻/可更新标记和条目编辑 | `OutlineRepository`、`OutlineFields`、`OutlineWritePlanner`；AI 导入在 `AiOutlineImporter` |
+| 章节编辑 | `ChapterEditorScreen` / `ChapterEditorViewModel`：标题/梗概/正文、自动保存、撤销/重做、查找替换、排版与工具箱 | `TextTool` / `ReaderSettings` / `Prefs`；各工具面板拆在 `ChapterEditor*` |
+| 阅读器 | `ReaderScreen`、`ReaderChrome`、`Reader*Panel`：五种翻页、跨章、目录、进度、导入字体/背景及独立样式 | `ReaderSettings`；仿真翻页在主包外 `ptq/mpga/ptqbookpageview/widget/` |
+| 普通 AI 对话 | `AiChatScreen` / `AiChatViewModel`：会话换绑、章节分组、回复版本、编辑重发、附件、日志与用量 | `ChatRepository` / `SendChatMessageUseCase`；上下文与会话前缀在 `ContextSnapshot` / `SessionPrefix` |
+| 梗概/正文生成 | 章节编辑器侧边 AI 入口、`AiChatViewModel`；先收集输入，再按设置生成，正文由用户决定是否写入 | `ChapterGenerationService`、`GenerationPlan`、`GenerationPrompt`；普通 AI 与 Agent 工具复用生成服务 |
+| AI 导入工具 | `AiToolsScreen`、普通聊天导入预览：原生 `import_outline` / `import_chapters`，兼容旧标记文本 | `AiOutlineTool`、`AiOutlineImporter`、`AiChapterImporter`；同名大纲覆盖字段，同卷同名章节覆盖梗概 |
+| 供应商/模型/提示词 | `SettingsScreen`、`ModelPromptDialogs`、`PromptLibrary`；模型绑定、每 Key 协议、模型参数与系统/快捷提示词 | `ConfigRepository` / `AiClient` / `AiModels` / `Reasoning`；支持 Chat Completions、Responses、Anthropic 协议分支 |
+| 长期记忆 | `MemorySettingsScreen` / `MemoryProgressScreen`：按书籍增量向量化与检索，切换来源后重建 | `MemoryRepository`、`EmbeddingGateway`；远程 API 或本地 llama.cpp，排除当前章、限制每章配额并去重 |
+| 文风档案/样本/标签 | `Style*Screen` / `Style*Ui`：分析/蒸馏模式选择、累计预览与暂停重试、档案编辑、书籍绑定、样本切片、全局/专属标签 | `StyleAnalysisService` 保留 12,000 字符单次抽样；`StyleDistillationPlanner` / `StyleDistillationService` 按约 50,000 字符全量分批并最终整理；`StyleDistillationTaskManager` / `TaskRepository` / `TaskEngine` 与 `background/style/` 的前台 Worker 管理单个持久任务、逐批检查点、暂停续跑和保存对账。临时样本位于私有 `no_backup/style_distillation/`，保存或放弃后清理；通知和文风中心任务卡可返回原任务，恢复失败提供重读或确认放弃。档案只保存校验后的分析和来源元数据，仍标记测试中 |
+| 整卷梗概 | `VolumeCompressionUi` / `VolumeCompressionSettingsScreen`：按梗概/正文压缩、批次进度、取消、继续与候选确认 | `VolumeCompressionCoordinator` / `VolumeCompressionService` / `VolumeSummaryRepository`；候选、当前与归档分开 |
+| 大纲同步 | `OutlineUpdateUi`：压缩后建议预览、逐字段编辑与冲突检查 | `OutlineDiffService` / `VolumeOutlineUpdateCoordinator`；按目标 ID、版本与指纹校验，删除保留确认 |
+| 自动化 Agent | `agent/ui/`：独立会话、任务/计划历史、执行过程、参考资料、模型与写入确认 | `agent/` 下规划、执行、工具、规则、写入、恢复分层，详见下一节 |
+| 个性化与后台 | `PersonalizationSettings*` / `BackgroundRunningSettings*`：书架/聊天/Agent 独立背景、字体颜色、后台运行开关 | `Prefs` / `ShelfBackgroundStore`；`BackgroundRunningController` 与前台状态服务管理权限及请求保护 |
+| 备份、导出、说明书 | `DataBackupDialog`、书架/编辑器分享、`ManualGuideScreen` | `BackupRepository` / `ExportUtil` / `FileUtil`；`ManualSeeder` 按版本和内容签名导入 `assets/manual.txt` |
+| 应用更新 | `CheckUpdateScreen`：检查版本、下载状态、权限引导与安装 | `update/`：唯一 WorkManager 任务、文件/ZIP/包名/签名校验，发布提供哈希时校验 SHA-256 |
+
+相关目录：[界面](../app/src/main/java/com/lianwenqi/app/ui/screens/)、[业务与存储](../app/src/main/java/com/lianwenqi/app/data/)、[模型服务](../app/src/main/java/com/lianwenqi/app/ai/)、[更新](../app/src/main/java/com/lianwenqi/app/update/)。
+
+## 3. Agent 分层与执行链路
+
+| 子目录 | 负责内容 | 主要入口 |
+| --- | --- | --- |
+| `agent/ui/` | 会话、任务与参考资料展示、动作回调、写入预览；不直接执行数据库业务写入 | `AgentChatScreen` / `AgentChatViewModel`；消息行在 `AgentMessageRow.kt`，过程及状态卡在 `AgentTaskStatusCards.kt`；运行状态映射在 `AgentActivityPresentation.kt`，节点时间线及工具详情在 `AgentActivityTimeline.kt` |
+| `agent/model/`、`agent/planning/` | 能力、计划、工具调用模型；历史计划解析、校验、规范化及模型请求 | `AgentPlanner` / `AgentModelClient` / `AgentPlanParser` / `AgentPlanValidator` |
+| `agent/context/` | 组装、估算、预算与压缩上下文，解析引用 | `AgentContextAssembler` / `AgentContextCompressor` / `AgentReferenceResolver` |
+| `agent/data/` | 独立 `agent_*` 会话、任务、节点、事件、请求、租约、引用快照与写入操作记录 | `AgentSessionRepository` / `AgentTaskRepository` / 各专用 Repository |
+| `agent/execution/` | 自动/历史计划执行、续跑决策、失败处理、工具循环和结果收口 | `AgentTaskRunner` / `AgentExecutionEngine` / `AgentExecutionResumePlanner` |
+| `agent/tool/` | 工具注册、参数及权限校验、只读/生成/交互工具 | `AgentToolRegistry` / `AgentToolValidator` / `AgentToolExecutor`；`AgentPreviewTools` 提供正文、大纲、梗概预览 |
+| `agent/preview/` | 本次生成结果的独立草稿及编辑；复用 `agent_message.CONTENT_PREVIEW`，不变更 Room schema、不写书籍 | `AgentContentPreview` / `AgentContentPreviewCodec` / `AgentPreviewRepository`；UI 在 `AgentContentPreviewUi`，按钮由 `AgentPreviewPlacement` 按任务挂在回复之后 |
+| `agent/novel/` | 长文本检测、无损分批计划、批次提取检查点及增量写入；正文原样建章，人设/世界观同名合并 | `AgentNovelExtractionPlans` / `AgentNovelExtractionProcessor`；入口与多选面板在 `AgentChatViewModel` / `AgentNovelExtractionSheet` |
+| `agent/write/` | 操作提议、预览、确认、版本检查、事务写入及中断恢复 | `AgentWriteTools` / `AgentWriteExecutionService` / `AgentWriteRecoveryService` |
+| `agent/rules/` | 全局规则 CRUD、提示词注入及受控规则写入 | `AgentPreferenceRuleRepository` / `AgentPreferenceRuleTools` / `AgentPreferenceRuleWritePolicy` |
+| `agent/background/` | 调度、后台执行、暂停/继续/取消、通知与恢复扫描 | `AgentTaskController` / `AgentTaskScheduler` / `AgentTaskWorker` / `AgentTaskRecoveryCoordinator` |
+
+正文、大纲、梗概预览是三个独立工具，可在同一轮调用并挂在同一回复下同时展示。工具保存各自完整快照，只有打开的窗口使用单一选中状态；关闭一个预览不会移除其他入口。预览调用幂等键额外包含工具名和参数指纹，避免上游跨轮复用 `call_0` 时误用另一类草稿的结果；旧工具幂等键保持兼容。
+
+长篇拆书使用应用生成的 `AgentPlan.novelExtraction` 来源清单及每步 `novelBatch` 范围，保留最多 2,000 批、每批 12,000 字符。上传文件合计超过 100,000 个非空白字符时主动询问；选择仅影响正文、人设、世界观，未选分类返回时拒绝写入。完整原文独立落盘并校验 SHA-256，普通附件发送预算不影响拆书。专用计划解析跳过通用的 30 步规范化，逐批检查点先保存到节点输出，再按任务/节点/类别/条目索引形成稳定写入键。确认、拒绝或恢复优先读取该键关联的记录，不重算已决定的写入；正文与新章节快照同事务保存，写入事务内复核绑定书籍。同名同分类设定保留旧字段与事实并补充新值，内容超过上限明确失败，重复名称需先人工整理。普通聊天及其附件预算保留原行为。
+
+新任务、编辑重发与重新生成走自动执行；保留 `PLAN` 历史任务与计划书，打开历史不自动运行。调用链可从 `AgentChatViewModel` 追到任务仓储，再由 Controller/Scheduler 安排 Worker/Runner。Runner/Engine 获取执行租约，组装上下文、调用模型及工具，并把节点、事件和结果写回 Room。恢复流程按持久状态和检查点处理，不把“页面重新打开”当作一项新任务。
+
+恢复扫描只自动重排租约失效的 `RUNNING` 任务；暂停、等待确认和终态不会被自动绕过。中断写入会比较操作前后快照：可确认成功的补记结果，未写入或冲突的保留失败/冲突状态；无法可靠定位结果的新建/删除操作要求人工核对，不承诺全部自动恢复。模型请求结果不明会记录潜在重复请求风险，具体边界由 `AgentWriteRecoveryService`、`AgentTaskRunner` 和失败策略决定。
+
+规则是**全局**的，不跟随书籍绑定；启用规则用于规划、执行及 Agent 章节生成工具。Agent 新建规则属于默认关闭的低风险写入；修改、删除、启用或关闭规则均是高风险，需要逐项确认。规则改动不提供绕过新确认的直接撤销。待确认小说写入同样由本地策略裁决，不能仅信任模型声明的风险级别。
+
+本次整理只将已有展示函数移入两个同包文件；参数、函数体、默认值与回调保持不变，跨文件调用才使用 `internal`，专用辅助函数保持 `private`。
+
+## 4. 数据与兼容边界
+
+- **Room v39**：当前迁移链包含 1→…→39；最近的 36→37 为书籍模型绑定、37→38 为供应商 Key 协议、38→39 为全局规则表。数据库版本与 App versionCode 是不同概念。
+- **DataStore**：`Prefs` 保存显示、生成、上下文、模型选择及按书籍/会话分隔的 UI 偏好；ID 相关偏好与业务实体不混为同一种数据迁移。
+- **作品备份**：`BackupPayload` 支持书籍内容、提示词库、系统设置分区；书籍分区附文风档案分析结果、当前与最近一个历史卷梗概。恢复时重建书籍/分卷/章节/文风关联。
+- **不在作品备份内**：供应商/模型配置、普通/Agent 会话与任务、Agent 规则和运行记录、向量、文风样本文本及本地导入图片/字体文件。DataStore 中存在某个路径或 ID，不代表对应二进制文件或业务数据已经导出；设置分区的实际过滤以 `Prefs.exportSettings` 为准。
+- **事务范围**：书籍恢复在 Room 事务内；提示词与设置另行恢复，不应承诺三个分区全局原子回滚。Agent 最终回复/完成状态/完成事件由任务仓储事务保存，待确认写入另走写入服务。
+- **候选与生效**：卷梗概候选在确认前不替换当前版本；过期标记不自动删除旧梗概。大纲同步按差异写入，不做整本重建。
+- **原生与资源**：release 仅 arm64-v8a，debug 额外支持 x86_64；本地向量化需要初始化 `third_party/llama.cpp` 子模块并在 App 内下载模型。许可随字体/第三方源文件保留。
+
+## 5. 测试导航
+
+下表列出已有覆盖入口，**不表示本轮全部在设备上运行通过**。实际执行结果以 [验证记录](VALIDATION.md) 为准。
+
+| 领域 | JVM 单元测试（`app/src/test/java/`） | 设备/集成测试（`app/src/androidTest/java/`） |
+| --- | --- | --- |
+| 聊天与生成 | `ai/` 的协议、缓存、工具调用、生成与提示词；`data/SendChatMessageUseCaseTest`、会话前缀测试 | `ui/screens/Chat*`、`AiChatBook*`、`AiChatChapterRenameTest` |
+| 目录/大纲/编辑 | 文本、标题、卷来源与选择逻辑 | `BookDetail*UiTest`、`ChapterEditor*UiTest`、`VolumeDeletionTest` |
+| 记忆与文风 | `MemoryRepositoryTest`、`EmbeddingClientTest`、`data/style/` | `MemoryIncrementalVectorizeTest`、`Style*Test`、`data/style/` |
+| 分卷压缩/大纲同步 | `data/volume/` 的切片、规划、阶段、用量、差异及选择测试 | `VolumeSummary*Test`、`BookDetailSummaryManagementUiTest`、`BookDetailOutlineDiffManagementUiTest` |
+| Agent | `agent/` 的上下文、规划、执行策略、恢复规划、工具、规则、写入策略和 UI diff | `agent/` 的仓储、运行/恢复/写入、引用与 Compose UI；跨进程 Seed/Verify 用例需配套运行 |
+| 数据升级/备份/配置 | `PromptBackupCompatTest`、`StyleProfileRulesTest` | `data/` 的 Agent/文风/整卷迁移、模型绑定、Key 协议、文风备份恢复 |
+| 阅读器/更新/后台 | `PageCurlMeshTest`、`ReaderFontCmapTest`、`update/`、`background/` | 翻页组件、字体/音量键、阅读面板、APK 校验、后台开关与更新调度 |
+
+测试目录：[JVM](../app/src/test/java/)、[设备与集成](../app/src/androidTest/java/)。不连接外部供应商时，真实缓存探测 `CacheHitProbeTest` 需要跳过；不要在文档整理中填入真实 API Key。
+
+## 6. 当前工作区与维护范围
+
+整理开始时已有 13 个未提交文件，包含大纲展开持久化、按书籍记住最近章节、Agent 全部折叠/展开、独立背景、任务恢复及回复事务改进。本次保留这些功能改动，将它们从 v4.9.0 发布记录分离到“未发布”。
+
+本次新增的整理内容是：展示组件提取、文档导航与实现索引、过时使用说明校正、原根目录两份历史文本归档，以及当前工作区的独立验证记录。编译时发现 `Prefs.markDetailOpened` 同名重复，移除旧实现，保留按书籍记录及兼容旧键的新实现。应用版本、数据库结构、依赖版本和路由不因此变更。
+
+仍需按独立需求处理的事项：大型 ViewModel/页面可继续按职责逐步提取；文风功能仍处于测试阶段；设备上的进程中断/重启、系统权限、真实供应商及安装升级不能用源码阅读或 JVM 通过替代。历史设计与验证资料保留，位置见 [文档目录](README.md)。

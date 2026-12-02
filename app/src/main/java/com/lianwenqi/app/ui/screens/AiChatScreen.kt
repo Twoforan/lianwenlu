@@ -216,6 +216,7 @@ import com.lianwenqi.app.ui.components.BookFormDialog
 import com.lianwenqi.app.ui.components.BookCover
 import com.lianwenqi.app.ui.components.ChatToolbar
 import com.lianwenqi.app.ui.components.ChatToolbarAction
+import com.lianwenqi.app.ui.components.GenerationOptionsMenu
 import com.lianwenqi.app.ui.components.ModelSetupReminder
 import com.lianwenqi.app.util.AI_TOOLS
 import com.lianwenqi.app.util.AI_TOOL_IMPORT_CHAPTER
@@ -308,6 +309,8 @@ private fun NormalAiChatScreen(
     val memoryToolReady by vm.memoryToolConfigured.collectAsState()
     // 对话分组的展开状态：默认全部收起，用户点开 / 收起后记住，下次进入沿用
     val expandedGroups by vm.expandedChatGroups.collectAsState()
+    val generationNonStreaming by vm.generationNonStreaming.collectAsState()
+    val generationAntiTruncation by vm.generationAntiTruncation.collectAsState()
 
     VolumeSummaryDialogs(vm)
 
@@ -485,6 +488,7 @@ private fun NormalAiChatScreen(
                     onSaveEdit = { id, text -> vm.updateMessage(id, text) },
                     onSaveAndSend = { id, text, uid -> vm.saveAndContinue(id, text, uid) },
                     onSwitchVariant = { uid, mid -> vm.switchVariant(uid, mid) },
+                    onSetContentCollapsed = { id, collapsed -> vm.setContentCollapsed(id, collapsed) },
                     onViewLog = { logTarget = it },
                     onViewPrompt = { promptTarget = it },
                     onStop = { vm.stopCurrentWork() },
@@ -668,6 +672,12 @@ private fun NormalAiChatScreen(
 
             // 底部工具条：常用提示词 / AI工具 / 图片 / 文件 / 链接 / 联网搜索，右侧文件清单
             ChatToolbar {
+                GenerationOptionsMenu(
+                    nonStreaming = generationNonStreaming,
+                    antiTruncation = generationAntiTruncation,
+                    onNonStreamingChange = vm::setGenerationNonStreaming,
+                    onAntiTruncationChange = vm::setGenerationAntiTruncation
+                )
                 // 常用提示词：快捷气泡图标，展开/收起提示词面板
                 ChatToolbarAction(
                     iconRes = R.drawable.ic_chat_shortcut,
@@ -1220,6 +1230,8 @@ private fun AiAssistantPanel(
     val generationStage by vm.generationStage.collectAsState()
     // 对话分组的展开状态：默认全部收起，用户点开 / 收起后记住，下次进入沿用
     val expandedGroups by vm.expandedChatGroups.collectAsState()
+    val generationNonStreaming by vm.generationNonStreaming.collectAsState()
+    val generationAntiTruncation by vm.generationAntiTruncation.collectAsState()
 
     // 卷梗概的来源询问 / 候选确认 / 提示（导航栏与侧边面板共用同一套状态机）
     VolumeSummaryDialogs(vm)
@@ -1456,6 +1468,7 @@ private fun AiAssistantPanel(
                     onSaveEdit = { id, text -> vm.updateMessage(id, text) },
                     onSaveAndSend = { id, text, uid -> vm.saveAndContinue(id, text, uid) },
                     onSwitchVariant = { uid, mid -> vm.switchVariant(uid, mid) },
+                    onSetContentCollapsed = { id, collapsed -> vm.setContentCollapsed(id, collapsed) },
                     onViewLog = { logTarget = it },
                     onViewPrompt = { promptTarget = it },
                     onStop = { vm.stopCurrentWork() },
@@ -1681,8 +1694,8 @@ private fun AiAssistantPanel(
                     value = input,
                     onValueChange = { vm.input.value = it },
                     placeholder = "说点什么吧……",
-                    // 输入时就近提供同一个发送动作，不依赖滚到操作区底部。
-                    showSend = panelImeBottomPx > 0,
+                    // 侧栏发送统一由底部操作栏提供，输入框内不重复显示发送图标。
+                    showSend = false,
                     sendEnabled = !sending && input.isNotBlank(),
                     onSend = {
                         focusManager.clearFocus()
@@ -1741,6 +1754,17 @@ private fun AiAssistantPanel(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    Modifier.weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    GenerationOptionsMenu(
+                        nonStreaming = generationNonStreaming,
+                        antiTruncation = generationAntiTruncation,
+                        onNonStreamingChange = vm::setGenerationNonStreaming,
+                        onAntiTruncationChange = vm::setGenerationAntiTruncation
+                    )
+                }
                 AssistantBarAction(
                     modifier = Modifier.weight(1f),
                     selected = openPanel == "prompt",
@@ -3653,6 +3677,8 @@ private fun ChatMessageItem(
     onSaveEdit: (Long, String) -> Unit,
     onSaveAndSend: (Long, String, Long) -> Unit,
     onSwitchVariant: (Long, Long) -> Unit,
+    /** 单条消息的展开 / 收起沿用消息表中的状态，分组或列表重建时不重置 */
+    onSetContentCollapsed: (Long, Boolean) -> Unit,
     /** 「查看日志」：弹出本轮提示词日志（预设 / 上下文 / 本轮三部分） */
     onViewLog: (ChatMessage) -> Unit,
     /** 「查看本轮提示词」：弹出本轮实际发送的完整提示词 */
@@ -3669,11 +3695,11 @@ private fun ChatMessageItem(
         is ChatEntry.User -> {
             val msg = entry.msg
             val generating = pendingReplyToId == msg.id
-            // 单条消息的「小收起」：只折叠这一条气泡，不影响所属章节分组
-            var collapsed by remember(msg.id) { mutableStateOf(false) }
-            // 本条用户消息对应的 AI 回复；用户行与回答行共用同一个收起状态
+            // 单条消息的「小收起」随消息持久化，不受列表回收或整组收起影响
+            val collapsed = msg.contentCollapsed
+            // 顶部 AI 按钮与回答操作栏共用当前回复版本的收起状态
             val activeReply = entry.variants.getOrNull(entry.activeIndex)
-            var replyCollapsed by remember(activeReply?.id) { mutableStateOf(false) }
+            val replyCollapsed = activeReply?.contentCollapsed ?: false
             // 「用户气泡 → 文件清单 → AI 回答」收进同一条块，块内间距收紧；
             // 外层 14dp 的分组间距只负责分隔不同轮次，避免清单与回答之间被撑出大片空白
             Column(
@@ -3702,7 +3728,7 @@ private fun ChatMessageItem(
                             if (collapsed) "展开" else "收起"
                         ) {
                             ui.pendingDeleteId = null
-                            collapsed = !collapsed
+                            onSetContentCollapsed(msg.id, !collapsed)
                         }
                         Spacer(Modifier.weight(1f))
                         // 生成中把翻页器翻到“新的一页”，生成完成后即可在历史版本间回看
@@ -3729,7 +3755,7 @@ private fun ChatMessageItem(
                                 collapsed = replyCollapsed,
                                 onClick = {
                                     ui.pendingDeleteId = null
-                                    replyCollapsed = !replyCollapsed
+                                    onSetContentCollapsed(activeReply.id, !replyCollapsed)
                                 }
                             )
                         }
@@ -3806,7 +3832,7 @@ private fun ChatMessageItem(
                             ui = ui,
                             collapsed = replyCollapsed,
                             bodyTextColor = bodyTextColor,
-                            onToggleCollapsed = { replyCollapsed = !replyCollapsed },
+                            onToggleCollapsed = { onSetContentCollapsed(active.id, !replyCollapsed) },
                             onRegenerate = onRegenerate,
                             onCopy = onCopy,
                             onDelete = onDelete,
@@ -3824,7 +3850,7 @@ private fun ChatMessageItem(
         }
 
         is ChatEntry.Assistant -> {
-            var collapsed by remember(entry.msg.id) { mutableStateOf(false) }
+            val collapsed = entry.msg.contentCollapsed
             AssistantBlock(
                 msg = entry.msg,
                 userMessageId = entry.replyToUserId,
@@ -3833,7 +3859,7 @@ private fun ChatMessageItem(
                 ui = ui,
                 collapsed = collapsed,
                 bodyTextColor = bodyTextColor,
-                onToggleCollapsed = { collapsed = !collapsed },
+                onToggleCollapsed = { onSetContentCollapsed(entry.msg.id, !collapsed) },
                 onRegenerate = onRegenerate,
                 onCopy = onCopy,
                 onDelete = onDelete,

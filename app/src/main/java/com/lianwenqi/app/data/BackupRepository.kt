@@ -257,7 +257,9 @@ class BackupRepository(
         if (payload.app != APP_ID || payload.format < 1) {
             throw IllegalArgumentException("不是有效的炼文炉备份文件")
         }
-        if (payload.books.isEmpty() && payload.prompts.isEmpty() && payload.settings.isEmpty()) {
+        if (payload.books.isEmpty() && payload.styleProfiles.isEmpty() &&
+            payload.prompts.isEmpty() && payload.settings.isEmpty()
+        ) {
             throw IllegalArgumentException("备份文件里没有可恢复的数据")
         }
         return payload
@@ -268,7 +270,7 @@ class BackupRepository(
         val declared = payload.sections.filter { it in BackupSections.all }.toSet()
         if (declared.isNotEmpty()) return declared
         return buildSet {
-            if (payload.books.isNotEmpty()) add(BackupSections.BOOKS)
+            if (payload.books.isNotEmpty() || payload.styleProfiles.isNotEmpty()) add(BackupSections.BOOKS)
             if (payload.prompts.isNotEmpty()) add(BackupSections.PROMPTS)
             if (payload.settings.isNotEmpty()) add(BackupSections.SETTINGS)
         }
@@ -300,7 +302,9 @@ class BackupRepository(
             } else {
                 0
             }
-        val books = if (BackupSections.BOOKS in sections && payload.books.isNotEmpty()) {
+        val books = if (BackupSections.BOOKS in sections &&
+            (payload.books.isNotEmpty() || payload.styleProfiles.isNotEmpty())
+        ) {
             db.withTransaction {
                 val groups = groupDao.getAll().toMutableList()
                 val styleMap = restoreStyleProfiles(payload.styleProfiles)

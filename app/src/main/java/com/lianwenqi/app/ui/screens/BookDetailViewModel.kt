@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -46,11 +45,19 @@ class BookDetailViewModel(
     val outline: StateFlow<List<OutlineItem>> =
         outlineRepository.observeOutline(bookId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /** 上次在章节编辑页打开的章节（仅本书有效）；用于目录默认展开该章所属分卷 */
+    /** 当前书籍已展开的大纲条目；页面离开或 LazyColumn 回收后仍可恢复。 */
+    val expandedOutlineIds: StateFlow<Set<Long>> =
+        container.prefs.outlineExpandedItems(bookId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    fun setOutlineExpanded(itemId: Long, expanded: Boolean) = viewModelScope.launch {
+        container.prefs.setOutlineItemExpanded(bookId, itemId, expanded)
+    }
+
+    /** 上次在章节编辑页打开的章节（按书籍分别记录）；用于目录展开对应分卷 */
     val lastOpenedChapterId: StateFlow<Long?> =
-        combine(container.prefs.detailLastBookId, container.prefs.detailLastChapterId) { b, c ->
-            if (b == bookId && c > 0) c else null
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+        container.prefs.detailLastChapterId(bookId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     fun updateBookDetails(title: String, intro: String) = viewModelScope.launch {
         if (title.isBlank()) return@launch
@@ -87,7 +94,10 @@ class BookDetailViewModel(
         container.prefs.setOutlineFields(bookId, category, names)
     }
 
-    fun deleteOutline(id: Long) = viewModelScope.launch { outlineRepository.deleteOutline(id) }
+    fun deleteOutline(id: Long) = viewModelScope.launch {
+        outlineRepository.deleteOutline(id)
+        container.prefs.setOutlineItemExpanded(bookId, id, expanded = false)
+    }
 
     /** 切换条目的「可更新」标记；「仅可更新大纲」只处理带闪电标记的条目 */
     fun toggleOutlineUpdatable(item: OutlineItem) = viewModelScope.launch {
@@ -159,8 +169,13 @@ class BookDetailViewModel(
     /** 删除一个分类标签，并移除该标签下的全部条目 */
     fun deleteCategory(key: String) = viewModelScope.launch {
         val current = container.prefs.outlineCategories(bookId) ?: defaultOutlineKeys
+        val deletedItemIds = outlineRepository.getOutline(bookId)
+            .filter { it.category == key }
+            .map { it.id }
+            .toSet()
         container.prefs.setOutlineCategories(bookId, current - key)
         outlineRepository.deleteOutlineByCategory(bookId, key)
+        container.prefs.removeOutlineItemsExpanded(bookId, deletedItemIds)
         refreshCategories()
     }
 

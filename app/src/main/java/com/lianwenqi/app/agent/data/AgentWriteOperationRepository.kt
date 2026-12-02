@@ -138,6 +138,10 @@ class AgentWriteOperationRepository(private val db: AppDatabase) {
     suspend fun getByKey(key: String): AgentWriteOperation? =
         dao.findWriteOperationByKey(key)
 
+    /** 在业务写入事务内复核拆书会话绑定，确认等待期间换绑也不会写入旧书。 */
+    suspend fun isBookStillBound(sessionId: Long, bookId: Long): Boolean =
+        db.agentDao().getSession(sessionId)?.bookId == bookId
+
     suspend fun ofTask(taskId: Long): List<AgentWriteOperation> =
         dao.writeOperationsOfTask(taskId)
 

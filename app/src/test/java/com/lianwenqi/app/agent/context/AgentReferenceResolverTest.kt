@@ -78,6 +78,11 @@ class AgentReferenceResolverTest {
         resultJson = """{"items":["冲突点"]}"""
     )
     private val failedTool = tool.copy(id = 401L, status = AgentToolStatus.FAILED)
+    private val preview = message.copy(
+        id = 302L,
+        kind = AgentMessageKind.CONTENT_PREVIEW,
+        content = """{"type":"CONTENT","title":"本次草稿","text":"PREVIEW_JSON_MUST_NOT_LEAK"}"""
+    )
 
     private fun resolver() = AgentReferenceResolver(
         chapterMetaOf = { id -> chapter.takeIf { it.id == id } },
@@ -93,6 +98,7 @@ class AgentReferenceResolverTest {
             when (id) {
                 message.id -> message
                 notice.id -> notice
+                preview.id -> preview
                 else -> null
             }
         },
@@ -205,6 +211,18 @@ class AgentReferenceResolverTest {
         )
         assertFalse(resolved.valid)
         assertTrue(resolved.invalidReason.contains("消息类型"))
+    }
+
+    @Test
+    fun 独立预览JSON不能作为普通历史消息资料注入() = runBlocking {
+        val resolved = resolver().resolve(
+            target(AgentReferenceSourceType.AGENT_MESSAGE, preview.id),
+            contentMaxChars = 1_000
+        )
+        assertFalse(resolved.valid)
+        assertTrue(resolved.invalidReason.contains(AgentMessageKind.CONTENT_PREVIEW))
+        assertFalse(resolved.content.contains("PREVIEW_JSON_MUST_NOT_LEAK"))
+        assertFalse(AgentReferenceResolver.REFERABLE_MESSAGE_KINDS.contains(AgentMessageKind.CONTENT_PREVIEW))
     }
 
     @Test

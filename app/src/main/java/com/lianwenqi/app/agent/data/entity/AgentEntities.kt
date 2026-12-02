@@ -30,6 +30,8 @@ object AgentMessageKind {
     const val SUMMARY = "SUMMARY"
     /** F3：Agent 生成的执行计划说明（计划正文从 agent_task.planJson 读取） */
     const val PLAN = "PLAN"
+    /** 独立草稿预览 JSON；按 taskId 关联回复，不作为聊天正文或历史引用。 */
+    const val CONTENT_PREVIEW = "CONTENT_PREVIEW"
 }
 
 /** 资料引用模式 */

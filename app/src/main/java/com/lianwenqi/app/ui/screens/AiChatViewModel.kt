@@ -158,6 +158,18 @@ class AiChatViewModel(
     private val outlineRepository = container.outlineRepository
     private val configRepository = container.configRepository
     private val prefs = container.prefs
+    val generationNonStreaming: StateFlow<Boolean> = prefs.generationNonStreaming
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val generationAntiTruncation: StateFlow<Boolean> = prefs.generationAntiTruncation
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun setGenerationNonStreaming(enabled: Boolean) = viewModelScope.launch {
+        prefs.setGenerationNonStreaming(enabled)
+    }
+
+    fun setGenerationAntiTruncation(enabled: Boolean) = viewModelScope.launch {
+        prefs.setGenerationAntiTruncation(enabled)
+    }
     private val styleRepository = container.styleRepository
     /** 梗概 / 正文生成的共享入口；Agent 生成工具复用同一实现 */
     private val chapterGenerationService = container.chapterGenerationService
@@ -1919,12 +1931,30 @@ class AiChatViewModel(
      * 「最大上下文」条数限制），只是不再渲染成 System 文本块 —— 这样每轮请求
      * 都会延长上一轮，供应商的前缀缓存才能连续命中。
      * 消息内容每次发送都按当前数据库状态重算，不冻结成快照。
+     * [chapterId] 非空时用于侧栏普通发送：仅取本章两个角色的可见发言，并遵守模型的历史条数上限。
      */
     private suspend fun buildHistoryDialogue(
         prefix: PreparedPrefix,
         sid: Long,
-        cutoffExclusive: Long
+        cutoffExclusive: Long,
+        chapterId: Long? = null,
+        maxMessages: Int = 0
     ): HistoryDialogue {
+        if (chapterId != null) {
+            val history = HistoryPrefix.pick(
+                chatRepository.getMessages(sid), cutoffExclusive,
+                aiOn = true, userOn = true, chapterId = chapterId
+            )
+            val picked = if (maxMessages > 0) history.takeLast(maxMessages) else history
+            val replayed = HistoryReplay.forChapter(picked)
+            return HistoryDialogue(
+                text = replayed.takeIf { it.isNotEmpty() }
+                    ?.let { HISTORY_DIALOGUE_HEADER + HistoryPrefix.render(it) }.orEmpty(),
+                // 生成正文时的梗概随该轮历史重放；普通发送不额外读取当前梗概。
+                turns = replayed.map { ChatTurn(it.role, it.content) },
+                rounds = HistoryPrefix.rounds(replayed)
+            )
+        }
         if (!prefix.historyMessageOn || (!prefix.historyAiOn && !prefix.historyUserOn)) {
             // 历史对话开关关闭时，仍然把已完成的历史轮次作为真实消息发送：
             // 1) 多轮对话才有连续记忆；2) 下一轮请求才能严格「延长」上一轮请求，
@@ -3412,9 +3442,9 @@ class AiChatViewModel(
                 // 编辑后重发：这条消息会被排除出历史，附加上下文只能从它自身读取，
                 // 必须按编辑后的提示词重算并落库；否则「＋本章梗概」、本轮新增参考资料
                 // 与记忆检索片段会在编辑后悄悄消失。
-                val prefix = prepareSessionPrefix(sid)
+                val prefix = prepareChatPrefix(sid)
                 val memory = memoryReferenceForText(text, prefix.sessionPrefix)
-                if (memory.freshKeys.isNotEmpty()) {
+                if (fixedChapterId == null && memory.freshKeys.isNotEmpty()) {
                     val sp = prefix.sessionPrefix
                     chatRepository.updateSessionPrefix(
                         sid, sp.copy(autoMemoryKeys = sp.autoMemoryKeys + memory.freshKeys).encode()
@@ -3455,11 +3485,11 @@ class AiChatViewModel(
         // 下一轮从数据库重建历史时与上一轮实际发送的内容逐字节一致 → 前缀不被改写 → 缓存命中稳定。
         // 长期记忆检索命中片段同样挂在本轮用户消息尾端落库（进入历史对话的上下文部分最后），
         // 片段文本本身不写会话前缀，只把去重键记进前缀的 autoMemoryKeys。
-        val prefix = prepareSessionPrefix(sid)
+        val prefix = prepareChatPrefix(sid)
         // 长期记忆检索：只注入本会话尚未提交过的片段（已提交过的仍在历史对话里，不会丢），
         // 本轮新片段的去重键随即写回会话前缀，后续轮次即使再次召回同一片段也不再重复提交
         val memory = memoryReferenceForText(text, prefix.sessionPrefix)
-        if (memory.freshKeys.isNotEmpty()) {
+        if (fixedChapterId == null && memory.freshKeys.isNotEmpty()) {
             val sp = prefix.sessionPrefix
             chatRepository.updateSessionPrefix(
                 sid, sp.copy(autoMemoryKeys = sp.autoMemoryKeys + memory.freshKeys).encode()
@@ -3631,13 +3661,23 @@ class AiChatViewModel(
                 errorMessage.value = "请先在设置中配置并选择一个模型"
                 return@launchGenerating
             }
+            // 编辑生成正文的回答后继续时，新回答版本也保留原轮次实际使用的梗概快照。
+            val summarySnapshot = if (
+                fixedChapterId != null &&
+                generationKindOf(chatRepository.getMessage(userMessageId)?.content.orEmpty()) == genLabelContent
+            ) {
+                PromptLog.decode(chatRepository.getMessage(assistantMessageId)?.promptLog.orEmpty())?.summary.orEmpty()
+            } else {
+                ""
+            }
             chatRepository.updateMessageContent(assistantMessageId, content)
             val next = chatRepository.nextVariantIndex(userMessageId)
             runGeneration(
                 sid, modelId, "",
                 replyToUserId = userMessageId,
                 historyEndId = assistantMessageId,
-                variantIndex = next
+                variantIndex = next,
+                logContext = PromptLogContext(summary = summarySnapshot)
             )
         }
 
@@ -3666,6 +3706,22 @@ class AiChatViewModel(
         volumeSummaryIds = snapshot.volumeSummaryIds
     )
 
+    /** 侧栏普通发送只取当前勾选的参考资料，不复用跟书会话里的生成前缀。 */
+    private suspend fun prepareChatPrefix(sid: Long): PreparedPrefix {
+        if (fixedChapterId == null) return prepareSessionPrefix(sid)
+        val snapshot = currentSnapshot()
+        val reference = previewFor(snapshot.copy(outlineIds = emptyList()))
+        return PreparedPrefix(
+            custom = "",
+            reference = reference,
+            // 资料已在本轮读成快照，避免后续再次读取或混入会话冻结的资料。
+            contextOn = true,
+            outlineOn = true,
+            outlineEntries = snapshot.outlineIds.mapNotNull { renderOutlineEntry(it) },
+            contextLog = reference
+        )
+    }
+
     /**
      * 运行一次生成：把输入打包成 [SendChatRequest] 交给 [SendChatMessageUseCase]，
      * 只负责把流式事件映射到 UI 状态（正文 / 思考增量、工具区块入队、错误）。
@@ -3690,16 +3746,24 @@ class AiChatViewModel(
         var ok = false
         val contentBuf = StringBuilder()
         val reasoningBuf = StringBuilder()
-        // 会话前缀：正常发送路径已由 [prepareSessionPrefix] 冻结好并传入；
-        // 重新生成 / 编辑重发不新增用户消息，这里只读取已冻结的前缀（不做任何写入）。
+        // 普通发送已准备好参考资料并传入；侧栏重新生成也只读取当前勾选资料，
+        // 导航栏重新生成则读取已冻结的会话前缀（不做任何写入）。
         // 历史章节块的排除章节取本轮消息所在章节（取不到时按普通聊天的「当前章节」回落）。
         val roundChapterId = chatRepository.getMessage(replyToUserId)?.chapterId?.takeIf { it > 0L }
-        val p = prefix ?: readSessionPrefix(sid, excludeChapterId = roundChapterId)
+        val p = prefix ?: if (fixedChapterId != null) {
+            prepareChatPrefix(sid)
+        } else {
+            readSessionPrefix(sid, excludeChapterId = roundChapterId)
+        }
         // 生成态的复位交由 [launchGenerating] 的 finally 统一处理（用 generationToken 判定归属）
         // historyEndId 指向本轮用户消息时把它排除在外；指向助手消息（「编辑回答后继续」）时纳入
         val priorEndId = if (historyEndId == replyToUserId) historyEndId else historyEndId + 1
         // 历史对话块：按本会话已生效的角色开关，从截止位置之前的消息重新生成（不含本轮输入与未完成回复）
-        val history = buildHistoryDialogue(p, sid, priorEndId)
+        val history = buildHistoryDialogue(
+            p, sid, priorEndId,
+            chapterId = fixedChapterId?.let { roundChapterId ?: it },
+            maxMessages = if (fixedChapterId != null) configRepository.getModel(modelId)?.maxContext ?: 0 else 0
+        )
         // 本轮附件：图片转 data URL 供多模态直传，文件 / 链接正文作为参考块排在历史之后
         val attachments = attachmentStore.decode(
             chatRepository.getMessage(replyToUserId)?.attachments.orEmpty()
@@ -3739,7 +3803,9 @@ class AiChatViewModel(
             historyContent = if (p.historyContentOn) p.historyContentBlock else "",
             // 本轮所属章节：沿用该用户消息落库时的章节，重新生成 / 编辑重发不会跳到别的章节
             chapterId = roundChapterId ?: 0L,
-            logContext = logContext.copy(rounds = history.rounds)
+            logContext = logContext.copy(rounds = history.rounds),
+            // 普通发送只附带本轮启用的检索资料，重新生成时也不恢复旧消息的隐藏梗概。
+            promptExtraOverride = if (fixedChapterId != null) logContext.memory else null
         )
         sendChatMessage(request).collect { event ->
             when (event) {
@@ -4323,6 +4389,8 @@ class AiChatViewModel(
         chapterId: Long? = fixedChapterId,
         always: Boolean = false
     ): String {
+        // 侧栏「发送」保持纯净；生成梗概 / 正文由各自的生成流程提交所需梗概。
+        if (fixedChapterId != null) return ""
         if (!always && !currentSummaryOn.value) return ""
         val id = chapterId ?: return ""
         val ch = bookRepository.getChapter(id) ?: return ""

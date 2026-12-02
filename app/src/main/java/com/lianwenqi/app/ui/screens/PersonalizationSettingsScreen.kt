@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * 个性化设置：分别管理书架背景图与 AI 聊天界面背景图。
+ * 个性化设置：分别管理书架、普通 AI 聊天与 Agent 会话背景图。
  *
  * 图片复制、替换与删除都在 [PersonalizationViewModel] 中执行，Composable 只负责展示与触发。
  */
@@ -36,6 +36,7 @@ class PersonalizationViewModel(private val container: AppContainer) : ViewModel(
     private val prefs = container.prefs
     private val store = container.shelfBackgroundStore
     private val aiChatStore = container.aiChatBackgroundStore
+    private val agentStore = container.agentBackgroundStore
 
     /** 当前可用的书架背景图；文件缺失时视为未设置，自动回退默认背景 */
     val shelfBackgroundPath: StateFlow<String?> = prefs.shelfBackgroundImage
@@ -46,6 +47,12 @@ class PersonalizationViewModel(private val container: AppContainer) : ViewModel(
     /** 当前可用的 AI 聊天背景图；与书架背景图单独保存 */
     val aiChatBackgroundPath: StateFlow<String?> = prefs.aiChatBackgroundImage
         .map { path -> path?.takeIf { aiChatStore.isUsable(it) } }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** 当前可用的 Agent 会话背景图；仅供自动化模式读取 */
+    val agentBackgroundPath: StateFlow<String?> = prefs.agentBackgroundImage
+        .map { path -> path?.takeIf { agentStore.isUsable(it) } }
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -144,6 +151,51 @@ class PersonalizationViewModel(private val container: AppContainer) : ViewModel(
             _busy.value = false
         }
     }
+
+    /** 导入或更换 Agent 会话背景图，不影响普通 AI 聊天背景 */
+    fun importAgentBackgroundImage(uri: Uri, onResult: (String?) -> Unit) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            val oldPath = prefs.agentBackgroundImage.first()
+            agentStore.copyFromUri(uri)
+                .onSuccess { newPath ->
+                    runCatching { prefs.setAgentBackgroundImage(newPath) }
+                        .onSuccess {
+                            if (!oldPath.isNullOrBlank() && oldPath != newPath) {
+                                agentStore.deleteFile(oldPath)
+                            }
+                            onResult(null)
+                        }
+                        .onFailure { error ->
+                            agentStore.deleteFile(newPath)
+                            onResult("保存 Agent 背景设置失败：${error.message ?: "未知错误"}")
+                        }
+                }
+                .onFailure { error ->
+                    onResult("图片导入失败：${error.message ?: "未知错误"}")
+                }
+            _busy.value = false
+        }
+    }
+
+    /** 恢复 Agent 会话默认背景，不影响普通 AI 聊天背景 */
+    fun restoreAgentBackground(onResult: (String?) -> Unit) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            val oldPath = prefs.agentBackgroundImage.first()
+            runCatching { prefs.setAgentBackgroundImage(null) }
+                .onSuccess {
+                    agentStore.deleteFile(oldPath)
+                    onResult(null)
+                }
+                .onFailure { error ->
+                    onResult("恢复默认失败：${error.message ?: "未知错误"}")
+                }
+            _busy.value = false
+        }
+    }
 }
 
 @Composable
@@ -152,9 +204,11 @@ fun PersonalizationSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val backgroundPath by vm.shelfBackgroundPath.collectAsState()
     val aiChatBackgroundPath by vm.aiChatBackgroundPath.collectAsState()
+    val agentBackgroundPath by vm.agentBackgroundPath.collectAsState()
     val busy by vm.busy.collectAsState()
     var showRestoreConfirm by rememberSaveable { mutableStateOf(false) }
     var showRestoreAiChatConfirm by rememberSaveable { mutableStateOf(false) }
+    var showRestoreAgentConfirm by rememberSaveable { mutableStateOf(false) }
 
     // 系统图片选择器：取消选择时 uri 为 null，直接忽略
     val imagePicker = rememberLauncherForActivityResult(
@@ -175,6 +229,15 @@ fun PersonalizationSettingsScreen(onBack: () -> Unit) {
             }
         }
     }
+    val agentImagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            vm.importAgentBackgroundImage(uri) { error ->
+                Toast.makeText(context, error ?: "已设置 Agent 背景图", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     fun pickImage() {
         imagePicker.launch(
@@ -188,6 +251,12 @@ fun PersonalizationSettingsScreen(onBack: () -> Unit) {
         )
     }
 
+    fun pickAgentImage() {
+        agentImagePicker.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
     PersonalizationSettingsPage(
         shelfBackgroundPath = backgroundPath,
         aiChatBackgroundPath = aiChatBackgroundPath,
@@ -196,7 +265,10 @@ fun PersonalizationSettingsScreen(onBack: () -> Unit) {
         onPickShelfImage = { pickImage() },
         onPickAiChatImage = { pickAiChatImage() },
         onRestoreShelf = { showRestoreConfirm = true },
-        onRestoreAiChat = { showRestoreAiChatConfirm = true }
+        onRestoreAiChat = { showRestoreAiChatConfirm = true },
+        agentBackgroundPath = agentBackgroundPath,
+        onPickAgentImage = { pickAgentImage() },
+        onRestoreAgent = { showRestoreAgentConfirm = true }
     )
 
     if (showRestoreConfirm) {
@@ -219,6 +291,19 @@ fun PersonalizationSettingsScreen(onBack: () -> Unit) {
                 showRestoreAiChatConfirm = false
                 vm.restoreAiChatBackground { error ->
                     Toast.makeText(context, error ?: "已恢复 AI 聊天默认背景", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
+    if (showRestoreAgentConfirm) {
+        PersonalizationRestoreDialog(
+            chat = false,
+            agent = true,
+            onDismiss = { showRestoreAgentConfirm = false },
+            onConfirm = {
+                showRestoreAgentConfirm = false
+                vm.restoreAgentBackground { error ->
+                    Toast.makeText(context, error ?: "已恢复 Agent 默认背景", Toast.LENGTH_SHORT).show()
                 }
             }
         )

@@ -423,15 +423,33 @@ class AgentTaskRunner(
                 "执行租约已失效，停止写入任务状态"
             )
         } catch (e: CancellationException) {
-            runCatching {
-                activeLogId?.let { id ->
-                    recoveryLogs.finish(
-                        id = id,
-                        result = AgentRecoveryResult.SKIPPED,
-                        cursorAfter = tasks.getTask(taskId)?.executionCursor
-                            ?: snapshot.executionCursor,
-                        message = "执行被中断，等待下一次恢复"
-                    )
+            withContext(NonCancellable) {
+                val latest = runCatching { tasks.getTask(taskId) }.getOrNull()
+                when {
+                    latest != null && !AgentTaskStatus.isTerminal(latest.status) &&
+                        latest.status != AgentTaskStatus.PAUSED && latest.cancelRequested ->
+                        runCatching { finalizeCancel(taskId, "用户取消") }
+
+                    latest != null && !AgentTaskStatus.isTerminal(latest.status) &&
+                        latest.status != AgentTaskStatus.PAUSED && latest.pauseRequested ->
+                        runCatching { finalizePause(taskId) }
+                }
+                runCatching {
+                    activeLogId?.let { id ->
+                        recoveryLogs.finish(
+                            id = id,
+                            result = AgentRecoveryResult.SKIPPED,
+                            cursorAfter = tasks.getTask(taskId)?.executionCursor
+                                ?: snapshot.executionCursor,
+                            message = if (latest?.cancelRequested == true) {
+                                "用户取消"
+                            } else if (latest?.pauseRequested == true) {
+                                "用户暂停"
+                            } else {
+                                "执行被中断，等待下一次恢复"
+                            }
+                        )
+                    }
                 }
             }
             throw e

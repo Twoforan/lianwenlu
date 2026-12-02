@@ -59,8 +59,18 @@ class AgentTaskWorker(
                 else -> Result.success()
             }
         } catch (e: CancellationException) {
-            // 系统停止 / 用户取消 Work：任务状态由 Runner / Engine 的取消处理负责。
-            if (isStopped) Result.retry() else throw e
+            if (isStopped) {
+                val latest = runCatching { container.agentTaskRepository.getTask(taskId) }.getOrNull()
+                if (latest == null || AgentTaskStatus.isTerminal(latest.status) ||
+                    latest.cancelRequested || latest.pauseRequested
+                ) {
+                    Result.success()
+                } else {
+                    Result.retry()
+                }
+            } else {
+                throw e
+            }
         } catch (e: Throwable) {
             Log.e(TAG, "Agent Worker 执行异常", e)
             if (runAttemptCount < 3) Result.retry() else Result.failure()

@@ -168,7 +168,9 @@ data class SendChatRequest(
     /** 本轮对话所属章节 id（0 表示未绑定章节），随消息落库用于按章节分组收起 */
     val chapterId: Long = 0,
     /** 本轮日志素材（本章梗概 / 检索片段 / 新增大纲资料 / 预设大纲清单） */
-    val logContext: PromptLogContext = PromptLogContext()
+    val logContext: PromptLogContext = PromptLogContext(),
+    /** 非 null 时替代消息中保存的隐藏附加内容；纯净发送用空串排除旧轮次的自动梗概。 */
+    val promptExtraOverride: String? = null
 )
 
 /** 流式生成过程中对外吐出的事件 */
@@ -256,9 +258,11 @@ object HistoryPrefix {
         messages: List<ChatMessage>,
         cutoffExclusive: Long,
         aiOn: Boolean,
-        userOn: Boolean
+        userOn: Boolean,
+        chapterId: Long? = null
     ): List<ChatMessage> = messages
         .filter { it.id < cutoffExclusive }
+        .filter { chapterId == null || it.chapterId == chapterId }
         .filter { m ->
             when (m.role) {
                 ChatRole.USER -> userOn
@@ -303,7 +307,7 @@ object HistoryPrefix {
  *   为空时使用与生成请求相同的兜底指令；不能把标记或 promptExtra 当成 user 正文重放；
  * - 普通聊天：实际发送的是 promptExtra + 空行 + content（与 [SendChatMessageUseCase] 一致）；
  * - 助手消息：按落库原文重放，不做 trim，避免空白差异破坏前缀；
- * - SYSTEM 消息不参与对话历史。
+ * - SYSTEM 消息不参与对话历史；纯净发送可用 [of] 的 includePromptExtra 关闭隐藏附加内容重放。
  */
 object HistoryReplay {
     const val CONTENT_LABEL = "生成正文"
@@ -318,7 +322,7 @@ object HistoryReplay {
     fun promptOf(content: String, label: String): String =
         content.removePrefix(label).trimStart('\n')
 
-    fun of(message: ChatMessage): ChatTurn? {
+    fun of(message: ChatMessage, includePromptExtra: Boolean = true): ChatTurn? {
         val historyContent = when (message.role) {
             ChatRole.USER -> {
                 val kind = kindOf(message.content)
@@ -327,7 +331,7 @@ object HistoryReplay {
                         if (kind == SUMMARY_LABEL) SUMMARY_FALLBACK_INPUT else CONTENT_FALLBACK_INPUT
                     }
                 } else {
-                    val extra = message.promptExtra
+                    val extra = if (includePromptExtra) message.promptExtra else ""
                     if (extra.isBlank()) message.content else extra + "\n\n" + message.content
                 }
             }
@@ -335,6 +339,31 @@ object HistoryReplay {
             ChatRole.SYSTEM -> return null
         }
         return ChatTurn(message.role, historyContent).takeIf { it.content.isNotBlank() }
+    }
+
+    /**
+     * 侧栏历史：调用方先按章节、截止位置与生效版本筛选，再把结果用于请求和日志。
+     * 普通发言不带隐藏附加内容；生成正文轮次从对应生效回答的日志还原当时的梗概快照，
+     * 不读取章节现有梗概。旧记录没有可用快照时只保留原提示词。
+     */
+    fun forChapter(messages: List<ChatMessage>): List<ChatMessage> {
+        val replies = messages
+            .filter { it.role == ChatRole.ASSISTANT && it.active }
+            .associateBy { Triple(it.sessionId, it.chapterId, it.replyToId) }
+        return messages.mapNotNull { message ->
+            if (message.role == ChatRole.ASSISTANT && !message.active) return@mapNotNull null
+            val turn = of(message, includePromptExtra = false) ?: return@mapNotNull null
+            val summary = if (message.role == ChatRole.USER && kindOf(message.content) == CONTENT_LABEL) {
+                val reply = replies[Triple(message.sessionId, message.chapterId, message.id)]
+                PromptLog.decode(reply?.promptLog.orEmpty())?.summary.orEmpty()
+            } else {
+                ""
+            }
+            message.copy(
+                content = if (summary.isBlank()) turn.content else "【本章梗概】\n$summary\n\n${turn.content}",
+                promptExtra = ""
+            )
+        }
     }
 }
 
@@ -439,7 +468,7 @@ class SendChatMessageUseCase(
         val finalTurn = lastMessage?.let {
             // 拼回这条消息隐藏的附加提示词（如「＋本章梗概」「长期记忆检索片段」），
             // 顺序上附加提示词放在用户指令**之前**：让「用户的要求」始终是本轮最后一句话。
-            val extra = it.promptExtra
+            val extra = request.promptExtraOverride ?: it.promptExtra
             ChatTurn(
                 it.role,
                 if (extra.isBlank()) it.content else extra + "\n\n" + it.content,

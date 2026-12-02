@@ -21,7 +21,9 @@ import com.lianwenqi.app.agent.data.AgentTaskReferenceRepository
 import com.lianwenqi.app.agent.data.AgentTaskRepository
 import com.lianwenqi.app.agent.data.AgentToolExecutionRepository
 import com.lianwenqi.app.agent.data.AgentWriteOperationRepository
+import com.lianwenqi.app.agent.novel.AgentNovelExtractionProcessor
 import com.lianwenqi.app.agent.execution.AgentExecutionEngine
+import com.lianwenqi.app.agent.execution.AgentLiveResponseStore
 import com.lianwenqi.app.agent.execution.AgentTaskRunner
 import com.lianwenqi.app.agent.planning.AgentModelClient
 import com.lianwenqi.app.agent.planning.AgentPlanParser
@@ -29,6 +31,8 @@ import com.lianwenqi.app.agent.planning.AgentPlanValidator
 import com.lianwenqi.app.agent.planning.AgentPlanner
 import com.lianwenqi.app.agent.rules.AgentPreferenceRuleRepository
 import com.lianwenqi.app.agent.rules.AgentPreferenceRuleTools
+import com.lianwenqi.app.agent.preview.AgentPreviewRepository
+import com.lianwenqi.app.agent.tool.AgentPreviewTools
 import com.lianwenqi.app.agent.tool.AgentGenerationTools
 import com.lianwenqi.app.agent.tool.AgentInteractionTools
 import com.lianwenqi.app.agent.tool.AgentReadOnlyTools
@@ -43,6 +47,7 @@ import com.lianwenqi.app.agent.write.RoomAgentWriteBusinessWriter
 import com.lianwenqi.app.agent.write.RoomAgentWriteTransactionRunner
 import com.lianwenqi.app.ai.AiClient
 import com.lianwenqi.app.ai.ChapterGenerationService
+import com.lianwenqi.app.ai.AiGenerationOptions
 import com.lianwenqi.app.ai.EmbeddingClient
 import com.lianwenqi.app.ai.EmbeddingGateway
 import com.lianwenqi.app.ai.LocalEmbeddingGateway
@@ -51,6 +56,11 @@ import com.lianwenqi.app.ai.LocalModelStore
 import com.lianwenqi.app.ai.MemoryEmbeddingGateway
 import com.lianwenqi.app.ai.RemoteEmbeddingGateway
 import com.lianwenqi.app.background.BackgroundRunningController
+import com.lianwenqi.app.background.style.WorkManagerStyleDistillationScheduler
+import com.lianwenqi.app.data.style.FileStyleDistillationTaskStore
+import com.lianwenqi.app.data.style.StyleDistillationTaskRepository
+import com.lianwenqi.app.data.style.StyleDistillationTaskManager
+import java.io.File
 import com.lianwenqi.app.data.AppDatabase
 import com.lianwenqi.app.data.AttachmentStore
 import com.lianwenqi.app.data.BackupRepository
@@ -67,6 +77,7 @@ import com.lianwenqi.app.data.StyleRepository
 import com.lianwenqi.app.data.StyleTagRepository
 import com.lianwenqi.app.data.VolumeSummaryRepository
 import com.lianwenqi.app.data.style.StyleAnalysisService
+import com.lianwenqi.app.data.style.StyleDistillationService
 import com.lianwenqi.app.data.style.StyleSampleRetriever
 import com.lianwenqi.app.data.style.StyleTaggingService
 import com.lianwenqi.app.data.style.StyleConstraintLoader
@@ -94,7 +105,15 @@ class AppContainer(val app: Application) {
     /** 应用级协程域：不随页面销毁中断，同时承载后台运行开关恢复。 */
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val backgroundRunningController = BackgroundRunningController(app, prefs, appScope)
-    val aiClient: AiClient = AiClient(requestGuard = backgroundRunningController)
+    val aiClient: AiClient = AiClient(
+        requestGuard = backgroundRunningController,
+        optionsProvider = {
+            AiGenerationOptions(
+                nonStreaming = prefs.generationNonStreaming.first(),
+                antiTruncation = prefs.generationAntiTruncation.first()
+            )
+        }
+    )
     /** 书架背景图：私有目录持久化与替换删除 */
     val shelfBackgroundStore: ShelfBackgroundStore = ShelfBackgroundStore(app)
     /** AI 聊天背景图：使用独立私有目录，与书架背景互不覆盖 */
@@ -102,6 +121,12 @@ class AppContainer(val app: Application) {
         app,
         storageDirectory = "ai_chat_bg",
         filePrefix = "ai_chat_bg"
+    )
+    /** Agent 会话背景图：与普通 AI 聊天背景独立保存，仅在 Agent 模式使用 */
+    val agentBackgroundStore: ShelfBackgroundStore = ShelfBackgroundStore(
+        app,
+        storageDirectory = "agent_bg",
+        filePrefix = "agent_bg"
     )
     /** F7：唯一的应用级任务调度器；页面与恢复扫描都只能通过它安排执行 */
     val agentTaskScheduler: AgentTaskScheduler = WorkManagerAgentTaskScheduler(app)
@@ -132,16 +157,20 @@ class AppContainer(val app: Application) {
         AgentModelRequestRepository(database)
     val agentRecoveryLogRepository: AgentRecoveryLogRepository =
         AgentRecoveryLogRepository(database)
-    /** Agent 请求不展示增量内容，仅用流式保持长连接，避免长任务被网关判超时（524） */
-    private val agentStreamSink: (String, String) -> Unit = { _, _ -> }
+    /** Agent 规划阶段保持 SSE 保活；执行阶段只向界面传递正文增量。 */
+    val agentLiveResponseStore = AgentLiveResponseStore()
+    private val agentPlanningStreamSink: (String, String) -> Unit = { _, _ -> }
     /** F3：Agent 独立模型请求与规划；不进入普通聊天请求链路 */
     val agentModelClient: AgentModelClient = AgentModelClient(
         endpointFor = { modelId -> configRepository.endpointFor(modelId) },
         invoke = { endpoint, turns ->
-            aiClient.chat(endpoint, turns, onDelta = agentStreamSink)
+            aiClient.chat(endpoint, turns, onDelta = agentPlanningStreamSink)
         },
         invokeWithTools = { endpoint, turns, tools ->
-            aiClient.chat(endpoint, turns, tools, onDelta = agentStreamSink)
+            aiClient.chat(endpoint, turns, tools, onDelta = agentPlanningStreamSink)
+        },
+        invokeWithToolsStreaming = { endpoint, turns, tools, onDelta ->
+            aiClient.chat(endpoint, turns, tools, onDelta = onDelta)
         }
     )
     val agentPlanParser: AgentPlanParser = AgentPlanParser()
@@ -211,7 +240,24 @@ class AppContainer(val app: Application) {
     val styleRepository: StyleRepository = StyleRepository(database)
     /** 文风分析：复用现有模型配置与 [AiClient]，不另建 API 客户端 */
     val styleAnalysisService: StyleAnalysisService = StyleAnalysisService(configRepository, aiClient)
+    /** 文风蒸馏：串行处理全量 50,000 字符批次，并复用同一模型网关 */
+    val styleDistillationService: StyleDistillationService = StyleDistillationService(configRepository, aiClient)
     val styleProfileSaver: StyleProfileSaver = StyleProfileSaver(styleRepository)
+    /** One durable distillation task, independent of the page ViewModel and protected by WorkManager. */
+    val styleDistillationTasks: StyleDistillationTaskManager by lazy {
+        StyleDistillationTaskManager(
+            repository = StyleDistillationTaskRepository(
+                FileStyleDistillationTaskStore(File(context.noBackupFilesDir, "style_distillation"))
+            ),
+            scheduler = WorkManagerStyleDistillationScheduler(context),
+            scope = appScope,
+            loadModel = configRepository::getModel,
+            distill = styleDistillationService::distillBatch,
+            finalize = styleDistillationService::finalize,
+            saveProfile = styleProfileSaver::save,
+            findProfile = styleRepository::findByName
+        )
+    }
     /** 文风档案编辑：复用同一 Repository，保存前查重与结构校验 */
     val styleProfileUpdater: StyleProfileUpdater = StyleProfileUpdater(styleRepository)
 
@@ -310,7 +356,10 @@ class AppContainer(val app: Application) {
         }
     )
 
+    val agentPreviewRepository: AgentPreviewRepository = AgentPreviewRepository(database)
+
     val agentToolRegistry: AgentToolRegistry = AgentToolRegistry().apply {
+        registerAll(AgentPreviewTools(agentPreviewRepository::create).create())
         val readDao = database.agentReadDao()
         registerAll(
             AgentReadOnlyTools(
@@ -461,7 +510,16 @@ class AppContainer(val app: Application) {
         modelRequests = agentModelRequestRepository,
         contextCompressor = agentContextCompressor,
         attachmentStore = AttachmentStore(context),
-        preferenceRulesProvider = { agentPreferenceRuleRepository.enabled() }
+        preferenceRulesProvider = { agentPreferenceRuleRepository.enabled() },
+        liveResponses = agentLiveResponseStore,
+        novelExtractionProcessor = AgentNovelExtractionProcessor(
+            operations = agentWriteOperationRepository,
+            writeService = agentWriteExecutionService,
+            writer = agentWriteBusinessWriter,
+            outlinesOf = { bookId ->
+                outlineRepository.getOutline(bookId).mapNotNull { agentWriteBusinessWriter.outline(it.id) }
+            }
+        )
     )
 
     /** F7：后台执行生命周期编排与用户控制入口（使用 lazy 避免容器初始化顺序问题） */
@@ -516,6 +574,8 @@ class LianWenQiApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        // Load a durable checkpoint without automatically repeating an interrupted paid model call.
+        container.appScope.launch { container.styleDistillationTasks.awaitReady() }
         // 先把上次进程中断的压缩任务标记为可恢复，再恢复排队中的任务
         container.appScope.launch {
             container.volumeCompressionCoordinator.recoverInterrupted()

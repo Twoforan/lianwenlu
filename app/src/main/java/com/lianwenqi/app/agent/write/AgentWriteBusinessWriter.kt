@@ -49,7 +49,9 @@ data class AgentVolumeSnapshot(
 data class AgentChapterCreateArgs(
     val volumeId: Long? = null,
     val title: String,
-    val summary: String = ""
+    val summary: String = "",
+    /** 可选初始正文；旧操作 JSON 缺少该字段时按空正文兼容 */
+    val content: String = ""
 )
 
 /** 新建分卷参数 */
@@ -91,6 +93,22 @@ interface AgentWriteBusinessWriter {
 
     /** 新建章节；返回新章节 id */
     suspend fun createChapter(bookId: Long, volumeId: Long?, title: String, summary: String): Long
+
+    /** 在调用方事务内创建章节并写入初始正文，避免中间态提交。 */
+    suspend fun createChapter(
+        bookId: Long,
+        volumeId: Long?,
+        title: String,
+        summary: String,
+        content: String
+    ): Long {
+        require(content.length <= com.lianwenqi.app.agent.data.entity.AgentWriteLimits.MAX_CONTENT_CHARS) {
+            "新建章节正文超过上限"
+        }
+        val id = createChapter(bookId, volumeId, title, summary)
+        if (content.isNotEmpty()) updateChapterContent(id, content)
+        return id
+    }
 
     /** 删除章节（连同章节记忆块） */
     suspend fun deleteChapter(bookId: Long, chapterId: Long)

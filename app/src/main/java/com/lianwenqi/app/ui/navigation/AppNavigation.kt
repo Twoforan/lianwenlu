@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -136,9 +137,20 @@ private val tabs = listOf(
 )
 
 @Composable
-fun RootNavHost() {
+fun RootNavHost(openDistillationRequest: Long = 0L) {
     UpdateInstallationEffect()
     val rootNav = rememberNavController()
+    LaunchedEffect(openDistillationRequest) {
+        if (openDistillationRequest > 0 && rootNav.currentDestination?.route != Routes.STYLE_NEW) {
+            // Reuse an existing task page when possible; otherwise give notification navigation a useful back target.
+            if (!rootNav.popBackStack(Routes.STYLE_NEW, false)) {
+                if (rootNav.currentDestination?.route != Routes.STYLE && !rootNav.popBackStack(Routes.STYLE, false)) {
+                    rootNav.navigate(Routes.STYLE) { launchSingleTop = true }
+                }
+                rootNav.navigate(Routes.STYLE_NEW) { launchSingleTop = true }
+            }
+        }
+    }
     NavHost(navController = rootNav, startDestination = Routes.SHELL) {
         guardedComposable(rootNav, Routes.SHELL) { _, navigation -> MainShell(navigation) }
 

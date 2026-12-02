@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -60,7 +63,9 @@ internal fun AgentTaskPanel(
     title: String,
     onRename: () -> Unit,
     onOpenReferences: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    allCollapsed: Boolean = false,
+    onToggleAllMessages: () -> Unit = {}
 ) {
     var expanded by remember(sessionId) { mutableStateOf(false) }
     var bubbleOffset by remember(sessionId) { mutableStateOf<Offset?>(null) }
@@ -134,7 +139,13 @@ internal fun AgentTaskPanel(
                     onDismissRequest = { expanded = false },
                     properties = PopupProperties(focusable = true)
                 ) {
-                    AgentTaskCard(title, onRename, onOpenReferences)
+                    AgentTaskCard(
+                        title = title,
+                        allCollapsed = allCollapsed,
+                        onToggleAllMessages = onToggleAllMessages,
+                        onRename = onRename,
+                        onOpenReferences = onOpenReferences
+                    )
                 }
             }
         }
@@ -144,12 +155,14 @@ internal fun AgentTaskPanel(
 @Composable
 private fun AgentTaskCard(
     title: String,
+    allCollapsed: Boolean,
+    onToggleAllMessages: () -> Unit,
     onRename: () -> Unit,
     onOpenReferences: () -> Unit
 ) {
     val rowHeight = (40 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
     Surface(
-        modifier = Modifier.width(130.dp),
+        modifier = Modifier.width(178.dp),
         shape = RoundedCornerShape(10.dp),
         color = Color.White,
         border = BorderStroke(1.dp, Color(0xFFE3E6EE)),
@@ -175,6 +188,27 @@ private fun AgentTaskCard(
                 Icon(
                     painterResource(R.drawable.ic_agent_task_edit), null,
                     Modifier.size(14.dp), tint = Color(0xFF22232A)
+                )
+            }
+            HorizontalDivider(
+                Modifier.padding(horizontal = 10.dp), color = Color(0xFFE3E6EE)
+            )
+            Row(
+                Modifier.fillMaxWidth().height(rowHeight)
+                    .clickable(role = Role.Button, onClick = onToggleAllMessages)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    if (allCollapsed) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp), tint = AgentMuted
+                )
+                Text(
+                    if (allCollapsed) "全部展开对话" else "全部收起对话",
+                    fontSize = 12.sp, color = Color(0xFF22232A), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             HorizontalDivider(

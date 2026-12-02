@@ -52,6 +52,23 @@ data class AgentToolExecutionOutcome(
 }
 
 /**
+ * 仅新预览工具追加内容签名，防止上游跨轮复用 call_0 时错拿其他草稿的成功结果。
+ * callId 沿用执行器原有的空 ID 回退；其他工具完整保留旧键，兼容已持久化的恢复记录。
+ */
+internal fun agentToolIdempotencyKey(
+    taskId: Long,
+    callId: String,
+    call: AgentToolCallInfo
+): String {
+    val legacyKey = "task:$taskId:$callId"
+    return when (call.name) {
+        "preview_chapter_content", "preview_outline", "preview_synopsis" ->
+            "$legacyKey:preview:${PromptDiagnostics.hash(call.name + '\u0000' + call.arguments)}"
+        else -> legacyKey
+    }
+}
+
+/**
  * 工具执行器：幂等检查、参数校验、真实执行、状态与事件持久化。
  *
  * F4 在单个执行引擎内串行调用工具，且同一任务通过 Repository 原子占位；
@@ -264,7 +281,7 @@ class AgentToolExecutor(
         val callId = call.id.ifBlank {
             "auto_" + PromptDiagnostics.hash(call.name + "\u0000" + call.arguments)
         }
-        return "task:${context.taskId}:$callId"
+        return agentToolIdempotencyKey(context.taskId, callId, call)
     }
 
     private fun AgentToolExecution.toOutcome(reused: Boolean) = AgentToolExecutionOutcome(

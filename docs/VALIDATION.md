@@ -1,5 +1,205 @@
 # 验证记录
 
+## Agent 长篇小说分批拆书（2026-12-03，4.9.0 / versionCode 105，未发布）
+
+新增上传长文本的拆书询问、正文/世界观/人设多选、完整原文保存、章节/段落分批及同名设定增量合并。单批最多 12,000 字符；正文原样新建章节，初始正文与执行后快照同事务保存；提取检查点先于写入提议落库，确认及恢复优先复用成功/拒绝记录。写入事务内再次检查会话绑定。应用版本、Room v39 和依赖未因拆书功能改变。
+
+| 检查 | 本轮最终结果 |
+| --- | --- |
+| Debug / AndroidTest 构建 | 独立源码副本两包构建成功，修正测试夹具后 AndroidTest 再构建成功 |
+| JVM 全量 | 93 个套件、765 项：764 通过、1 项真实供应商缓存探测跳过，0 失败/错误 |
+| 拆书专用 JVM | 20/20：100k 边界、无损覆盖超过 30 批、Unicode/编码/短读/容量边界、合并去重、检查点校验与章节撤销快照 |
+| Android 15 设备回归 | 独立应用 ID `com.lianwenqi.app.noveltest`，33/33 通过，最终 `OK (33 tests)`，23.997 秒 |
+| Engine/Room 集成 | 14/14：108,037 字全量逐批请求、每批最多 12,000 字、同名人设/世界观保留旧字段、正文无损且不请求模型、范围隔离、多于五轮确认、拒绝恢复、用户手工编辑保留、绑定及来源变化保护 |
+| 上传/发送入口 | 10/10：真实 `Uri.fromFile` → AttachmentStore → ViewModel，单文件/合计/粘贴超过 100k 提示、恰好 100k 不提示、非空白字符计数、短文明确拆书、取消/移除及过期快照拒绝，询问前不建任务 |
+| 多选面板 | 9/9：默认不选、多选/取消选择、未绑书禁用、普通附件与关闭互不误触发、返回保留输入、长书名和放大字号下固定操作区 |
+| Debug Lint | 0 errors、33 warnings、44 information；未新增 baseline 或关闭规则 |
+| 源码核对 | 独立副本与工作区 19 个拆书关键源码/测试文件 SHA-256 一致；Git 空白检查通过 |
+| 设备清理 | 两个独立测试包均卸载成功，核对独立包名无残留；未覆盖安装或卸载原 `com.lianwenqi.app` |
+
+首轮 33 项设备用例中 3 项失败均位于测试对新建目标书籍的“章节为空”断言：`BookRepository.createBook` 默认创建首章。最终改为比较换绑前后真实章节快照，保留阻止模型/写入、操作冲突及原书籍未变的断言；生产代码无需为此修改，随后完整 33 项复跑通过。
+
+共享工作区构建期间出现过并行构建清理对方 R.jar 的编译/Lint 异常，最终将源码与构建输入复制到独立目录验证，未禁用检查或修改依赖。初次独立构建及最终测试/Lint 复核均成功；测试包仅为本地验证，未生成发布包、提交或推送。日志、独立源码校验、初次失败与最终设备结果在 `.local-backups/novel-extraction/`；最终设备日志为 `instrumentation.log`，汇总为 `test-summary.json`。
+
+模型为确定性夹具，未请求真实供应商；恢复用例重建 Engine/Processor 并读取 Room 检查点，未执行真实杀进程/重启、长时间锁屏、断网/限流、系统文件选择器整页链路或大文件性能验证。真实小说的人设/世界观抽取质量及复杂别名归并仍需使用实际模型验收。
+
+## 文风蒸馏后台运行（2026-12-03，4.9.0 / versionCode 105，未发布）
+
+文风蒸馏改由应用级任务管理器和 WorkManager 前台 Worker 执行。单个待处理任务的源文本写入 `no_backup/style_distillation/`，检查点独立原子更新；成功批次提交后才开始下一批，最终结果和用户名称持久保留，等待确认保存。页面重开恢复进度、累计结果、模型与名称；离开页面、销毁 ViewModel 不取消蒸馏或保存。新进程恢复中断任务时先暂停，由用户决定是否重试未完成步骤。通知 Intent 和文风中心任务卡提供返回入口。普通单次分析保留页面会话语义，应用 / Room 版本及依赖保持原样。
+
+补齐保存对账：档案已落库而任务状态写入失败时保留收据，重试只确认检查点，不重复创建档案；重启依据持久 SAVING 状态核对已保存结果。读取失败禁止覆盖旧任务，提供重新读取和确认放弃；暂停、放弃先隔离旧代次响应，清理失败可在下次启动重试，进程中断遗留的临时源文件也纳入清理。修正重复保存错误提示及 Worker 测试清理方法的返回类型。
+
+| 检查 | 本轮最终结果 |
+| --- | --- |
+| Debug / AndroidTest 构建 | 修复后两包构建成功；已装两包 SHA-256 与最终构建产物一致，文风关键源码未晚于测试 APK |
+| JVM 全量 | 93 个套件、765 项：764 通过、1 跳过、0 失败、0 错误；报告保存到本轮独立目录 |
+| 核心后台任务 JVM | `StyleDistillationTaskTest` 19/19：检查点读回、模拟进程重建暂停、旧代次/重复执行隔离、最终整理续跑、保存对账及存储/清理故障保护 |
+| 定向设备回归 | 最终 `OK (43 tests)`，59.16 秒；生命周期 4、后台界面 6、调度 2、Worker 2、新建文风界面 16、蒸馏保存 2、普通分析保存 5、备份恢复 6，全部通过 |
+| 页面恢复与后台保存 | 真实 ViewModel 销毁/重建后保留进度、最终草稿、模型和名称；暂停恢复不重跑成功批次；最终整理和保存均可在页面销毁后完成。夹具使用独立临时任务文件和内存 Room |
+| 通知入口 | 通知相同 extra/flags 的冷启动与热 Intent 返回均到达文风新建页；解析每次新生成的页面层级确认，不等同于实际点击系统通知栏的完整链路 |
+| 大字体与界面 | 360dp、1.7 倍字体的操作可见性、完整文字边界/省略检查与回调通过；截图已留存，本轮模型不支持图像输入，未进行截图目视验收 |
+| Debug Lint | 最终通过：0 errors、33 warnings、44 information；未关闭规则或新增 baseline |
+| 设备恢复 | 17 个私有持久文件与 12 个外部文件的文件名/字节与测试前备份一致；10 项权限授权一致；`lianwenqi.db` 的 SQLite 完整性为 ok；应用保留安装且停止 |
+| Git 空白检查 | 通过；既有 CRLF 提醒保留。未提交、推送、构建 Release 或发布 |
+
+首轮 42 项设备结果包含两处失败：保存错误文案重复导致语义匹配歧义，以及 Worker 测试的 `@After` 返回布尔值使测试类无法初始化。修正后重新构建并完整复跑为 43/43。系统层级工具在该模拟器写出完整 XML 后以 139 退出；冒烟脚本先删除旧文件，再校验新 XML 可解析且包含目标页面内容，两次 Intent 检查均通过，退出码异常保留在证据中。
+
+使用 MuMu Android 15，先做新备份，再 `adb install -r` 覆盖安装并限定 `am instrument`；未运行会卸载应用的 connected / UTP。模型使用确定性夹具，唯一 JVM 跳过项为真实供应商 `CacheHitProbeTest.probeRealProviderCache`。共享构建曾出现报告被其他会话覆盖及源文件晚于 APK 的情况，最终固定文风源码后重新构建，独立归档完整 JVM 报告，并核对实际安装包哈希；中途失败/终止日志保留。
+
+仍未覆盖真实供应商整书蒸馏质量、约 50,000 字符请求的上下文兼容性、真实断网/限流/超时、长时间锁屏后台、系统杀进程/设备重启后的实际恢复、通知权限与前台服务启动失败、实际通知栏点击、多机型、大文件性能，以及文件选择器到真实模型和保存的整页端到端链路。下方 26 项记录为后台改造之前的历史结果，其中页面内存限制仅描述该阶段。
+
+本轮日志、前后设备快照、截图、完整 JVM 报告和恢复证据位于被忽略的 `.local-backups/style-distillation-308b/`：最终构建 `verified-packages.log`、Lint `verified-lint.log`、设备 `final-regression.log`、统计 `test-stats.json`、恢复 `restore-check.json`、最终核对 `final-audit.json`。
+
+## 文风蒸馏续作与回归（2026-12-03，4.9.0 / versionCode 105，未发布）
+
+本轮接续全量分批蒸馏、累计预览、页面会话内暂停续跑、失败批次重试、独立最终整理及档案保存。复核并修正错误状态正文的前缀处理，使专用最终整理错误与旧批次错误的展示一致。另修复独立文风档案的备份恢复：空备份判断包含档案，旧备份可从档案推断书籍分区；勾选该分区时，即使没有书籍也在事务内恢复档案。未修改应用 / Room 版本或依赖。
+
+| 检查 | 本轮结果 |
+| --- | --- |
+| Debug / AndroidTest 构建与 Debug Lint | 最终源码全部通过；Lint 0 errors / 32 warnings / 44 information |
+| JVM 单元测试 | 88 个套件、723 项：722 通过、1 跳过、0 失败、0 错误；最终全量统计已另存本轮目录 |
+| 定向设备回归 | 最终 `OK (26 tests)`，42.608 秒：新建文风界面 13 项、蒸馏专用集成 2 项、普通分析保存 5 项、备份恢复 6 项，全部通过 |
+| 蒸馏专用持久化 | 新增 2 项设备测试已通过：真实 Service → Runner → Saver → Room → 写作约束；蒸馏档案 ZIP 往返保持来源元数据、v2 可信度和书籍绑定重映射 |
+| 独立档案备份 | 新增 3 项设备测试已通过：仅档案 ZIP、无书籍的档案与提示词混合备份、未选择书籍分区时不恢复档案；既有绑定 / 同名复用 / 旧格式测试保留 |
+| 设备数据 | 最终数据库、DataStore、files 与 no_backup 共 17 个持久文件，以及 12 个外部文件的文件名 / 字节与本轮备份一致；10 项权限授权状态一致；SQLite 完整性为 ok，应用保留安装且停止 |
+| Git 空白检查 | 通过，既有 CRLF 提醒保留；未提交 / 推送 / 发布 |
+
+上轮标记为“大字体裁切”的两项在当前布局中属于测试误报：`TextLayoutResult.didOverflowWidth` 比较保留父约束宽度的段落与收紧后的节点。例如段落宽 536px，实际行右边界约 265.70px，节点宽 267px，实际文字未超过节点。回归现检查实际行左右边界、纵向溢出、字符完整性、省略情况及可见节点范围，保留 1px 的坐标取整容差；同时补齐错误正文滚动定位。此结论来自设备语义与文字布局断言，当前模型不支持图像输入，未完成截图目视验收。
+
+唯一跳过项仍为 `CacheHitProbeTest.probeRealProviderCache`，本轮未请求真实供应商。设备测试使用 MuMu Android 15 上的覆盖安装与限定 `am instrument`，未运行会卸载应用的 connected / UTP；新增持久化测试使用内存 Room，模型响应用确定性夹具，ZIP 使用独立临时文件并清理；涉及绑定往返的夹具清空无关大纲偏好，避免写入真实 DataStore。
+
+仍未覆盖真实供应商的整本书蒸馏质量、约 50,000 字符请求的上下文兼容性、真实断网 / 限流 / 超时、长时间锁屏后台运行、多机型与大文件性能，以及文件选择器 → ViewModel → 真实模型 → 保存的整页端到端链路。暂停续跑仅保证当前页面会话内的检查点；离开页面、杀进程、设备重启后的持久化续跑尚未实现，不能记为已验证支持。本轮未构建 Release 包或发布。
+
+本轮日志、前后设备快照、截图和统计保存在被忽略的 `.local-backups/style-distillation-4907/`。
+
+## Agent 补充信息底部面板（2026-12-02，4.9.0 / versionCode 105，未发布）
+
+根据用户查看截图后的反馈，将 `AgentClarificationSheet` 从居中弹窗改为 `ModalBottomSheet` 底部上拉面板；保留现有配色、正文滚动、点选提交、长按展开和输入 trim 行为。底部操作区独立固定，面板的独立窗口显式选择键盘 resize 模式，由 Material 组件处理 IME 与导航栏避让，关闭时恢复原窗口模式。未修改应用 / Room 版本或依赖。
+
+| 检查 | 本轮最终结果 |
+| --- | --- |
+| Debug / AndroidTest 构建、JVM 与 Lint | 全部构建成功；JVM 86 套件、703 项，702 通过、1 项真实供应商探测跳过；Lint 0 errors / 32 warnings / 44 information |
+| 保留安装设备回归 | 4 个测试类合计 `OK (15 tests)`：补充信息面板 4 项、时间线组件 4 项、聊天页集成 2 项、计划编辑 5 项；使用覆盖安装与限定 `am instrument`，未运行会卸载应用的 connected / UTP 清理 |
+| 面板位置与长内容 | 实际底部操作区贴底；滚动长问题和候选回答时操作区不移动；关闭不提交，点选及输入提交有效 |
+| 键盘避让 | 测试包内原生停靠 `InputMethodService` 提供真实 480px IME 遮挡；900×1600 屏幕中操作区为 y=976～1120，键盘顶端 y=1120，两个按钮完整触控区域均在键盘上方，提交交互通过 |
+| 新鲜备份与恢复 | 本轮开始前重新备份数据库、files 与 no_backup 共 17 个文件；最终所有文件名与字节一致，SQLite 完整性为 ok，权限授权一致，原默认输入法、启用列表、子类型和硬件键盘显示设置均恢复；应用仍安装且停止 |
+| 截图 | 共 11 张正式 PNG 完整性通过；新图为聊天页上拉框、常态面板、长内容及键盘场景，未将诊断图片计入正式清单；修正后仍待用户目视确认 |
+| Git 空白检查 | `git diff --check` 通过，既有 CRLF 提醒保留；未提交、推送或发布 |
+
+设备原有输入法虽报告已显示，但对被测窗口返回的 IME 遮挡高度为 0，因此没有将其记录为键盘避让通过。最终键盘验收明确使用仅存在于 AndroidTest APK 的原生停靠输入法；测试后已切回原输入法并恢复相关设置，未新增生产依赖或生产输入法组件。中间失败日志、窗口坐标及本轮恢复证据保存在 `.local-backups/agent-activity/clarification-validation-20261202/`，最终结果对应 `instrumentation-5.log` 与 `restore-verification.json`；汇总为 `.local-backups/agent-activity/final-summary.json`。
+
+`running-collapsed.png` 是时间线组件的独立测试截图，不代表新增了独立运行页面。正式代码的当前任务运行过程位于 Agent 聊天回复卡片内；新图 `clarification-in-agent-chat.png` 来自真实 Room → ViewModel → AgentChatScreen 的集成夹具。当前模型未目视图片，文件检查和布局断言不等同于用户验收。
+
+## Agent 运行节点时间线（2026-12-02，4.9.0 / versionCode 105，未发布）
+
+自动模式新增「运行过程」卡片，读取已有模型请求、工具执行、步骤与补充信息记录，回显思考、调用工具、等待回答、写入确认、暂停、恢复及终态。活动状态收起时保留最近 3 个节点，展开后保留完整记录；工具节点可展开参数、结果、错误与耗时。问题和待确认写入共存时保留两个操作入口。只展示公开执行状态，不读取隐藏推理正文；不更改应用版本、Room 版本或依赖。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 主程序与 AndroidTest 编译 | 通过；最终 AndroidTest 构建与 Debug Lint 为 `BUILD SUCCESSFUL in 1m 7s` |
+| JVM 单元测试 | 86 个套件、703 项：702 通过、1 跳过、0 失败、0 错误 |
+| 新增状态映射单测 | `AgentActivityPresentationTest` 8 项通过，覆盖事件顺序、问题与写入共存、终态、旧任务/执行轮次隔离、未知结果、长内容截断和空记录 |
+| MuMu Android 15 组件测试 | `AgentActivityTimelineUiTest` 4/4 通过，覆盖最近节点、完整展开与工具详情、问题重开、问题与写入两个入口、完成后移除待处理操作 |
+| MuMu Android 15 页面集成 | `AgentActivityScreenTest` 2/2 通过，串联真实 Room → ViewModel → 页面，覆盖暂停且没有最终回复的工具/模型记录、关闭问题弹窗后从时间线重新打开 |
+| 保留安装复跑 | 使用 `adb shell am instrument` 执行上述两类测试，`OK (6 tests)`，8.625 秒；结束后应用仍安装 |
+| Debug Lint | 0 errors、32 warnings、44 information；未新增 baseline 或关闭规则 |
+| 数据恢复核对 | 数据库主文件、WAL、SHM 和 DataStore 共 4 个文件与测试前备份逐字节一致；SQLite `integrity_check` 为 `ok`；两张原背景图已从更早备份恢复并逐字节校验 |
+| 截图验收 | 原 7 张 900 × 1600 PNG 已保存；用户已确认看到重发截图，并指出补充信息应改为底部上拉框且避让底部按钮。原实现未获验收；修正与新截图验证另记于本页补充信息底部面板一节 |
+| Git 空白检查 | `git diff --check` 通过；既有 CRLF 转换提醒保留 |
+
+唯一跳过项为需真实供应商的 `CacheHitProbeTest.probeRealProviderCache`。设备夹具只创建本地临时会话和执行记录，未发起真实模型请求；暂停页测试修正为查找未合并语义树并先滚入视口，问题断言限定弹窗祖先。最终生产代码未因测试选择器问题改写。
+
+本机 `connectedDebugAndroidTest` 的 UTP 清理在结束后移除了被测应用安装，因此最终改用覆盖安装 Debug/AndroidTest APK 后直接执行仪器测试。恢复时保留中间快照并核对设备没有新增业务变更；测试后的章节差异全部属于启动时按内容签名刷新的内置说明书（14 章），偏好差异为 `manual_signature` 和 `background_running`。最终已从测试前备份恢复原数据库与偏好，4 个文件 SHA-256 全部一致；应用保持停止状态，未再次启动触发说明书刷新。本轮最早备份只包含数据库与 DataStore；随后检查偏好引用，另从 `chat-collapse` 与 `agent-preview-490` 两份更早备份中找回两张同名、同内容的原书架/阅读背景图，按原路径恢复并逐字节核对。原数据库、偏好及这两张背景图均已还原；未保存测试前系统权限快照，不能声明系统权限或完整应用状态已恢复。
+
+截图位于被忽略的 `.screenshots/agent-activity/`，备份、构建日志、仪器测试日志、数据差异和 `final-restore-verification.json` / `final-summary.json` 留在 `.local-backups/agent-activity/`。当前模型不支持图像输入，模型自身未查看截图；文件完整性检查和 Compose 断言不等同于目视验收。此前错误记录的验收完成状态已撤销；重发后用户确认看到截图，并指出补充信息面板位置不符合要求。修正后的用户验收仍待确认，最新状态见 `visual-review-confirmation.json`。`running-collapsed.png` 来自 `AgentActivityTimelineUiTest` 单独挂载组件的测试；正式页面通过 `AgentChatScreen` 的 `AutoLiveAssistantCard` 在回复卡片中展示，当前任务生成回复后由 `AgentMessageRow` 内展示，未新增单独的运行状态页面。该核查不等同于确认开始下一轮 AUTO 后旧任务仍保留时间线入口；当前历史工件流只收集 PLAN，这一既有边界未在本轮改写。未创建 Git 提交、标签、推送或 Release 发布包。
+
+## 侧边 AI 单条消息折叠状态回归（4.9.0 / versionCode 105，未发布）
+
+修复普通 AI 对话与编辑器侧栏的 `ChatMessageItem`：用户消息、当前回答版本和独立助手消息均读取 `ChatMessage.contentCollapsed`，展开 / 收起经现有 ViewModel → Repository → DAO 链路写回。顶部 AI 收起入口与回答工具栏共用同一条回复的状态；不新增偏好键、不变更数据库版本。
+
+在 MuMu Android 15（`127.0.0.1:16384`）上保留数据覆盖安装 Debug 包，实际运行以下设备回归：
+
+- 用最终的两个问题回归用例验证修复前实现，两项均在滚动回看 / 整组重开后的折叠状态断言失败，确认覆盖用户报告的行为。
+- 修复后 `AiChatCollapseStateUiTest` **5/5 通过**：24 轮对话中最后回复滚出列表再回看、整组开合后用户消息和回复各自保持状态、关闭重开抽屉与重建 ViewModel、回答版本各自记忆、独立助手消息恢复。
+- 既有 `ChatConversationUiTest` **4/4 通过**：分组头尾开合、长内容尾条、文件清单、窄工具栏操作。两类合计 **9/9**，运行耗时 14.874 秒。
+
+使用 JDK 17、Gradle Wrapper 8.9 执行 `:app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug`，随后重新编译最终设备测试夹具并运行上述设备用例：
+
+| 检查 | 结果 |
+| --- | --- |
+| Debug 与 AndroidTest APK | 构建通过 |
+| JVM 单元测试 | 85 个套件、695 项：694 通过、1 跳过、0 失败、0 错误 |
+| Debug Lint | 0 errors、32 warnings，未新增 baseline 或关闭规则 |
+| 修复差异 | 对照修改前工作区源码快照检查，仅接入现有折叠持久化回调及状态读取；保留已有编辑 |
+| Git 空白检查 | 通过 |
+
+跳过项仍为需真实供应商的 `CacheHitProbeTest.probeRealProviderCache`。本轮未发起真实 AI 请求，设备回归使用临时书籍和会话；最终测试在结束时回收自建记录、移除自建展开偏好并恢复原模型选择。模拟器测试前的数据备份、构建与仪器测试日志及 3 张截图保存在被忽略的 `.local-backups/chat-collapse/`；截图已保存，验收依据是设备上的 Compose 交互与 Room 状态断言，未逐图目视复核。本轮未构建或发布 Release 包。
+
+## Agent 三类草稿预览回归（4.9.0 / versionCode 105）
+
+本轮新增正文、大纲和梗概三个独立预览工具；三者可在同一轮调用，并在同一条 AI 回复下同时展示入口。正文复用现有阅读器，大纲复用现有分类和卡片，大纲与梗概编辑只保存本次草稿。Room 仍为 v39。
+
+已在 MuMu Android 15（`127.0.0.1:16384`）保留数据覆盖安装 Debug 4.9.0，执行最终的四个预览测试类，共 **14/14 通过**：
+
+- `AgentPreviewRepositoryTest`：3 项，覆盖持久化重开、同内容重试、会话隔离、编辑重读及类型约束。
+- `AgentContentPreviewFlowTest`：3 项，覆盖三类完整快照、正式书籍数据隔离、Flow 通知、任务/回复关联、删除旧回复保留现有草稿；并通过真实 `AgentToolExecutor` 验证同任务三类工具复用上游 `call_0` 时仍分别保存，原样重试不覆盖用户编辑，参数变化可另存新草稿。
+- `AgentContentPreviewUiTest`：6 项，覆盖三按钮同时显示且位于回复卡片外、正文阅读与两种返回路径、输入与滚动位置保持、大纲分类和字段编辑、取消/保存及失败后保留编辑内容。
+- `AgentContentPreviewScreenTest`：2 项，串联已注册工具、真实 Room、`AgentChatScreen`、预览打开和编辑重开，确认三按钮可同时存在；暂停且无最终回复的任务仍可打开已保存草稿。
+
+预览幂等键仅对三个新工具追加工具名和参数指纹，避免部分供应商跨轮复用工具 ID 时丢失另外两类预览；既有工具键不变。新增 5 项 JVM 回归核对稳定重试、三工具及参数隔离、旧工具键兼容。
+
+设备测试通过确定性工具参数执行，没有向真实供应商发送生成请求。仪器测试临时会话在结束时删除，并恢复原会话与阅读设置；未卸载模拟器原应用。已保存 12 张设备截图，界面验收依据为 Compose 交互和布局边界断言，未完成截图逐图目视审查。原应用数据备份留在被忽略的 `.local-backups/agent-preview-490/`。
+
+最终构建与交付复核均已完成，未创建 Git 提交、标签或推送：
+
+| 检查 | 最终结果 |
+| --- | --- |
+| Debug / AndroidTest 构建及 JVM | `BUILD SUCCESSFUL in 1m 24s`；85 个套件，695 项：694 通过、1 跳过、0 失败、0 错误 |
+| Release 构建与两种 Lint | `BUILD SUCCESSFUL in 7m 4s`；Debug 为 0 errors / 32 warnings，Release 为 0 errors / 30 warnings |
+| 跳过项 | 仅 `CacheHitProbeTest.probeRealProviderCache`，未请求真实供应商 |
+| 版本与包名 | 两包均为 4.9.0 / versionCode 105，`com.lianwenqi.app` |
+| Release 签名与 ABI | `apksigner verify` 通过；证书与既有 4.9.0 Release 一致；arm64-v8a，未启用 debuggable |
+| Debug 签名与 ABI | 签名验证通过；arm64-v8a / x86_64；保留 MuMu 原调试签名覆盖升级路径 |
+| APK 完整性 | 两包 ZIP CRC、16 KiB ZIP 对齐及复制后 SHA-256 一致性检查均通过 |
+
+交付文件保存在 `dist/`：
+
+- `lianwenlu-4.9.0-release-agent-previews.apk`：26,171,276 字节，SHA-256 `fbfe953e6dc67e023ff5846daa3351a4ae73e7e06b73ab7a2f3e56985634729a`。
+- `lianwenlu-4.9.0-debug-agent-previews.apk`：61,804,636 字节，SHA-256 `4de6673ec17726ce0dec6e665697ee7bb95c288be735fc37e00cd1f2c6cdd33a`。
+- 同目录附两份 `.apk.sha256` 及 `lianwenlu-4.9.0-agent-previews-build-info.json`。原有历史 APK 保持原样。
+
+Release 与模拟器当前 Debug 签名不同，不能相互直接覆盖；MuMu 测试使用 Debug 包，不卸载或清空应用数据。用户手机若安装的是既有正式签名版本，可使用 Release 包测试。
+
+## 当前工作区整理（4.9.0 / versionCode 105，未发布）
+
+本轮保留整理前已有的 13 个修改文件，整理 Agent 展示组件、文档入口和历史资料；不变更应用/数据库版本、依赖或路由，也未创建发布包或提交。以下是本轮实际执行结果，与后面的历史发布验证分开记录。
+
+使用 JDK 17 与 Gradle Wrapper 8.9，在 Git Bash 中执行：
+
+```bash
+JAVA_HOME=/d/jdk17 PATH=/d/jdk17/bin:$PATH ./gradlew --offline --no-daemon --console=plain :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintDebug
+```
+
+最终输出 `BUILD SUCCESSFUL in 4m 37s`，43 项 Gradle 任务中 18 项执行、25 项为最新。
+
+| 检查 | 本轮结果 |
+| --- | --- |
+| 主程序 Kotlin 编译 | 通过 |
+| JVM 单元测试 | 81 个套件，共 658 项：657 通过、1 跳过、0 失败、0 错误 |
+| Android 测试 Kotlin 编译 | 通过；未执行设备仪器测试 |
+| Debug Lint | 0 errors、32 warnings；未创建 baseline 或关闭规则 |
+| Agent 提取前后核对 | 对照整理前源码快照，22 个函数的参数、默认值和函数体一致；10 个声明移入两个同包文件，仅 6 个跨文件函数由 private 改 internal |
+| 原有工作区改动 | 从整理前补丁还原比对；除组件提取、更新日志重分类和下述重复声明修复外，原有代码改动保留 |
+| 历史文本归档 | 归档内容与 Git 原文一致（比较时统一换行符），原文件直接移动并保留 |
+| 文档与说明书 | 46 个相对链接目标有效；说明书按现有 `## ` 切章规则检查，14 章均有正文，Agent 为第十三章、FAQ 为第十四章 |
+| Git 空白检查 | `git diff --check` 通过 |
+
+首轮编译发现 `Prefs.markDetailOpened(bookId, chapterId)` 在原工作区存在两个同名声明。移除仅写旧键的重复方法，保留按书籍记录最近章节、同时兼容旧键的新实现，随后重跑上述完整命令通过。未顺带改动其他偏好逻辑。
+
+唯一跳过项为 `CacheHitProbeTest.probeRealProviderCache`，本轮未发起真实供应商探测。现有 `AgentConversationUiTest` 涉及提取后的消息行；实时思考头、实时回复卡和三张状态卡没有直接组件测试，源码逐字核对与编译通过不能代替其渲染验证。
+
+本轮未运行 `connectedDebugAndroidTest`，未验证设备上的界面、Room 迁移、进程中断/重启恢复、后台权限、真实网络或安装升级；未重新打包 APK、校验签名或发布版本。详细构建日志、整理前补丁/源码快照与核对脚本留存在被忽略的 `.local-backups/`，测试和 Lint 报告位于 `app/build/`。
+
 ## 4.9.0 Release（versionCode 105）
 
 本次包含发布前工作区已有的全局规则偏好、聊天/阅读界面、自定义取色器与字体管理更新，以及书籍预览页收起字体列表显示前 8 个的修复。

@@ -89,6 +89,8 @@ object StyleProfileSummaryReader {
         }.getOrNull()
         val sampling = sourceMeta?.get("sampling") as? JsonObject
         val metaModel = sourceMeta?.get("model") as? JsonObject
+        val isDistillation = sourceMeta?.string("mode") == StyleAnalysisMode.DISTILLATION.name
+        val batchCount = if (isDistillation) sourceMeta?.int("batchCount") else null
 
         return StyleProfileSummary(
             overview = overview,
@@ -98,7 +100,11 @@ object StyleProfileSummaryReader {
                 ?.filterNot { it in KNOWN_FIELDS }
                 ?.sorted()
                 .orEmpty(),
-            sourceLabel = profile.sourceTypeEnum.label,
+            sourceLabel = if (isDistillation) {
+                "${profile.sourceTypeEnum.label} · 文风蒸馏"
+            } else {
+                profile.sourceTypeEnum.label
+            },
             modelName = profile.modelName.trim().ifBlank {
                 metaModel?.string("displayName") ?: metaModel?.string("identifier") ?: ""
             },
@@ -106,14 +112,21 @@ object StyleProfileSummaryReader {
                 ?.mapNotNull { (it as? JsonObject)?.string("name") }
                 ?.take(MAX_SAMPLE_NAMES)
                 .orEmpty(),
-            analyzedSamples = (sampling?.get("analyzedSamples") as? JsonPrimitive)?.intOrNull,
-            includedChars = (sampling?.get("includedChars") as? JsonPrimitive)?.intOrNull,
-            strategyLabel = (sampling?.get("strategy") as? JsonPrimitive)
-                ?.takeIf { it.isString }
-                ?.content
-                ?.let { key -> StyleSamplingStrategy.entries.firstOrNull { it.name == key }?.label }
+            analyzedSamples = if (isDistillation) sourceMeta?.int("totalSamples") else sampling?.int("analyzedSamples"),
+            includedChars = if (isDistillation) sourceMeta?.int("includedChars") else sampling?.int("includedChars"),
+            strategyLabel = if (isDistillation) {
+                "全量分批蒸馏" + batchCount?.let { "（${it}批）" }.orEmpty()
+            } else {
+                (sampling?.get("strategy") as? JsonPrimitive)
+                    ?.takeIf { it.isString }
+                    ?.content
+                    ?.let { key -> StyleSamplingStrategy.entries.firstOrNull { it.name == key }?.label }
+            }
         )
     }
+
+    private fun JsonObject.int(key: String): Int? =
+        (this[key] as? JsonPrimitive)?.intOrNull
 
     private fun JsonObject.string(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }

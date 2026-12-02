@@ -33,12 +33,25 @@ class AgentSessionRepository(private val db: AppDatabase) {
 
     suspend fun getSession(id: Long): AgentSession? = dao.getSession(id)
 
-    /** 删除单条聊天消息；正在执行的任务由 ViewModel 先行拦截 */
-    suspend fun deleteMessage(id: Long) = dao.deleteMessage(id)
+    /** 仅删除任务的最后一条回复时清理预览；删除旧回复不影响当前回复下的草稿。 */
+    suspend fun deleteMessage(id: Long) = db.withTransaction {
+        val message = dao.getMessage(id) ?: return@withTransaction
+        dao.deleteMessage(id)
+        if (message.kind == AgentMessageKind.FINAL_ANSWER && message.taskId != null &&
+            dao.getMessages(message.sessionId).none {
+                it.taskId == message.taskId && it.kind == AgentMessageKind.FINAL_ANSWER
+            }
+        ) {
+            dao.deleteMessagesOfTaskKind(message.taskId, AgentMessageKind.CONTENT_PREVIEW)
+        }
+    }
 
-    /** 直接修改 Agent 回复内容 */
-    suspend fun updateMessageContent(id: Long, content: String) =
+    /** 直接修改普通 Agent 回复；草稿预览必须走 AgentPreviewRepository 的契约校验。 */
+    suspend fun updateMessageContent(id: Long, content: String) = db.withTransaction {
+        val message = dao.getMessage(id) ?: return@withTransaction
+        require(message.kind != AgentMessageKind.CONTENT_PREVIEW) { "草稿预览请通过预览编辑接口保存" }
         dao.updateMessageContent(id, content)
+    }
 
     /** 新建会话；[bookId] 为空表示未绑定书籍 */
     suspend fun createSession(
@@ -98,6 +111,10 @@ class AgentSessionRepository(private val db: AppDatabase) {
 
     suspend fun getMessages(sessionId: Long): List<AgentMessage> = dao.getMessages(sessionId)
 
+    /** 计划任务有草稿预览时也需要保留一条回复，作为预览按钮的挂载入口。 */
+    suspend fun hasContentPreview(sessionId: Long, taskId: Long): Boolean =
+        dao.hasContentPreview(sessionId, taskId)
+
     /**
      * 追加一条会话消息；[sequence] 在事务内取当前最大值 +1，保证同一会话内严格递增。
      * F1 不调用模型，[AgentMessageKind.USER_INPUT] / [AgentMessageKind.NOTICE] 可直接落库。
@@ -116,6 +133,7 @@ class AgentSessionRepository(private val db: AppDatabase) {
         attachments: String = "",
         contextSnapshot: String = ""
     ): Long = db.withTransaction {
+        require(kind != AgentMessageKind.CONTENT_PREVIEW) { "草稿预览请通过 AgentPreviewRepository 创建" }
         val now = System.currentTimeMillis()
         val sequence = dao.maxSequence(sessionId) + 1
         val id = dao.insertMessage(

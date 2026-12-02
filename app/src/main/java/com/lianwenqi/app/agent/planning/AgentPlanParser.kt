@@ -2,6 +2,7 @@ package com.lianwenqi.app.agent.planning
 
 import com.lianwenqi.app.agent.data.agentJson
 import com.lianwenqi.app.agent.model.AgentPlan
+import com.lianwenqi.app.agent.novel.AgentNovelExtractionPlans
 import com.lianwenqi.app.agent.model.AgentPlanParseResult
 
 /**
@@ -21,6 +22,17 @@ class AgentPlanParser(
     fun parse(raw: String): AgentPlanParseResult {
         val jsonText = extractJson(raw)
             ?: return AgentPlanParseResult.Failure("模型未返回可解析的 JSON 计划")
+        if (jsonText.length > AgentNovelExtractionPlans.MAX_PLAN_CHARS) {
+            return AgentPlanParseResult.Failure("计划 JSON 过大，请分次上传")
+        }
+        val directPlan = runCatching { agentJson.decodeFromString(AgentPlan.serializer(), jsonText) }.getOrNull()
+        // 拆书计划由本地代码生成；严禁通过通用归一化静默截掉第 31 批以后的原文。
+        if (directPlan?.novelExtraction != null) {
+            if (jsonText.length > AgentNovelExtractionPlans.MAX_PLAN_CHARS) {
+                return AgentPlanParseResult.Failure("拆书计划过大，请分次上传")
+            }
+            return AgentPlanParseResult.Success(directPlan, encode(directPlan))
+        }
         if (jsonText.length > maxJsonChars) {
             return AgentPlanParseResult.Failure("计划 JSON 过大（${jsonText.length} 字符，上限 $maxJsonChars）")
         }

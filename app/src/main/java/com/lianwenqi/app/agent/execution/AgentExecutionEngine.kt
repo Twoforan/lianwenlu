@@ -6,7 +6,9 @@ import com.lianwenqi.app.agent.context.AgentContextItemStatus
 import com.lianwenqi.app.agent.context.AgentContextResult
 import com.lianwenqi.app.agent.context.ContextEstimator
 import com.lianwenqi.app.agent.data.AgentEventRepository
+import com.lianwenqi.app.agent.data.AgentExecutionCompletionResult
 import com.lianwenqi.app.agent.data.AgentExecutionLeaseRepository
+import com.lianwenqi.app.agent.data.AgentFinalAnswerSaveRequest
 import com.lianwenqi.app.agent.data.AgentExecutionNodeRepository
 import com.lianwenqi.app.agent.data.AgentModelRequestRepository
 import com.lianwenqi.app.agent.data.AgentNodeSpec
@@ -20,7 +22,6 @@ import com.lianwenqi.app.agent.data.entity.AgentMessage
 import com.lianwenqi.app.agent.data.entity.AgentMessageKind
 import com.lianwenqi.app.agent.data.entity.AgentMessageRole
 import com.lianwenqi.app.agent.data.entity.AgentNodeStatus
-import com.lianwenqi.app.agent.data.entity.AgentNodeType
 import com.lianwenqi.app.agent.data.entity.AgentTaskStatus
 import com.lianwenqi.app.agent.data.entity.AgentToolStatus
 import com.lianwenqi.app.agent.data.entity.AgentWorkMode
@@ -29,6 +30,9 @@ import com.lianwenqi.app.agent.data.entity.AgentWriteOperationStatus
 import com.lianwenqi.app.agent.data.entity.AgentWriteOperationType
 import com.lianwenqi.app.agent.data.entity.AgentWritePermissionStatus
 import com.lianwenqi.app.agent.data.jsonPayload
+import com.lianwenqi.app.agent.novel.AgentNovelExtractionPlans
+import com.lianwenqi.app.agent.novel.AgentNovelExtractionProcessor
+import com.lianwenqi.app.agent.novel.AgentNovelTarget
 import com.lianwenqi.app.agent.model.AgentPlan
 import com.lianwenqi.app.agent.model.AgentPlanParseResult
 import com.lianwenqi.app.agent.model.AgentPlanStep
@@ -52,6 +56,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.put
 
 /** 注入 Agent 上下文的历史对话字符上限 */
@@ -119,7 +124,9 @@ class AgentExecutionEngine(
     private val contextCompressor: AgentContextCompressor? = null,
     /** 任务附件（图片 / 文件）读取；为空表示本次执行不注入附件 */
     private val attachmentStore: AttachmentStore? = null,
-    private val preferenceRulesProvider: suspend () -> List<AgentPreferenceRule> = { emptyList() }
+    private val preferenceRulesProvider: suspend () -> List<AgentPreferenceRule> = { emptyList() },
+    private val liveResponses: AgentLiveResponseStore? = null,
+    private val novelExtractionProcessor: AgentNovelExtractionProcessor? = null
 ) {
 
     suspend fun execute(
@@ -195,6 +202,10 @@ class AgentExecutionEngine(
                 "计划校验未通过：" + validation.errors.take(3).joinToString("；")
             )
         }
+        val novelSpec = plan.novelExtraction
+        if (novelSpec != null && (novelExtractionProcessor == null || attachmentStore == null)) {
+            return AgentExecutionResult.Blocked(taskId, "分批拆书服务尚未配置")
+        }
         if (plan.steps.isEmpty()) {
             return AgentExecutionResult.Blocked(taskId, "计划没有可执行步骤")
         }
@@ -211,6 +222,16 @@ class AgentExecutionEngine(
         val ordered = topologicalOrder(plan.steps)
             ?: return AgentExecutionResult.Blocked(taskId, "计划依赖顺序异常，无法执行")
         val session = sessions.getSession(sessionId)
+        if (novelSpec != null) {
+            if (session?.bookId != novelSpec.bookId) {
+                return AgentExecutionResult.Blocked(taskId, "会话绑定书籍已变化，拆书停止，请在原书籍会话中继续")
+            }
+            val authorizedPaths = attachmentStore!!.decode(tasks.lastUserMessage(taskId)?.attachments.orEmpty())
+                .filter { it.type == "file" }.map { it.path }.toSet()
+            if (novelSpec.sources.any { it.path !in authorizedPaths }) {
+                return AgentExecutionResult.Blocked(taskId, "拆书来源未附加到本任务，请重新上传原文")
+            }
+        }
         val modelId = task.modelId ?: session?.modelId ?: 0L
         if (modelId <= 0) {
             return AgentExecutionResult.Blocked(taskId, "任务未关联可用模型")
@@ -340,16 +361,20 @@ class AgentExecutionEngine(
                 }
         }.getOrDefault("")
         // Agent 会话是连续的：把本会话此前轮次的历史对话注入当前任务（与前缀词设置无关）
-        val historyBlock = runCatching {
+        val historyBlock = if (novelSpec == null) runCatching {
             buildConversationHistory(taskId, task.sessionId, truncate = !autoMode)
-        }.getOrDefault("")
-        // 任务附件：只在规划阶段可见是不够的，执行（含 AUTO 与恢复）也必须拿到正文与图片
-        val attachmentContext = runCatching { taskAttachmentContext(taskId) }
-            .getOrDefault(TaskAttachmentContext())
+        }.getOrDefault("") else ""
+        // 拆书按批读取完整原文，不能再把普通附件的前 20000 字反复塞入每一批。
+        val attachmentContext = if (novelSpec == null) runCatching { taskAttachmentContext(taskId) }
+            .getOrDefault(TaskAttachmentContext()) else TaskAttachmentContext()
+        var cachedNovelSourceIndex = -1
+        var cachedNovelText = ""
 
         try {
-            val referenceContext = assembleReferenceContext(taskId, sessionId, unlimited = autoMode)
-            if (!options.recovery) {
+            val referenceContext = if (novelSpec == null) {
+                assembleReferenceContext(taskId, sessionId, unlimited = autoMode)
+            } else AgentContextResult.empty(taskId)
+            if (!options.recovery && novelSpec == null) {
                 notifyReferenceStatus(sessionId, taskId, referenceContext)
             }
             val recoveryContext = if (options.recovery) {
@@ -366,6 +391,85 @@ class AgentExecutionEngine(
                 checkControl(taskId, options)
                 tasks.updateExecutionCursor(taskId, index, stepNodeId)
                 nodes.updateStatus(stepNodeId, AgentNodeStatus.RUNNING)
+
+                if (novelSpec != null) {
+                    check(sessions.getSession(sessionId)?.bookId == novelSpec.bookId) {
+                        "绑定书籍已变化，拆书停止"
+                    }
+                    val batch = checkNotNull(step.novelBatch) { "拆书批次范围缺失" }
+                    if (cachedNovelSourceIndex != batch.sourceIndex) {
+                        val source = novelSpec.sources[batch.sourceIndex]
+                        val fullText = withContext(Dispatchers.IO) { attachmentStore!!.fullTextContent(source.path) }
+                        check(fullText.length == source.length &&
+                            AgentNovelExtractionPlans.fingerprint(fullText) == source.fingerprint) {
+                            "原文附件已变化，请重新上传后开始拆书"
+                        }
+                        cachedNovelText = fullText
+                        cachedNovelSourceIndex = batch.sourceIndex
+                    }
+                    var novelRequestId: Long? = null
+                    val result = novelExtractionProcessor!!.process(
+                        context = executionContext.copy(nodeId = stepNodeId),
+                        spec = novelSpec,
+                        batch = batch,
+                        text = cachedNovelText.substring(batch.start, batch.end),
+                        checkpoint = nodes.getNode(stepNodeId)?.outputJson.orEmpty(),
+                        request = { requestedTurns ->
+                            val novelTurns = requestedTurns.toMutableList()
+                            if (novelTurns.none { it.role == ChatRole.SYSTEM }) {
+                                novelTurns.add(0, ChatTurn(ChatRole.SYSTEM, AgentExecutionPrompt.systemPromptAuto()))
+                            }
+                            novelTurns.add(1, ChatTurn(ChatRole.USER, "本次拆书要求：${task.userGoal}。仍以本批给出的 JSON 格式与所选范围为准。"))
+                            val call = withTimeoutOrNull(limits.maxTaskDurationMs) {
+                                requestModelWithRetry(
+                                    taskId, stepNodeId, runId, 0, modelId, "", true,
+                                    novelTurns, emptyList(), options, exposeResponse = false
+                                )
+                            } ?: throw ExecutionFailure(AgentFailureKind.BACKGROUND_LIMIT, "本批拆书请求超时，可重试本批")
+                            check(call.response.toolCalls.isEmpty()) { "拆书请求应返回结构化提取结果" }
+                            check(call.response.content.length <= limits.maxModelResponseChars) { "本批拆书结果过大" }
+                            novelRequestId = call.requestId
+                            val usage = call.response.usage
+                            if (usage.promptTokens >= 0) totalPromptTokens += usage.promptTokens else usagePromptKnown = false
+                            totalCompletionTokens += usage.completionTokens
+                            if (usage.cachedTokens >= 0) totalCachedTokens += usage.cachedTokens else usageCacheKnown = false
+                            recordStepPromptLog(executionLog, step, index, ordered.size, novelTurns)
+                            call.response.content
+                        },
+                        saveCheckpoint = { checkpoint ->
+                            checkControl(taskId, options)
+                            nodes.updateContent(stepNodeId, outputJson = checkpoint)
+                            novelRequestId?.let { modelRequests?.markApplied(it) }
+                        },
+                        checkControl = {
+                            checkControl(taskId, options)
+                            check(sessions.getSession(sessionId)?.bookId == novelSpec.bookId) { "绑定书籍已变化，拆书停止" }
+                        }
+                    )
+                    checkControl(taskId, options)
+                    if (result.pendingOperationIds.isNotEmpty()) {
+                        tasks.resetExecutionAttemptsAfterProgress(taskId)
+                        tasks.updateStatus(taskId, AgentTaskStatus.WAITING_CONFIRMATION)
+                        nodes.updateStatus(stepNodeId, AgentNodeStatus.WAITING, errorMessage = "等待本批拆书写入确认")
+                        return AgentExecutionResult.WaitingConfirmation(taskId, result.pendingOperationIds.size)
+                    }
+                    nodes.updateStatus(stepNodeId, AgentNodeStatus.COMPLETED, outputJson = jsonPayload {
+                        put("stepId", step.stepId)
+                        put("capabilityKey", step.capabilityKey)
+                        put("result", result.summary)
+                    })
+                    stepResults += step to result.summary
+                    tasks.updateExecutionCursor(taskId, index + 1, null)
+                    tasks.resetExecutionAttemptsAfterProgress(taskId)
+                    currentNodeId = null
+                    currentIndex = index + 1
+                    // 给 WorkManager 留出退出窗口，下一次从已保存的批次游标继续。
+                    if (options.owner.isNotBlank() && index + 1 < ordered.size &&
+                        System.currentTimeMillis() - startedAt > 8 * 60 * 1000L) {
+                        throw ExecutionFailure(AgentFailureKind.BACKGROUND_LIMIT, "已保存本批，继续处理后续拆书批次")
+                    }
+                    continue
+                }
 
                 var finalText: String? = null
                 var finalRequestId: Long? = null
@@ -459,17 +563,24 @@ class AgentExecutionEngine(
                     totalModelRounds++
                     stepRounds++
 
-                    val call = requestModelWithRetry(
-                        taskId = taskId,
-                        nodeId = stepNodeId,
-                        runId = runId,
-                        round = stepRounds - 1,
-                        modelId = modelId,
-                        modelName = "",
-                        autoMode = autoMode,
-                        turns = turns,
-                        toolSpecs = toolSpecs,
-                        options = options
+                    val remainingTaskTimeMs =
+                        (limits.maxTaskDurationMs - elapsed).coerceAtLeast(1L)
+                    val call = withTimeoutOrNull(remainingTaskTimeMs) {
+                        requestModelWithRetry(
+                            taskId = taskId,
+                            nodeId = stepNodeId,
+                            runId = runId,
+                            round = stepRounds - 1,
+                            modelId = modelId,
+                            modelName = "",
+                            autoMode = autoMode,
+                            turns = turns,
+                            toolSpecs = toolSpecs,
+                            options = options
+                        )
+                    } ?: throw ExecutionFailure(
+                        AgentFailureKind.VALIDATION,
+                        "模型请求超过任务剩余执行时间，已自动停止"
                     )
                     val response = call.response
                     // 记录服务端真实 prompt 用量，作为下一轮是否压缩的优先依据
@@ -694,47 +805,64 @@ class AgentExecutionEngine(
             }
 
             checkControl(taskId, options)
+            currentIndex = ordered.size
             // 最终消息预算跟随模型的最大输出 token 设置；不限输出（<=0）时不做限制
             val messageBudget = outputBudgetChars(modelClient.outputTokenLimit(modelId))
-            val summary = buildFinalSummary(plan, stepResults, autoMode, messageBudget)
-            val completeSequence = nodes.maxSequence(taskId) + 1
-            val completeNode = nodes.createNode(
-                taskId = taskId,
-                nodeType = AgentNodeType.TASK_COMPLETE,
-                title = "任务完成",
-                nodeKey = "$runId:task_complete",
-                sequence = completeSequence
-            )
-            nodes.updateStatus(
-                nodeId = completeNode,
-                status = AgentNodeStatus.COMPLETED,
-                outputJson = jsonPayload { put("summary", summary.take(limits.maxStepOutputChars)) }
-            )
-            tasks.updateExecutionCursor(taskId, ordered.size, null)
-            tasks.updateStatus(taskId, AgentTaskStatus.COMPLETED)
-            // 计划模式：方案与执行结果已由计划卡 / 执行过程卡承载，不再追加总结或“执行完毕”消息
-            if (autoMode) {
-                runCatching {
-                    sessions.addMessage(
-                        sessionId = sessionId,
-                        taskId = taskId,
-                        role = AgentMessageRole.ASSISTANT,
-                        kind = AgentMessageKind.FINAL_ANSWER,
-                        content = summary,
-                        promptTokens = if (usagePromptKnown && totalPromptTokens > 0) {
-                            totalPromptTokens
-                        } else {
-                            AgentMessage.PROMPT_TOKENS_UNKNOWN
-                        },
-                        completionTokens = totalCompletionTokens,
-                        cachedTokens = if (usageCacheKnown) {
-                            totalCachedTokens
-                        } else {
-                            AgentMessage.CACHE_TOKENS_UNKNOWN
-                        },
-                        promptLog = executionLog.toString().take(MAX_EXECUTION_LOG_CHARS)
-                    )
-                }
+            val summary = if (novelSpec == null) {
+                buildFinalSummary(plan, stepResults, autoMode, messageBudget)
+            } else {
+                val writes = writeOperations?.ofTask(taskId).orEmpty()
+                val succeeded = writes.count { it.executionStatus == AgentWriteOperationStatus.SUCCEEDED }
+                val rejected = writes.count { it.executionStatus == AgentWriteOperationStatus.REJECTED }
+                val skipped = stepResults.count { it.second == AgentExecutionResumePlanner.SKIPPED_STEP_RESULT }
+                "拆书处理结束：${ordered.size - skipped}/${ordered.size} 批，范围为" +
+                    novelSpec.targets.joinToString("、", transform = AgentNovelTarget::label) +
+                    "。成功保存 $succeeded 项" +
+                    (if (rejected > 0) "，用户拒绝 $rejected 项" else "") +
+                    (if (skipped > 0) "，用户跳过 $skipped 批" else "") + "。可在绑定书籍中查看。"
+            }
+            // 只有数据库提交使用 NonCancellable；网络请求与摘要构造仍允许中断。
+            // 回复、完成节点、任务终态与事件同事务保存，失败必须进入现有错误 / 重试处理。
+            checkControl(taskId, options)
+            val completion = withContext(NonCancellable) {
+                tasks.completeExecution(
+                    taskId = taskId,
+                    sessionId = sessionId,
+                    runId = runId,
+                    owner = options.owner,
+                    cursor = ordered.size,
+                    completionNodeOutputJson = jsonPayload {
+                        put("summary", summary.take(limits.maxStepOutputChars))
+                    },
+                    // 有独立草稿预览的计划任务也保留简短回复，供 UI 挂载预览按钮。
+                    finalAnswer = if (autoMode || sessions.hasContentPreview(sessionId, taskId)) {
+                        AgentFinalAnswerSaveRequest(
+                            content = if (autoMode) summary else "已生成，可点预览查看和编辑。",
+                            promptTokens = if (usagePromptKnown && totalPromptTokens > 0) {
+                                totalPromptTokens
+                            } else {
+                                AgentMessage.PROMPT_TOKENS_UNKNOWN
+                            },
+                            completionTokens = totalCompletionTokens,
+                            cachedTokens = if (usageCacheKnown) {
+                                totalCachedTokens
+                            } else {
+                                AgentMessage.CACHE_TOKENS_UNKNOWN
+                            },
+                            promptLog = executionLog.toString().take(MAX_EXECUTION_LOG_CHARS)
+                        )
+                    } else {
+                        null
+                    }
+                )
+            }
+            when (completion) {
+                AgentExecutionCompletionResult.COMPLETED -> Unit
+                AgentExecutionCompletionResult.PAUSE_REQUESTED -> throw AgentExecutionPausedException()
+                AgentExecutionCompletionResult.CANCEL_REQUESTED -> throw AgentExecutionCancelledException()
+                AgentExecutionCompletionResult.LEASE_LOST -> throw AgentExecutionLeaseLostException()
+                AgentExecutionCompletionResult.STATE_CHANGED ->
+                    throw AgentExecutionLeaseLostException("任务状态或执行批次已变化，停止提交结果")
             }
             return AgentExecutionResult.Completed(taskId, summary)
         } catch (e: AgentExecutionPausedException) {
@@ -767,7 +895,10 @@ class AgentExecutionEngine(
             }
             val message = e.message ?: AgentFailureKind.label(kind)
             if (options.owner.isNotBlank()) {
-                val decision = AgentRetryPolicy.taskDecision(kind, options.attempt)
+                val failureAttempt = if (novelSpec != null) {
+                    (tasks.getTask(taskId)?.executionAttempt ?: options.attempt).coerceAtLeast(1)
+                } else options.attempt
+                val decision = AgentRetryPolicy.taskDecision(kind, failureAttempt)
                 if (decision.retryable) {
                     withContext(NonCancellable) {
                         runCatching {
@@ -815,6 +946,8 @@ class AgentExecutionEngine(
                 runCatching { tasks.updateStatus(taskId, AgentTaskStatus.FAILED, message) }
             }
             return AgentExecutionResult.Failed(taskId, message)
+        } finally {
+            liveResponses?.clear(taskId)
         }
     }
 
@@ -843,6 +976,9 @@ class AgentExecutionEngine(
         currentIndex: Int
     ) {
         val task = tasks.getTask(taskId) ?: return
+        // 短完成事务提交成功后，返回已取消的父协程仍可能抛出 CancellationException。
+        // 此时不能把已完成任务的游标回退或再追加中断事件。
+        if (AgentTaskStatus.isTerminal(task.status)) return
         val leaseLost = options.owner.isNotBlank() && leases != null &&
             !leases.isHeld(taskId, options.owner)
         if (leaseLost) {
@@ -1073,7 +1209,8 @@ class AgentExecutionEngine(
         autoMode: Boolean,
         turns: MutableList<ChatTurn>,
         toolSpecs: List<com.lianwenqi.app.ai.AiToolSpec>,
-        options: AgentExecutionOptions
+        options: AgentExecutionOptions,
+        exposeResponse: Boolean = true
     ): AgentModelCallResult {
         var attempt = 1
         while (true) {
@@ -1089,7 +1226,13 @@ class AgentExecutionEngine(
                 modelName = modelName
             )
             val started = System.nanoTime()
-            val response = modelClient.completeWithTools(modelId, turns, toolSpecs)
+            if (exposeResponse) liveResponses?.begin(taskId)
+            val response = modelClient.completeWithTools(
+                modelId = modelId,
+                turns = turns,
+                tools = toolSpecs,
+                onDelta = { content, _ -> if (exposeResponse) liveResponses?.append(taskId, content) }
+            )
             val latency = (System.nanoTime() - started) / 1_000_000
             if (response.success) {
                 request?.let {

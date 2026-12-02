@@ -50,6 +50,35 @@ class AgentExecutionPolicyTest {
     }
 
     @Test
+    fun 预览能力必须调用工具但不进入受控写入确认() {
+        listOf("PREVIEW_CONTENT", "PREVIEW_OUTLINE", "PREVIEW_SYNOPSIS").forEach { key ->
+            assertTrue(AgentExecutionPolicy.isCapabilityExecutable(key))
+            assertTrue(AgentExecutionPolicy.isGenerationCapability(key))
+            assertTrue(AgentExecutionPolicy.requiresTool(key))
+            assertFalse(AgentExecutionPolicy.isWriteCapability(key))
+            assertFalse(AgentExecutionPolicy.isBlockedCapability(key))
+            assertFalse(AgentExecutionPolicy.requiresPriorToolResult(key))
+            assertEquals(AgentNodeType.PLAN_STEP, AgentExecutionPolicy.nodeTypeFor(key))
+        }
+        // 原正式写入能力仍需确认；预览不会改写其权限归类。
+        assertTrue(AgentExecutionPolicy.isWriteCapability("WRITE_OUTLINE"))
+        assertTrue(AgentExecutionPolicy.isWriteCapability("WRITE_CHAPTER_CONTENT"))
+        assertTrue(AgentExecutionPolicy.isWriteCapability("WRITE_CHAPTER_SYNOPSIS"))
+    }
+
+    @Test
+    fun 自动和计划提示均要求生成后提交预览并简短回复() {
+        listOf(AgentExecutionPrompt.systemPromptAuto(), AgentExecutionPrompt.systemPrompt()).forEach { prompt ->
+            listOf("preview_chapter_content", "preview_outline", "preview_synopsis").forEach {
+                assertTrue(prompt.contains(it))
+            }
+            assertTrue(prompt.contains("不要在聊天") || prompt.contains("不在聊天"))
+            assertTrue(prompt.contains("简短"))
+            assertTrue(prompt.contains("受控写入"))
+        }
+    }
+
+    @Test
     fun 分析类能力可执行但不强制工具() {
         assertTrue(AgentExecutionPolicy.isCapabilityExecutable("ANALYZE_CHARACTER_RELATIONSHIPS"))
         assertFalse(AgentExecutionPolicy.requiresTool("ANALYZE_CHARACTER_RELATIONSHIPS"))

@@ -7,6 +7,8 @@ import com.lianwenqi.app.agent.data.entity.AgentEventType
 import com.lianwenqi.app.agent.data.entity.AgentMessage
 import com.lianwenqi.app.agent.data.entity.AgentMessageKind
 import com.lianwenqi.app.agent.data.entity.AgentMessageRole
+import com.lianwenqi.app.agent.data.entity.AgentNodeStatus
+import com.lianwenqi.app.agent.data.entity.AgentNodeType
 import com.lianwenqi.app.agent.data.entity.AgentTask
 import com.lianwenqi.app.agent.data.entity.AgentTaskStatus
 import com.lianwenqi.app.agent.data.entity.AgentWorkMode
@@ -36,6 +38,24 @@ data class AgentPlanSaveRequest(
     val promptLog: String = ""
 )
 
+
+/** 最终回答与任务终态必须作为同一次提交保存，避免完成后丢失回复。 */
+data class AgentFinalAnswerSaveRequest(
+    val content: String,
+    val promptTokens: Int = AgentMessage.PROMPT_TOKENS_UNKNOWN,
+    val completionTokens: Int = 0,
+    val cachedTokens: Int = AgentMessage.CACHE_TOKENS_UNKNOWN,
+    val promptLog: String = ""
+)
+
+/** 完成事务内重新核对执行控制；调用方沿用引擎的暂停 / 取消 / 租约处理。 */
+enum class AgentExecutionCompletionResult {
+    COMPLETED,
+    PAUSE_REQUESTED,
+    CANCEL_REQUESTED,
+    LEASE_LOST,
+    STATE_CHANGED
+}
 
 /**
  * Agent 任务仓库。
@@ -532,6 +552,96 @@ class AgentTaskRepository(private val db: AppDatabase) {
         Unit
     }
 
+    /**
+     * 原子完成一次执行：最终回复、完成节点、游标、任务终态与事件整体提交或整体回滚。
+     *
+     * 按 taskId + runId 校验执行批次；每个任务最多追加一条最终回复，同批次重复提交不写事件。
+     * 租约与控制标记在事务内重读，避免最后一次 checkControl 之后发生暂停 / 取消或执行权转移。
+     * 旧计划模式传入 null，不额外生成对话回复。
+     */
+    suspend fun completeExecution(
+        taskId: Long,
+        sessionId: Long,
+        runId: String,
+        owner: String,
+        cursor: Int,
+        completionNodeOutputJson: String,
+        finalAnswer: AgentFinalAnswerSaveRequest?
+    ): AgentExecutionCompletionResult = db.withTransaction {
+        require(runId.isNotBlank()) { "runId 不能为空" }
+        require(cursor >= 0) { "cursor 不能为负数" }
+        val task = taskDao.getTask(taskId)
+            ?: return@withTransaction AgentExecutionCompletionResult.STATE_CHANGED
+        if (task.sessionId != sessionId || task.executionRunId != runId) {
+            return@withTransaction AgentExecutionCompletionResult.STATE_CHANGED
+        }
+        // 已成功提交的同一批次幂等返回；不补写用户后来主动删除的回复。
+        if (task.status == AgentTaskStatus.COMPLETED) {
+            return@withTransaction AgentExecutionCompletionResult.COMPLETED
+        }
+        if (task.status != AgentTaskStatus.RUNNING) {
+            return@withTransaction AgentExecutionCompletionResult.STATE_CHANGED
+        }
+        val now = System.currentTimeMillis()
+        val leaseUntil = task.executionLeaseUntil ?: 0L
+        if (owner.isNotBlank()) {
+            if (task.executionOwner != owner || leaseUntil < now) {
+                return@withTransaction AgentExecutionCompletionResult.LEASE_LOST
+            }
+        } else if (task.executionOwner.isNotBlank() && leaseUntil >= now) {
+            // 兼容页面内直接执行，但不能与持有有效租约的后台执行者同时提交。
+            return@withTransaction AgentExecutionCompletionResult.LEASE_LOST
+        }
+        if (task.cancelRequested) {
+            return@withTransaction AgentExecutionCompletionResult.CANCEL_REQUESTED
+        }
+        if (task.pauseRequested) {
+            return@withTransaction AgentExecutionCompletionResult.PAUSE_REQUESTED
+        }
+        require((task.workMode == AgentWorkMode.AUTO) == (finalAnswer != null)) {
+            "最终回复与任务工作模式不匹配"
+        }
+
+        if (finalAnswer != null &&
+            sessionDao.lastMessageOfKind(taskId, AgentMessageKind.FINAL_ANSWER) == null
+        ) {
+            sessionDao.insertMessage(
+                AgentMessage(
+                    sessionId = sessionId,
+                    taskId = taskId,
+                    role = AgentMessageRole.ASSISTANT,
+                    kind = AgentMessageKind.FINAL_ANSWER,
+                    content = finalAnswer.content,
+                    sequence = sessionDao.maxSequence(sessionId) + 1,
+                    promptTokens = finalAnswer.promptTokens,
+                    completionTokens = finalAnswer.completionTokens,
+                    cachedTokens = finalAnswer.cachedTokens,
+                    promptLog = finalAnswer.promptLog,
+                    createdAt = now
+                )
+            )
+            sessionDao.touchSession(sessionId, now, now)
+        }
+        val executionNodes = AgentExecutionNodeRepository(db)
+        val completionNodeKey = "$runId:task_complete"
+        val completionNodeId = executionNodes.nodesOfTask(taskId)
+            .firstOrNull { it.nodeKey == completionNodeKey }?.id
+            ?: executionNodes.createNode(
+                taskId = taskId,
+                nodeType = AgentNodeType.TASK_COMPLETE,
+                title = "任务完成",
+                nodeKey = completionNodeKey
+            )
+        executionNodes.updateStatus(
+            nodeId = completionNodeId,
+            status = AgentNodeStatus.COMPLETED,
+            outputJson = completionNodeOutputJson
+        )
+        updateExecutionCursor(taskId, cursor, null)
+        updateStatus(taskId, AgentTaskStatus.COMPLETED)
+        AgentExecutionCompletionResult.COMPLETED
+    }
+
     /** 更新结构化计划；只允许未结束任务，计划必须是合法 JSON 对象 */
     suspend fun updatePlan(taskId: Long, planJson: String): Unit {
         requireJsonObject(planJson, "planJson")
@@ -942,6 +1052,12 @@ class AgentTaskRepository(private val db: AppDatabase) {
     suspend fun updateExecutionCursor(taskId: Long, cursor: Int, nodeId: Long?) {
         require(cursor >= 0) { "cursor 不能为负数" }
         taskDao.setExecutionCursor(taskId, cursor, nodeId, System.currentTimeMillis())
+    }
+
+    /** 拆书每次成功保存检查点 / 进入人工确认时，后续恢复不应消耗失败重试预算。 */
+    suspend fun resetExecutionAttemptsAfterProgress(taskId: Long) = db.withTransaction {
+        val task = taskDao.getTask(taskId) ?: error("任务不存在")
+        taskDao.updateTask(task.copy(executionAttempt = 0, updatedAt = System.currentTimeMillis()))
     }
 
     suspend fun recordRecoveryAttempt(taskId: Long, failureKind: String = "") {

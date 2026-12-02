@@ -94,6 +94,31 @@ class AttachmentStore(private val context: Context) {
         ChatAttachment(type = "file", name = name.ifBlank { "文本文件" }, path = file.absolutePath)
     }.getOrNull()
 
+    /** Agent 原文完整保存；普通聊天的读取预算仍由 textContent 控制。失败原因交给界面显示。 */
+    fun saveAgentTextFile(uri: Uri, name: String): ChatAttachment {
+        val text = context.contentResolver.openInputStream(uri)?.use { LongTextAttachmentReader.read(it) }
+            ?: error("无法读取文本文件，请重新选择")
+        return saveAgentText(text, name)
+    }
+
+    /** 长文本粘贴也落盘；数据库与模型上下文只携带来源清单。 */
+    fun saveAgentText(text: String, name: String): ChatAttachment {
+        require(text.isNotBlank()) { "拆书原文不能为空" }
+        require(text.toByteArray(Charsets.UTF_8).size <= LongTextAttachmentReader.MAX_BYTES) {
+            "文本超过 32 MB，请分次上传"
+        }
+        val file = File(dir, "${UUID.randomUUID()}.txt")
+        file.writeText(text, Charsets.UTF_8)
+        return ChatAttachment(type = "file", name = name, path = file.absolutePath)
+    }
+
+    /** 拆书专用完整读取，不使用普通聊天的 20000 字预算。 */
+    fun fullTextContent(path: String): String {
+        val file = File(path)
+        require(file.isFile) { "原文附件已不存在，请重新上传" }
+        return file.inputStream().use { LongTextAttachmentReader.read(it) }
+    }
+
     /** 链接：抓取网页并用 Jsoup 提取正文；抓取失败时只保留链接地址 */
     suspend fun fetchLink(rawUrl: String): ChatAttachment = withContext(Dispatchers.IO) {
         val url = if (rawUrl.startsWith("http", ignoreCase = true)) rawUrl else "https://$rawUrl"
@@ -136,7 +161,16 @@ class AttachmentStore(private val context: Context) {
     fun textContent(path: String): String? = runCatching {
         val file = File(path)
         if (!file.exists()) return null
-        file.readText().take(MAX_INJECT_CHARS)
+        file.bufferedReader(Charsets.UTF_8).use { reader ->
+            buildString {
+                val buffer = CharArray(4096)
+                while (length < MAX_INJECT_CHARS) {
+                    val count = reader.read(buffer, 0, minOf(buffer.size, MAX_INJECT_CHARS - length))
+                    if (count < 0) break
+                    if (count > 0) append(buffer, 0, count)
+                }
+            }
+        }
     }.getOrNull()
 
     /** 删除附件对应的本地缓存文件（消息删除或附件被移除时调用） */

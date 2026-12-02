@@ -1,6 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -76,9 +77,15 @@ import com.lianwenqi.app.data.entity.StyleProfile
 import com.lianwenqi.app.data.entity.StyleSampleRecord
 import com.lianwenqi.app.data.style.StyleAnalysis
 import com.lianwenqi.app.data.style.StyleAnalysisDraft
+import com.lianwenqi.app.data.style.StyleAnalysisMode
 import com.lianwenqi.app.data.style.StyleAnalysisOutcome
 import com.lianwenqi.app.data.style.StyleEvidence
 import com.lianwenqi.app.data.style.StyleExtractResult
+import com.lianwenqi.app.data.style.StyleDistillationTask
+import com.lianwenqi.app.data.style.StyleDistillationTaskManager
+import com.lianwenqi.app.data.style.StyleDistillationTaskStage
+import com.lianwenqi.app.data.style.StyleDistillationTaskState
+import com.lianwenqi.app.data.style.StyleDistillationTaskStatus
 import com.lianwenqi.app.data.style.StyleLibraryState
 import com.lianwenqi.app.data.style.StyleProfileRow
 import com.lianwenqi.app.data.style.StyleProfileSummaryReader
@@ -101,6 +108,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
@@ -124,22 +132,46 @@ sealed interface StyleAnalysisPhase {
     object Saving : StyleAnalysisPhase
     data class SaveFailed(val message: String) : StyleAnalysisPhase
     data class Saved(val name: String) : StyleAnalysisPhase
+    data class Distilling(val currentBatch: Int, val totalBatches: Int) : StyleAnalysisPhase
+    data object FinalizingDistillation : StyleAnalysisPhase
+    data class DistillationPaused(val completedBatches: Int, val totalBatches: Int) : StyleAnalysisPhase
+    data class DistillationFailed(val currentBatch: Int, val totalBatches: Int, val message: String) : StyleAnalysisPhase
+    data class DistillationInvalidFormat(val currentBatch: Int, val totalBatches: Int, val message: String) : StyleAnalysisPhase
+    data class DistillationFinalizeFailed(val message: String) : StyleAnalysisPhase
+    data class DistillationFinalizeInvalidFormat(val message: String) : StyleAnalysisPhase
 }
+
+data class StyleDistillationProgress(
+    val completedChars: Int = 0,
+    val totalChars: Int = 0,
+    val completedBatches: Int = 0,
+    val totalBatches: Int = 0,
+    val currentBatchChars: Int = 0
+)
 
 /**
  * 文风样本导入与文风分析：文件选择、逐个解析、状态与预览，以及把样本交给所选模型分析。
  *
- * 样本只保存在页面内存（随 ViewModel 销毁而释放），不落库、不进入书籍正文 / 记忆向量。
- * 只有用户明确点击「保存档案」后，分析结果才会写入 F1 的文风档案数据层。
- * 解析用临时文件在解析结束时立即删除。
+ * 普通分析样本只保存在页面内存；蒸馏启动后由应用级任务保留私有检查点与临时样本，支持离页恢复。
+ * 样本不进入书籍正文、记忆向量或备份；只有明确点击「保存档案」才写入文风档案数据层。
+ * 解析临时文件在解析结束时删除，后台蒸馏临时样本在保存或放弃后清理。
  */
-class StyleImportViewModel(container: AppContainer) : ViewModel() {
+class StyleImportViewModel(
+    container: AppContainer,
+    private val distillationTasks: StyleDistillationTaskManager = container.styleDistillationTasks
+) : ViewModel() {
 
     private val extractor = StyleTextExtractor(container.context)
     private val analysisService = container.styleAnalysisService
     private val profileSaver = container.styleProfileSaver
     private val configRepository = container.configRepository
     private val prefs = container.prefs
+
+    val distillationTaskState: StateFlow<StyleDistillationTaskState> = distillationTasks.state
+    val distillationTaskBusy: StateFlow<Boolean> = distillationTasks.busy
+
+    private val _creationMode = MutableStateFlow<StyleAnalysisMode?>(null)
+    val creationMode: StateFlow<StyleAnalysisMode?> = _creationMode.asStateFlow()
 
     private val _samples = MutableStateFlow<List<StyleSample>>(emptyList())
     val samples: StateFlow<List<StyleSample>> = _samples.asStateFlow()
@@ -169,8 +201,25 @@ class StyleImportViewModel(container: AppContainer) : ViewModel() {
     private val _profileName = MutableStateFlow("")
     val profileName: StateFlow<String> = _profileName.asStateFlow()
 
+    val distillationProgress: StateFlow<StyleDistillationProgress> = distillationTasks.state
+        .map { snapshot ->
+            val task = snapshot.task
+            if (task == null) StyleDistillationProgress() else StyleDistillationProgress(
+                completedChars = task.completedChars, totalChars = task.totalChars,
+                completedBatches = task.completedBatches, totalBatches = task.totalBatches,
+                currentBatchChars = task.currentBatchChars
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, StyleDistillationProgress())
+
+    val distillationPreview: StateFlow<StyleAnalysis?> = distillationTasks.state
+        .map { it.task?.finalAnalysis ?: it.task?.accumulated }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     private var worker: Job? = null
+    private var preparingImports = 0
     private var analysisJob: Job? = null
+    private var attachedDistillationTaskId: String? = null
 
     /** 任务代次：取消 / 重新发起后，旧协程的结果不得覆盖新状态 */
     private var analysisGeneration = 0
@@ -178,40 +227,84 @@ class StyleImportViewModel(container: AppContainer) : ViewModel() {
     init {
         // 清理上次异常退出可能遗留的解析临时文件
         viewModelScope.launch(Dispatchers.IO) { extractor.cleanStaleTemp() }
-        // 默认选中当前正在使用的模型；没有则用第一个模型
+        // Reload a durable background task into the same public VM streams used by the screen/tests.
         viewModelScope.launch {
+            distillationTasks.state.collect { snapshot ->
+                if (snapshot.loading) return@collect
+                val task = snapshot.task
+                if (task != null) {
+                    if (attachedDistillationTaskId != task.id) {
+                        attachedDistillationTaskId = task.id
+                        _creationMode.value = StyleAnalysisMode.DISTILLATION
+                        _samples.value = snapshot.samples.map { it.toUiSample(task.id) }
+                        _selectedModelId.value = task.modelId
+                        _profileName.value = task.profileName
+                    } else if (task.status == StyleDistillationTaskStatus.SAVED) {
+                        // Drop UI's in-memory raw bodies too; the manager has already deleted its source file.
+                        _samples.value = emptyList()
+                        _profileName.value = task.profileName
+                    } else if (task.savedProfileId > 0L) {
+                        _profileName.value = task.profileName
+                    }
+                    _analysisDraft.value = distillationTasks.draft(snapshot)
+                    _analysisPhase.value = task.toStyleAnalysisPhase()
+                } else if (attachedDistillationTaskId != null) {
+                    attachedDistillationTaskId = null
+                    _samples.value = emptyList()
+                    _analysisDraft.value = null
+                    _profileName.value = ""
+                    _analysisPhase.value = StyleAnalysisPhase.Idle
+                }
+            }
+        }
+        // Default model is only a fallback for an empty task slot; never replace a restored task model.
+        viewModelScope.launch {
+            distillationTasks.awaitReady()
+            if (distillationTasks.state.value.task != null) return@launch
             val active = prefs.activeModelId.first()
             val all = configRepository.getModels()
-            _selectedModelId.value =
-                all.firstOrNull { it.id == active }?.id ?: all.firstOrNull()?.id ?: 0L
+            if (distillationTasks.state.value.task == null) {
+                _selectedModelId.value =
+                    all.firstOrNull { it.id == active }?.id ?: all.firstOrNull()?.id ?: 0L
+            }
         }
     }
 
     /** 追加选择的文件；选择器返回的顺序即处理顺序（列表内连续编号） */
     fun addUris(uris: List<Uri>) {
-        if (uris.isEmpty()) return
-        // 样本集合变化后，之前的分析结果不再对应这批样本
+        if (uris.isEmpty() || hasUnsavedDistillationTask() || _analysisPhase.value == StyleAnalysisPhase.Saving ||
+            _analysisPhase.value == StyleAnalysisPhase.Analyzing
+        ) return
+        // 包括文件名准备阶段在内都阻止启动，避免分析期间又追加旧选择器返回的样本。
         clearAnalysis()
+        preparingImports++
+        _processing.value = true
         viewModelScope.launch {
-            val prepared = withContext(Dispatchers.IO) {
-                uris.map { uri ->
-                    val name = extractor.displayName(uri)
-                    StyleSample(
-                        key = UUID.randomUUID().toString(),
-                        uri = uri.toString(),
-                        fileName = name,
-                        format = detectStyleSampleFormat(name, extractor.mimeType(uri)),
-                        order = 0
-                    )
+            try {
+                val prepared = withContext(Dispatchers.IO) {
+                    uris.map { uri ->
+                        val name = extractor.displayName(uri)
+                        StyleSample(
+                            key = UUID.randomUUID().toString(),
+                            uri = uri.toString(), fileName = name,
+                            format = detectStyleSampleFormat(name, extractor.mimeType(uri)), order = 0
+                        )
+                    }
                 }
+                _samples.update { current -> (current + prepared).renumbered() }
+                startWorker()
+            } finally {
+                preparingImports--
+                _processing.value = preparingImports > 0 || worker?.isActive == true
             }
-            _samples.update { current -> (current + prepared).renumbered() }
-            startWorker()
         }
     }
 
     /** 移除样本（失败 / 过短 / 不需要的都可在重新导入前移除） */
     fun remove(key: String) {
+        if (_analysisPhase.value == StyleAnalysisPhase.Saving ||
+            _analysisPhase.value == StyleAnalysisPhase.Analyzing || hasUnsavedDistillationTask()
+        ) return
         clearAnalysis()
         _samples.update { list -> list.filterNot { it.key == key }.renumbered() }
     }
@@ -221,19 +314,130 @@ class StyleImportViewModel(container: AppContainer) : ViewModel() {
 
     // ---------------- 文风分析 ----------------
 
+    fun selectCreationMode(mode: StyleAnalysisMode) {
+        val task = distillationTasks.state.value.task
+        if (task != null && task.status != StyleDistillationTaskStatus.SAVED) {
+            _creationMode.value = StyleAnalysisMode.DISTILLATION
+            return
+        }
+        if (_creationMode.value != null || _analysisPhase.value != StyleAnalysisPhase.Idle) return
+        _creationMode.value = mode
+    }
+
+    fun returnToModeChooser() {
+        if (_analysisPhase.value == StyleAnalysisPhase.Saving) return
+        val task = distillationTasks.state.value.task
+        if (task != null && task.status != StyleDistillationTaskStatus.SAVED) {
+            // The durable job belongs to the application manager, not this screen. Back must not discard it.
+            _creationMode.value = StyleAnalysisMode.DISTILLATION
+            return
+        }
+        clearAnalysis()
+        _creationMode.value = null
+    }
+
     fun setModel(id: Long) {
-        if (_analysisPhase.value == StyleAnalysisPhase.Analyzing) return
+        if (_analysisPhase.value == StyleAnalysisPhase.Analyzing ||
+            _analysisPhase.value == StyleAnalysisPhase.Saving || hasUnsavedDistillationTask()
+        ) return
+        if (_selectedModelId.value != id && _creationMode.value == StyleAnalysisMode.DISTILLATION) {
+            clearAnalysis()
+        }
         _selectedModelId.value = id
     }
 
     fun updateProfileName(value: String) {
+        val task = distillationTasks.state.value.task
+        if (task != null && (task.savedProfileId > 0L || task.status == StyleDistillationTaskStatus.SAVING)) return
         _profileName.value = value
+        task?.takeIf { it.status == StyleDistillationTaskStatus.READY_TO_SAVE }
+            ?.let { distillationTasks.rename(it.id, value) }
     }
+
+    /** 新建后台蒸馏任务，或继续当前应用级任务；失败时由任务管理器保留检查点。 */
+    fun startDistillation() {
+        val snapshot = distillationTasks.state.value
+        if (snapshot.loading || distillationTasks.busy.value) return
+        val existing = snapshot.task
+        if (existing != null && existing.status != StyleDistillationTaskStatus.SAVED) {
+            if (existing.status == StyleDistillationTaskStatus.PAUSED ||
+                existing.status == StyleDistillationTaskStatus.FAILED
+            ) {
+                distillationTasks.resume(existing.id)
+            }
+            return
+        }
+        if (_creationMode.value != StyleAnalysisMode.DISTILLATION ||
+            _analysisPhase.value == StyleAnalysisPhase.Analyzing ||
+            _analysisPhase.value == StyleAnalysisPhase.Saving
+        ) return
+        if (_processing.value) {
+            _analysisPhase.value = StyleAnalysisPhase.DistillationFailed(0, 0, "样本仍在解析中，请稍候再试")
+            return
+        }
+        val input = analysisInput()
+        if (input.isEmpty()) {
+            _analysisPhase.value = StyleAnalysisPhase.DistillationFailed(0, 0, "没有可用的样本，请先导入并等待解析完成")
+            return
+        }
+        val modelId = _selectedModelId.value
+        if (modelId <= 0L) {
+            _analysisPhase.value = StyleAnalysisPhase.DistillationFailed(0, 0, "请先选择用于蒸馏的文本生成模型")
+            return
+        }
+
+        _analysisDraft.value = null
+        distillationTasks.start(modelId, input)
+    }
+
+    fun pauseDistillationTask(taskId: String, generation: Long) {
+        distillationTasks.pause(taskId, generation)
+    }
+
+    fun resumeDistillationTask(taskId: String) {
+        distillationTasks.resume(taskId)
+    }
+
+    fun discardDistillationTask(taskId: String) {
+        distillationTasks.discard(taskId)
+    }
+
+    fun retryDistillationRecovery() {
+        distillationTasks.retryRecovery()
+    }
+
+    fun discardUnreadableDistillation() {
+        distillationTasks.discardUnreadable()
+    }
+
+    fun renameDistillationTask(taskId: String, name: String) {
+        distillationTasks.rename(taskId, name)
+    }
+
+    fun saveDistillationTask(taskId: String, name: String) {
+        distillationTasks.save(taskId, name)
+    }
+
+    fun finishSavedDistillationTask(taskId: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            distillationTasks.discard(taskId).join()
+            onDone()
+        }
+    }
+
+    fun taskDraft(snapshot: StyleDistillationTaskState): StyleAnalysisDraft? =
+        distillationTasks.draft(snapshot)
+
+    private fun hasUnsavedDistillationTask(): Boolean =
+        distillationTasks.state.value.task?.status?.let { it != StyleDistillationTaskStatus.SAVED } == true
+
 
     /** 发起分析：失败时保留样本；分析中重复点击不会重复发起请求 */
     fun startAnalysis() {
         val phase = _analysisPhase.value
-        if (phase == StyleAnalysisPhase.Analyzing || phase == StyleAnalysisPhase.Saving) return
+        if (phase == StyleAnalysisPhase.Analyzing || phase == StyleAnalysisPhase.Saving ||
+            hasUnsavedDistillationTask() || _creationMode.value == StyleAnalysisMode.DISTILLATION
+        ) return
         if (_processing.value) {
             _analysisPhase.value = StyleAnalysisPhase.Failed("样本仍在解析中，请稍候再试")
             return
@@ -288,6 +492,11 @@ class StyleImportViewModel(container: AppContainer) : ViewModel() {
 
     /** 取消分析中请求；已成功的草稿与样本保持不变 */
     fun cancelAnalysis() {
+        val task = distillationTasks.state.value.task
+        if (task != null && task.status != StyleDistillationTaskStatus.SAVED) {
+            if (task.isActive) distillationTasks.pause(task.id, task.generation)
+            return
+        }
         analysisGeneration++
         analysisJob?.cancel()
         analysisJob = null
@@ -298,8 +507,14 @@ class StyleImportViewModel(container: AppContainer) : ViewModel() {
 
     /** 保存分析草稿：只调用已有 Repository 写入；重试保存不会重新调用模型 */
     fun saveProfile() {
+        val task = distillationTasks.state.value.task
+        if (task != null && task.status != StyleDistillationTaskStatus.SAVED) {
+            distillationTasks.save(task.id, _profileName.value)
+            return
+        }
         val draft = _analysisDraft.value ?: return
-        if (_analysisPhase.value == StyleAnalysisPhase.Saving) return
+        val phase = _analysisPhase.value
+        if (phase != StyleAnalysisPhase.ReadyToSave && phase !is StyleAnalysisPhase.SaveFailed) return
         val name = _profileName.value.trim()
         if (name.isEmpty()) {
             _analysisPhase.value = StyleAnalysisPhase.SaveFailed("请填写文风档案名称")
@@ -323,7 +538,9 @@ class StyleImportViewModel(container: AppContainer) : ViewModel() {
     }
 
     /** 清空分析结果（样本保留），用于「重新分析 / 继续分析」 */
-    fun resetAnalysis() = clearAnalysis()
+    fun resetAnalysis() {
+        if (_analysisPhase.value != StyleAnalysisPhase.Saving && !hasUnsavedDistillationTask()) clearAnalysis()
+    }
 
     private fun clearAnalysis() {
         analysisGeneration++
@@ -358,7 +575,7 @@ class StyleImportViewModel(container: AppContainer) : ViewModel() {
                 }
             } finally {
                 _currentFileName.value = null
-                _processing.value = false
+                _processing.value = preparingImports > 0
             }
         }
     }
@@ -401,6 +618,7 @@ class StyleImportViewModel(container: AppContainer) : ViewModel() {
 class StyleLibraryViewModel(container: AppContainer) : ViewModel() {
 
     private val styleRepository = container.styleRepository
+    val distillationTaskState: StateFlow<StyleDistillationTaskState> = container.styleDistillationTasks.state
     private val libraryRetry = MutableStateFlow(0)
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -491,6 +709,7 @@ fun StyleSettingsScreen(
     val libraryVm = appViewModel { StyleLibraryViewModel(it) }
     val stylesVm = appViewModel { StyleStylesViewModel(it) }
     val library by libraryVm.library.collectAsState()
+    val distillationTaskState by libraryVm.distillationTaskState.collectAsState()
     val profiles by stylesVm.profiles.collectAsState()
     val samples by stylesVm.samples.collectAsState()
     val profileStats by stylesVm.profileStats.collectAsState()
@@ -562,14 +781,19 @@ fun StyleSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             when (StyleTab.entries.getOrElse(selectedTab) { StyleTab.Profiles }) {
-                StyleTab.Profiles -> StyleProfilesTab(
-                    library = library,
-                    palette = palette,
-                    onCreate = onCreateProfile,
-                    onRetry = libraryVm::retry,
-                    onOpenProfile = onOpenProfile,
-                    onOpenProfileStyle = onOpenProfileStyle
-                )
+                StyleTab.Profiles -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    distillationTaskState.task
+                        ?.takeIf { it.status != StyleDistillationTaskStatus.SAVED }
+                        ?.let { task -> StyleDistillationTaskCard(task, onClick = onCreateProfile) }
+                    StyleProfilesTab(
+                        library = library,
+                        palette = palette,
+                        onCreate = onCreateProfile,
+                        onRetry = libraryVm::retry,
+                        onOpenProfile = onOpenProfile,
+                        onOpenProfileStyle = onOpenProfileStyle
+                    )
+                }
 
                 StyleTab.Samples -> StyleSamplesTab(
                     profiles = profiles,
@@ -719,34 +943,208 @@ fun StyleNewProfileScreen(onBack: () -> Unit, onDone: () -> Unit) {
     val phase by vm.analysisPhase.collectAsState()
     val draft by vm.analysisDraft.collectAsState()
     val profileName by vm.profileName.collectAsState()
+    val creationMode by vm.creationMode.collectAsState()
+    val taskState by vm.distillationTaskState.collectAsState()
+    val taskBusy by vm.distillationTaskBusy.collectAsState()
+    val distillationProgress by vm.distillationProgress.collectAsState()
+    val distillationPreview by vm.distillationPreview.collectAsState()
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris -> vm.addUris(uris) }
     var previewKey by remember { mutableStateOf<String?>(null) }
     var showDetail by remember { mutableStateOf(false) }
-    val previewSample = samples.firstOrNull { it.key == previewKey }
+    var confirmDiscardTask by remember { mutableStateOf(false) }
+    val task = taskState.task
+    val existingTask = task?.takeIf {
+        it.status != StyleDistillationTaskStatus.SAVED || creationMode == StyleAnalysisMode.DISTILLATION
+    }
+    val screenMode = if (existingTask != null) StyleAnalysisMode.DISTILLATION else creationMode
+    val uiSamples = if (existingTask != null && taskState.samples.isNotEmpty()) {
+        taskState.samples.map { it.toUiSample(existingTask.id) }
+    } else samples
+    val uiPhase = existingTask?.toStyleAnalysisPhase() ?: phase
+    val uiDraft = existingTask?.let { vm.taskDraft(taskState) } ?: draft
+    val uiProfileName = profileName
+    val previewSample = uiSamples.firstOrNull { it.key == previewKey }
 
+    if (taskState.loading) {
+        StyleTaskLoadingScreen(onBack = onBack)
+        return
+    }
+
+    if (taskState.recoveryFailed) {
+        StyleTaskRecoveryScreen(
+            error = taskState.error ?: "无法读取上次蒸馏任务，请重试。",
+            busy = taskBusy, onBack = onBack,
+            onRetry = vm::retryDistillationRecovery,
+            onDiscard = vm::discardUnreadableDistillation
+        )
+        return
+    }
+
+    if (screenMode == null) {
+        StyleCreationModePage(onBack = onBack, onSelect = vm::selectCreationMode)
+        return
+    }
+
+    BackHandler(enabled = existingTask == null) { vm.returnToModeChooser() }
+    val leaveOrReturn = if (existingTask != null) onBack else vm::returnToModeChooser
     StyleNewProfilePage(
-        samples = samples, processing = processing, currentName = currentName,
-        models = models, providers = providers, selectedModelId = selectedModelId,
-        phase = phase, draft = draft, profileName = profileName,
-        onBack = onBack, onImport = { picker.launch(arrayOf("*/*")) },
+        samples = uiSamples, processing = if (existingTask != null) false else processing,
+        currentName = currentName, models = models, providers = providers,
+        selectedModelId = existingTask?.modelId ?: selectedModelId,
+        phase = uiPhase, draft = uiDraft, profileName = uiProfileName,
+        onBack = leaveOrReturn,
+        onImport = { picker.launch(arrayOf("*/*")) },
         onPreview = { previewKey = it }, onRemove = vm::remove,
         onSelectModel = vm::setModel, onStartAnalysis = vm::startAnalysis,
         onCancelAnalysis = vm::cancelAnalysis, onResetAnalysis = vm::resetAnalysis,
-        onProfileNameChange = vm::updateProfileName, onSaveProfile = vm::saveProfile,
-        onShowDetail = { showDetail = true }, onBackToList = onDone
+        onProfileNameChange = vm::updateProfileName,
+        onSaveProfile = vm::saveProfile,
+        onShowDetail = { showDetail = true }, onBackToList = onDone,
+        mode = screenMode,
+        distillationProgress = if (existingTask != null) StyleDistillationProgress(
+            completedChars = existingTask.completedChars, totalChars = existingTask.totalChars,
+            completedBatches = existingTask.completedBatches, totalBatches = existingTask.totalBatches,
+            currentBatchChars = existingTask.currentBatchChars
+        ) else distillationProgress,
+        distillationPreview = if (existingTask != null) existingTask.finalAnalysis ?: existingTask.accumulated
+            else distillationPreview,
+        onStartDistillation = vm::startDistillation,
+        backgroundTask = existingTask,
+        taskCommandBusy = taskBusy,
+        taskCommandError = taskState.error,
+        onPauseTask = { taskId, generation -> vm.pauseDistillationTask(taskId, generation) },
+        onResumeTask = vm::resumeDistillationTask,
+        onDiscardTask = { _ -> confirmDiscardTask = true },
+        onSaveTask = vm::saveDistillationTask,
+        onLeaveBackgroundTask = onBack,
+        onTaskSavedDone = { taskId -> vm.finishSavedDistillationTask(taskId, onDone) }
     )
+    if (confirmDiscardTask && existingTask != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscardTask = false },
+            title = { Text("放弃当前蒸馏？") },
+            text = { Text("已完成的批次和累计结果将被删除；样本不会写入文风档案。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDiscardTask = false
+                    vm.discardDistillationTask(existingTask.id)
+                }) { Text("放弃任务") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDiscardTask = false }) { Text("继续保留") } }
+        )
+    }
     previewSample?.let { sample ->
         StylePreviewDialog(sample = sample, onDismiss = { previewKey = null })
     }
     if (showDetail) {
-        draft?.let { currentDraft ->
-            StyleAnalysisDetailDialog(analysis = currentDraft.analysis, onDismiss = { showDetail = false })
+        (uiDraft?.analysis ?: distillationPreview)?.let { analysis ->
+            StyleAnalysisDetailDialog(analysis = analysis, onDismiss = { showDetail = false })
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StyleTaskLoadingScreen(onBack: () -> Unit) {
+    val palette = rememberStyleSettingsPalette()
+    Scaffold(
+        containerColor = palette.page,
+        topBar = {
+            TopAppBar(
+                title = { Text("文风蒸馏", color = palette.title) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = palette.title)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.page)
+            )
+        }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator()
+            Text("正在恢复后台蒸馏任务…", color = palette.secondary)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun StyleTaskRecoveryScreen(
+    error: String, busy: Boolean, onBack: () -> Unit,
+    onRetry: () -> Unit, onDiscard: () -> Unit
+) {
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val palette = rememberStyleSettingsPalette()
+    Scaffold(
+        containerColor = palette.page,
+        topBar = {
+            TopAppBar(
+                title = { Text("恢复文风蒸馏", color = palette.title) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = palette.title)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.page)
+            )
+        }
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(error, color = MaterialTheme.colorScheme.error)
+            Text("原任务仍被保留。可重新读取，或确认放弃后重新导入样本。", color = palette.secondary)
+            Button(onClick = onRetry, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Text(if (busy) "正在处理…" else "重新读取任务")
+            }
+            OutlinedButton(onClick = { confirmDiscard = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Text("放弃无法读取的任务")
+            }
+        }
+    }
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text("放弃无法读取的任务？") },
+            text = { Text("将删除这次蒸馏的临时样本和检查点，之后需要重新导入；已保存的文风档案不受影响。") },
+            confirmButton = {
+                TextButton(onClick = { confirmDiscard = false; onDiscard() }, enabled = !busy) { Text("确认放弃") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("继续保留") } }
+        )
+    }
+}
+
+private fun StyleDistillationTask.toStyleAnalysisPhase(): StyleAnalysisPhase = when (status) {
+    StyleDistillationTaskStatus.QUEUED, StyleDistillationTaskStatus.RUNNING ->
+        if (stage == StyleDistillationTaskStage.FINALIZING) StyleAnalysisPhase.FinalizingDistillation
+        else StyleAnalysisPhase.Distilling((completedBatches + 1).coerceAtMost(totalBatches), totalBatches)
+    StyleDistillationTaskStatus.PAUSED ->
+        StyleAnalysisPhase.DistillationPaused(completedBatches, totalBatches)
+    StyleDistillationTaskStatus.FAILED -> when {
+        stage == StyleDistillationTaskStage.FINALIZING || completedBatches >= totalBatches ->
+            if (invalidFormat) StyleAnalysisPhase.DistillationFinalizeInvalidFormat(error.orEmpty())
+            else StyleAnalysisPhase.DistillationFinalizeFailed(error.orEmpty())
+        invalidFormat -> StyleAnalysisPhase.DistillationInvalidFormat(completedBatches + 1, totalBatches, error.orEmpty())
+        else -> StyleAnalysisPhase.DistillationFailed(completedBatches + 1, totalBatches, error.orEmpty())
+    }
+    StyleDistillationTaskStatus.READY_TO_SAVE -> error?.let { StyleAnalysisPhase.SaveFailed(it) }
+        ?: StyleAnalysisPhase.ReadyToSave
+    StyleDistillationTaskStatus.SAVING -> StyleAnalysisPhase.Saving
+    StyleDistillationTaskStatus.SAVED -> StyleAnalysisPhase.Saved(profileName)
+}
+
+private fun StyleSampleInput.toUiSample(taskId: String): StyleSample = StyleSample(
+    key = "$taskId-$order", uri = "task://$taskId/$order", fileName = fileName, format = format,
+    order = order, status = StyleSampleStatus.SUCCESS, text = text, charCount = charCount
+)
+
 
 /** 档案页签：创建入口 + 真实档案列表（主体进详情，样式概览进样式页） */
 @Composable

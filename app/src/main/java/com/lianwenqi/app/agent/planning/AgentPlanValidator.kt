@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.planning
 
+import com.lianwenqi.app.agent.novel.AgentNovelExtractionPlans
 import com.lianwenqi.app.agent.execution.AgentExecutionPolicy
 import com.lianwenqi.app.agent.model.AgentCapabilityCatalog
 import com.lianwenqi.app.agent.model.AgentPlan
@@ -60,8 +61,10 @@ class AgentPlanValidator(
         if (plan.steps.isEmpty() && !plan.needsClarification) {
             errors += "计划没有步骤"
         }
-        if (plan.steps.size > MAX_STEPS) {
-            errors += "计划步骤超过 $MAX_STEPS 个"
+        errors += AgentNovelExtractionPlans.validate(plan)
+        val maxSteps = if (plan.novelExtraction != null) AgentNovelExtractionPlans.MAX_BATCHES else MAX_STEPS
+        if (plan.steps.size > maxSteps) {
+            errors += "计划步骤超过 $maxSteps 个"
         }
 
         val byId = LinkedHashMap<String, com.lianwenqi.app.agent.model.AgentPlanStep>()

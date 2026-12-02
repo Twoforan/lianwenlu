@@ -147,7 +147,9 @@ class AgentPlanEditorUiTest {
             }
         }
 
+        composeRule.onNodeWithText(plan.taskTitle).performClick()
         composeRule.onNodeWithText("存在当前阶段不可执行的步骤：生成第一章正文")
+            .performScrollTo()
             .assertIsDisplayed()
         composeRule.onNodeWithText("开始执行")
             .performScrollTo()

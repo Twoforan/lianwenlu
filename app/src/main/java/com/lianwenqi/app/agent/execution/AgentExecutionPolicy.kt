@@ -56,6 +56,7 @@ object AgentExecutionPolicy {
 
     /** F6 受控写入能力：必须产生真实写入提议 / 执行记录，且经过权限确认 */
     private val WRITE_CAPABILITIES = setOf(
+        "EXTRACT_NOVEL_BATCH",
         "WRITE_CHAPTER_SYNOPSIS",
         "WRITE_CHAPTER_CONTENT",
         "WRITE_OUTLINE",
@@ -75,11 +76,16 @@ object AgentExecutionPolicy {
         "SET_PREFERENCE_RULE_ENABLED"
     )
 
-    /** 生成草稿能力：调用现有生成流程，结果不直接写入章节 */
+    /** 生成及预览草稿能力：不直接写入章节或大纲 */
     private val GENERATE_CAPABILITIES = setOf(
         "GENERATE_SYNOPSIS",
-        "GENERATE_CONTENT"
+        "GENERATE_CONTENT",
+        "PREVIEW_CONTENT",
+        "PREVIEW_OUTLINE",
+        "PREVIEW_SYNOPSIS"
     )
+
+    private val PREVIEW_CAPABILITIES = setOf("PREVIEW_CONTENT", "PREVIEW_OUTLINE", "PREVIEW_SYNOPSIS")
 
     /** 明确禁止的重写 / 澄清 / 未实现检索能力 */
     private val BLOCKED_CAPABILITIES = setOf(
@@ -106,8 +112,9 @@ object AgentExecutionPolicy {
     fun isWriteCapability(capabilityKey: String): Boolean =
         capabilityKey in WRITE_CAPABILITIES
 
-    /** 该步骤是否必须至少调用一次真实只读工具才能完成 */
-    fun requiresTool(capabilityKey: String): Boolean = capabilityKey in READ_CAPABILITIES
+    /** 读取 / 预览步骤必须至少有一次真实工具结果，防止只用文字声称已保存预览。 */
+    fun requiresTool(capabilityKey: String): Boolean =
+        capabilityKey in READ_CAPABILITIES || capabilityKey in PREVIEW_CAPABILITIES
 
     /** 该步骤是否需要前置真实工具结果（分析 / 报告类） */
     fun requiresPriorToolResult(capabilityKey: String): Boolean =
@@ -128,6 +135,7 @@ object AgentExecutionPolicy {
         "CREATE_PREFERENCE_RULE", "UPDATE_PREFERENCE_RULE", "DELETE_PREFERENCE_RULE",
         "SET_PREFERENCE_RULE_ENABLED" ->
             AgentNodeType.WRITE_DATA
+        "EXTRACT_NOVEL_BATCH" -> AgentNodeType.WRITE_DATA
         "GENERATE_SYNOPSIS" -> AgentNodeType.GENERATE_SYNOPSIS
         "GENERATE_CONTENT" -> AgentNodeType.GENERATE_CONTENT
         else -> AgentNodeType.PLAN_STEP

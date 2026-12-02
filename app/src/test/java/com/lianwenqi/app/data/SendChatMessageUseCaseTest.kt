@@ -3,6 +3,7 @@ package com.lianwenqi.app.data
 import com.lianwenqi.app.ai.AiError
 import com.lianwenqi.app.ai.AiRequest
 import com.lianwenqi.app.ai.AiResult
+import com.lianwenqi.app.ai.ChatTurn
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.ChatMessage
 import com.lianwenqi.app.data.entity.ChatRole
@@ -130,7 +131,8 @@ class SendChatMessageUseCaseTest {
         rounds: List<PromptLogRound> = emptyList(),
         stylePrefix: String = "",
         prefixText: String = "",
-        referencePrefix: String = ""
+        referencePrefix: String = "",
+        promptExtraOverride: String? = null
     ) = SendChatRequest(
         sessionId = 1L,
         modelId = 1L,
@@ -147,7 +149,8 @@ class SendChatMessageUseCaseTest {
         historyPrefix = historyPrefix,
         historySummary = historySummary,
         historyContent = historyContent,
-        logContext = PromptLogContext(rounds = rounds)
+        logContext = PromptLogContext(rounds = rounds),
+        promptExtraOverride = promptExtraOverride
     )
 
     // ---------------- 场景 1：正常发送 ----------------
@@ -294,6 +297,128 @@ class SendChatMessageUseCaseTest {
         // 检索结果作为历史对话的一部分随用户消息发送（与落库时逐字节一致），
         // 且置于用户指令之前，保证本轮最后一句话仍是用户的要求
         assertEquals("$memory\n\n继续写", turns.single().content)
+    }
+
+    @Test
+    fun plainSend_emptyPromptExtraOverrideOmitsOldSummaryButKeepsCurrentTextAndReferences() = runTest {
+        val oldHiddenSummary = "【旧自动梗概】不应再次发送的内容"
+        val currentText = "请从这里继续写"
+        val reference = "【参考资料】本轮需要保留的材料"
+        val chat = FakeChatGateway(
+            messages = listOf(
+                ChatMessage(
+                    id = 1L,
+                    sessionId = 1L,
+                    role = ChatRole.USER,
+                    content = currentText,
+                    promptExtra = oldHiddenSummary
+                )
+            )
+        )
+        val model = FakeModelGateway(result = AiResult.ok("好的"))
+
+        SendChatMessageUseCase(chat, model)(
+            request(
+                replyToUserId = 1L,
+                historyEndId = 1L,
+                referencePrefix = reference,
+                promptExtraOverride = ""
+            )
+        ).toList()
+
+        val turns = model.lastRequest!!.turns
+        assertEquals(ChatRole.USER, turns.last().role)
+        assertEquals(currentText, turns.last().content)
+        assertTrue(turns.any { it.role == ChatRole.SYSTEM && it.content.contains(reference) })
+        assertTrue(turns.none { it.content.contains(oldHiddenSummary) })
+    }
+
+    @Test
+    fun plainSendAfterGeneration_replaysSnapshotWithoutOtherChapterContext() = runTest {
+        val chapterId = 41L
+        val generatedPrompt = "上一轮生成时的原始提示词"
+        val generatedSummary = "生成时保存的梗概快照"
+        val oldUserExtra = "【旧用户隐藏梗概】不得从 promptExtra 重放"
+        val generationReference = "【生成资料】仅供上一轮生成"
+        val currentText = "本轮普通用户文字"
+        val currentAutoSummary = "【当前自动梗概】不应读入本轮"
+        val currentReference = "【参考资料】本轮仍需保留"
+        val currentId = 4L
+        val messages = listOf(
+            ChatMessage(
+                id = 1L,
+                sessionId = 1L,
+                role = ChatRole.USER,
+                content = HistoryReplay.CONTENT_LABEL + "\n" + generatedPrompt,
+                promptExtra = "$oldUserExtra\n$generationReference",
+                chapterId = chapterId
+            ),
+            ChatMessage(
+                id = 2L,
+                sessionId = 1L,
+                role = ChatRole.ASSISTANT,
+                content = "同章 AI 正文",
+                replyToId = 1L,
+                chapterId = chapterId,
+                promptLog = PromptLog(summary = generatedSummary).encode()
+            ),
+            ChatMessage(
+                id = 3L,
+                sessionId = 1L,
+                role = ChatRole.USER,
+                content = "另一章的用户消息",
+                promptExtra = "另一章的隐藏梗概",
+                chapterId = chapterId + 1L
+            ),
+            ChatMessage(
+                id = currentId,
+                sessionId = 1L,
+                role = ChatRole.USER,
+                content = currentText,
+                promptExtra = currentAutoSummary,
+                chapterId = chapterId
+            )
+        )
+        val picked = HistoryPrefix.pick(
+            messages,
+            cutoffExclusive = currentId,
+            aiOn = true,
+            userOn = true,
+            chapterId = chapterId
+        )
+        assertEquals(listOf(1L, 2L), picked.map { it.id })
+        val chapterHistory = HistoryReplay.forChapter(picked)
+        val historyTurns = chapterHistory.map { ChatTurn(it.role, it.content) }
+        val expectedGeneratedTurn = "【本章梗概】\n$generatedSummary\n\n$generatedPrompt"
+        assertEquals(expectedGeneratedTurn, chapterHistory.first().content)
+        assertTrue(chapterHistory.all { it.promptExtra.isEmpty() })
+        val chat = FakeChatGateway(messages = messages)
+        val model = FakeModelGateway(result = AiResult.ok("好的"))
+
+        SendChatMessageUseCase(chat, model)(
+            request(
+                replyToUserId = currentId,
+                historyEndId = currentId,
+                referencePrefix = currentReference,
+                promptExtraOverride = ""
+            ).copy(historyTurns = historyTurns)
+        ).toList()
+
+        val turns = model.lastRequest!!.turns
+        assertEquals(
+            listOf(ChatRole.SYSTEM, ChatRole.USER, ChatRole.ASSISTANT, ChatRole.USER),
+            turns.map { it.role }
+        )
+        assertTrue(turns[0].content.contains(currentReference))
+        assertEquals(expectedGeneratedTurn, turns[1].content)
+        assertEquals("同章 AI 正文", turns[2].content)
+        assertEquals(currentText, turns[3].content)
+        assertTrue(turns.none { turn ->
+            listOf(
+                oldUserExtra, generationReference, "另一章的用户消息", "另一章的隐藏梗概",
+                currentAutoSummary, HistoryReplay.CONTENT_LABEL
+            ).any { forbidden -> turn.content.contains(forbidden) }
+        })
     }
 
     // ---------------- 场景 6：历史统一以「历史对话前缀」System 块注入 ----------------

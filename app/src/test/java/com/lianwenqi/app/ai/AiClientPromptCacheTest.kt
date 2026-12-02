@@ -217,6 +217,107 @@ class AiClientPromptCacheTest {
             body2["messages"]!!.jsonArray.dropLast(1)
         )
     }
+
+    @Test
+    fun `非流式偏好关闭 stream 且不发出增量`() = runBlocking {
+        val bodies = mutableListOf<String>()
+        server.on("/v1/chat/completions") { body ->
+            bodies += body
+            TinyHttpServer.Response(chatResponse, "application/json")
+        }
+        val nonStreamingClient = AiClient(
+            OkHttpClient.Builder().proxy(Proxy.NO_PROXY).build(),
+            optionsProvider = { AiGenerationOptions(nonStreaming = true) }
+        )
+        val deltas = mutableListOf<String>()
+
+        val result = nonStreamingClient.chat(
+            endpoint(ApiType.CHAT_COMPLETIONS),
+            listOf(turn(ChatRole.USER, "测试")),
+            onDelta = { text, _ -> deltas += text }
+        )
+
+        assertTrue(result.success)
+        assertEquals("ok", result.content)
+        assertTrue(!bodies.single().contains("stream"))
+        assertTrue(deltas.isEmpty())
+    }
+
+    @Test
+    fun `抗截断续写会去掉重复边界且实时输出与最终正文一致`() = runBlocking {
+        val bodies = mutableListOf<String>()
+        var requestIndex = 0
+        val firstResponse = """
+            data: {"choices":[{"delta":{"content":"前半段 OVERLAP_BOUNDARY_TEXT"}}]}
+
+            data: {"choices":[{"delta":{},"finish_reason":"length"}]}
+
+            data: [DONE]
+
+        """.trimIndent()
+        val continuationResponse = """
+            data: {"choices":[{"delta":{"content":"OVERLAP_BOUNDARY_TEXT 后半段"}}]}
+
+            data: {"choices":[{"delta":{},"finish_reason":"stop"}]}
+
+            data: [DONE]
+
+        """.trimIndent()
+        server.on("/v1/chat/completions") { body ->
+            bodies += body
+            TinyHttpServer.Response(
+                body = if (requestIndex++ == 0) firstResponse else continuationResponse,
+                contentType = "text/event-stream"
+            )
+        }
+        val antiTruncationClient = AiClient(
+            OkHttpClient.Builder().proxy(Proxy.NO_PROXY).build(),
+            optionsProvider = { AiGenerationOptions(antiTruncation = true) }
+        )
+        val streamed = StringBuilder()
+
+        val result = antiTruncationClient.chat(
+            endpoint(ApiType.CHAT_COMPLETIONS),
+            listOf(turn(ChatRole.USER, "继续写")),
+            onDelta = { text, _ -> streamed.append(text) }
+        )
+
+        assertTrue(result.success)
+        assertEquals("前半段 OVERLAP_BOUNDARY_TEXT 后半段", result.content)
+        assertEquals(result.content, streamed.toString())
+        assertEquals(2, bodies.size)
+        assertTrue(bodies[1].contains("前半段 OVERLAP_BOUNDARY_TEXT"))
+    }
+
+    @Test
+    fun `非流式空正文 length 仍会触发有限续写`() = runBlocking {
+        val bodies = mutableListOf<String>()
+        var requestIndex = 0
+        server.on("/v1/chat/completions") { body ->
+            bodies += body
+            val response = if (requestIndex++ == 0) {
+                """{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"length"}]}"""
+            } else {
+                """{"choices":[{"message":{"role":"assistant","content":"恢复后的回复"},"finish_reason":"stop"}]}"""
+            }
+            TinyHttpServer.Response(response, "application/json")
+        }
+        val configuredClient = AiClient(
+            OkHttpClient.Builder().proxy(Proxy.NO_PROXY).build(),
+            optionsProvider = { AiGenerationOptions(nonStreaming = true, antiTruncation = true) }
+        )
+
+        val result = configuredClient.chat(
+            endpoint(ApiType.CHAT_COMPLETIONS),
+            listOf(turn(ChatRole.USER, "请长回复")),
+            onDelta = { _, _ -> }
+        )
+
+        assertTrue(result.success)
+        assertEquals("恢复后的回复", result.content)
+        assertEquals(2, bodies.size)
+        assertTrue(bodies.all { !it.contains("stream") })
+    }
 }
 
 /**

@@ -146,7 +146,37 @@ class HistoryPrefixTest {
         assertEquals(listOf(1L, 2L), picked.map { it.id })
     }
 
-    // 8. 渲染标注角色，两个角色都关闭 / 过滤后为空时不产生内容
+    // 8. 指定章节时过滤交错消息、未绑定章节、系统消息、废弃版本与截止点之后的消息
+    @Test
+    fun pick_filtersByChapterAndStillHonorsRoleActivityAndExclusiveCutoff() {
+        val messages = listOf(
+            message(1, ChatRole.USER, content = "目标章用户", chapterId = 10L),
+            message(2, ChatRole.USER, content = "其他章用户", chapterId = 20L),
+            message(3, ChatRole.ASSISTANT, content = "目标章回答", chapterId = 10L),
+            message(4, ChatRole.USER, content = "未绑定章节用户", chapterId = 0L),
+            message(5, ChatRole.SYSTEM, content = "目标章系统消息", chapterId = 10L),
+            message(6, ChatRole.ASSISTANT, content = "目标章废弃回答", active = false, chapterId = 10L),
+            message(7, ChatRole.USER, content = "截止位置本身", chapterId = 10L),
+            message(8, ChatRole.USER, content = "截止位置之后", chapterId = 10L)
+        )
+
+        val picked = HistoryPrefix.pick(
+            messages,
+            cutoffExclusive = 7L,
+            aiOn = true,
+            userOn = true,
+            chapterId = 10L
+        )
+
+        assertEquals(listOf(1L, 3L), picked.map { it.id })
+        // 未指定章节仍保留旧行为：所有章节都可进入历史（但仍过滤 SYSTEM / 废弃 AI / 截止点）。
+        assertEquals(
+            listOf(1L, 2L, 3L, 4L),
+            HistoryPrefix.pick(messages, 7L, aiOn = true, userOn = true).map { it.id }
+        )
+    }
+
+    // 9. 渲染标注角色，两个角色都关闭 / 过滤后为空时不产生内容
     @Test
     fun render_labelsRoles_andEmptyWhenNothingSelected() {
         val messages = listOf(message(1, ChatRole.USER, "你好"), message(2, ChatRole.ASSISTANT, "你好呀"))
@@ -154,7 +184,7 @@ class HistoryPrefixTest {
         assertEquals("", HistoryPrefix.render(emptyList()))
     }
 
-    // 9. 日志轮次与实际注入消息一致
+    // 10. 日志轮次与实际注入消息一致
     @Test
     fun rounds_matchInjectedMessages() {
         val messages = listOf(
@@ -168,7 +198,7 @@ class HistoryPrefixTest {
         )
     }
 
-    // 10. 普通聊天：历史重放必须拼回 promptExtra，与上一轮实际发送的 user 内容一致
+    // 11. 普通聊天：历史重放必须拼回 promptExtra，与上一轮实际发送的 user 内容一致
     @Test
     fun replay_chatUser_includesPromptExtraExactly() {
         val msg = ChatMessage(
@@ -183,7 +213,40 @@ class HistoryPrefixTest {
         assertEquals("【本章】第1章\n梗概：前情\n\n继续写", turn.content)
     }
 
-    // 11. 生成轮次：实际发送的是去掉标记后的原始提示词，不重放「生成正文」标记与 promptExtra
+    // 12. 纯净历史不拼普通 user 的隐藏附加内容，AI 角色原样保留，默认仍兼容旧行为
+    @Test
+    fun replay_withoutPromptExtra_keepsUserAndAssistantRolesAndDefaultRemainsUnchanged() {
+        val user = ChatMessage(
+            id = 10,
+            sessionId = 1L,
+            role = ChatRole.USER,
+            content = "继续写",
+            promptExtra = "旧自动梗概"
+        )
+        val assistant = ChatMessage(
+            id = 11,
+            sessionId = 1L,
+            role = ChatRole.ASSISTANT,
+            content = "助手原文",
+            promptExtra = "不应拼到 AI 消息"
+        )
+        val generatedUser = ChatMessage(
+            id = 12,
+            sessionId = 1L,
+            role = ChatRole.USER,
+            content = "生成正文\n继续写这一章",
+            promptExtra = "生成消息的隐藏内容"
+        )
+
+        // 默认值保持已有行为：普通历史用户消息仍会重放附加内容。
+        assertEquals("旧自动梗概\n\n继续写", HistoryReplay.of(user)!!.content)
+        assertEquals("继续写", HistoryReplay.of(user, includePromptExtra = false)!!.content)
+        assertEquals("助手原文", HistoryReplay.of(assistant, includePromptExtra = false)!!.content)
+        // 生成标记不受纯净模式影响，仍然剥离，且不拼 promptExtra。
+        assertEquals("继续写这一章", HistoryReplay.of(generatedUser, includePromptExtra = false)!!.content)
+    }
+
+    // 13. 生成轮次：实际发送的是去掉标记后的原始提示词，不重放「生成正文」标记与 promptExtra
     @Test
     fun replay_generationUser_stripsLabelAndExtra() {
         val msg = ChatMessage(
@@ -196,7 +259,7 @@ class HistoryPrefixTest {
         assertEquals("继续写这一章", HistoryReplay.of(msg)!!.content)
     }
 
-    // 12. 生成轮次输入为空：与生成请求使用同一句兜底指令
+    // 14. 生成轮次输入为空：与生成请求使用同一句兜底指令
     @Test
     fun replay_generationUser_blankPromptUsesFallback() {
         val summary = ChatMessage(
@@ -209,7 +272,7 @@ class HistoryPrefixTest {
         assertEquals(com.lianwenqi.app.ai.CONTENT_FALLBACK_INPUT, HistoryReplay.of(content)!!.content)
     }
 
-    // 13. 助手消息按落库原文重放，不 trim，避免空白差异破坏前缀
+    // 15. 助手消息按落库原文重放，不 trim，避免空白差异破坏前缀
     @Test
     fun replay_assistant_keepsStoredBytes() {
         val msg = ChatMessage(
@@ -218,7 +281,96 @@ class HistoryPrefixTest {
         assertEquals("正文结尾\n\n", HistoryReplay.of(msg)!!.content)
     }
 
-    // 14. SYSTEM 消息不进入对话历史
+    // 16. 生成正文历史采用当前生效回答日志里的梗概快照
+    @Test
+    fun forChapter_generatedPromptUsesSnapshotFromActiveReplyVersion() {
+        val chapterId = 9L
+        val user = ChatMessage(
+            id = 10L,
+            sessionId = 2L,
+            role = ChatRole.USER,
+            content = HistoryReplay.CONTENT_LABEL + "\n" + "原始生成提示词",
+            promptExtra = "旧用户隐藏梗概与资料",
+            chapterId = chapterId
+        )
+        val inactiveReply = ChatMessage(
+            id = 11L,
+            sessionId = 2L,
+            role = ChatRole.ASSISTANT,
+            content = "废弃回答",
+            replyToId = user.id,
+            active = false,
+            chapterId = chapterId,
+            promptLog = PromptLog(summary = "废弃版本梗概").encode()
+        )
+        val activeReply = ChatMessage(
+            id = 12L,
+            sessionId = 2L,
+            role = ChatRole.ASSISTANT,
+            content = "当前生效回答",
+            replyToId = user.id,
+            active = true,
+            chapterId = chapterId,
+            promptLog = PromptLog(summary = "当时保存的梗概").encode()
+        )
+
+        val replayed = HistoryReplay.forChapter(listOf(user, inactiveReply, activeReply))
+
+        assertEquals(listOf(user.id, activeReply.id), replayed.map { it.id })
+        assertEquals("【本章梗概】\n当时保存的梗概\n\n原始生成提示词", replayed.first().content)
+        assertEquals("", replayed.first().promptExtra)
+        assertEquals("当前生效回答", replayed.last().content)
+    }
+
+    // 17. 空 / 损坏 / 缺失的生成快照只回放原始提示词
+    @Test
+    fun forChapter_blankCorruptOrMissingSnapshotDoesNotAddSummary() {
+        val chapterId = 9L
+        fun generatedUser(id: Long, prompt: String) = ChatMessage(
+            id = id,
+            sessionId = 2L,
+            role = ChatRole.USER,
+            content = HistoryReplay.CONTENT_LABEL + "\n" + prompt,
+            promptExtra = "不应回放的旧隐藏内容",
+            chapterId = chapterId
+        )
+        val blankLogUser = generatedUser(20L, "空日志提示词")
+        val corruptLogUser = generatedUser(30L, "损坏日志提示词")
+        val missingLogUser = generatedUser(40L, "缺失回答提示词")
+        val messages = listOf(
+            blankLogUser,
+            ChatMessage(
+                id = 21L,
+                sessionId = 2L,
+                role = ChatRole.ASSISTANT,
+                content = "空日志回答",
+                replyToId = blankLogUser.id,
+                chapterId = chapterId,
+                promptLog = PromptLog(summary = " ").encode()
+            ),
+            corruptLogUser,
+            ChatMessage(
+                id = 31L,
+                sessionId = 2L,
+                role = ChatRole.ASSISTANT,
+                content = "损坏日志回答",
+                replyToId = corruptLogUser.id,
+                chapterId = chapterId,
+                promptLog = "{损坏日志"
+            ),
+            missingLogUser
+        )
+
+        val replayedUsers = HistoryReplay.forChapter(messages).filter { it.role == ChatRole.USER }
+
+        assertEquals(
+            listOf("空日志提示词", "损坏日志提示词", "缺失回答提示词"),
+            replayedUsers.map { it.content }
+        )
+        assertTrue(replayedUsers.all { it.promptExtra.isEmpty() })
+    }
+
+    // 18. SYSTEM 消息不进入对话历史
     @Test
     fun replay_systemMessageReturnsNull() {
         val msg = ChatMessage(

@@ -70,6 +70,35 @@ class AgentToolRegistryTest {
     }
 
     @Test
+    fun 预览工具按能力注册为草稿权限且不扩展正式写入权限() {
+        val registry = AgentToolRegistry()
+        val previews = AgentPreviewTools { _, _ -> 1L }.create()
+        registry.registerAll(previews)
+        assertEquals(
+            setOf("preview_chapter_content", "preview_outline", "preview_synopsis"),
+            registry.all().map { it.name }.toSet()
+        )
+        previews.forEach { preview ->
+            assertEquals(AgentToolPermission.GENERATE, preview.permissionLevel)
+            assertTrue(preview.description.contains("AI 回复后"))
+            assertTrue(preview.description.contains("预览按钮"))
+            assertEquals(preview, registry.findByCapability(preview.capabilityKey).single())
+            assertTrue(com.lianwenqi.app.agent.model.AgentCapabilityCatalog.find(preview.capabilityKey) != null)
+            assertTrue(com.lianwenqi.app.agent.execution.AgentExecutionPolicy.isCapabilityExecutable(preview.capabilityKey))
+            assertTrue(!com.lianwenqi.app.agent.execution.AgentExecutionPolicy.isWriteCapability(preview.capabilityKey))
+        }
+        assertEquals(0, registry.allReadOnly().size)
+        assertEquals(3, registry.toSpecs().size)
+        val content = registry.findByName("preview_chapter_content")!!
+        val properties = kotlinx.serialization.json.Json.parseToJsonElement(content.parametersSchemaJson())
+            .let { it as kotlinx.serialization.json.JsonObject }
+        val required = properties.getValue("required") as kotlinx.serialization.json.JsonArray
+        assertEquals(listOf("title", "text"), required.map { (it as kotlinx.serialization.json.JsonPrimitive).content })
+        assertTrue(runCatching { registry.register(tool("delete_anything", AgentToolPermission.DELETE)) }.isFailure)
+        assertTrue(runCatching { registry.register(tool("batch_write", AgentToolPermission.BATCH_WRITE)) }.isFailure)
+    }
+
+    @Test
     fun 非法工具名被拒绝() {
         val registry = AgentToolRegistry()
         val result = runCatching { registry.register(tool("Get Outline")) }

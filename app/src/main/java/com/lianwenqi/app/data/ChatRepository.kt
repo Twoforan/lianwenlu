@@ -1,5 +1,6 @@
 package com.lianwenqi.app.data
 
+import androidx.room.withTransaction
 import com.lianwenqi.app.data.entity.ChatMessage
 import com.lianwenqi.app.data.entity.ChatRole
 import com.lianwenqi.app.data.entity.ChatSession
@@ -162,9 +163,10 @@ class ChatRepository(private val db: AppDatabase) : ChatGateway {
     /**
      * 删除消息：用户消息连同其所有回答版本一起删除；
      * 删除助手版本时，若删的是当前展示版本，则回退到剩余最后一个版本。
+     * 整个操作在单个数据库事务中提交，避免观察列表收到暂时孤立的回答。
      */
-    suspend fun deleteMessage(id: Long) {
-        val msg = chatDao.getMessage(id) ?: return
+    suspend fun deleteMessage(id: Long) = db.withTransaction {
+        val msg = chatDao.getMessage(id) ?: return@withTransaction
         chatDao.deleteMessage(id)
         when {
             msg.role == ChatRole.USER -> chatDao.deleteVariants(id)

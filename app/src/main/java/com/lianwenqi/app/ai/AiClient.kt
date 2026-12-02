@@ -34,7 +34,8 @@ import kotlin.coroutines.resumeWithException
 /** OpenAI 兼容的 AI 客户端：支持 chat completions 与 responses 两种接口 */
 class AiClient(
     private val client: OkHttpClient = defaultClient(),
-    private val requestGuard: AiRequestGuard = AiRequestGuard.Noop
+    private val requestGuard: AiRequestGuard = AiRequestGuard.Noop,
+    private val optionsProvider: suspend () -> AiGenerationOptions = { AiGenerationOptions() }
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -168,45 +169,102 @@ class AiClient(
             if (endpoint.provider.baseUrl.isBlank()) return@withContext AiResult.fail("未配置 baseUrl")
             if (apiKey.isBlank()) return@withContext AiResult.fail("该模型所属密钥未填写 API Key，请到设置中补填")
 
-            val wantsStream = onDelta != null
+            val options = optionsProvider()
+            // 非流式模式只影响本轮展示方式，不改变请求协议之外的其他参数。
+            val effectiveOnDelta = onDelta?.takeUnless { options.nonStreaming }
+            val wantsStream = effectiveOnDelta != null
             var sseDisabled = false
 
-            suspend fun runOnce(withTools: Boolean, stream: Boolean): AiResult = runCatching {
+            suspend fun runOnce(
+                requestTurns: List<ChatTurn>,
+                withTools: Boolean,
+                stream: Boolean,
+                emitDeltas: Boolean
+            ): AiResult = runCatching {
                 val activeTools = if (withTools) tools else emptyList()
                 val search = webSearch && withTools && endpoint.apiType == ApiType.CHAT_COMPLETIONS
+                val delta = if (emitDeltas) effectiveOnDelta else null
                 when (endpoint.apiType) {
                     ApiType.CHAT_COMPLETIONS ->
-                        if (stream) streamCompletions(endpoint, turns, activeTools, search, onDelta!!)
-                        else chatCompletions(endpoint, turns, activeTools, search)
+                        if (stream) streamCompletions(endpoint, requestTurns, activeTools, search, delta ?: { _, _ -> })
+                        else chatCompletions(endpoint, requestTurns, activeTools, search)
                     ApiType.RESPONSES ->
-                        if (stream) streamResponses(endpoint, stripImages(turns), activeTools, onDelta!!)
-                        else responses(endpoint, stripImages(turns), activeTools)
+                        if (stream) streamResponses(endpoint, stripImages(requestTurns), activeTools, delta ?: { _, _ -> })
+                        else responses(endpoint, stripImages(requestTurns), activeTools)
                     ApiType.ANTHROPIC_MESSAGES ->
-                        if (stream) streamAnthropic(endpoint, stripImages(turns), activeTools, onDelta!!)
-                        else anthropicMessages(endpoint, stripImages(turns), activeTools)
+                        if (stream) streamAnthropic(endpoint, stripImages(requestTurns), activeTools, delta ?: { _, _ -> })
+                        else anthropicMessages(endpoint, stripImages(requestTurns), activeTools)
                 }
             }.getOrElse {
                 // 用户主动「停止响应」时协程被取消，需要原样抛出，不能当成请求失败
                 if (it is CancellationException) throw it
-                // 按异常类型映射到具体 AiError（超时 / 网络 / 解析 / 未知），不再压成一句字符串
                 AiResult.fail(AiError.fromThrowable(it))
             }
 
             // 不支持 SSE 的供应商：本会话内自动回退一次非流式请求，避免用户反复失败
-            suspend fun attempt(withTools: Boolean): AiResult {
+            suspend fun attempt(
+                requestTurns: List<ChatTurn>,
+                withTools: Boolean,
+                emitDeltas: Boolean = true
+            ): AiResult {
                 if (wantsStream && !sseDisabled) {
-                    val streamed = runOnce(withTools, stream = true)
+                    val streamed = runOnce(requestTurns, withTools, stream = true, emitDeltas = emitDeltas)
                     if (!sseUnsupported(streamed)) return streamed
                     sseDisabled = true
                 }
-                return runOnce(withTools, stream = false)
+                return runOnce(requestTurns, withTools, stream = false, emitDeltas = emitDeltas)
+            }
+
+            suspend fun continueIfNeeded(initial: AiResult, withTools: Boolean): AiResult {
+                if (!options.antiTruncation || withTools || !initial.truncated) return initial
+                var combined = initial.copy(
+                    content = initial.content.ifBlank { initial.partialContent },
+                    partialContent = ""
+                )
+                var continuationTurns = turns + listOf(
+                    ChatTurn(ChatRole.ASSISTANT, combined.content),
+                    ChatTurn(ChatRole.USER, "请从上次中断处继续，直接输出剩余内容，不要重复已经输出的部分。")
+                )
+                repeat(MAX_AUTO_CONTINUATIONS) {
+                    if (!combined.truncated) return combined
+                    // Continuation output is withheld until its overlap with existing text is known,
+                    // so the live stream and the stored final response remain identical.
+                    val next = attempt(continuationTurns, withTools = false, emitDeltas = false)
+                    val nextText = next.content.ifBlank { next.partialContent }
+                    if (nextText.isBlank() && !next.success) return combined.copy(
+                        error = next.error,
+                        success = false,
+                        truncated = true
+                    )
+                    val addition = continuationAddition(combined.content, nextText)
+                    if (addition.isNotEmpty() || next.reasoning.isNotBlank()) {
+                        effectiveOnDelta?.invoke(addition, next.reasoning)
+                    }
+                    combined = combined.copy(
+                        success = next.success,
+                        content = combined.content + addition,
+                        reasoning = listOf(combined.reasoning, next.reasoning)
+                            .filter { it.isNotBlank() }.joinToString("\\n"),
+                        promptTokens = combined.promptTokens + next.promptTokens,
+                        completionTokens = combined.completionTokens + next.completionTokens,
+                        cacheUsage = next.cacheUsage,
+                        error = next.error,
+                        truncated = next.truncated,
+                        partialContent = ""
+                    )
+                    continuationTurns = turns + listOf(
+                        ChatTurn(ChatRole.ASSISTANT, combined.content),
+                        ChatTurn(ChatRole.USER, "请继续输出尚未完成的内容，不要重复前文。")
+                    )
+                }
+                return combined
             }
 
             val hasTools = tools.isNotEmpty() || webSearch
-            val first = attempt(hasTools)
+            var first = continueIfNeeded(attempt(turns, hasTools), hasTools)
             val rejectedTools = hasTools && (first.error as? AiError.Server)?.code == 400
             if (rejectedTools) {
-                val retry = attempt(false)
+                val retry = continueIfNeeded(attempt(turns, withTools = false), withTools = false)
                 if (retry.success) retry.copy(toolsUnsupported = true) else retry
             } else first
         }
@@ -219,7 +277,7 @@ class AiClient(
      * 使 SSE 解析读到 EOF 报「响应中断」。命中后 [chat] 会回退一次非流式请求。
      */
     private fun sseUnsupported(result: AiResult): Boolean {
-        if (result.success) return false
+        if (result.success || result.partialContent.isNotEmpty()) return false
         return when (val error = result.error) {
             is AiError.Server -> {
                 val body = error.body.orEmpty().lowercase()
@@ -526,7 +584,11 @@ class AiClient(
                     cacheUsage,
                     calls
                 )
-                else if (choice?.finishReason == "length") AiResult.fail(TRUNCATED_HINT) else AiResult.fail("模型返回为空")
+                else if (choice?.finishReason == "length") AiResult.failPartial(
+                    AiError.Unknown(IllegalStateException(TRUNCATED_HINT)),
+                    reasoning = reasoning,
+                    truncated = true
+                ) else AiResult.fail("模型返回为空")
             } else AiResult.ok(
                 content,
                 reasoning,
@@ -534,7 +596,8 @@ class AiClient(
                 parsed.usage?.completionTokens ?: estimateTokens(content + reasoning),
                 cacheUsage,
                 calls,
-                leakedToolSyntax = leaked
+                leakedToolSyntax = leaked,
+                truncated = choice?.finishReason == "length"
             )
             logCacheDiagnostics(
                 endpoint, streaming = false, result = result, resp = resp, turns = turns,
@@ -592,8 +655,24 @@ class AiClient(
             val idleGuard = StreamIdleGuard(STREAM_IDLE_TIMEOUT_MS)
             while (true) {
                 currentCoroutineContext().ensureActive()
-                if (idleGuard.expired()) return AiResult.fail(STREAM_IDLE_HINT)
-                val line = readLineOrNull(source)
+                if (idleGuard.expired()) return AiResult.failPartial(
+                    AiError.Unknown(IllegalStateException(STREAM_IDLE_HINT)),
+                    partialContent = content.toString(),
+                    reasoning = reasoning.toString(),
+                    truncated = true
+                )
+                val line = try {
+                    readLineOrNull(source)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    return AiResult.failPartial(
+                        AiError.fromThrowable(error),
+                        partialContent = content.toString(),
+                        reasoning = reasoning.toString(),
+                        truncated = true
+                    )
+                }
                 if (line == null) {
                     streamEnded = true
                     break
@@ -631,14 +710,23 @@ class AiClient(
                 }
             }
             errorMessage?.let { return AiResult.fail(it) }
-            // 中途断流：连接关闭但没收到结束标志 → 明确报错，不静默当成成功
+            // 中途断流：连接关闭但没收到结束标志 → 保留部分正文，抗截断模式可继续请求
             if (streamEnded && !terminated) {
-                return AiResult.fail(AiError.Network(IOException("响应中断：连接在完整结束前被关闭")))
+                return AiResult.failPartial(
+                    AiError.Network(IOException("响应中断：连接在完整结束前被关闭")),
+                    partialContent = content.toString(),
+                    reasoning = reasoning.toString(),
+                    truncated = true
+                )
             }
             val text = content.toString()
             val (finalText, finalCalls, leaked) = recoverLeakedToolCalls(text, toolAcc.build(), tools)
             if (finalText.isBlank() && finalCalls.isEmpty()) {
-                return if (truncated) AiResult.fail(TRUNCATED_HINT) else AiResult.fail("模型返回为空")
+                return if (truncated) AiResult.failPartial(
+                    AiError.Unknown(IllegalStateException(TRUNCATED_HINT)),
+                    reasoning = reasoning.toString(),
+                    truncated = true
+                ) else AiResult.fail("模型返回为空")
             }
             val usage = usageAcc.chatUsage
             val result = AiResult.ok(
@@ -648,7 +736,8 @@ class AiClient(
                 usage?.completionTokens ?: estimateTokens(finalText + reasoning),
                 CacheUsageParser.fromChatCompletion(usage),
                 finalCalls,
-                leakedToolSyntax = leaked
+                leakedToolSyntax = leaked,
+                truncated = truncated
             )
             logCacheDiagnostics(
                 endpoint, streaming = true, result = result, resp = resp, turns = turns,
@@ -694,15 +783,21 @@ class AiClient(
                 toolCallsOf(parsed),
                 tools
             )
-            val result = if (content.isBlank() && calls.isEmpty()) AiResult.fail("模型返回为空")
-            else AiResult.ok(
+            val result = if (content.isBlank() && calls.isEmpty()) {
+                if (parsed.status == "incomplete") AiResult.failPartial(
+                    AiError.Unknown(IllegalStateException(TRUNCATED_HINT)),
+                    reasoning = reasoning,
+                    truncated = true
+                ) else AiResult.fail("模型返回为空")
+            } else AiResult.ok(
                 content,
                 reasoning,
                 parsed.usage?.inputTokens ?: estimateTokens(turns.joinToString("") { it.content }),
                 parsed.usage?.outputTokens ?: estimateTokens(content + reasoning),
                 CacheUsageParser.fromResponses(parsed.usage),
                 calls,
-                leakedToolSyntax = leaked
+                leakedToolSyntax = leaked,
+                truncated = parsed.status == "incomplete"
             )
             logCacheDiagnostics(
                 endpoint, streaming = false, result = result, resp = resp, turns = turns,
@@ -749,6 +844,7 @@ class AiClient(
             val reasoning = StringBuilder()
             val toolAcc = ToolCallAccumulator()
             val usageAcc = StreamUsageAccumulator()
+            var truncated = false
             var errorMessage: String? = null
             // 结束标志：response.completed（或 [DONE]）。未收到就 EOF，视为中途断流
             var terminated = false
@@ -756,8 +852,24 @@ class AiClient(
             val idleGuard = StreamIdleGuard(STREAM_IDLE_TIMEOUT_MS)
             while (true) {
                 currentCoroutineContext().ensureActive()
-                if (idleGuard.expired()) return AiResult.fail(STREAM_IDLE_HINT)
-                val line = readLineOrNull(source)
+                if (idleGuard.expired()) return AiResult.failPartial(
+                    AiError.Unknown(IllegalStateException(STREAM_IDLE_HINT)),
+                    partialContent = content.toString(),
+                    reasoning = reasoning.toString(),
+                    truncated = true
+                )
+                val line = try {
+                    readLineOrNull(source)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    return AiResult.failPartial(
+                        AiError.fromThrowable(error),
+                        partialContent = content.toString(),
+                        reasoning = reasoning.toString(),
+                        truncated = true
+                    )
+                }
                 if (line == null) {
                     streamEnded = true
                     break
@@ -774,6 +886,7 @@ class AiClient(
                 idleGuard.touch()
                 event.error?.message?.let { errorMessage = it }
                 usageAcc.onResponsesEvent(event)
+                if (event.response?.status == "incomplete") truncated = true
                 when {
                     event.type == "response.output_text.delta" && !event.delta.isNullOrEmpty() -> {
                         content.append(event.delta)
@@ -795,9 +908,14 @@ class AiClient(
                 }
             }
             errorMessage?.let { return AiResult.fail(it) }
-            // 中途断流：连接关闭但没收到 response.completed → 明确报错
+            // 中途断流：连接关闭但没收到 response.completed → 保留部分正文，抗截断模式可继续请求
             if (streamEnded && !terminated) {
-                return AiResult.fail(AiError.Network(IOException("响应中断：连接在完整结束前被关闭")))
+                return AiResult.failPartial(
+                    AiError.Network(IOException("响应中断：连接在完整结束前被关闭")),
+                    partialContent = content.toString(),
+                    reasoning = reasoning.toString(),
+                    truncated = true
+                )
             }
             val text = content.toString()
             val (finalText, finalCalls, leaked) = recoverLeakedToolCalls(text, toolAcc.build(), tools)
@@ -812,7 +930,8 @@ class AiClient(
                 usage?.outputTokens ?: estimateTokens(finalText + reasoning),
                 CacheUsageParser.fromResponses(usage),
                 finalCalls,
-                leakedToolSyntax = leaked
+                leakedToolSyntax = leaked,
+                truncated = truncated
             )
             logCacheDiagnostics(
                 endpoint, streaming = true, result = result, resp = resp, turns = turns,
@@ -952,8 +1071,11 @@ class AiClient(
             val rawContent = parsed.content.filter { it.type == "text" }.mapNotNull { it.text }.joinToString("")
             val (content, finalCalls, leaked) = recoverLeakedToolCalls(rawContent, calls, tools)
             if (content.isBlank() && finalCalls.isEmpty()) {
-                return if (parsed.stopReason == "max_tokens") AiResult.fail(TRUNCATED_HINT)
-                else AiResult.fail("模型返回为空")
+                return if (parsed.stopReason == "max_tokens") AiResult.failPartial(
+                    AiError.Unknown(IllegalStateException(TRUNCATED_HINT)),
+                    reasoning = reasoning,
+                    truncated = true
+                ) else AiResult.fail("模型返回为空")
             }
             val u = parsed.usage
             // 分母只在供应商明确返回 input_tokens 时成立；缺失时保持未知，绝不用 0 补，
@@ -968,7 +1090,8 @@ class AiClient(
                 u?.outputTokens ?: estimateTokens(content + reasoning),
                 CacheUsageParser.fromAnthropic(u),
                 finalCalls,
-                leakedToolSyntax = leaked
+                leakedToolSyntax = leaked,
+                truncated = parsed.stopReason == "max_tokens"
             )
             logCacheDiagnostics(
                 endpoint, streaming = false, result = result, resp = resp, turns = turns,
@@ -1005,8 +1128,24 @@ class AiClient(
             val idleGuard = StreamIdleGuard(STREAM_IDLE_TIMEOUT_MS)
             while (true) {
                 currentCoroutineContext().ensureActive()
-                if (idleGuard.expired()) return AiResult.fail(STREAM_IDLE_HINT)
-                val line = readLineOrNull(source)
+                if (idleGuard.expired()) return AiResult.failPartial(
+                    AiError.Unknown(IllegalStateException(STREAM_IDLE_HINT)),
+                    partialContent = content.toString(),
+                    reasoning = reasoning.toString(),
+                    truncated = true
+                )
+                val line = try {
+                    readLineOrNull(source)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    return AiResult.failPartial(
+                        AiError.fromThrowable(error),
+                        partialContent = content.toString(),
+                        reasoning = reasoning.toString(),
+                        truncated = true
+                    )
+                }
                 if (line == null) {
                     streamEnded = true
                     break
@@ -1049,14 +1188,23 @@ class AiClient(
                 }
             }
             errorMessage?.let { return AiResult.fail(it) }
-            // 中途断流：连接关闭但没收到 message_stop → 明确报错
+            // 中途断流：连接关闭但没收到 message_stop → 保留部分正文，抗截断模式可继续请求
             if (streamEnded && !terminated) {
-                return AiResult.fail(AiError.Network(IOException("响应中断：连接在完整结束前被关闭")))
+                return AiResult.failPartial(
+                    AiError.Network(IOException("响应中断：连接在完整结束前被关闭")),
+                    partialContent = content.toString(),
+                    reasoning = reasoning.toString(),
+                    truncated = true
+                )
             }
             val text = content.toString()
             val (finalText, finalCalls, leaked) = recoverLeakedToolCalls(text, toolAcc.build(), tools)
             if (finalText.isBlank() && finalCalls.isEmpty()) {
-                return if (truncated) AiResult.fail(TRUNCATED_HINT) else AiResult.fail("模型返回为空")
+                return if (truncated) AiResult.failPartial(
+                    AiError.Unknown(IllegalStateException(TRUNCATED_HINT)),
+                    reasoning = reasoning.toString(),
+                    truncated = true
+                ) else AiResult.fail("模型返回为空")
             }
             val u = usageAcc.anthropicUsage
             // 同非流式：input_tokens 缺失时分母未知，不参与命中率计算
@@ -1070,7 +1218,8 @@ class AiClient(
                 u?.outputTokens?.takeIf { it > 0 } ?: estimateTokens(finalText + reasoning),
                 CacheUsageParser.fromAnthropic(u),
                 finalCalls,
-                leakedToolSyntax = leaked
+                leakedToolSyntax = leaked,
+                truncated = truncated
             )
             logCacheDiagnostics(
                 endpoint, streaming = true, result = result, resp = resp, turns = turns,
@@ -1183,6 +1332,7 @@ class AiClient(
         /** 缓存统计诊断日志的 tag */
         private const val CACHE_LOG_TAG = "AiCache"
 
+        private const val MAX_AUTO_CONTINUATIONS = 2
         /** 推理模型的思考过程吃满 max_tokens 时，正文会为空，给出可操作的提示 */
         private const val TRUNCATED_HINT = "回复被截断：模型思考过长占满了最大输出 token，请在「设置 → 模型」中调大「最大输出 token」后重试"
 

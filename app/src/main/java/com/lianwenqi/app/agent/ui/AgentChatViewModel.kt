@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.agent.model.AgentCapabilityCatalog
+import com.lianwenqi.app.agent.preview.AgentContentPreview
 import com.lianwenqi.app.agent.data.AgentPlanSaveRequest
 import com.lianwenqi.app.agent.data.entity.AgentBranchSource
 import com.lianwenqi.app.agent.data.entity.AgentClarification
@@ -24,6 +25,9 @@ import com.lianwenqi.app.agent.data.entity.AgentWriteOperationStatus
 import com.lianwenqi.app.agent.data.entity.AgentWritePermissionPolicy
 import com.lianwenqi.app.agent.data.entity.AgentWriteRiskLevel
 import com.lianwenqi.app.agent.data.entity.AgentWorkMode
+import com.lianwenqi.app.agent.novel.AgentNovelExtractionPlans
+import com.lianwenqi.app.agent.novel.AgentNovelInput
+import com.lianwenqi.app.agent.novel.AgentNovelTarget
 import com.lianwenqi.app.agent.model.AgentPlan
 import com.lianwenqi.app.agent.model.AgentPlanParseResult
 import com.lianwenqi.app.agent.model.AgentPlanStep
@@ -75,6 +79,15 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** 询问绑定当前输入和附件快照；关闭面板不代表同意发送或写入。 */
+data class AgentNovelExtractionOffer(
+    val charCount: Long,
+    val inputSnapshot: String,
+    val attachments: List<ChatAttachment>,
+    val sessionId: Long?
+)
 
 /** 当前计划的展示模型 */
 data class AgentPlanView(
@@ -101,6 +114,19 @@ data class AgentTaskArtifacts(
     val tools: List<AgentToolExecution>,
     val clarifications: List<AgentClarification>
 )
+
+internal fun selectVisibleAgentTaskIds(
+    tasks: List<AgentTask>,
+    currentTask: AgentTask?
+): Set<Long> {
+    val currentId = currentTask?.id
+    val versions = (tasks.filterNot { it.id == currentId } + listOfNotNull(currentTask))
+        .groupBy { it.rootTaskId ?: it.id }
+    return versions.values.mapNotNull { rootVersions ->
+        rootVersions.firstOrNull { it.id == currentId }
+            ?: rootVersions.maxWithOrNull(compareBy<AgentTask> { it.createdAt }.thenBy { it.id })
+    }.mapTo(mutableSetOf()) { it.id }
+}
 
 /**
  * Agent 输入栏工具信息。
@@ -156,6 +182,25 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
     private val outlineRepository = container.outlineRepository
     private val volumeSummaryRepository = container.volumeSummaryRepository
     private val prefs = container.prefs
+    val generationNonStreaming: StateFlow<Boolean> = prefs.generationNonStreaming
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val generationAntiTruncation: StateFlow<Boolean> = prefs.generationAntiTruncation
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun setGenerationNonStreaming(enabled: Boolean) = viewModelScope.launch {
+        prefs.setGenerationNonStreaming(enabled)
+    }
+
+    fun setGenerationAntiTruncation(enabled: Boolean) = viewModelScope.launch {
+        prefs.setGenerationAntiTruncation(enabled)
+    }
+    private val agentBackgroundStore = container.agentBackgroundStore
+
+    /** Agent-only background image; missing files fall back to the default canvas. */
+    val agentBackgroundImage: StateFlow<String?> = prefs.agentBackgroundImage
+        .map { path -> path?.takeIf { agentBackgroundStore.isUsable(it) } }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _currentSessionId = MutableStateFlow<Long?>(null)
     val currentSessionId: StateFlow<Long?> = _currentSessionId.asStateFlow()
@@ -167,12 +212,34 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
     val filterBookId = MutableStateFlow<Long?>(null)
     val input = MutableStateFlow("")
 
-    /** 已收起正文的消息 id：按消息记录，切换会话 / 模式或重组后仍保持 */
-    private val _collapsedMessageIds = MutableStateFlow<Set<Long>>(emptySet())
-    val collapsedMessageIds: StateFlow<Set<Long>> = _collapsedMessageIds.asStateFlow()
+    /** 按会话保存的消息正文折叠状态；整段折叠单独作为临时覆盖，不改写单条偏好。 */
+    val collapsedMessageIds: StateFlow<Set<Long>> = _currentSessionId
+        .flatMapLatest { sessionId ->
+            if (sessionId == null) flowOf(emptySet())
+            else prefs.agentCollapsedMessageIds(sessionId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val allMessagesCollapsed: StateFlow<Boolean> = _currentSessionId
+        .flatMapLatest { sessionId ->
+            if (sessionId == null) flowOf(false)
+            else prefs.agentAllMessagesCollapsed(sessionId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     fun toggleMessageCollapsed(messageId: Long) {
-        _collapsedMessageIds.value = _collapsedMessageIds.value.toggle(messageId)
+        val sessionId = _currentSessionId.value ?: return
+        viewModelScope.launch { prefs.toggleAgentMessageCollapsed(sessionId, messageId) }
+    }
+
+    fun setMessagesCollapsed(messageIds: Collection<Long>, collapsed: Boolean) {
+        val sessionId = _currentSessionId.value ?: return
+        viewModelScope.launch { prefs.setAgentMessagesCollapsed(sessionId, messageIds, collapsed) }
+    }
+
+    fun setAllMessagesCollapsed(collapsed: Boolean) {
+        val sessionId = _currentSessionId.value ?: return
+        viewModelScope.launch { prefs.setAgentAllMessagesCollapsed(sessionId, collapsed) }
     }
 
     /** 「深度思考」面板展开状态：同一时刻只有最新一轮展示，因此用单一状态记录 */
@@ -211,6 +278,9 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
     /** 待发送附件（图片 / 文件 / 链接），发送后清空 */
     private val _pendingAttachments = MutableStateFlow<List<ChatAttachment>>(emptyList())
     val pendingAttachments: StateFlow<List<ChatAttachment>> = _pendingAttachments.asStateFlow()
+    private val _novelExtractionOffer = MutableStateFlow<AgentNovelExtractionOffer?>(null)
+    val novelExtractionOffer: StateFlow<AgentNovelExtractionOffer?> = _novelExtractionOffer.asStateFlow()
+    private var attachmentImportsInFlight = 0
 
     /** 每个任务发送时冻结的附件上下文，供重新规划复用 */
     private val taskAttachmentContexts = mutableMapOf<Long, AgentAttachmentContext>()
@@ -221,9 +291,16 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
     private val _planning = MutableStateFlow(false)
     val planning: StateFlow<Boolean> = _planning.asStateFlow()
 
+    /** Prevent duplicate branch creation across regenerate and edit entry points. */
+    private val branchActionGate = AtomicBoolean(false)
+    private val _branchActionInProgress = MutableStateFlow(false)
+    val branchActionInProgress: StateFlow<Boolean> = _branchActionInProgress.asStateFlow()
+
     /** 正在创建任务（防止连续点击产生重复任务） */
     private val _sendingTask = MutableStateFlow(false)
     val sendingTask: StateFlow<Boolean> = _sendingTask.asStateFlow()
+    private var sendTaskJob: Job? = null
+    private var sendTaskOriginalId: Long? = null
 
     private val _planningTaskId = MutableStateFlow<Long?>(null)
     val planningTaskId: StateFlow<Long?> = _planningTaskId.asStateFlow()
@@ -236,6 +313,11 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _executingTaskId = MutableStateFlow<Long?>(null)
     val executingTaskId: StateFlow<Long?> = _executingTaskId.asStateFlow()
+    val liveAssistantResponse: StateFlow<String> = combine(
+        _currentTaskId,
+        container.agentLiveResponseStore.responses
+    ) { taskId, responses -> taskId?.let { responses[it] }.orEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
     private val _executionError = MutableStateFlow<String?>(null)
     val executionError: StateFlow<String?> = _executionError.asStateFlow()
@@ -253,6 +335,13 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         .flatMapLatest { id ->
             if (id == null) flowOf(emptyList())
             else container.agentToolExecutionRepository.observeExecutions(id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** 模型请求阶段与工具调用交错展示，工具结束后能及时切回思考状态。 */
+    val activityModelRequests: StateFlow<List<AgentModelRequest>> = _currentTaskId
+        .flatMapLatest { id ->
+            if (id == null) flowOf(emptyList()) else modelRequestRepository.observeOfTask(id)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -440,21 +529,8 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
      * 会话内可见任务：顺序产生的根任务全部可见；
      * 存在分支时只保留当前任务所在的链条，避免同一提问的旧版本重复出现。
      */
-    private fun visibleTaskIds(tasks: List<AgentTask>, current: AgentTask?): Set<Long> {
-        if (current == null) return emptySet()
-        val parentsWithChildren = tasks.mapNotNull { it.parentTaskId }.toSet()
-        val chain = mutableSetOf<Long>()
-        var cursor: AgentTask? = current
-        while (cursor != null) {
-            chain += cursor.id
-            val parentId = cursor.parentTaskId
-            cursor = if (parentId == null) null else tasks.firstOrNull { it.id == parentId }
-        }
-        return tasks
-            .filter { it.id in chain || (it.parentTaskId == null && it.id !in parentsWithChildren) }
-            .map { it.id }
-            .toSet()
-    }
+    private fun visibleTaskIds(tasks: List<AgentTask>, current: AgentTask?): Set<Long> =
+        selectVisibleAgentTaskIds(tasks, current)
 
     /**
      * 会话内历史任务（不含当前任务）的计划书与执行记录。
@@ -876,6 +952,7 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
 
     /** 真正创建并切换到新会话；模型沿用调用方给出的值，避免切换书籍后丢失模型选择 */
     private suspend fun createNewSession(bookId: Long?, modelId: Long?) {
+        _novelExtractionOffer.value = null
         cancelPlanJobQuietly()
         cancelRunningTask(reportError = false)
         _executionError.value = null
@@ -894,6 +971,7 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun openSession(id: Long) = viewModelScope.launch {
+        _novelExtractionOffer.value = null
         val session = sessionRepository.getSession(id) ?: return@launch
         cancelPlanJobQuietly()
         cancelRunningTask(reportError = false)
@@ -910,11 +988,22 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
 
     private suspend fun restoreTask(session: AgentSession) {
         val lastTaskId = session.lastTaskId
-        if (lastTaskId != null && taskRepository.getTask(lastTaskId) != null) {
-            _currentTaskId.value = lastTaskId
-            loadConfirmation(lastTaskId)
-            maybeResumeClarificationPlanning(lastTaskId)
-            maybeAutoStart(lastTaskId)
+        val task = lastTaskId?.let { taskRepository.getTask(it) }
+        if (task != null) {
+            _currentTaskId.value = task.id
+            loadConfirmation(task.id)
+            maybeResumeClarificationPlanning(task.id)
+            maybeAutoStart(task.id)
+            // 恢复会话时直接重入队中断的执行任务，不只依赖应用启动时的全局扫描。
+            // 唯一 Work 与数据库租约共同防止重复执行。
+            if (task.status == AgentTaskStatus.RUNNING &&
+                !taskController.requestExecution(task.id, "SESSION_RESTORE")
+            ) {
+                val latest = taskRepository.getTask(task.id)
+                if (latest?.status == AgentTaskStatus.RUNNING) {
+                    _executionError.value = "无法安排中断任务恢复，请检查网络后重试"
+                }
+            }
         } else {
             _currentTaskId.value = null
         }
@@ -950,6 +1039,22 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
             return@launch
         }
         sessionRepository.updateMessageContent(messageId, text)
+    }
+
+    /** 编辑本轮预览草稿，保存成功后才关闭弹窗；正式书籍写入仍使用原有写入流程。 */
+    suspend fun saveContentPreview(
+        messageId: Long,
+        preview: AgentContentPreview
+    ): String? {
+        val sessionId = _currentSessionId.value ?: return "当前会话已关闭"
+        return try {
+            container.agentPreviewRepository.update(sessionId, messageId, preview)
+            null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            error.message ?: "保存预览失败，请重试"
+        }
     }
 
     /** 删除单条聊天消息；执行中禁止删除，避免删除当前任务的上下文 */
@@ -1067,14 +1172,70 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    /** 添加文本文件附件 */
+    /** Agent 文本文件保留完整原文，超过 100k 纯文字时主动询问拆书范围。 */
     fun attachFile(uri: Uri, name: String) = viewModelScope.launch {
-        val attachment = withContext(Dispatchers.IO) { attachmentStore.saveTextFile(uri, name) }
-        if (attachment == null) {
-            _planError.value = "文件读取失败：只支持纯文本类文件，且内容不能为空"
-        } else {
+        val originalSession = _currentSessionId.value
+        attachmentImportsInFlight++
+        try {
+            val attachment = withContext(Dispatchers.IO) { attachmentStore.saveAgentTextFile(uri, name) }
+            if (_currentSessionId.value != originalSession) {
+                attachmentStore.deleteFiles(listOf(attachment))
+                return@launch
+            }
             _pendingAttachments.value = _pendingAttachments.value + attachment
+            offerNovelExtraction(includeIntent = false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            _planError.value = e.message ?: "文件读取失败，请上传纯文本文件"
+        } finally {
+            attachmentImportsInFlight--
         }
+    }
+
+    private suspend fun offerNovelExtraction(includeIntent: Boolean = true): Boolean {
+        val typed = input.value
+        val attachments = _pendingAttachments.value
+        val sessionId = _currentSessionId.value
+        val files = attachments.filter { it.type == "file" }
+        val count = withContext(Dispatchers.IO) {
+            AgentNovelExtractionPlans.plainCharCount(typed) + files.sumOf {
+                AgentNovelExtractionPlans.plainCharCount(attachmentStore.fullTextContent(it.path))
+            }
+        }
+        val hasText = files.isNotEmpty() || typed.length > MAX_AGENT_TASK_GOAL_CHARS
+        val shouldOffer = if (includeIntent) AgentNovelExtractionPlans.shouldOffer(count, typed, hasText)
+            else count > AgentNovelExtractionPlans.OFFER_THRESHOLD
+        if (!shouldOffer || sessionId != _currentSessionId.value || typed != input.value || attachments != _pendingAttachments.value) return false
+        _novelExtractionOffer.value = AgentNovelExtractionOffer(count, typed, attachments, sessionId)
+        return true
+    }
+
+    fun dismissNovelExtraction() { _novelExtractionOffer.value = null }
+
+    fun startNovelExtraction(targets: Set<String>) {
+        val offer = _novelExtractionOffer.value ?: return
+        if (targets.isEmpty() || targets.any { it !in AgentNovelTarget.all }) return
+        if (offer.sessionId != _currentSessionId.value || offer.inputSnapshot != input.value ||
+            offer.attachments != _pendingAttachments.value) {
+            _novelExtractionOffer.value = null
+            _planError.value = "输入或附件已变化，请重新发送以确认拆书范围"
+            return
+        }
+        _novelExtractionOffer.value = null
+        launchSendTask(novelTargets = targets)
+    }
+
+    fun sendNovelAsNormalAttachment() {
+        val offer = _novelExtractionOffer.value ?: return
+        if (offer.sessionId != _currentSessionId.value || offer.inputSnapshot != input.value ||
+            offer.attachments != _pendingAttachments.value) {
+            _novelExtractionOffer.value = null
+            _planError.value = "输入或附件已变化，请重新发送"
+            return
+        }
+        _novelExtractionOffer.value = null
+        launchSendTask(sendNormally = true)
     }
 
     /** 添加链接附件：抓取网页正文 */
@@ -1085,6 +1246,7 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
 
     /** 移除待发送附件（同时清理本地缓存文件） */
     fun removeAttachment(attachment: ChatAttachment) {
+        _novelExtractionOffer.value = null
         _pendingAttachments.value = _pendingAttachments.value.filterNot { it == attachment }
         attachmentStore.deleteFiles(listOf(attachment))
     }
@@ -1100,6 +1262,7 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
     fun openTask(taskId: Long) = viewModelScope.launch {
         if (taskRepository.getTask(taskId) == null) return@launch
         _currentTaskId.value = taskId
+        taskRepository.markAsRecent(taskId)
         _planError.value = null
         _planEditError.value = null
         loadConfirmation(taskId)
@@ -1117,31 +1280,50 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
      * 发送任务：创建任务 + 用户消息 → 保存自动执行步骤 → 开始执行。
      * 模型未配置时不会创建任务，输入内容保留。
      */
-    fun sendTask() = viewModelScope.launch {
-        if (_planning.value || _sendingTask.value) return@launch
-        _sendingTask.value = true
-        try {
-            createAndExecuteTask()
-        } finally {
-            _sendingTask.value = false
+    fun sendTask() = launchSendTask()
+
+    private fun launchSendTask(novelTargets: Set<String>? = null, sendNormally: Boolean = false) {
+        if (_planning.value || _sendingTask.value) return
+        if (attachmentImportsInFlight > 0) {
+            _planError.value = "附件仍在读取，请稍候再发送"
+            return
+        }
+        sendTaskOriginalId = _currentTaskId.value
+        sendTaskJob = viewModelScope.launch {
+            _sendingTask.value = true
+            try {
+                createAndExecuteTask(novelTargets, sendNormally)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _planError.value = e.message ?: "创建任务失败"
+            } finally {
+                _sendingTask.value = false
+                sendTaskJob = null
+                sendTaskOriginalId = null
+            }
         }
     }
 
-    private suspend fun createAndExecuteTask() {
-        val typedGoal = input.value.trim()
-        val attachments = _pendingAttachments.value
+    private suspend fun createAndExecuteTask(novelTargets: Set<String>?, sendNormally: Boolean) {
+        val inputSnapshot = input.value
+        val sessionSnapshot = _currentSessionId.value
+        val attachmentsSnapshot = _pendingAttachments.value
+        val typedGoal = inputSnapshot.trim()
+        var attachments = attachmentsSnapshot
+        if (novelTargets == null && !sendNormally && offerNovelExtraction()) return
         when {
             typedGoal.isBlank() && attachments.isEmpty() -> {
                 _planError.value = "请输入任务目标"
                 return
             }
-            typedGoal.length > MAX_AGENT_TASK_GOAL_CHARS -> {
+            novelTargets == null && !sendNormally && typedGoal.length > MAX_AGENT_TASK_GOAL_CHARS -> {
                 _planError.value = "任务目标过长（上限 $MAX_AGENT_TASK_GOAL_CHARS 字）"
                 return
             }
         }
         // 只有附件没有文字时给一句兜底目标，保证任务可创建
-        val goal = typedGoal.ifBlank { ATTACHMENT_ONLY_GOAL }
+        var goal = typedGoal.ifBlank { ATTACHMENT_ONLY_GOAL }
         val modelId = currentModelId.value
         if (modelId <= 0 || configRepository.getModel(modelId) == null) {
             _planError.value = "请先选择可用的模型"
@@ -1154,6 +1336,31 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         if (boundBookId == null) {
             _planError.value = "请先绑定书籍后再开始 Agent 任务"
             return
+        }
+        if (sendNormally && inputSnapshot.length > MAX_AGENT_TASK_GOAL_CHARS) {
+            attachments = attachments + withContext(Dispatchers.IO) {
+                attachmentStore.saveAgentText(inputSnapshot, "粘贴的小说原文.txt")
+            }
+            goal = ATTACHMENT_ONLY_GOAL
+        }
+        val novelPlan = if (novelTargets == null) null else withContext(Dispatchers.IO) {
+            if (inputSnapshot.length > MAX_AGENT_TASK_GOAL_CHARS) {
+                attachments = attachments + attachmentStore.saveAgentText(inputSnapshot, "粘贴的小说原文.txt")
+            }
+            val sources = attachments.filter { it.type == "file" }.map {
+                AgentNovelInput(it.path, it.name, attachmentStore.fullTextContent(it.path))
+            }
+            AgentNovelExtractionPlans.build(boundBookId, novelTargets, sources)
+        }
+        check(sessionSnapshot == _currentSessionId.value && inputSnapshot == input.value &&
+            attachmentsSnapshot == _pendingAttachments.value) { "输入或附件已变化，请重新发送" }
+        if (novelPlan != null) {
+            val validation = planValidator.validate(novelPlan)
+            require(validation.isValid) { validation.errors.take(3).joinToString("；") }
+            require(planParser.encode(novelPlan).length <= AgentNovelExtractionPlans.MAX_PLAN_CHARS) { "拆书计划过大，请分次上传" }
+            goal = novelPlan.goalSummary + if (typedGoal.length <= MAX_AGENT_TASK_GOAL_CHARS && typedGoal.isNotBlank()) {
+                "\n用户要求：$typedGoal"
+            } else ""
         }
         var sessionId = _currentSessionId.value
         if (sessionId == null) {
@@ -1172,7 +1379,8 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
             }
         }
         // 附件与已选章节 / 大纲在发起任务时冻结，供规划模型使用
-        val attachmentContext = withContext(Dispatchers.IO) { buildAttachmentContext(attachments) }
+        val attachmentContext = if (novelPlan == null) withContext(Dispatchers.IO) { buildAttachmentContext(attachments) }
+            else AgentAttachmentContext(text = novelPlan.goalSummary)
         // Agent 会话连续：把此前轮次的历史对话一并注入（与「前缀词管理」设置无关）
         val historyContext = runCatching {
             buildAgentHistoryText(sessionId)
@@ -1191,6 +1399,8 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
                 contextSnapshot = mergedContext.text,
                 attachmentsJson = attachmentStore.encode(attachments)
             ).first
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             _planError.value = e.message ?: "创建任务失败"
             return
@@ -1203,7 +1413,7 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         _planEditError.value = null
         confirmedTaskIds.value = confirmedTaskIds.value - taskId
         // 新任务固定为自动模式：直接用一个隐式步骤开始思考并按需调用工具。
-        startAutoExecution(taskId = taskId, modelId = modelId, goal = goal)
+        startAutoExecution(taskId = taskId, modelId = modelId, goal = goal, preparedPlan = novelPlan)
     }
 
     /**
@@ -1241,8 +1451,8 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
      *
      * 该步骤允许模型自由决定是否调用工具；回答本身即最终结果，不展示计划卡。
      */
-    private suspend fun startAutoExecution(taskId: Long, modelId: Long, goal: String) {
-        val plan = AgentPlan(
+    private suspend fun startAutoExecution(taskId: Long, modelId: Long, goal: String, preparedPlan: AgentPlan? = null) {
+        val plan = preparedPlan ?: AgentPlan(
             taskTitle = goal.lineSequence().firstOrNull()?.take(40).orEmpty().ifBlank { "自动执行" },
             goalSummary = goal.take(200),
             thinkingSummary = "自动模式：直接分析目标，按需调用工具后回答",
@@ -1266,7 +1476,7 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
                     planJson = planParser.encode(plan),
                     taskTitle = plan.taskTitle,
                     goalSummary = plan.goalSummary,
-                    stepCount = 1,
+                    stepCount = plan.steps.size,
                     thinkingSummary = plan.thinkingSummary,
                     assistantContent = ""
                 ),
@@ -1376,43 +1586,39 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** 旧计划的重新生成也创建 AUTO 分支；父任务的计划与执行结果保持不变。 */
-    fun regeneratePlan() = viewModelScope.launch {
-        if (_planning.value) return@launch
-        val task = currentTask.value ?: return@launch
-        if (task.status == AgentTaskStatus.RUNNING) {
-            _planError.value = "任务执行中，不能重新生成计划"
-            return@launch
-        }
+    fun regeneratePlan() = launchBranchAction {
+        if (_planning.value) return@launchBranchAction
+        val task = freshCurrentTaskForBranch("任务执行中，不能重新生成计划")
+            ?: return@launchBranchAction
         if (writeOperations.value.any { it.unresolved }) {
             _planError.value = "请先处理待确认的写入操作"
-            return@launch
+            return@launchBranchAction
         }
-        val modelId = requireUsableModel() ?: return@launch
+        val modelId = requireUsableModel() ?: return@launchBranchAction
         createBranchAndExecute(
             parent = task,
             userGoal = task.userGoal,
             branchSource = AgentBranchSource.PLAN_REGENERATE,
-            modelId = modelId
+            modelId = modelId,
+            runningError = "任务执行中，不能重新生成计划"
         )
     }
 
     /** 对某条用户提问重新生成：创建 AUTO 分支并重新执行。 */
-    fun regenerateUserMessage(messageId: Long) = viewModelScope.launch {
-        if (_planning.value) return@launch
-        val task = currentTask.value ?: return@launch
-        if (task.status == AgentTaskStatus.RUNNING) {
-            _planError.value = "任务执行中，不能重新生成"
-            return@launch
-        }
-        val message = currentTaskUserMessage(messageId) ?: return@launch
-        val modelId = requireUsableModel() ?: return@launch
+    fun regenerateUserMessage(messageId: Long) = launchBranchAction {
+        if (_planning.value) return@launchBranchAction
+        val task = freshCurrentTaskForBranch("任务执行中，不能重新生成")
+            ?: return@launchBranchAction
+        val message = currentTaskUserMessage(task, messageId) ?: return@launchBranchAction
+        val modelId = requireUsableModel() ?: return@launchBranchAction
         createBranchAndExecute(
             parent = task,
             userGoal = message.content,
             branchSource = AgentBranchSource.USER_EDIT,
             modelId = modelId,
             contextOverride = contextFromMessage(message),
-            attachmentsJsonOverride = message.attachments
+            attachmentsJsonOverride = message.attachments,
+            runningError = "任务执行中，不能重新生成"
         )
     }
 
@@ -1421,33 +1627,31 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         messageId: Long,
         newGoal: String,
         onCreated: () -> Unit = {}
-    ) = viewModelScope.launch {
-        if (_planning.value) return@launch
-        val task = currentTask.value ?: return@launch
-        if (task.status == AgentTaskStatus.RUNNING) {
-            _planError.value = "任务执行中，不能编辑提问"
-            return@launch
-        }
+    ) = launchBranchAction {
+        if (_planning.value) return@launchBranchAction
+        val task = freshCurrentTaskForBranch("任务执行中，不能编辑提问")
+            ?: return@launchBranchAction
         val goal = newGoal.trim()
         when {
             goal.isBlank() -> {
                 _planError.value = "任务目标不能为空"
-                return@launch
+                return@launchBranchAction
             }
             goal.length > MAX_AGENT_TASK_GOAL_CHARS -> {
                 _planError.value = "任务目标过长（上限 $MAX_AGENT_TASK_GOAL_CHARS 字）"
-                return@launch
+                return@launchBranchAction
             }
         }
-        val message = currentTaskUserMessage(messageId) ?: return@launch
-        val modelId = requireUsableModel() ?: return@launch
+        val message = currentTaskUserMessage(task, messageId) ?: return@launchBranchAction
+        val modelId = requireUsableModel() ?: return@launchBranchAction
         val childId = createBranchAndExecute(
             parent = task,
             userGoal = goal,
             branchSource = AgentBranchSource.USER_EDIT,
             modelId = modelId,
             contextOverride = contextFromMessage(message),
-            attachmentsJsonOverride = message.attachments
+            attachmentsJsonOverride = message.attachments,
+            runningError = "任务执行中，不能编辑提问"
         )
         if (childId != null) onCreated()
     }
@@ -1457,26 +1661,23 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
      *
      * 编辑入口把原消息回显到输入框，因此这里需要同时收集附件（图片 / 文件 / 链接）。
      */
-    fun submitEditedMessage(messageId: Long, onDone: () -> Unit = {}) = viewModelScope.launch {
-        if (_planning.value) return@launch
-        val task = currentTask.value ?: return@launch
-        if (task.status == AgentTaskStatus.RUNNING) {
-            _planError.value = "任务执行中，不能编辑提问"
-            return@launch
-        }
+    fun submitEditedMessage(messageId: Long, onDone: () -> Unit = {}) = launchBranchAction {
+        if (_planning.value) return@launchBranchAction
+        val task = freshCurrentTaskForBranch("任务执行中，不能编辑提问")
+            ?: return@launchBranchAction
         val goal = input.value.trim()
         when {
             goal.isBlank() -> {
                 _planError.value = "任务目标不能为空"
-                return@launch
+                return@launchBranchAction
             }
             goal.length > MAX_AGENT_TASK_GOAL_CHARS -> {
                 _planError.value = "任务目标过长（上限 $MAX_AGENT_TASK_GOAL_CHARS 字）"
-                return@launch
+                return@launchBranchAction
             }
         }
-        val message = currentTaskUserMessage(messageId) ?: return@launch
-        val modelId = requireUsableModel() ?: return@launch
+        val message = currentTaskUserMessage(task, messageId) ?: return@launchBranchAction
+        val modelId = requireUsableModel() ?: return@launchBranchAction
         val attachments = _pendingAttachments.value
         val attachmentContext = withContext(Dispatchers.IO) { buildAttachmentContext(attachments) }
         val attachmentsJson = if (attachments.isEmpty()) {
@@ -1692,9 +1893,42 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
 
     private suspend fun currentTaskUserMessage(messageId: Long): AgentMessage? {
         val task = currentTask.value ?: return null
+        return currentTaskUserMessage(task, messageId)
+    }
+
+    private suspend fun currentTaskUserMessage(task: AgentTask, messageId: Long): AgentMessage? {
         return sessionRepository.getMessages(task.sessionId)
             .firstOrNull { it.id == messageId }
             ?.takeIf { it.taskId == task.id && it.kind == AgentMessageKind.USER_INPUT }
+    }
+
+    /** 从数据库读取当前任务，避免用页面缓存的旧 RUNNING 状态创建重复分支。 */
+    private suspend fun freshCurrentTaskForBranch(runningError: String): AgentTask? {
+        val taskId = _currentTaskId.value ?: return null
+        val task = taskRepository.getTask(taskId) ?: return null
+        if (task.status == AgentTaskStatus.RUNNING) {
+            _planError.value = runningError
+            return null
+        }
+        return task
+    }
+
+    /** 重新生成 / 编辑入口共享防重入门控；异常只展示一次，不写入额外任务消息。 */
+    private fun launchBranchAction(action: suspend () -> Unit) {
+        if (!branchActionGate.compareAndSet(false, true)) return
+        _branchActionInProgress.value = true
+        viewModelScope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _planError.value = e.message ?: "操作失败，请稍后重试"
+            } finally {
+                branchActionGate.set(false)
+                _branchActionInProgress.value = false
+            }
+        }
     }
 
     private suspend fun branchContext(task: AgentTask): AgentAttachmentContext {
@@ -1720,7 +1954,8 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         branchSource: String,
         modelId: Long,
         contextOverride: AgentAttachmentContext? = null,
-        attachmentsJsonOverride: String? = null
+        attachmentsJsonOverride: String? = null,
+        runningError: String? = null
     ): Long? {
         val context = contextOverride ?: branchContext(parent)
         val attachmentsJson = attachmentsJsonOverride
@@ -1735,7 +1970,11 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
                 modelId = modelId
             ).first
         } catch (e: Throwable) {
-            _planError.value = e.message ?: "创建分支失败"
+            _planError.value = if (e.message?.contains("执行中") == true) {
+                runningError ?: "任务执行中，不能创建分支"
+            } else {
+                e.message ?: "创建分支失败"
+            }
             return null
         }
         taskAttachmentContexts[childId] = context
@@ -1851,6 +2090,11 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
 
     /** 取消当前执行；未执行的写入提议同步失效 */
     fun cancelExecution() = viewModelScope.launch {
+        if (_sendingTask.value && _currentTaskId.value == sendTaskOriginalId) {
+            sendTaskJob?.cancel()
+            _sendingTask.value = false
+            return@launch
+        }
         cancelRunningTask(reportError = true)
     }
 
@@ -2057,8 +2301,11 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun hasActiveLease(task: AgentTask): Boolean {
         val now = System.currentTimeMillis()
-        val heartbeatFresh = (task.lastHeartbeatAt ?: 0L) >
-            (now - com.lianwenqi.app.agent.data.AgentExecutionLeaseRepository.STALE_HEARTBEAT_MS)
+        val staleBefore = maxOf(
+            now - com.lianwenqi.app.agent.data.AgentExecutionLeaseRepository.STALE_HEARTBEAT_MS,
+            container.processStartedAt
+        )
+        val heartbeatFresh = (task.lastHeartbeatAt ?: 0L) > staleBefore
         return task.executionOwner.isNotBlank() &&
             (task.executionLeaseUntil ?: 0L) > now &&
             heartbeatFresh

@@ -212,6 +212,10 @@ class AgentWriteExecutionService(
         AgentPreferenceRuleWriter(checkNotNull(preferenceRules) { "规则仓库尚未配置" })
 
     private suspend fun detectConflict(operation: AgentWriteOperation): String? {
+        if (operation.idempotencyKey.startsWith("novel:") &&
+            !operations.isBookStillBound(operation.sessionId, operation.bookId)) {
+            return "拆书会话绑定书籍已变化，未写入原书籍"
+        }
         if (operation.operationType in AgentPreferenceRuleWritePolicy.operationTypes) {
             return preferenceRuleWriter().detectConflict(operation)
         }
@@ -460,11 +464,9 @@ class AgentWriteExecutionService(
                     ?: return "执行后快照无法解析"
                 val current = writer.chapterMeta(createdId)
                     ?: return "新建章节已不存在，无法确认撤销"
-                val content = writer.chapterContent(createdId).orEmpty()
-                if (current.title != after.title ||
-                    current.summary != after.summary ||
-                    content.isNotEmpty()
-                ) {
+                val content = writer.chapterContent(createdId)
+                    ?: return "新建章节正文无法读取，拒绝自动撤销"
+                if (!createdChapterMatchesSnapshot(after, current, content)) {
                     "新建章节已被编辑，拒绝自动撤销"
                 } else {
                     null
@@ -614,20 +616,14 @@ class AgentWriteExecutionService(
                     bookId = operation.bookId,
                     volumeId = args.volumeId,
                     title = args.title,
-                    summary = args.summary
+                    summary = args.summary,
+                    content = args.content
                 )
                 val meta = writer.chapterMeta(createdId)
-                    ?: error("新建章节后无法读取章节")
-                val after = AgentChapterSnapshot(
-                    id = meta.id,
-                    bookId = meta.bookId,
-                    title = meta.title,
-                    summary = meta.summary,
-                    content = "",
-                    contentIncluded = false,
-                    contentLength = 0,
-                    updatedAt = meta.updatedAt
-                )
+                    ?: error("新建章节后元数据无法读取")
+                val content = writer.chapterContent(createdId)
+                    ?: error("新建章节后正文无法读取")
+                val after = createdChapterAfterSnapshot(meta, content)
                 operations.markSucceeded(
                     operation.id,
                     encodeChapter(after),
@@ -801,3 +797,15 @@ class AgentWriteExecutionService(
     private fun encodeVolume(snapshot: AgentVolumeSnapshot): String =
         agentJson.encodeToString(AgentVolumeSnapshot.serializer(), snapshot)
 }
+
+/** 新章节的初始正文与元数据一同记录，以便撤销时识别后续编辑。 */
+internal fun createdChapterAfterSnapshot(meta: AgentChapterSnapshot, content: String): AgentChapterSnapshot =
+    meta.copy(content = content, contentIncluded = true, contentLength = content.length)
+
+internal fun createdChapterMatchesSnapshot(
+    after: AgentChapterSnapshot,
+    current: AgentChapterSnapshot,
+    content: String
+): Boolean = after.id == current.id && after.bookId == current.bookId &&
+    after.title == current.title && after.summary == current.summary &&
+    (if (after.contentIncluded) content == after.content else content.isEmpty() && after.contentLength == 0)

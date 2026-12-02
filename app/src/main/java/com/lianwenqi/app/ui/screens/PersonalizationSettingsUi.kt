@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Info
@@ -91,7 +92,10 @@ internal fun PersonalizationSettingsPage(
     onPickShelfImage: () -> Unit,
     onPickAiChatImage: () -> Unit,
     onRestoreShelf: () -> Unit,
-    onRestoreAiChat: () -> Unit
+    onRestoreAiChat: () -> Unit,
+    agentBackgroundPath: String? = null,
+    onPickAgentImage: () -> Unit = {},
+    onRestoreAgent: () -> Unit = {}
 ) {
     val palette = personalizationPalette()
     Scaffold(
@@ -127,7 +131,7 @@ internal fun PersonalizationSettingsPage(
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("装点你的创作空间", color = palette.title, fontSize = 15.sp,
                         lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
-                    Text("为书架和 AI 聊天搭配喜欢的背景", color = palette.muted,
+                    Text("为书架、AI 聊天和 Agent 会话搭配喜欢的背景", color = palette.muted,
                         fontSize = 11.sp, lineHeight = 17.sp)
                 }
             }
@@ -143,9 +147,14 @@ internal fun PersonalizationSettingsPage(
                 onPickImage = onPickShelfImage, onRestore = onRestoreShelf
             )
             BackgroundSettingCard(
-                title = "AI 聊天背景", description = "仅应用于消息区域，与书架背景独立设置。",
+                title = "AI 聊天背景", description = "仅应用于普通 AI 聊天消息区域，与书架背景独立设置。",
                 path = aiChatBackgroundPath, chat = true, busy = busy, palette = palette,
                 onPickImage = onPickAiChatImage, onRestore = onRestoreAiChat
+            )
+            BackgroundSettingCard(
+                title = "Agent 背景", description = "仅应用于 Agent / 自动化模式的会话区域，与普通 AI 聊天背景独立设置。",
+                path = agentBackgroundPath, chat = true, agent = true, busy = busy, palette = palette,
+                onPickImage = onPickAgentImage, onRestore = onRestoreAgent
             )
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.Top) {
                 Icon(Icons.Outlined.Info, null, tint = palette.muted, modifier = Modifier.padding(top = 2.dp).size(14.dp))
@@ -162,12 +171,17 @@ private fun BackgroundSettingCard(
     description: String,
     path: String?,
     chat: Boolean,
+    agent: Boolean = false,
     busy: Boolean,
     palette: PersonalizationPalette,
     onPickImage: () -> Unit,
     onRestore: () -> Unit
 ) {
-    val key = if (chat) "chat" else "shelf"
+    val key = when {
+        agent -> "agent"
+        chat -> "chat"
+        else -> "shelf"
+    }
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("${key}_background_card"),
         shape = RoundedCornerShape(12.dp), color = palette.card,
@@ -175,7 +189,14 @@ private fun BackgroundSettingCard(
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PersonalizationIcon(if (chat) Icons.AutoMirrored.Outlined.Chat else Icons.AutoMirrored.Outlined.MenuBook, palette)
+                PersonalizationIcon(
+                    when {
+                        agent -> Icons.Filled.SmartToy
+                        chat -> Icons.AutoMirrored.Outlined.Chat
+                        else -> Icons.AutoMirrored.Outlined.MenuBook
+                    },
+                    palette
+                )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(title, color = palette.title, fontSize = 14.sp, lineHeight = 20.sp,
                         fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
@@ -185,7 +206,7 @@ private fun BackgroundSettingCard(
                 }
                 if (path != null) Icon(Icons.Outlined.CheckCircle, null, tint = palette.accent, modifier = Modifier.size(19.dp))
             }
-            BackgroundScenePreview(path, title, chat, palette)
+            BackgroundScenePreview(path, title, chat || agent, palette)
             Text(description, color = palette.muted, fontSize = 11.sp, lineHeight = 17.sp)
             BackgroundActions(key, path != null, busy, palette, onPickImage, onRestore)
         }
@@ -309,14 +330,28 @@ private fun BackgroundActions(
 }
 
 @Composable
-internal fun PersonalizationRestoreDialog(chat: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun PersonalizationRestoreDialog(
+    chat: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    agent: Boolean = false
+) {
     val palette = personalizationPalette()
+    val title = when {
+        agent -> "恢复 Agent 默认背景？"
+        chat -> "恢复 AI 聊天默认背景？"
+        else -> "恢复书架默认背景？"
+    }
+    val message = when {
+        agent -> "将移除已导入的 Agent 背景图，普通 AI 聊天与书架背景保持不变。"
+        chat -> "将移除已导入的 AI 聊天背景图，书架背景保持不变。"
+        else -> "将移除已导入的书架背景图，AI 聊天背景保持不变。"
+    }
     AlertDialog(
         onDismissRequest = onDismiss, shape = RoundedCornerShape(16.dp), containerColor = palette.card,
         icon = { Icon(Icons.Outlined.Palette, null, tint = palette.accent) },
-        title = { Text(if (chat) "恢复 AI 聊天默认背景？" else "恢复书架默认背景？", color = palette.title, fontSize = 17.sp) },
-        text = { Text(if (chat) "将移除已导入的 AI 聊天背景图，书架背景保持不变。" else "将移除已导入的书架背景图，AI 聊天背景保持不变。",
-            color = palette.muted, fontSize = 13.sp, lineHeight = 21.sp) },
+        title = { Text(title, color = palette.title, fontSize = 17.sp) },
+        text = { Text(message, color = palette.muted, fontSize = 13.sp, lineHeight = 21.sp) },
         confirmButton = {
             TextButton(onClick = onConfirm, colors = ButtonDefaults.textButtonColors(contentColor = palette.accent)) { Text("恢复默认") }
         },

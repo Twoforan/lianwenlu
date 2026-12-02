@@ -1,5 +1,6 @@
 package com.lianwenqi.app.data.style
 
+import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.StyleProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,6 +40,31 @@ class StyleProfileSummaryReaderTest {
         assertEquals(2, summary.analyzedSamples)
         assertEquals(5000, summary.includedChars)
         assertEquals("完整样本", summary.strategyLabel)
+    }
+
+    @Test
+    fun 蒸馏草稿root元信息能恢复完整覆盖与批次摘要() {
+        val analysis = (StyleAnalysisCodec.parse(StyleAnalysisFixtures.validV2Json())
+            as StyleAnalysisParseResult.Success).analysis
+        val firstText = "第一章正文。".repeat(100)
+        val secondText = "第二章正文。".repeat(100)
+        val samples = listOf(
+            StyleSampleInput("第一章.txt", StyleSampleFormat.TXT, 1, firstText.length, firstText),
+            StyleSampleInput("第二章.txt", StyleSampleFormat.TXT, 2, secondText.length, secondText)
+        )
+        val draft = StyleDistillationDraftFactory.create(
+            analysis = analysis,
+            samples = samples,
+            model = AiModel(id = 7L, providerId = 1L, name = "summary-test"),
+            batchCount = 4
+        )
+
+        val summary = StyleProfileSummaryReader.read(profile(draft.analysisJson, draft.sourceMeta))
+
+        assertEquals(samples.size, summary.analyzedSamples)
+        assertEquals(samples.sumOf { it.text.length }, summary.includedChars)
+        assertEquals("全量分批蒸馏（4批）", summary.strategyLabel)
+        assertEquals("多个章节 · 文风蒸馏", summary.sourceLabel)
     }
 
     @Test

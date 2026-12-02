@@ -1,5 +1,7 @@
 package com.lianwenqi.app.data.style
 
+import kotlinx.serialization.Serializable
+
 /** 文风样本的文件格式 */
 enum class StyleSampleFormat(val label: String) {
     TXT("TXT"),
@@ -67,6 +69,7 @@ data class StyleSample(
  * F4（文风分析）的输入边界：按顺序排列、只包含可用样本的纯文本。
  * 分析流程直接消费它即可，不需要重新解析文件。
  */
+@Serializable
 data class StyleSampleInput(
     val fileName: String,
     val format: StyleSampleFormat,

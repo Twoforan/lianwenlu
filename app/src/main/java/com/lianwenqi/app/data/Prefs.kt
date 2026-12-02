@@ -84,6 +84,8 @@ class Prefs(private val context: Context) {
         val shelfBgImage = stringPreferencesKey("shelf_bg_image")
         // AI 聊天背景图：独立于书架背景，仅用于 AI 聊天界面
         val aiChatBgImage = stringPreferencesKey("ai_chat_bg_image")
+        // Agent 会话背景图：仅用于 Agent / 自动化模式的会话区域
+        val agentBgImage = stringPreferencesKey("agent_bg_image")
 
         val lineSpacing = floatPreferencesKey("fmt_line_spacing")
         val indent = intPreferencesKey("fmt_indent")
@@ -169,6 +171,11 @@ class Prefs(private val context: Context) {
 
         // 「思考过程强制使用英文」：开启后模型思考/reasoning 使用英文，正文输出仍为中文（默认关闭）
         val genForceEnglishThinking = booleanPreferencesKey("gen_force_english_thinking")
+
+        // 生成请求方式：默认流式；猫爪菜单可切换为一次性非流式接收
+        val generationNonStreaming = booleanPreferencesKey("generation_non_streaming")
+        // 抗截断：检测到输出达到上限时自动以有限次数续写
+        val generationAntiTruncation = booleanPreferencesKey("generation_anti_truncation")
 
         // 「历史对话前缀」：历史梗概 / 历史正文 / 每轮消息（AI 回复、用户回复），均默认关闭
         val prefixHistorySummary = booleanPreferencesKey("prefix_history_summary")
@@ -268,15 +275,74 @@ class Prefs(private val context: Context) {
     val aiChatBackgroundImage: Flow<String?> = context.dataStore.data.map { prefs ->
         prefs[K.aiChatBgImage]?.takeIf { it.isNotBlank() }
     }
+    /** Agent 会话背景图路径；null 表示使用默认背景 */
+    val agentBackgroundImage: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[K.agentBgImage]?.takeIf { it.isNotBlank() }
+    }
     val activeModelId: Flow<Long> = context.dataStore.data.map { it[K.activeModelId] ?: 0L }
     val lastBookId: Flow<Long> = context.dataStore.data.map { it[K.lastBookId] ?: 0L }
     val lastChapterId: Flow<Long> = context.dataStore.data.map { it[K.lastChapterId] ?: 0L }
 
-    /** 详情页「上次打开章节」所属书籍；0 表示尚未记录 */
-    val detailLastBookId: Flow<Long> = context.dataStore.data.map { it[K.detailLastBookId] ?: 0L }
+    /** 详情页「上次打开章节」；按书籍隔离，老版本单值仅作为迁移回退 */
+    fun detailLastChapterId(bookId: Long): Flow<Long?> {
+        val bookKey = longPreferencesKey("detail_last_chapter_$bookId")
+        return context.dataStore.data.map { prefs ->
+            val chapterId = prefs[bookKey]
+                ?: if ((prefs[K.detailLastBookId] ?: 0L) == bookId) prefs[K.detailLastChapterId] else null
+            chapterId?.takeIf { it > 0L }
+        }
+    }
 
-    /** 详情页「上次打开章节」id；0 表示尚未记录 */
-    val detailLastChapterId: Flow<Long> = context.dataStore.data.map { it[K.detailLastChapterId] ?: 0L }
+    /** Agent 会话中整段消息折叠覆盖状态；按会话隔离 */
+    fun agentAllMessagesCollapsed(sessionId: Long): Flow<Boolean> {
+        val key = booleanPreferencesKey("agent_all_messages_collapsed_$sessionId")
+        return context.dataStore.data.map { it[key] ?: false }
+    }
+
+    suspend fun setAgentAllMessagesCollapsed(sessionId: Long, collapsed: Boolean) {
+        if (sessionId <= 0L) return
+        val key = booleanPreferencesKey("agent_all_messages_collapsed_$sessionId")
+        writePrefs { it[key] = collapsed }
+    }
+
+    /** Agent 会话中已收起的消息，按会话 id 隔离并持久化 */
+    fun agentCollapsedMessageIds(sessionId: Long): Flow<Set<Long>> {
+        val key = stringSetPreferencesKey("agent_collapsed_messages_$sessionId")
+        return context.dataStore.data.map { prefs ->
+            prefs[key].orEmpty().mapNotNullTo(mutableSetOf()) { it.toLongOrNull()?.takeIf { id -> id > 0L } }
+        }
+    }
+
+    suspend fun setAgentMessagesCollapsed(sessionId: Long, messageIds: Collection<Long>, collapsed: Boolean) {
+        if (sessionId <= 0L || messageIds.isEmpty()) return
+        val key = stringSetPreferencesKey("agent_collapsed_messages_$sessionId")
+        val ids = messageIds.mapNotNull { it.takeIf { id -> id > 0L }?.toString() }.toSet()
+        if (ids.isEmpty()) return
+        writePrefs { prefs ->
+            val current = prefs[key].orEmpty()
+            val next = if (collapsed) current + ids else current - ids
+            if (next.isEmpty()) prefs.remove(key) else prefs[key] = next
+        }
+    }
+
+    suspend fun toggleAgentMessageCollapsed(sessionId: Long, messageId: Long) {
+        if (sessionId <= 0L || messageId <= 0L) return
+        val key = stringSetPreferencesKey("agent_collapsed_messages_$sessionId")
+        val id = messageId.toString()
+        writePrefs { prefs ->
+            val current = prefs[key].orEmpty()
+            val next = if (id in current) current - id else current + id
+            if (next.isEmpty()) prefs.remove(key) else prefs[key] = next
+        }
+    }
+
+    /** 记录详情页默认展开用的「上次打开章节」；仅章节编辑页调用 */
+    suspend fun markDetailOpened(bookId: Long, chapterId: Long) = writePrefs {
+        it[longPreferencesKey("detail_last_chapter_$bookId")] = chapterId
+        // 保留旧字段，兼容此前版本及仍在使用旧单值的其它页面。
+        it[K.detailLastBookId] = bookId
+        it[K.detailLastChapterId] = chapterId
+    }
 
     /** 文风档案详情：分析结果是否收起（默认展开） */
     val styleAnalysisCollapsed: Flow<Boolean> =
@@ -372,6 +438,14 @@ class Prefs(private val context: Context) {
      */
     val genForceEnglishThinking: Flow<Boolean> =
         context.dataStore.data.map { it[K.genForceEnglishThinking] ?: false }
+
+    /** 生成请求是否关闭 SSE，开启后等待完整响应再展示。 */
+    val generationNonStreaming: Flow<Boolean> =
+        context.dataStore.data.map { it[K.generationNonStreaming] ?: false }
+
+    /** 输出达到模型上限时是否自动有限续写，避免长回复被截断。 */
+    val generationAntiTruncation: Flow<Boolean> =
+        context.dataStore.data.map { it[K.generationAntiTruncation] ?: false }
 
     /** 「历史对话前缀」：历史梗概（本会话消息涉及章节，排除当前章）是否冻结进前缀（默认关闭） */
     val prefixHistorySummary: Flow<Boolean> =
@@ -569,6 +643,10 @@ class Prefs(private val context: Context) {
     suspend fun setAiChatBackgroundImage(path: String?) = writePrefs { prefs ->
         if (path.isNullOrBlank()) prefs.remove(K.aiChatBgImage) else prefs[K.aiChatBgImage] = path
     }
+    /** 设置 Agent 会话背景图路径；传 null 表示恢复默认背景 */
+    suspend fun setAgentBackgroundImage(path: String?) = writePrefs { prefs ->
+        if (path.isNullOrBlank()) prefs.remove(K.agentBgImage) else prefs[K.agentBgImage] = path
+    }
     suspend fun setActiveModelId(v: Long) = writePrefs { it[K.activeModelId] = v }
     suspend fun setReaderImmersive(v: Boolean) = writePrefs { it[K.readerImmersive] = v }
     suspend fun setAiOutlineFirstRound(v: Boolean) = writePrefs { it[K.aiOutlineFirstRound] = v }
@@ -610,6 +688,10 @@ class Prefs(private val context: Context) {
     suspend fun setGenStyleEnabled(v: Boolean) = writePrefs { it[K.genStyleEnabled] = v }
     suspend fun setGenForceEnglishThinking(v: Boolean) =
         writePrefs { it[K.genForceEnglishThinking] = v }
+    suspend fun setGenerationNonStreaming(v: Boolean) =
+        writePrefs { it[K.generationNonStreaming] = v }
+    suspend fun setGenerationAntiTruncation(v: Boolean) =
+        writePrefs { it[K.generationAntiTruncation] = v }
     suspend fun setPrefixHistorySummary(v: Boolean) = writePrefs { it[K.prefixHistorySummary] = v }
     suspend fun setPrefixHistoryContent(v: Boolean) = writePrefs { it[K.prefixHistoryContent] = v }
     suspend fun setPrefixHistoryMessage(v: Boolean) = writePrefs { it[K.prefixHistoryMessage] = v }
@@ -657,12 +739,6 @@ class Prefs(private val context: Context) {
     suspend fun setLastOpened(bookId: Long, chapterId: Long) = writePrefs {
         it[K.lastBookId] = bookId
         it[K.lastChapterId] = chapterId
-    }
-
-    /** 记录详情页默认展开用的「上次打开章节」；仅章节编辑页调用 */
-    suspend fun markDetailOpened(bookId: Long, chapterId: Long) = writePrefs {
-        it[K.detailLastBookId] = bookId
-        it[K.detailLastChapterId] = chapterId
     }
 
     /** 阅读器上次停下的章节与章内比例（按书保存，供全书预览恢复） */
@@ -887,11 +963,60 @@ class Prefs(private val context: Context) {
     private fun pinnedOutlineCategoriesKey(bookId: Long) =
         stringPreferencesKey("outline_pinned_cats_$bookId")
 
+    // ---------------- 大纲条目展开状态 ----------------
+
+    /** 某本书当前展开的大纲条目 id；未设置时返回空集。 */
+    fun outlineExpandedItems(bookId: Long): Flow<Set<Long>> = context.dataStore.data.map { prefs ->
+        decodeOutlineExpandedItems(prefs[outlineExpandedItemsKey(bookId)])
+    }
+
+    /** 记录某本书的大纲条目是否展开，供 LazyColumn 回收后恢复。 */
+    suspend fun setOutlineItemExpanded(bookId: Long, itemId: Long, expanded: Boolean) =
+        updateOutlineExpandedItems(bookId) { current ->
+            if (expanded) current + itemId else current - itemId
+        }
+
+    /** 删除大纲条目后清理对应展开记录。 */
+    suspend fun removeOutlineItemsExpanded(bookId: Long, itemIds: Set<Long>) {
+        if (itemIds.isEmpty()) return
+        updateOutlineExpandedItems(bookId) { current -> current - itemIds }
+    }
+
+    private suspend fun updateOutlineExpandedItems(
+        bookId: Long,
+        update: (Set<Long>) -> Set<Long>
+    ) {
+        val key = outlineExpandedItemsKey(bookId)
+        writePrefs { prefs ->
+            // 在同一次 DataStore.edit 中读取并改写，避免并发切换不同条目时互相覆盖。
+            val next = update(decodeOutlineExpandedItems(prefs[key]))
+            if (next.isEmpty()) {
+                prefs.remove(key)
+            } else {
+                prefs[key] = Json.encodeToString(
+                    ListSerializer(String.serializer()), next.map(Long::toString)
+                )
+            }
+        }
+    }
+
+    private fun decodeOutlineExpandedItems(raw: String?): Set<Long> =
+        raw?.let {
+            runCatching {
+                Json.decodeFromString(ListSerializer(String.serializer()), it)
+                    .mapNotNull { id -> id.toLongOrNull() }
+                    .toSet()
+            }.getOrDefault(emptySet())
+        } ?: emptySet()
+
+    private fun outlineExpandedItemsKey(bookId: Long) =
+        stringPreferencesKey("outline_expanded_$bookId")
+
     // ---------------- 复制书籍：迁移大纲相关偏好 ----------------
 
     /**
      * 「复制本书」时把原书的大纲相关偏好一并迁移到新书：分类标签列表、每个分类的字段模板，
-     * 以及「常驻化」的分类集合。
+     * 以及「常驻化」的分类集合。展开状态按条目 id 关联，副本会生成新 id，因此不迁移。
      *
      * 这些数据按书籍 id 存在 DataStore 里，不随数据库的 outline_item 行一起复制；若不迁移，
      * 新书会丢失「已常驻化的分类」（本应常驻的大纲在首轮上下文里消失），自定义分类与字段表也会丢失。
@@ -978,6 +1103,7 @@ class Prefs(private val context: Context) {
             name.startsWith("outline_fields_") ||
             name.startsWith("outline_categories_") ||
             name.startsWith("outline_pinned_cats_") ||
+            name.startsWith("outline_expanded_") ||
             name.startsWith("manual_") ||
             name.startsWith("chat_expanded_") ||
             name in setOf("active_model_id", "last_book_id", "last_chapter_id")

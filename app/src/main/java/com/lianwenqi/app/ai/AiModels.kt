@@ -51,7 +51,17 @@ data class AiRequest(
     /** 本轮提供给模型的工具定义；为空表示普通对话（不带 tools） */
     val tools: List<AiToolSpec> = emptyList(),
     /** 本轮是否请求模型内置的联网搜索（仅对标记支持搜索的模型生效） */
-    val webSearch: Boolean = false
+    val webSearch: Boolean = false,
+    /** 强制关闭 SSE，等待完整响应后再落库。 */
+    val nonStreaming: Boolean = false,
+    /** 检测到输出上限时允许有限续写。 */
+    val antiTruncation: Boolean = false
+)
+
+/** 由猫爪菜单控制的全局生成策略；请求时从 Prefs 读取最新值。 */
+data class AiGenerationOptions(
+    val nonStreaming: Boolean = false,
+    val antiTruncation: Boolean = false
 )
 
 /** 数据库 / 展示层表示「供应商未提供输入 Token」的哨兵；与 cachedTokens 的 -1 语义一致 */
@@ -62,6 +72,10 @@ data class AiResult(
     val content: String = "",
     /** 失败原因（按类型区分）；成功时为 null */
     val error: AiError? = null,
+    /** 正文是否因输出上限或中途断流而不完整；成功结果也可能为 true。 */
+    val truncated: Boolean = false,
+    /** 失败时保留已收到的正文，供抗截断模式续写；默认空。 */
+    val partialContent: String = "",
     /** 深度思考内容（reasoning_content / responses 的 reasoning 项），为空表示模型没有思考过程 */
     val reasoning: String = "",
     /** 本次消耗的输入 token（usage.prompt_tokens） */
@@ -106,9 +120,11 @@ data class AiResult(
             completionTokens: Int = 0,
             cacheUsage: CacheUsage = CacheUsage(),
             toolCalls: List<AiToolCall> = emptyList(),
-            leakedToolSyntax: Boolean = false
+            leakedToolSyntax: Boolean = false,
+            truncated: Boolean = false
         ) = AiResult(
             true, text,
+            truncated = truncated,
             reasoning = reasoning,
             promptTokens = promptTokens,
             completionTokens = completionTokens,
@@ -125,6 +141,19 @@ data class AiResult(
          */
         fun fail(message: String) =
             AiResult(false, error = AiError.Unknown(IllegalStateException(message)))
+
+        fun failPartial(
+            error: AiError,
+            partialContent: String = "",
+            reasoning: String = "",
+            truncated: Boolean = false
+        ) = AiResult(
+            success = false,
+            error = error,
+            partialContent = partialContent,
+            reasoning = reasoning,
+            truncated = truncated
+        )
     }
 }
 
@@ -349,7 +378,9 @@ data class ResponsesResponse(
     @SerialName("output_text") val outputText: String? = null,
     val output: List<OutputItem> = emptyList(),
     val usage: ResponsesUsage? = null,
-    val error: ApiError? = null
+    val error: ApiError? = null,
+    /** response.status=incomplete 通常表示达到 max_output_tokens。 */
+    val status: String? = null
 ) {
     @Serializable
     data class OutputItem(

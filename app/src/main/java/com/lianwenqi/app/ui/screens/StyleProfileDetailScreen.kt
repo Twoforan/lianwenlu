@@ -1,6 +1,9 @@
 package com.lianwenqi.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,12 +19,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,11 +40,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -47,14 +57,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.data.entity.StyleProfile
 import com.lianwenqi.app.ui.components.DeleteConfirmDialog
-import androidx.compose.ui.graphics.Color
 import com.lianwenqi.app.data.style.StyleAnalysis
 import com.lianwenqi.app.data.style.StyleAnalysisCodec
 import com.lianwenqi.app.data.style.StyleAnalysisEditor
@@ -325,29 +336,46 @@ fun StyleProfileDetailScreen(
 
     val loaded = state as? StyleProfileDetailState.Loaded
     val title = loaded?.profile?.name ?: "文风档案"
+    val palette = rememberStyleSettingsPalette()
 
     Scaffold(
+        containerColor = palette.page,
         topBar = {
             TopAppBar(
                 title = {
-                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = palette.title,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = palette.title)
                     }
                 },
                 actions = {
                     if (loaded != null) {
                         if (editing) {
-                            TextButton(onClick = vm::cancelEditing) { Text("取消") }
+                            TextButton(onClick = vm::cancelEditing) {
+                                Text("取消", color = palette.accent, fontSize = 12.sp)
+                            }
                         } else {
                             IconButton(onClick = vm::startEditing) {
-                                Icon(Icons.Filled.Edit, contentDescription = "编辑")
+                                Icon(Icons.Filled.Edit, contentDescription = "编辑", tint = palette.accent)
                             }
                         }
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = palette.page,
+                    titleContentColor = palette.title,
+                    navigationIconContentColor = palette.title,
+                    actionIconContentColor = palette.accent
+                )
             )
         }
     ) { padding ->
@@ -358,7 +386,11 @@ fun StyleProfileDetailScreen(
         ) {
             when (val current = state) {
                 StyleProfileDetailState.Loading -> {
-                    CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    CircularProgressIndicator(
+                        Modifier.align(Alignment.Center),
+                        color = palette.accent,
+                        strokeWidth = 2.5.dp
+                    )
                 }
 
                 StyleProfileDetailState.NotFound -> {
@@ -368,9 +400,20 @@ fun StyleProfileDetailScreen(
                             .padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("文风档案不存在或已被删除", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "文风档案不存在或已被删除",
+                            color = palette.title,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        )
                         Spacer(Modifier.height(12.dp))
-                        Button(onClick = onBack) { Text("返回档案列表") }
+                        Button(
+                            onClick = onBack,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                        ) {
+                            Text("返回档案列表", fontSize = 12.sp)
+                        }
                     }
                 }
 
@@ -383,11 +426,16 @@ fun StyleProfileDetailScreen(
                     ) {
                         Text(
                             current.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
+                            color = palette.title,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp
                         )
                         Spacer(Modifier.height(12.dp))
-                        Button(onClick = vm::load) { Text("重新读取") }
+                        Button(
+                            onClick = vm::load,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                        ) { Text("重新读取", fontSize = 12.sp) }
                     }
                 }
 
@@ -396,19 +444,20 @@ fun StyleProfileDetailScreen(
                         Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(16.dp)
+                            .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 24.dp)
                     ) {
                         StyleProfileHeader(
                             loaded = current,
                             editing = editing,
                             name = name,
                             onNameChange = vm::updateName,
-                            saved = savePhase == StyleProfileSavePhase.Saved
+                            saved = savePhase == StyleProfileSavePhase.Saved,
+                            palette = palette
                         )
 
                         if (!current.summary.recognizable) {
                             Spacer(Modifier.height(12.dp))
-                            StyleProfileCompatibilityNotice(summary = current.summary)
+                            StyleProfileCompatibilityNotice(summary = current.summary, palette = palette)
                         }
 
                         Spacer(Modifier.height(16.dp))
@@ -419,20 +468,23 @@ fun StyleProfileDetailScreen(
                                 onFieldChange = vm::updateField,
                                 unknownFields = current.summary.unknownFields,
                                 unknownAck = unknownAck,
-                                onUnknownAckChange = vm::setUnknownFieldAck
+                                onUnknownAckChange = vm::setUnknownFieldAck,
+                                palette = palette
                             )
                         } else {
                             StyleProfileReadonlyContent(
                                 loaded = current,
                                 collapsed = analysisCollapsed,
-                                onToggleCollapsed = vm::toggleAnalysisCollapsed
+                                onToggleCollapsed = vm::toggleAnalysisCollapsed,
+                                palette = palette
                             )
                             if (editing) {
                                 Spacer(Modifier.height(12.dp))
                                 Text(
                                     "当前档案的分析结果版本无法识别，仅支持修改名称；分析内容保持原样。",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = palette.secondary,
+                                    fontSize = 11.sp,
+                                    lineHeight = 17.sp
                                 )
                             }
                         }
@@ -448,46 +500,59 @@ fun StyleProfileDetailScreen(
                                 )
                             }
                             Spacer(Modifier.height(12.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(
-                                    onClick = vm::cancelEditing,
-                                    enabled = savePhase != StyleProfileSavePhase.Saving
-                                ) { Text("取消") }
-                                Spacer(Modifier.weight(1f))
-                                Button(
-                                    onClick = vm::save,
-                                    enabled = savePhase != StyleProfileSavePhase.Saving
+                            Surface(shape = RoundedCornerShape(12.dp), color = palette.tile) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        if (savePhase == StyleProfileSavePhase.Saving) "正在保存…"
-                                        else "保存"
-                                    )
+                                    TextButton(
+                                        onClick = vm::cancelEditing,
+                                        enabled = savePhase != StyleProfileSavePhase.Saving
+                                    ) { Text("取消", color = palette.secondary, fontSize = 12.sp) }
+                                    Spacer(Modifier.weight(1f))
+                                    Button(
+                                        onClick = vm::save,
+                                        enabled = savePhase != StyleProfileSavePhase.Saving,
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                                    ) {
+                                        Text(
+                                            if (savePhase == StyleProfileSavePhase.Saving) "正在保存…" else "保存",
+                                            fontSize = 12.sp
+                                        )
+                                    }
                                 }
                             }
                             Text(
                                 "保存只更新本档案，不会重新调用模型，也不会影响已有生成内容。",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = palette.secondary,
+                                fontSize = 10.sp,
+                                lineHeight = 16.sp
                             )
                         } else {
                             Spacer(Modifier.height(20.dp))
                             StyleProfileTagEntry(
                                 title = "专属标签库",
                                 subtitle = "管理本档案的标签；AI 分析样本时只能新增，不会修改或删除",
+                                palette = palette,
                                 onClick = { onOpenTags(current.profile.id) }
                             )
                             Spacer(Modifier.height(8.dp))
                             StyleProfileTagEntry(
                                 title = "文风样本",
                                 subtitle = "导入、绑定 / 解绑样本，按片段分析标签；未绑定样本不参与文风检索",
+                                palette = palette,
                                 onClick = { onOpenSamples(current.profile.id) }
                             )
                             Spacer(Modifier.height(24.dp))
-                            HorizontalDivider()
+                            HorizontalDivider(color = palette.border)
                             Spacer(Modifier.height(16.dp))
                             OutlinedButton(
                                 onClick = vm::requestDelete,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, palette.border),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                             ) {
                                 Icon(
                                     Icons.Filled.Delete,
@@ -511,6 +576,7 @@ fun StyleProfileDetailScreen(
             boundBookCount = loaded.boundBookCount,
             deleting = deletePhase == StyleProfileDeletePhase.Deleting,
             error = (deletePhase as? StyleProfileDeletePhase.Failed)?.message,
+            palette = palette,
             onConfirm = vm::confirmDelete,
             onDismiss = vm::dismissDelete
         )
@@ -523,55 +589,53 @@ private fun StyleProfileHeader(
     editing: Boolean,
     name: String,
     onNameChange: (String) -> Unit,
-    saved: Boolean
+    saved: Boolean,
+    palette: StyleSettingsPalette
 ) {
-    val summary = loaded.summary
-    val profile = loaded.profile
-
+    val shape = RoundedCornerShape(16.dp)
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
+        modifier = Modifier.fillMaxWidth().shadow(2.dp, shape),
+        shape = shape,
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.border)
     ) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            if (editing) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = onNameChange,
-                    label = { Text("档案名称") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            } else {
-                Text(profile.name, style = MaterialTheme.typography.titleMedium)
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StyleDetailIcon(Icons.AutoMirrored.Outlined.MenuBook, palette, large = true)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (editing) {
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = onNameChange,
+                            label = { Text("档案名称", fontSize = 11.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = styleDetailFieldColors(palette),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        Text(
+                            loaded.profile.name,
+                            color = palette.title,
+                            fontSize = 17.sp,
+                            lineHeight = 24.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text("专属文风档案", color = palette.secondary, fontSize = 11.sp, lineHeight = 16.sp)
+                }
+                if (saved && !editing) StyleDetailBadge("已保存", palette)
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                metaLine(summary),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                timeLine(profile),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            HorizontalDivider(color = palette.border)
+            Text(metaLine(loaded.summary), color = palette.secondary, fontSize = 11.sp, lineHeight = 17.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Outlined.Info, null, Modifier.size(14.dp), tint = palette.secondary)
+                Text(timeLine(loaded.profile), color = palette.secondary, fontSize = 10.sp, lineHeight = 15.sp)
+            }
             if (loaded.boundBookCount > 0) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "已绑定 ${loaded.boundBookCount} 本书",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            if (saved && !editing) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "已保存",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                StyleDetailBadge("已绑定 ${loaded.boundBookCount} 本书", palette)
             }
         }
     }
@@ -579,29 +643,39 @@ private fun StyleProfileHeader(
 
 /** 分析结果无法识别 / 版本不支持时的提示：保留原始数据，不做猜测性改写 */
 @Composable
-private fun StyleProfileCompatibilityNotice(summary: StyleProfileSummary) {
+private fun StyleProfileCompatibilityNotice(summary: StyleProfileSummary, palette: StyleSettingsPalette) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.errorContainer
+        color = palette.tile,
+        border = BorderStroke(1.dp, palette.border)
     ) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            Text(
-                when {
-                    summary.schemaVersion == null -> "无法识别该档案的分析结果"
-                    summary.schemaVersion !in SUPPORTED_STYLE_ANALYSIS_VERSIONS ->
-                        "分析结果版本 ${summary.schemaVersion} 暂不支持"
-                    else -> "分析结果不完整或格式不受支持"
-                },
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onErrorContainer
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "部分内容可能无法显示或编辑。原始分析数据会原样保留，不会被自动改写。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer
-            )
+        Row(
+            Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(Icons.Outlined.Info, null, Modifier.size(18.dp), tint = palette.accent)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    when {
+                        summary.schemaVersion == null -> "无法识别该档案的分析结果"
+                        summary.schemaVersion !in SUPPORTED_STYLE_ANALYSIS_VERSIONS ->
+                            "分析结果版本 ${summary.schemaVersion} 暂不支持"
+                        else -> "分析结果不完整或格式不受支持"
+                    },
+                    color = palette.title,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "部分内容可能无法显示或编辑。原始分析数据会原样保留，不会被自动改写。",
+                    color = palette.secondary,
+                    fontSize = 11.sp,
+                    lineHeight = 17.sp
+                )
+            }
         }
     }
 }
@@ -611,116 +685,133 @@ private fun StyleProfileCompatibilityNotice(summary: StyleProfileSummary) {
 private fun StyleProfileReadonlyContent(
     loaded: StyleProfileDetailState.Loaded,
     collapsed: Boolean,
-    onToggleCollapsed: () -> Unit
+    onToggleCollapsed: () -> Unit,
+    palette: StyleSettingsPalette
 ) {
     val analysis = loaded.analysis
     var showRaw by remember(loaded.profile.id) { mutableStateOf(false) }
 
     if (analysis == null) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
-        ) {
-            Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                Text("整体风格", style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    loaded.summary.overview ?: "暂无概述",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (loaded.summary.overview == null) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    }
-                )
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        TextButton(onClick = { showRaw = !showRaw }) {
-            Text(if (showRaw) "收起原始分析数据" else "查看原始分析数据")
-        }
-        if (showRaw) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHighest
-            ) {
-                SelectionContainer {
-                    Text(
-                        loaded.profile.analysisJson,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier
-                            .heightIn(max = 260.dp)
-                            .verticalScroll(rememberScrollState())
-                            .padding(12.dp)
-                    )
-                }
-            }
-        }
+        StyleDetailOverview(
+            overview = loaded.summary.overview ?: "暂无概述",
+            palette = palette,
+            empty = loaded.summary.overview == null
+        )
+        StyleDetailInlineAction(
+            text = if (showRaw) "收起原始分析数据" else "查看原始分析数据",
+            palette = palette,
+            onClick = { showRaw = !showRaw }
+        )
+        if (showRaw) StyleRawAnalysis(loaded.profile.analysisJson, palette)
         return
     }
 
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            "文风分析结果",
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.weight(1f)
-        )
-        TextButton(onClick = onToggleCollapsed) {
-            Text(if (collapsed) "展开" else "收起")
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("文风分析结果", color = palette.title, fontSize = 14.sp, lineHeight = 21.sp,
+                fontWeight = FontWeight.SemiBold)
+            Text("基于档案样本提炼的写作特征", color = palette.secondary, fontSize = 11.sp, lineHeight = 16.sp)
         }
+        StyleDetailInlineAction(
+            text = if (collapsed) "展开" else "收起",
+            palette = palette,
+            onClick = onToggleCollapsed
+        )
     }
 
     if (!collapsed) {
-        Spacer(Modifier.height(4.dp))
-        Text("整体风格", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(4.dp))
-        Text(analysis.overview, style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(16.dp))
-
+        Spacer(Modifier.height(10.dp))
+        StyleDetailOverview(analysis.overview, palette)
         analysisSections(analysis).forEach { section ->
-            StyleDetailSection(title = section.label, items = section.items)
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
+            StyleDetailSection(title = section.label, items = section.items, palette = palette)
         }
-
+        Spacer(Modifier.height(10.dp))
         StyleDetailSection(
             title = "证据与可信度",
             items = analysis.evidenceAndConfidence.map { evidence ->
                 "${analysisDimensionLabel(evidence.dimension)}｜" +
                     "${analysisEvidenceConfidenceLabel(evidence)}：${evidence.evidence}"
-            }
+            },
+            palette = palette
         )
-
         if (analysis.evidenceAndConfidence.isEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "该档案没有保存证据说明。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text("该档案没有保存证据说明。", color = palette.secondary, fontSize = 10.sp,
+                lineHeight = 16.sp, modifier = Modifier.padding(start = 4.dp, top = 2.dp))
         }
     }
 }
 
 @Composable
-private fun StyleDetailSection(title: String, items: List<String>) {
-    Column(Modifier.fillMaxWidth()) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        Spacer(Modifier.height(4.dp))
-        if (items.isEmpty()) {
-            Text(
-                "暂无内容",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            items.forEach { item ->
-                Text("· $item", style = MaterialTheme.typography.bodySmall)
+private fun StyleDetailOverview(overview: String, palette: StyleSettingsPalette, empty: Boolean = false) {
+    val shape = RoundedCornerShape(14.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth().shadow(1.dp, shape),
+        shape = shape,
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.border)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StyleDetailIcon(Icons.Outlined.Description, palette)
+                Text("整体风格", color = palette.title, fontSize = 13.sp, lineHeight = 19.sp,
+                    fontWeight = FontWeight.SemiBold)
+            }
+            Text(overview, color = if (empty) palette.secondary else palette.title,
+                fontSize = 12.sp, lineHeight = 21.sp)
+        }
+    }
+}
+
+@Composable
+private fun StyleRawAnalysis(raw: String, palette: StyleSettingsPalette) {
+    val shape = RoundedCornerShape(12.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.border)
+    ) {
+        SelectionContainer {
+            Text(raw, color = palette.secondary, fontSize = 10.sp, lineHeight = 16.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()).padding(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun StyleDetailInlineAction(text: String, palette: StyleSettingsPalette, onClick: () -> Unit) {
+    TextButton(onClick = onClick, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
+        Text(text, color = palette.accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun StyleDetailSection(title: String, items: List<String>, palette: StyleSettingsPalette) {
+    val shape = RoundedCornerShape(14.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth().shadow(1.dp, shape),
+        shape = shape,
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.border)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text(title, color = palette.title, fontSize = 13.sp, lineHeight = 19.sp,
+                fontWeight = FontWeight.SemiBold)
+            HorizontalDivider(color = palette.border)
+            if (items.isEmpty()) {
+                Text("暂无内容", color = palette.secondary, fontSize = 11.sp, lineHeight = 17.sp)
+            } else {
+                items.forEach { item ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                        Box(
+                            Modifier.padding(top = 7.dp).size(5.dp)
+                                .background(palette.accent, RoundedCornerShape(50))
+                        )
+                        Text(item, color = palette.title, fontSize = 12.sp, lineHeight = 20.sp)
+                    }
+                }
             }
         }
     }
@@ -733,76 +824,63 @@ private fun StyleAnalysisEditForm(
     onFieldChange: (StyleAnalysisField, String) -> Unit,
     unknownFields: List<String>,
     unknownAck: Boolean,
-    onUnknownAckChange: (Boolean) -> Unit
+    onUnknownAckChange: (Boolean) -> Unit,
+    palette: StyleSettingsPalette
 ) {
-    Text(
-        "编辑分析内容",
-        style = MaterialTheme.typography.titleMedium
-    )
-    Spacer(Modifier.height(4.dp))
-    Text(
-        "结构化字段按条编辑，${StyleAnalysisEditor.ITEMS_HINT}。保存前会按当前分析协议校验。",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    Spacer(Modifier.height(12.dp))
-
-    FormTextField("整体风格", form.overview, minLines = 3) {
-        onFieldChange(StyleAnalysisField.OVERVIEW, it)
-    }
-    FormTextField("叙述方式", form.narration) { onFieldChange(StyleAnalysisField.NARRATION, it) }
-    FormTextField("句式与节奏", form.sentenceRhythm) {
-        onFieldChange(StyleAnalysisField.SENTENCE_RHYTHM, it)
-    }
-    FormTextField("词汇与表达", form.diction) { onFieldChange(StyleAnalysisField.DICTION, it) }
-    FormTextField("描写方法", form.description) { onFieldChange(StyleAnalysisField.DESCRIPTION, it) }
-    FormTextField("段落组织", form.paragraphStructure) {
-        onFieldChange(StyleAnalysisField.PARAGRAPH_STRUCTURE, it)
-    }
-    FormTextField("对话特征", form.dialogue) { onFieldChange(StyleAnalysisField.DIALOGUE, it) }
-    FormTextField("情绪表达", form.emotion) { onFieldChange(StyleAnalysisField.EMOTION, it) }
-    FormTextField("场景与叙事衔接", form.transition) {
-        onFieldChange(StyleAnalysisField.TRANSITION, it)
-    }
-    FormTextField("可执行的仿写指导", form.writingGuidelines) {
-        onFieldChange(StyleAnalysisField.GUIDELINES, it)
-    }
-    FormTextField("应避免的写法", form.avoidances) {
-        onFieldChange(StyleAnalysisField.AVOIDANCES, it)
-    }
-
-    Text(
-        "证据与可信度沿用原档案，不会被本次编辑修改。",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-
-    if (unknownFields.isNotEmpty()) {
-        Spacer(Modifier.height(12.dp))
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.errorContainer
-        ) {
-            Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                Text(
-                    "档案包含当前版本未识别的字段：${unknownFields.joinToString("、")}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer
-                )
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onUnknownAckChange(!unknownAck) }
-                ) {
-                    Checkbox(checked = unknownAck, onCheckedChange = onUnknownAckChange)
-                    Text(
-                        "我已了解保存分析内容会移除上述字段",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
+    val shape = RoundedCornerShape(16.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth().shadow(2.dp, shape),
+        shape = shape,
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.border)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("编辑分析内容", color = palette.title, fontSize = 15.sp, lineHeight = 22.sp,
+                fontWeight = FontWeight.SemiBold)
+            Text(
+                "结构化字段按条编辑，${StyleAnalysisEditor.ITEMS_HINT}。保存前会按当前分析协议校验。",
+                color = palette.secondary, fontSize = 11.sp, lineHeight = 17.sp
+            )
+            HorizontalDivider(color = palette.border)
+            FormTextField("整体风格", form.overview, palette, minLines = 3) {
+                onFieldChange(StyleAnalysisField.OVERVIEW, it)
+            }
+            FormTextField("叙述方式", form.narration, palette) { onFieldChange(StyleAnalysisField.NARRATION, it) }
+            FormTextField("句式与节奏", form.sentenceRhythm, palette) {
+                onFieldChange(StyleAnalysisField.SENTENCE_RHYTHM, it)
+            }
+            FormTextField("词汇与表达", form.diction, palette) { onFieldChange(StyleAnalysisField.DICTION, it) }
+            FormTextField("描写方法", form.description, palette) { onFieldChange(StyleAnalysisField.DESCRIPTION, it) }
+            FormTextField("段落组织", form.paragraphStructure, palette) {
+                onFieldChange(StyleAnalysisField.PARAGRAPH_STRUCTURE, it)
+            }
+            FormTextField("对话特征", form.dialogue, palette) { onFieldChange(StyleAnalysisField.DIALOGUE, it) }
+            FormTextField("情绪表达", form.emotion, palette) { onFieldChange(StyleAnalysisField.EMOTION, it) }
+            FormTextField("场景与叙事衔接", form.transition, palette) {
+                onFieldChange(StyleAnalysisField.TRANSITION, it)
+            }
+            FormTextField("可执行的仿写指导", form.writingGuidelines, palette) {
+                onFieldChange(StyleAnalysisField.GUIDELINES, it)
+            }
+            FormTextField("应避免的写法", form.avoidances, palette) {
+                onFieldChange(StyleAnalysisField.AVOIDANCES, it)
+            }
+            Text("证据与可信度沿用原档案，不会被本次编辑修改。",
+                color = palette.secondary, fontSize = 10.sp, lineHeight = 16.sp)
+            if (unknownFields.isNotEmpty()) {
+                Surface(shape = RoundedCornerShape(10.dp), color = palette.tile) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("档案包含当前版本未识别的字段：${unknownFields.joinToString("、")}",
+                            color = palette.title, fontSize = 11.sp, lineHeight = 17.sp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().clickable { onUnknownAckChange(!unknownAck) }
+                        ) {
+                            Checkbox(checked = unknownAck, onCheckedChange = onUnknownAckChange)
+                            Text("我已了解保存分析内容会移除上述字段",
+                                color = palette.title, fontSize = 11.sp, lineHeight = 17.sp)
+                        }
+                    }
                 }
             }
         }
@@ -813,50 +891,91 @@ private fun StyleAnalysisEditForm(
 private fun FormTextField(
     label: String,
     value: String,
+    palette: StyleSettingsPalette,
     minLines: Int = 2,
     onValueChange: (String) -> Unit
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
+        label = { Text(label, fontSize = 11.sp) },
         minLines = minLines,
         maxLines = 12,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 10.dp)
+        shape = RoundedCornerShape(10.dp),
+        colors = styleDetailFieldColors(palette),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 19.sp),
+        modifier = Modifier.fillMaxWidth()
     )
 }
 
 @Composable
-private fun StyleProfileTagEntry(title: String, subtitle: String, onClick: () -> Unit) {
+private fun StyleProfileTagEntry(
+    title: String,
+    subtitle: String,
+    palette: StyleSettingsPalette,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(12.dp)
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
+        modifier = Modifier.fillMaxWidth().shadow(1.dp, shape).clip(shape).clickable(onClick = onClick),
+        shape = shape,
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.border)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp)
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "进入$title",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            StyleDetailIcon(
+                if (title == "专属标签库") Icons.AutoMirrored.Outlined.MenuBook else Icons.Outlined.Description,
+                palette
             )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, color = palette.title, fontSize = 13.sp, lineHeight = 19.sp,
+                    fontWeight = FontWeight.SemiBold)
+                Text(subtitle, color = palette.secondary, fontSize = 10.sp, lineHeight = 16.sp)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "进入$title",
+                Modifier.size(20.dp), tint = palette.accent)
         }
     }
 }
+
+@Composable
+private fun StyleDetailIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    palette: StyleSettingsPalette,
+    large: Boolean = false
+) {
+    val size = if (large) 50.dp else 38.dp
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(if (large) 14.dp else 10.dp)).background(palette.tile),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, null, Modifier.size(if (large) 25.dp else 19.dp), tint = palette.accent)
+    }
+}
+
+@Composable
+private fun StyleDetailBadge(text: String, palette: StyleSettingsPalette) {
+    Surface(shape = RoundedCornerShape(6.dp), color = palette.tile) {
+        Text(text, color = palette.accent, fontSize = 10.sp, lineHeight = 15.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+    }
+}
+
+@Composable
+private fun styleDetailFieldColors(palette: StyleSettingsPalette) = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = palette.title,
+    unfocusedTextColor = palette.title,
+    focusedBorderColor = palette.accent,
+    unfocusedBorderColor = palette.border,
+    focusedLabelColor = palette.accent,
+    unfocusedLabelColor = palette.secondary,
+    cursorColor = palette.accent
+)
 
 @Composable
 private fun StyleProfileDeleteDialog(
@@ -864,6 +983,7 @@ private fun StyleProfileDeleteDialog(
     boundBookCount: Int,
     deleting: Boolean,
     error: String?,
+    palette: StyleSettingsPalette,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -878,11 +998,7 @@ private fun StyleProfileDeleteDialog(
                 "删除后不可恢复。有 $boundBookCount 本书绑定了该档案，删除后将一并解除绑定（不会删除书籍或改动其他数据）。"
             else -> "删除后不可恢复。"
         },
-        noteColor = if (error != null) {
-            MaterialTheme.colorScheme.error
-        } else {
-            Color(0xFF737C90)
-        },
+        noteColor = if (error != null) MaterialTheme.colorScheme.error else palette.secondary,
         confirmLabel = if (deleting) "正在删除…" else "删除",
         confirmEnabled = !deleting
     )

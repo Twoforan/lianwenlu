@@ -20,6 +20,7 @@ data class AgentCapability(
 object AgentCapabilityCatalog {
 
     val all: List<AgentCapability> = listOf(
+        AgentCapability("EXTRACT_NOVEL_BATCH", "分批拆书", "按用户选择从上传原文提取正文、人设、世界观并逐批保存"),
         AgentCapability("READ_STORY_CONTEXT", "读取小说上下文", "读取当前书籍的章节、梗概或正文作为分析依据"),
         AgentCapability("READ_BOOK_INFO", "读取书籍信息", "读取书籍标题、简介等基本信息"),
         AgentCapability("READ_PREFERENCE_RULES", "读取偏好规则", "读取全局偏好规则的ID、内容与启用状态"),
@@ -42,6 +43,9 @@ object AgentCapabilityCatalog {
         AgentCapability("GENERATE_REPORT", "生成分析报告", "把分析结果整理为报告"),
         AgentCapability("GENERATE_SYNOPSIS", "生成章节梗概", "调用现有梗概生成能力生成草稿；只返回文本，不写入章节"),
         AgentCapability("GENERATE_CONTENT", "生成章节正文", "调用现有正文生成能力生成草稿；只返回文本，不写入章节"),
+        AgentCapability("PREVIEW_CONTENT", "预览正文草稿", "保存本次生成的正文预览，在 AI 回复后显示预览按钮；不写入书籍"),
+        AgentCapability("PREVIEW_OUTLINE", "预览大纲草稿", "保存本次生成的大纲预览，在 AI 回复后显示预览按钮；不写入书籍"),
+        AgentCapability("PREVIEW_SYNOPSIS", "预览梗概草稿", "保存本次生成的梗概预览，在 AI 回复后显示预览按钮；不写入书籍"),
         AgentCapability("REWRITE_CONTENT", "重写正文", "按指令改写已有正文"),
         AgentCapability("WRITE_OUTLINE", "写入大纲", "写入或更新作品大纲"),
         AgentCapability("WRITE_CHAPTER_SYNOPSIS", "写入章节梗概", "写入或更新章节梗概"),

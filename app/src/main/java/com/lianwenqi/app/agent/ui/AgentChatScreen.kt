@@ -38,17 +38,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.lianwenqi.app.agent.data.entity.AgentExecutionNode
-import com.lianwenqi.app.agent.data.entity.AgentClarification
-import com.lianwenqi.app.agent.data.entity.AgentNodeStatus
-import com.lianwenqi.app.agent.data.entity.AgentToolExecution
-import com.lianwenqi.app.agent.data.entity.AgentToolStatus
-import com.lianwenqi.app.ai.CacheRateCalculator
-import com.lianwenqi.app.ai.describe
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
@@ -56,28 +47,19 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -102,9 +84,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -112,7 +94,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import com.lianwenqi.app.R
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.lianwenqi.app.agent.data.agentJson
@@ -126,6 +107,7 @@ import com.lianwenqi.app.agent.data.entity.AgentTaskStatus
 import com.lianwenqi.app.agent.data.entity.AgentWorkMode
 import com.lianwenqi.app.agent.data.entity.AgentWritePermissionPolicy
 import com.lianwenqi.app.agent.data.entity.AgentReferenceMode
+import com.lianwenqi.app.agent.preview.AgentContentPreviewCodec
 import com.lianwenqi.app.agent.model.AgentPlan
 import com.lianwenqi.app.agent.model.AgentRiskLevel
 import com.lianwenqi.app.data.ChatAttachment
@@ -138,6 +120,7 @@ import com.lianwenqi.app.ui.components.ChatToolsDialog
 import com.lianwenqi.app.ui.components.QuickPromptPanel
 import com.lianwenqi.app.ui.components.ChatToolbar
 import com.lianwenqi.app.ui.components.ChatToolbarAction
+import com.lianwenqi.app.ui.components.GenerationOptionsMenu
 import com.lianwenqi.app.ui.components.ModelSetupReminder
 import com.lianwenqi.app.ui.components.PromptContextUsage
 import com.lianwenqi.app.ui.components.PromptDetailDialog
@@ -151,6 +134,8 @@ import com.lianwenqi.app.ui.screens.OutlinePickerDialog
 import com.lianwenqi.app.ui.screens.TEXT_FILE_MIME_TYPES
 import com.lianwenqi.app.ui.screens.PendingAttachmentTray
 import com.lianwenqi.app.ui.screens.displayNameOf
+import coil.compose.AsyncImage
+import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -165,6 +150,7 @@ fun AgentChatScreen(
     val sessions by vm.sessions.collectAsState()
     val currentSession by vm.currentSession.collectAsState()
     val messages by vm.messages.collectAsState()
+    val agentBackgroundImage by vm.agentBackgroundImage.collectAsState()
     val planPublished by vm.planPublished.collectAsState()
     val tasks by vm.tasks.collectAsState()
     val currentTask by vm.currentTask.collectAsState()
@@ -181,15 +167,20 @@ fun AgentChatScreen(
     val planEditError by vm.planEditError.collectAsState()
     val executionNodes by vm.executionNodes.collectAsState()
     val toolExecutions by vm.toolExecutions.collectAsState()
+    val activityModelRequests by vm.activityModelRequests.collectAsState()
     val answeredClarifications by vm.answeredClarifications.collectAsState()
     val executingTaskId by vm.executingTaskId.collectAsState()
     val executionError by vm.executionError.collectAsState()
+    val liveAssistantResponse by vm.liveAssistantResponse.collectAsState()
     val writeOperations by vm.writeOperations.collectAsState()
     val writePolicy by vm.writePolicy.collectAsState()
     val writeNotice by vm.writeNotice.collectAsState()
     val pendingClarification by vm.pendingClarification.collectAsState()
     val input by vm.input.collectAsState()
     val collapsedMessageIds by vm.collapsedMessageIds.collectAsState()
+    val allMessagesCollapsed by vm.allMessagesCollapsed.collectAsState()
+    val generationNonStreaming by vm.generationNonStreaming.collectAsState()
+    val generationAntiTruncation by vm.generationAntiTruncation.collectAsState()
     val thinkingExpanded by vm.thinkingExpanded.collectAsState()
     val books by vm.books.collectAsState()
     val models by vm.models.collectAsState()
@@ -207,6 +198,7 @@ fun AgentChatScreen(
 
     val prompts by vm.prompts.collectAsState()
     val pendingAttachments by vm.pendingAttachments.collectAsState()
+    val novelExtractionOffer by vm.novelExtractionOffer.collectAsState()
     val groups by vm.groups.collectAsState()
     val styleLibrary by vm.styleLibrary.collectAsState()
     val chapters by vm.chapters.collectAsState()
@@ -237,6 +229,9 @@ fun AgentChatScreen(
     var showWritePolicy by remember { mutableStateOf(false) }
     var showBatchConfirm by remember { mutableStateOf(false) }
     var previewWriteOperationId by remember { mutableStateOf<Long?>(null) }
+    var contentPreviewId by remember(currentSessionId) { mutableStateOf<Long?>(null) }
+    var previewSaving by remember(currentSessionId) { mutableStateOf(false) }
+    var previewError by remember(currentSessionId) { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf<AgentSession?>(null) }
     var editingMessageId by remember { mutableStateOf<Long?>(null) }
     var messageDraft by remember { mutableStateOf("") }
@@ -282,6 +277,7 @@ fun AgentChatScreen(
     val selectedBookTitle = books.firstOrNull { it.id == selectedBookId }?.title
     val modelSelected = modelId > 0 && models.any { it.id == modelId }
     val executingCurrent = executingTaskId != null && executingTaskId == currentTask?.id
+    val recoveringCurrent = currentTask?.status == AgentTaskStatus.RUNNING && !executingCurrent
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -333,6 +329,43 @@ fun AgentChatScreen(
                     )
                 }
                 if (session != null) {
+                val autoMode = currentTask?.workMode == AgentWorkMode.AUTO
+                // Agent conversation history follows the current branch chain and the same visibility rules as rendering.
+                val branchMessages = continuousMessages(messages, tasks, currentTask)
+                val tasksWithPreviews = branchMessages
+                    .filter { it.kind == AgentMessageKind.CONTENT_PREVIEW }
+                    .mapNotNull { it.taskId }.toSet()
+                val visibleMessages = branchMessages
+                    .filterNot { it.kind == AgentMessageKind.CONTENT_PREVIEW }
+                    .filterNot { message ->
+                        // Plan messages drive the plan card and are not rendered as conversation rows.
+                        message.kind == AgentMessageKind.PLAN
+                    }
+                    .filterNot { message ->
+                        // Plan mode has no final summary; hide legacy read-only execution results.
+                        message.kind == AgentMessageKind.FINAL_ANSWER &&
+                            message.taskId != null &&
+                            message.taskId !in tasksWithPreviews &&
+                            tasks.any {
+                                it.id == message.taskId && it.workMode != AgentWorkMode.AUTO
+                            }
+                    }
+                    .filterNot { message ->
+                        // Automatic mode omits system notices.
+                        autoMode && message.kind == AgentMessageKind.NOTICE
+                    }
+                    .filterNot { message ->
+                        // Execution lifecycle notices are represented by the execution cards.
+                        message.kind == AgentMessageKind.NOTICE &&
+                            isExecutionLifecycleNotice(message.content)
+                    }
+                    .filterNot { message ->
+                        // Clarification replies are shown in the thinking chain instead.
+                        message.kind == AgentMessageKind.USER_INPUT &&
+                            message.content.startsWith(CLARIFICATION_MESSAGE_PREFIX)
+                    }
+                val previewsByReply = agentPreviewsByReply(branchMessages, visibleMessages)
+                val unansweredPreviews = agentUnansweredPreviewsByTask(branchMessages, visibleMessages, tasks)
                 val task = currentTask
                 // 同一提问的多个版本：在消息操作栏用 < n/m > 切换，不再单独弹窗展示分支
                 val versionTasks = remember(tasks, task) {
@@ -358,49 +391,44 @@ fun AgentChatScreen(
                             pendingDeleteId = null
                         }
                 ) {
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(chatScroll)
-                ) {
-                    val autoMode = currentTask?.workMode == AgentWorkMode.AUTO
-                    // 用户主动点「结束」：整体显示为任务完成，而不是执行失败
+                    agentBackgroundImage?.let { path ->
+                        AsyncImage(
+                            model = File(path),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(chatScroll)
+                    ) {
                     val endedByUser = agentTaskEndedByUser(currentTask)
-                    // Agent 会话是连续的：展示本会话的历史轮次（分支只保留当前分支链）
-                    val visibleMessages = continuousMessages(messages, tasks, currentTask)
-                        .filterNot { message ->
-                            // 计划消息只用于驱动计划卡展示，本身不再作为一条对话气泡出现
-                            message.kind == AgentMessageKind.PLAN
-                        }
-                        .filterNot { message ->
-                            // 计划模式不再生成最终总结；兼容历史数据里遗留的“只读执行结果”消息
-                            message.kind == AgentMessageKind.FINAL_ANSWER &&
-                                message.taskId != null &&
-                                tasks.any {
-                                    it.id == message.taskId && it.workMode != AgentWorkMode.AUTO
-                                }
-                        }
-                        .filterNot { message ->
-                            // 自动模式不展示系统消息（执行完毕、暂停提示等）
-                            autoMode && message.kind == AgentMessageKind.NOTICE
-                        }
-                        .filterNot { message ->
-                            // 节点级执行状态（失败、等待写入、暂停、取消等）统一在执行过程卡片中展示，
-                            // 不再逐条变成对话消息；兼容历史数据里已落库的同类系统消息
-                            message.kind == AgentMessageKind.NOTICE &&
-                                isExecutionLifecycleNotice(message.content)
-                        }
-                        .filterNot { message ->
-                            // 历史数据里由澄清回答自动生成的用户消息，改由思维链展示
-                            message.kind == AgentMessageKind.USER_INPUT &&
-                                message.content.startsWith(CLARIFICATION_MESSAGE_PREFIX)
-                        }
                     val hasPendingWrites = writeOperations.any { it.unresolved }
-                    // 思考条只显示统一的「思考中」，不再区分规划下一步、对用户提问等阶段
-                    val liveThinkingStatus = if (planning || executingCurrent || hasPendingWrites) {
-                        "思考中"
-                    } else {
-                        null
+                    val recoveringCurrent = currentTask?.status == AgentTaskStatus.RUNNING &&
+                        !executingCurrent
+                    val activity = remember(
+                        currentTask, executionNodes, toolExecutions, activityModelRequests,
+                        answeredClarifications, pendingClarification, planning, recoveringCurrent,
+                        writeOperations, executingCurrent
+                    ) {
+                        buildAgentActivityPresentation(
+                            task = currentTask,
+                            nodes = executionNodes,
+                            tools = toolExecutions,
+                            modelRequests = activityModelRequests,
+                            clarifications = answeredClarifications,
+                            pendingQuestion = pendingClarification?.question,
+                            planning = planning,
+                            recovering = recoveringCurrent,
+                            pendingWriteCount = writeOperations.count { it.unresolved },
+                            fallbackStatus = if (executingCurrent) "思考中" else null
+                        )
+                    }
+                    val liveThinkingStatus = activity.title.takeIf {
+                        activity.state == AgentActivityState.RUNNING ||
+                            activity.state == AgentActivityState.WAITING
                     }
 
                     // 新消息 / 状态变化后自动滚到最下方（等一帧拿到最新内容高度）
@@ -408,6 +436,8 @@ fun AgentChatScreen(
                         visibleMessages.size,
                         liveThinkingStatus,
                         executionNodes.size,
+                        toolExecutions.size,
+                        activityModelRequests.size,
                         writeOperations.size,
                         pendingClarification?.id
                     ) {
@@ -436,8 +466,11 @@ fun AgentChatScreen(
                     val awaitingAgentReply = lastUserIndex >= 0 &&
                         visibleMessages.drop(lastUserIndex + 1)
                             .none { it.role == AgentMessageRole.ASSISTANT }
-                    val thinkingUnderLastReply =
-                        if (awaitingAgentReply) null else lastAgentReplyId
+                    val thinkingUnderLastReply = if (awaitingAgentReply) null else {
+                        lastAgentReplyId?.takeIf { replyId ->
+                            visibleMessages.any { it.id == replyId && it.taskId == currentTask?.id }
+                        }
+                    }
                     val beginPlanEdit: () -> Unit = {
                         currentPlan?.let { pv ->
                             planDraft = pv.plan.copy(
@@ -545,10 +578,17 @@ fun AgentChatScreen(
                             },
                             thinkingExpanded = thinkingExpanded,
                             onToggleThinkingExpanded = vm::toggleThinkingExpanded,
-                            collapsed = message.id in collapsedMessageIds,
+                            collapsed = allMessagesCollapsed || message.id in collapsedMessageIds,
                             onToggleCollapsed = { vm.toggleMessageCollapsed(message.id) },
                             thinkingNodes = executionNodes,
                             thinkingTools = toolExecutions,
+                            activity = activity,
+                            onAnswerQuestion = if (pendingClarification != null) {
+                                { dismissedClarificationId = null }
+                            } else null,
+                            onReviewWrites = if (hasPendingWrites) {
+                                { writeDialogDismissed = false }
+                            } else null,
                             showVersionSwitcher = hasVersions &&
                                 message.taskId == task?.id &&
                                 message.kind == AgentMessageKind.USER_INPUT,
@@ -575,6 +615,18 @@ fun AgentChatScreen(
                                 ""
                             }
                         )
+                        previewsByReply[message.id].orEmpty().forEach { entry ->
+                            key(entry.messageId) {
+                                AgentContentPreviewButton(
+                                    messageId = entry.messageId,
+                                    preview = entry.preview,
+                                    onClick = {
+                                        previewError = null
+                                        contentPreviewId = entry.messageId
+                                    }
+                                )
+                            }
+                        }
                         historyBlocks.first[index]?.let { item ->
                             key(item.task.id) { AgentHistoryTaskBlock(item) }
                         }
@@ -586,12 +638,14 @@ fun AgentChatScreen(
                     }
 
                     val pending = pendingClarification
-                    if (pending == null && planning) {
+                    if (pending == null && planning && !autoMode) {
                         AgentPlanningCard(
                             refining = currentPlan?.plan?.needsClarification == false,
                             onStop = vm::cancelPlanning
                         )
-                    } else if (currentPlan == null) {
+                    } else if (currentPlan == null && pending == null &&
+                        (!autoMode || (!planning && currentTask?.status == AgentTaskStatus.PLANNING))
+                    ) {
                         currentTask?.let { task ->
                             AgentTaskStateCard(
                                 task = task,
@@ -664,8 +718,12 @@ fun AgentChatScreen(
                         val taskFailed = currentTask?.status == AgentTaskStatus.FAILED
                         // 自动模式：本轮还没有最终回复时，用一张实时卡片回显思考状态
                         if (awaitingAgentReply &&
-                            (executingCurrent || planning || hasPendingWrites || taskFailed ||
-                                endedByUser)
+                            (executingCurrent || recoveringCurrent || planning || hasPendingWrites ||
+                                pending != null || currentTask?.status == AgentTaskStatus.PAUSED ||
+                                currentTask?.status == AgentTaskStatus.WAITING_CONFIRMATION ||
+                                currentTask?.status == AgentTaskStatus.CANCELLED ||
+                                currentTask?.status == AgentTaskStatus.COMPLETED ||
+                                taskFailed || endedByUser)
                         ) {
                             AutoLiveAssistantCard(
                                 status = liveThinkingStatus,
@@ -674,6 +732,7 @@ fun AgentChatScreen(
                                 clarifications = answeredClarifications,
                                 thinkingExpanded = thinkingExpanded,
                                 onToggleThinkingExpanded = vm::toggleThinkingExpanded,
+                                liveResponse = liveAssistantResponse,
                                 error = executionError.orEmpty().ifBlank {
                                     if (taskFailed) currentTask?.errorMessage ?: "" else ""
                                 },
@@ -682,7 +741,14 @@ fun AgentChatScreen(
                                 onRetry = {
                                     currentTask?.currentNodeId?.let(vm::retryFailedNode)
                                 },
-                                onEnd = vm::finishFailedTask
+                                onEnd = vm::finishFailedTask,
+                                activity = activity,
+                                onAnswerQuestion = if (pending != null) {
+                                    { dismissedClarificationId = null }
+                                } else null,
+                                onReviewWrites = if (hasPendingWrites) {
+                                    { writeDialogDismissed = false }
+                                } else null
                             )
                         }
                     } else {
@@ -704,6 +770,23 @@ fun AgentChatScreen(
                             currentNodeId = currentTask?.currentNodeId,
                             endedByUser = endedByUser
                         )
+                    }
+
+                    unansweredPreviews.forEach { (taskId, entries) ->
+                        key("saved_previews_$taskId") {
+                            Text(
+                                text = "已保存的草稿 · ${tasks.firstOrNull { it.id == taskId }?.title.orEmpty()}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
+                            )
+                            entries.forEach { entry ->
+                                AgentContentPreviewButton(entry.messageId, entry.preview) {
+                                    previewError = null
+                                    contentPreviewId = entry.messageId
+                                }
+                            }
+                        }
                     }
 
                     if (!modelSelected && messages.isNotEmpty()) {
@@ -774,6 +857,10 @@ fun AgentChatScreen(
                 AgentTaskPanel(
                     sessionId = session.id,
                     title = session.title,
+                    allCollapsed = allMessagesCollapsed,
+                    onToggleAllMessages = {
+                        vm.setAllMessagesCollapsed(!allMessagesCollapsed)
+                    },
                     onRename = { renaming = session },
                     onOpenReferences = { showReferences = true }
                 )
@@ -805,6 +892,12 @@ fun AgentChatScreen(
                             onClick = { writeDialogDismissed = false }
                         )
                     }
+                    GenerationOptionsMenu(
+                        nonStreaming = generationNonStreaming,
+                        antiTruncation = generationAntiTruncation,
+                        onNonStreamingChange = vm::setGenerationNonStreaming,
+                        onAntiTruncationChange = vm::setGenerationAntiTruncation
+                    )
                     ChatToolbarAction(R.drawable.ic_chat_shortcut, "常用提示词", selected = showPrompts) {
                         focusManager.clearFocus()
                         keyboard?.hide()
@@ -872,7 +965,7 @@ fun AgentChatScreen(
             }
 
             // 生成 / 规划 / 执行中：提供「停止响应」图标
-            if (planning || sendingTask || executingCurrent) {
+            if (planning || sendingTask || executingCurrent || recoveringCurrent) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.End,
@@ -942,6 +1035,53 @@ fun AgentChatScreen(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
             )
         }
+    }
+
+    val previewMessage = messages.firstOrNull {
+        it.id == contentPreviewId && it.kind == AgentMessageKind.CONTENT_PREVIEW
+    }
+    val selectedPreview = remember(previewMessage?.content) {
+        previewMessage?.content?.let(AgentContentPreviewCodec::decode)
+    }
+    if (selectedPreview != null && previewMessage != null) {
+        if (selectedPreview.type == "CONTENT") {
+            AgentChapterPreview(selectedPreview, onBack = { contentPreviewId = null })
+        } else {
+            AgentContentPreviewDialog(
+                preview = selectedPreview,
+                saving = previewSaving,
+                error = previewError,
+                onDismiss = { if (!previewSaving) contentPreviewId = null },
+                onSave = { edited ->
+                    if (!previewSaving) {
+                        previewSaving = true
+                        previewError = null
+                        val savingId = previewMessage.id
+                        scope.launch {
+                            try {
+                                val error = vm.saveContentPreview(savingId, edited)
+                                if (contentPreviewId == savingId) {
+                                    previewError = error
+                                    if (error == null) contentPreviewId = null
+                                }
+                            } finally {
+                                previewSaving = false
+                            }
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    novelExtractionOffer?.let { offer ->
+        AgentNovelExtractionSheet(
+            charCount = offer.charCount,
+            bookTitle = selectedBookTitle,
+            onStart = vm::startNovelExtraction,
+            onSendNormally = vm::sendNovelAsNormalAttachment,
+            onDismiss = vm::dismissNovelExtraction
+        )
     }
 
     val clarification = pendingClarification
@@ -1329,266 +1469,6 @@ private fun agentMessageModelName(
         ?: "未知"
 }
 
-@Composable
-internal fun AgentMessageRow(
-    message: AgentMessage,
-    editable: Boolean,
-    editing: Boolean,
-    draft: String,
-    onDraftChange: (String) -> Unit,
-    onCopy: () -> Unit,
-    onStartEdit: () -> Unit,
-    onCancelEdit: () -> Unit,
-    onRegenerate: () -> Unit,
-    onSubmitEdit: () -> Unit,
-    showAssistantActions: Boolean = false,
-    canRegenerateAssistant: Boolean = true,
-    canEditPlan: Boolean = false,
-    onRegenerateAssistant: () -> Unit = {},
-    onEditPlan: () -> Unit = {},
-    chatStyle: Boolean = false,
-    showThinkingHeader: Boolean = false,
-    thinkingStatus: String? = null,
-    thinkingNodes: List<AgentExecutionNode> = emptyList(),
-    thinkingTools: List<AgentToolExecution> = emptyList(),
-    thinkingExpanded: Boolean = false,
-    onToggleThinkingExpanded: () -> Unit = {},
-    collapsed: Boolean = false,
-    onToggleCollapsed: () -> Unit = {},
-    deletePending: Boolean = false,
-    showVersionSwitcher: Boolean = false,
-    versionIndex: Int = 0,
-    versionCount: Int = 0,
-    onPrevVersion: () -> Unit = {},
-    onNextVersion: () -> Unit = {},
-    onDeleteMessage: () -> Unit = {},
-    onViewLog: () -> Unit = {},
-    modelName: String = ""
-) {
-    val isUser = message.role == AgentMessageRole.USER
-    val label = when {
-        message.kind == AgentMessageKind.NOTICE -> "系统"
-        message.kind == AgentMessageKind.PLAN -> "Agent 计划"
-        isUser -> "你"
-        else -> "Agent"
-    }
-    // 用户提问与 Agent 回复使用参考稿的整宽卡片，原有操作回调保持不变。
-    if (chatStyle) {
-        AgentMessageCard(
-            ai = !isUser,
-            tools = {
-                if (!isUser && editing) {
-                    TextButton(
-                        onClick = onSubmitEdit,
-                        enabled = draft.isNotBlank()
-                    ) { Text("保存") }
-                    TextButton(onClick = onCancelEdit) { Text("取消") }
-                } else {
-                    if (isUser) {
-                        MessageIcon(
-                            icon = Icons.Filled.Refresh,
-                            description = "重新生成",
-                            enabled = editable,
-                            onClick = onRegenerate
-                        )
-                        MessageIcon(
-                            icon = Icons.Filled.Edit,
-                            description = "编辑",
-                            enabled = editable,
-                            onClick = onStartEdit
-                        )
-                    } else if (showAssistantActions) {
-                        MessageIcon(
-                            icon = Icons.Filled.Refresh,
-                            description = "重新生成",
-                            enabled = canRegenerateAssistant,
-                            onClick = onRegenerateAssistant
-                        )
-                        MessageIcon(
-                            icon = Icons.Filled.Edit,
-                            description = "编辑回复",
-                            enabled = canRegenerateAssistant,
-                            onClick = onStartEdit
-                        )
-                    }
-                    MessageIcon(
-                        icon = Icons.Filled.ContentCopy,
-                        description = "复制",
-                        onClick = onCopy
-                    )
-                    if (!isUser && message.promptLog.isNotBlank()) {
-                        MessageIcon(
-                            icon = Icons.AutoMirrored.Filled.ReceiptLong,
-                            description = "查看提交日志",
-                            onClick = onViewLog
-                        )
-                    }
-                    MessageIcon(
-                        icon = if (deletePending) Icons.Filled.Check else Icons.Filled.Delete,
-                        description = if (deletePending) "确认删除" else "删除",
-                        tint = if (deletePending) MaterialTheme.colorScheme.error else null,
-                        onClick = onDeleteMessage
-                    )
-                    Spacer(Modifier.weight(1f))
-                    if (showVersionSwitcher) {
-                        IconButton(
-                            onClick = onPrevVersion,
-                            enabled = versionIndex > 1,
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "上一版本",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Text(
-                            "$versionIndex/$versionCount",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        IconButton(
-                            onClick = onNextVersion,
-                            enabled = versionIndex < versionCount,
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "下一版本",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                    MessageIcon(
-                        icon = if (collapsed) {
-                            Icons.Filled.KeyboardArrowDown
-                        } else {
-                            Icons.Filled.KeyboardArrowUp
-                        },
-                        description = if (collapsed) "展开" else "收起",
-                        onClick = onToggleCollapsed
-                    )
-                }
-            }
-        ) {
-            if (!isUser && showThinkingHeader && !collapsed) {
-                AutoThinkingHeader(
-                    status = thinkingStatus,
-                    nodes = thinkingNodes,
-                    tools = thinkingTools,
-                    expanded = thinkingExpanded,
-                    onToggleExpanded = onToggleThinkingExpanded
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-            if (!isUser && editing) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = onDraftChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    minLines = 3,
-                    maxLines = 12,
-                    textStyle = MaterialTheme.typography.bodyMedium
-                )
-            } else {
-                Text(
-                    if (collapsed) message.content.replace('\n', ' ').trim() else message.content,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = if (collapsed) 1 else Int.MAX_VALUE,
-                    overflow = TextOverflow.Ellipsis
-                )
-                // 模型与 token / 缓存统计留在正文下方、操作栏分隔线上方。
-                if (!isUser && !collapsed) {
-                    if (modelName.isNotBlank()) {
-                        Text(
-                            "model: $modelName",
-                            modifier = Modifier.padding(top = 6.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    AgentUsageLine(
-                        message = message,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-            }
-        }
-        return
-    }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Spacer(Modifier.height(4.dp))
-        if (editing) {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = onDraftChange,
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 2,
-                maxLines = 8,
-                textStyle = MaterialTheme.typography.bodyMedium
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(
-                    onClick = onSubmitEdit,
-                    enabled = draft.isNotBlank()
-                ) { Text(if (isUser) "重新生成" else "保存") }
-                TextButton(onClick = onCancelEdit) { Text("取消") }
-            }
-            Text(
-                if (isUser) {
-                    "提交后会创建新分支，原提问与计划保持不变。"
-                } else {
-                    "保存后直接更新这条回复的内容。"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            Text(
-                message.content,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (message.kind == AgentMessageKind.NOTICE) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                }
-            )
-            if (message.kind == AgentMessageKind.USER_INPUT) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = onCopy) { Text("复制") }
-                    if (editable) {
-                        TextButton(onClick = onStartEdit) { Text("编辑") }
-                        TextButton(onClick = onRegenerate) { Text("重新生成") }
-                    }
-                }
-            } else if (showAssistantActions) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    MessageIcon(
-                        icon = Icons.Filled.Refresh,
-                        description = "重新生成",
-                        enabled = canRegenerateAssistant,
-                        onClick = onRegenerateAssistant
-                    )
-                    MessageIcon(
-                        icon = Icons.Filled.Edit,
-                        description = "编辑回复",
-                        enabled = canRegenerateAssistant,
-                        onClick = onStartEdit
-                    )
-                    TextButton(onClick = onCopy) { Text("复制") }
-                }
-            }
-        }
-    }
-}
-
 /**
  * 历史任务的计划书与执行过程。
  *
@@ -1649,213 +1529,6 @@ private fun continuousMessages(
     return messages.filter { it.taskId == null || it.taskId in visibleTaskIds }
 }
 
-@Composable
-private fun MessageIcon(
-    icon: ImageVector,
-    description: String,
-    enabled: Boolean = true,
-    tint: Color? = null,
-    onClick: () -> Unit
-) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(34.dp)
-    ) {
-        Icon(
-            icon,
-            contentDescription = description,
-            modifier = Modifier.size(18.dp),
-            tint = tint ?: if (enabled) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-            }
-        )
-    }
-}
-
-@Composable
-private fun AutoThinkingHeader(
-    status: String?,
-    nodes: List<AgentExecutionNode>,
-    tools: List<AgentToolExecution>,
-    clarifications: List<AgentClarification> = emptyList(),
-    expanded: Boolean = false,
-    onToggleExpanded: () -> Unit = {}
-) {
-    val active = status != null
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-            .clickable { onToggleExpanded() }
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (active) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(13.dp),
-                    strokeWidth = 1.5.dp,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(
-                // 运行中只显示「思考中」，结束后显示「深度思考」
-                status ?: "深度思考",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                if (expanded) "收起" else "展开",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-        if (expanded) {
-            Spacer(Modifier.height(6.dp))
-            if (nodes.isEmpty()) {
-                Text(
-                    "正在准备…",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                nodes.takeLast(6).forEach { node ->
-                    Text(
-                        "${nodeStatusMark(node.status)} ${node.title}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            val recentTools = tools.takeLast(6)
-            if (recentTools.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "工具",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                recentTools.forEach { tool ->
-                    Text(
-                        "· ${tool.toolDisplayName.ifBlank { tool.toolName }}  " +
-                            promptToolStatus(tool.status) +
-                            (tool.durationMs?.let { " ${it}ms" } ?: ""),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            // 用户对提问的补充信息归入思维链，不再作为用户对话展示
-            if (clarifications.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "补充信息",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                clarifications.takeLast(6).forEach { clarification ->
-                    Text(
-                        "· ${clarification.answer.take(200)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AutoLiveAssistantCard(
-    status: String?,
-    nodes: List<AgentExecutionNode>,
-    tools: List<AgentToolExecution>,
-    clarifications: List<AgentClarification> = emptyList(),
-    thinkingExpanded: Boolean = false,
-    onToggleThinkingExpanded: () -> Unit = {},
-    error: String = "",
-    canRecover: Boolean = false,
-    endedByUser: Boolean = false,
-    onRetry: () -> Unit = {},
-    onEnd: () -> Unit = {}
-) {
-    AgentMessageCard(ai = true) {
-        AutoThinkingHeader(
-            status = if (endedByUser) "任务完成" else status,
-            nodes = nodes,
-            tools = tools,
-            clarifications = clarifications,
-            expanded = thinkingExpanded,
-            onToggleExpanded = onToggleThinkingExpanded
-        )
-        Spacer(Modifier.height(8.dp))
-        if (endedByUser) {
-            // 用户主动结束：按任务完成展示，不再提示失败
-            Text(
-                AgentTask.USER_ENDED_REASON,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else if (error.isNotBlank()) {
-            Text(
-                error,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error
-            )
-            if (canRecover) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = onRetry) { Text("重试") }
-                    TextButton(onClick = onEnd) { Text("结束") }
-                }
-            }
-        } else {
-            Text(
-                "正在为你处理…",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-/**
- * 助手回复的 token 消耗与缓存命中率。
- *
- * 与普通聊天使用同一套 [CacheRateCalculator] 口径；没有可用统计时不占位。
- */
-@Composable
-private fun AgentUsageLine(
-    message: AgentMessage,
-    modifier: Modifier = Modifier
-) {
-    val promptKnown = message.promptTokens >= 0
-    val hasStats = message.promptTokens > 0 || message.completionTokens > 0 ||
-        message.cachedTokens > 0
-    if (!hasStats) return
-    val tokens = (if (promptKnown) message.promptTokens else 0) + message.completionTokens
-    Text(
-        buildString {
-            append(
-                "消耗 $tokens tokens（输入 ${
-                    if (promptKnown) message.promptTokens else "未知"
-                } / 输出 ${message.completionTokens}）"
-            )
-            val rate = CacheRateCalculator.of(message.promptTokens, message.cachedTokens)
-            append(" · ").append(
-                rate.describe(message.promptTokens, message.cachedTokens)
-            )
-        },
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.fillMaxWidth()
-    )
-}
-
 /** 保留 Agent 的原始日志快照，兼容规划摘要 JSON 与分步骤执行记录。 */
 @Composable
 private fun AgentPromptLogDialog(
@@ -1881,20 +1554,6 @@ private fun AgentPromptLogDialog(
             }
         }
     }
-}
-
-private fun nodeStatusMark(status: String): String = when (status) {
-    AgentNodeStatus.COMPLETED -> "✓"
-    AgentNodeStatus.FAILED -> "×"
-    AgentNodeStatus.RUNNING -> "…"
-    else -> "·"
-}
-
-private fun promptToolStatus(status: String): String = when (status) {
-    AgentToolStatus.SUCCEEDED -> "成功"
-    AgentToolStatus.FAILED -> "失败"
-    AgentToolStatus.RUNNING -> "执行中"
-    else -> "等待"
 }
 
 /** 节点级执行状态提示；这些内容统一在执行过程卡片中展示，不再作为对话消息出现 */
@@ -2035,99 +1694,4 @@ internal fun WritePermissionDialog(
         onDismiss = onDismiss
     )
 }
-
-@Composable
-private fun AgentPlanningCard(refining: Boolean = false, onStop: () -> Unit) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        tonalElevation = 2.dp
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    if (refining) "正在根据补充信息调整计划…" else "正在生成执行计划…",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                if (refining) {
-                    "Agent 会保留已有计划与思考，只调整受影响的部分。"
-                } else {
-                    "Agent 正在调用模型分析任务，本阶段不会执行任何工具。"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            TextButton(onClick = onStop) { Text("停止规划") }
-        }
-    }
-}
-
-@Composable
-private fun AgentTaskStateCard(
-    task: AgentTask,
-    onRetry: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val message = when (task.status) {
-        AgentTaskStatus.FAILED -> task.errorMessage.ifBlank { "规划失败，可重试。" }
-        AgentTaskStatus.CANCELLED ->
-            if (task.errorMessage == AgentTask.USER_ENDED_REASON) {
-                "任务完成，${AgentTask.USER_ENDED_REASON}"
-            } else {
-                "任务已取消。"
-            }
-        AgentTaskStatus.PLANNING -> "规划可能已中断（页面关闭或进程被回收），可手动重试。"
-        else -> "暂无计划。"
-    }
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        tonalElevation = 1.dp
-    ) {
-        Column(Modifier.padding(14.dp)) {
-            Text(message, style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (task.status == AgentTaskStatus.FAILED ||
-                    task.status == AgentTaskStatus.PLANNING
-                ) {
-                    TextButton(onClick = onRetry) { Text("重试规划") }
-                }
-                TextButton(onClick = onDelete) { Text("删除任务") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AgentErrorCard(
-    message: String,
-    canRetry: Boolean,
-    onRetry: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        color = MaterialTheme.colorScheme.errorContainer
-    ) {
-        Column(Modifier.padding(14.dp)) {
-            Text(message, style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (canRetry) {
-                    TextButton(onClick = onRetry) { Text("重试") }
-                }
-                TextButton(onClick = onDismiss) { Text("关闭") }
-            }
-        }
-    }
-}
-
 
