@@ -135,6 +135,35 @@ class AgentActivityTimelineUiTest {
         screenshot("waiting-question-and-write")
     }
 
+    @Test
+    fun generationRequestAndToolResultCanExpandAndScrollToTheirEnds() {
+        val item = AgentActivityItem(
+            id = "generation", kind = AgentActivityKind.GENERATION,
+            title = "Agent 正在调用生文模型", state = AgentActivityState.RUNNING,
+            timestamp = 1,
+            details = listOf(
+                "工具" to "generate_chapter_content",
+                "发给生文模型的内容" to ("上下文资料\n".repeat(4_000) + "生文请求末尾标记"),
+                "结果" to ("生成内容\n".repeat(4_000) + "工具结果末尾标记")
+            )
+        )
+        compose.setContent {
+            MaterialTheme(typography = AppTypography) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    AgentActivityTimeline(
+                        AgentActivityPresentation(item.title, "生成章节正文", item.state, item.kind, listOf(item)),
+                        expanded = true, onToggleExpanded = {}
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("agent_activity_item_toggle_generation").performClick()
+        compose.onNodeWithText("生文请求末尾标记", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("工具结果末尾标记", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("agent_activity_item_toggle_generation").performScrollTo().performClick()
+        compose.onNodeWithTag("agent_activity_details_generation").assertDoesNotExist()
+    }
+
     private fun screenshot(name: String) {
         compose.waitForIdle()
         val instrumentation = InstrumentationRegistry.getInstrumentation()

@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,7 +53,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -79,13 +82,14 @@ internal fun AgentActivityTimeline(
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("agent_activity_timeline"),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.16f))
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(Modifier.animateContentSize()) {
             Row(
                 Modifier.fillMaxWidth()
-                    .background(accent.copy(alpha = 0.055f))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable(role = Role.Button, onClickLabel = if (expanded) "收起运行过程" else "展开运行过程", onClick = onToggleExpanded)
                     .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
                     .testTag("agent_activity_toggle")
@@ -153,12 +157,14 @@ internal fun AgentActivityTimeline(
                     if (canAnswer) {
                         TextButton(
                             onClick = { onAnswerQuestion?.invoke() },
+                            colors = ButtonDefaults.textButtonColors(contentColor = accent),
                             modifier = Modifier.align(Alignment.End).testTag("agent_activity_pending_action")
                         ) { Text("回答问题") }
                     }
                     if (canReview) {
                         TextButton(
                             onClick = { onReviewWrites?.invoke() },
+                            colors = ButtonDefaults.textButtonColors(contentColor = accent),
                             modifier = Modifier.align(Alignment.End).testTag(
                                 if (canAnswer) "agent_activity_review_writes" else "agent_activity_pending_action"
                             )
@@ -169,6 +175,7 @@ internal fun AgentActivityTimeline(
             if (visibleItems.isNotEmpty()) {
                 TextButton(
                     onClick = onToggleExpanded,
+                    colors = ButtonDefaults.textButtonColors(contentColor = accent),
                     modifier = Modifier.align(Alignment.CenterHorizontally).testTag("agent_activity_show_all")
                 ) {
                     Text(
@@ -221,7 +228,9 @@ private fun AgentActivityRow(item: AgentActivityItem, last: Boolean) {
                         onClickLabel = if (detailsExpanded) "收起${item.title}详情" else "查看${item.title}详情",
                         onClick = { detailsExpanded = !detailsExpanded }
                     ) else Modifier
-                ).padding(vertical = 3.dp)
+                ).semantics {
+                    if (item.details.isNotEmpty()) stateDescription = if (detailsExpanded) "已展开" else "已收起"
+                }.testTag("agent_activity_item_toggle_${item.id}").padding(vertical = 3.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(item.kind.activityIcon(), null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -267,14 +276,20 @@ private fun AgentActivityRow(item: AgentActivityItem, last: Boolean) {
                 Surface(
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("agent_activity_details_${item.id}"),
                     shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f)
+                    color = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 ) {
                     SelectionContainer {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())
+                            .testTag("agent_activity_details_scroll_${item.id}").padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             item.details.forEachIndexed { index, (label, value) ->
                                 if (index > 0) HorizontalDivider(color = lineColor)
                                 Text(label, style = MaterialTheme.typography.labelSmall, color = color)
-                                Text(value, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                                remember(value) { agentActivityDetailChunks(value) }.forEachIndexed { chunkIndex, chunk ->
+                                    Text(chunk, modifier = Modifier.testTag("agent_activity_detail_${item.id}_${index}_$chunkIndex"),
+                                        style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                                }
                             }
                         }
                     }
@@ -286,19 +301,12 @@ private fun AgentActivityRow(item: AgentActivityItem, last: Boolean) {
 
 @Composable
 private fun AgentActivityState.activityColor(): Color = when (this) {
-    AgentActivityState.RUNNING -> MaterialTheme.colorScheme.primary
-    AgentActivityState.WAITING -> MaterialTheme.colorScheme.tertiary
-    AgentActivityState.SUCCEEDED -> if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
-        Color(0xFF88D7B7)
-    } else {
-        Color(0xFF237A63)
-    }
     AgentActivityState.FAILED -> MaterialTheme.colorScheme.error
-    AgentActivityState.STOPPED, AgentActivityState.PENDING -> MaterialTheme.colorScheme.onSurfaceVariant
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 private fun AgentActivityKind.activityIcon(): ImageVector = when (this) {
-    AgentActivityKind.THINKING -> Icons.Filled.AutoAwesome
+    AgentActivityKind.THINKING, AgentActivityKind.GENERATION -> Icons.Filled.AutoAwesome
     AgentActivityKind.TOOL -> Icons.Filled.Build
     AgentActivityKind.QUESTION -> Icons.AutoMirrored.Filled.Chat
     AgentActivityKind.STEP -> Icons.Filled.AccountTree

@@ -236,13 +236,16 @@ import kotlinx.coroutines.launch
  * 普通模式仍由原来的 [NormalAiChatScreen] 承载，行为保持不变。
  */
 @Composable
-fun AiChatScreen(initialBookId: Long?) {
+fun AiChatScreen(
+    initialBookId: Long?,
+    onPreviewBook: (bookId: Long, chapterId: Long) -> Unit = { _, _ -> }
+) {
     val vm = appViewModel(key = "ai-mode") { AiChatModeViewModel(it.prefs) }
     val savedMode by vm.mode.collectAsState()
     val mode = savedMode ?: return
     val onModeChange: (String) -> Unit = vm::setMode
     if (mode == AgentChatMode.AGENT) {
-        AgentChatScreen(onModeChange = onModeChange)
+        AgentChatScreen(onModeChange = onModeChange, onPreviewBook = onPreviewBook)
     } else {
         NormalAiChatScreen(
             initialBookId = initialBookId,

@@ -52,11 +52,10 @@ class AgentTaskWorker(
                 owner = owner,
                 reason = reason
             )
-            when (outcome.type) {
-                AgentRunOutcome.RETRY -> Result.retry()
-                AgentRunOutcome.FAILED -> Result.failure()
-                AgentRunOutcome.LEASE_LOST -> Result.failure()
-                else -> Result.success()
+            when (outcome.workerDisposition()) {
+                AgentTaskWorkerDisposition.RETRY -> Result.retry()
+                AgentTaskWorkerDisposition.FAILURE -> Result.failure()
+                AgentTaskWorkerDisposition.SUCCESS -> Result.success()
             }
         } catch (e: CancellationException) {
             if (isStopped) {
@@ -82,4 +81,17 @@ class AgentTaskWorker(
         const val KEY_REASON = "reason"
         private const val TAG = "AgentTaskWorker"
     }
+}
+
+/** Worker disposition stays separate from task state: lease failures are recoverable. */
+internal enum class AgentTaskWorkerDisposition {
+    SUCCESS,
+    RETRY,
+    FAILURE
+}
+
+internal fun AgentRunOutcome.workerDisposition(): AgentTaskWorkerDisposition = when (type) {
+    AgentRunOutcome.RETRY, AgentRunOutcome.LEASE_LOST -> AgentTaskWorkerDisposition.RETRY
+    AgentRunOutcome.FAILED -> AgentTaskWorkerDisposition.FAILURE
+    else -> AgentTaskWorkerDisposition.SUCCESS
 }

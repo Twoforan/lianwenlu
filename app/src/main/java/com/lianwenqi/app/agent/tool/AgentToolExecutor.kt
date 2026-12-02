@@ -151,20 +151,28 @@ class AgentToolExecutor(
             if (existing != null) {
                 return when (existing.status) {
                     AgentToolStatus.SUCCEEDED -> existing.toOutcome(reused = true)
-                    AgentToolStatus.PENDING, AgentToolStatus.RUNNING -> AgentToolExecutionOutcome(
-                        executionId = existing.id,
-                        toolName = existing.toolName,
-                        status = existing.status,
-                        resultJson = existing.resultJson,
-                        errorMessage = "同一工具调用正在执行，拒绝重复执行"
-                    )
-                    else -> AgentToolExecutionOutcome(
-                        executionId = existing.id,
-                        toolName = existing.toolName,
-                        status = existing.status,
-                        resultJson = existing.resultJson,
-                        errorMessage = "该工具调用已失败或已取消，不自动重试；请使用新的调用 ID"
-                    )
+                    AgentToolStatus.PENDING, AgentToolStatus.RUNNING -> {
+                        val modelResult = capResult(existing.resultJson)
+                        AgentToolExecutionOutcome(
+                            executionId = existing.id,
+                            toolName = existing.toolName,
+                            status = existing.status,
+                            resultJson = modelResult.json,
+                            errorMessage = "同一工具调用正在执行，拒绝重复执行",
+                            truncated = modelResult.truncated
+                        )
+                    }
+                    else -> {
+                        val modelResult = capResult(existing.resultJson)
+                        AgentToolExecutionOutcome(
+                            executionId = existing.id,
+                            toolName = existing.toolName,
+                            status = existing.status,
+                            resultJson = modelResult.json,
+                            errorMessage = "该工具调用已失败或已取消，不自动重试；请使用新的调用 ID",
+                            truncated = modelResult.truncated
+                        )
+                    }
                 }
             }
         }
@@ -190,31 +198,37 @@ class AgentToolExecutor(
         }
 
         return try {
-            val result = tool.execute((parsed as AgentToolParseResult.Success).args, context)
+            val result = tool.execute(
+                (parsed as AgentToolParseResult.Success).args,
+                context.copy(nodeId = nodeId, toolExecutionId = executionId)
+            )
             result.writeOperationId?.let { operationId ->
                 runCatching { writeOperations?.attachToolExecution(operationId, executionId) }
             }
             if (!result.success) {
-                tools.fail(executionId, result.errorMessage.ifBlank { "工具执行失败" })
+                val failureJson = result.contentJson.takeIf { it.isNotBlank() && it != "{}" }
+                    ?.let { normalizeStoredResult(it).json }
+                tools.fail(executionId, result.errorMessage.ifBlank { "工具执行失败" }, resultJson = failureJson)
                 AgentToolExecutionOutcome(
                     executionId = executionId,
                     toolName = call.name,
                     status = AgentToolStatus.FAILED,
-                    resultJson = "{}",
+                    resultJson = failureJson?.let { capResult(it).json } ?: "{}",
                     errorMessage = result.errorMessage.ifBlank { "工具执行失败" },
                     writeOperationId = result.writeOperationId,
                     writeRequiresConfirmation = result.writeRequiresConfirmation
                 )
             } else {
-                val capped = capResult(result.contentJson)
-                tools.succeed(executionId, capped.json)
+                val stored = normalizeStoredResult(result.contentJson)
+                tools.succeed(executionId, stored.json)
+                val modelResult = capResult(stored.json)
                 AgentToolExecutionOutcome(
                     executionId = executionId,
                     toolName = call.name,
                     status = AgentToolStatus.SUCCEEDED,
-                    resultJson = capped.json,
+                    resultJson = modelResult.json,
                     errorMessage = "",
-                    truncated = result.truncated || capped.truncated,
+                    truncated = result.truncated || modelResult.truncated,
                     writeOperationId = result.writeOperationId,
                     writeRequiresConfirmation = result.writeRequiresConfirmation,
                     awaitingUserInput = result.awaitingUserInput
@@ -257,20 +271,15 @@ class AgentToolExecutor(
         return executionId
     }
 
-    /** 即使模型参数不是合法 JSON 或过大，也要能把这次调用记录为失败，而不是让执行器崩溃 */
+    /** 即使模型参数不是合法 JSON，也要把完整原文包裹为可解析 JSON 记录下来。 */
     private fun safeArgumentsJson(raw: String): String {
         val obj = runCatching {
             agentJson.parseToJsonElement(raw.ifBlank { "{}" }) as? JsonObject
         }.getOrNull()
-        val normalized = obj?.toString()
-        return if (normalized != null && normalized.length <= MAX_STORED_ARGUMENTS_CHARS) {
-            normalized
-        } else {
-            jsonPayload {
-                put("stored", false)
-                put("note", "参数非法或超过存储上限")
-                put("preview", raw.take(1_000))
-            }
+        return obj?.toString() ?: jsonPayload {
+            put("stored", false)
+            put("note", "参数不是合法 JSON 对象")
+            put("raw", raw)
         }
     }
 
@@ -284,19 +293,35 @@ class AgentToolExecutor(
         return agentToolIdempotencyKey(context.taskId, callId, call)
     }
 
-    private fun AgentToolExecution.toOutcome(reused: Boolean) = AgentToolExecutionOutcome(
-        executionId = id,
-        toolName = toolName,
-        status = status,
-        resultJson = resultJson,
-        errorMessage = errorMessage,
-        reused = reused
-    )
+    private fun AgentToolExecution.toOutcome(reused: Boolean): AgentToolExecutionOutcome {
+        val modelResult = capResult(resultJson)
+        return AgentToolExecutionOutcome(
+            executionId = id,
+            toolName = toolName,
+            status = status,
+            resultJson = modelResult.json,
+            errorMessage = errorMessage,
+            reused = reused,
+            truncated = modelResult.truncated
+        )
+    }
 
-    private data class CappedResult(val json: String, val truncated: Boolean)
+    private data class StoredResult(val json: String)
+
+    /** 持久化层不截断合法 JSON；非法 JSON 包裹完整原文，模型侧仍由 capResult 限制。 */
+    private fun normalizeStoredResult(json: String): StoredResult {
+        val valid = runCatching {
+            agentJson.parseToJsonElement(json) as? JsonObject
+        }.getOrNull()
+        return StoredResult(
+            valid?.toString() ?: jsonPayload {
+                put("invalidJson", true)
+                put("raw", json)
+            }
+        )
+    }
 
     companion object {
-        private const val MAX_STORED_ARGUMENTS_CHARS = 16 * 1024
 
         /** F6：可执行的权限级别；删除 / 批量写入不在其中 */
         private val EXECUTABLE_PERMISSIONS = setOf(
@@ -308,26 +333,6 @@ class AgentToolExecutor(
         )
     }
 
-    /** 结果超过上限时仍返回合法 JSON，明确标记截断，不伪装完整 */
-    private fun capResult(json: String): CappedResult {
-        val valid = runCatching {
-            agentJson.parseToJsonElement(json) as? JsonObject
-        }.getOrNull() ?: return CappedResult(
-            jsonPayload {
-                put("truncated", true)
-                put("note", "工具返回非法 JSON，已包裹为错误结果")
-                put("preview", json.take(1_000))
-            },
-            truncated = true
-        )
-        if (json.length <= maxResultChars) return CappedResult(valid.toString(), false)
-        return CappedResult(
-            jsonPayload {
-                put("truncated", true)
-                put("note", "工具结果超过 $maxResultChars 字符，仅返回预览")
-                put("preview", json.take(maxResultChars - 200))
-            },
-            truncated = true
-        )
-    }
+    private fun capResult(json: String): AgentToolModelResult =
+        agentToolResultForModel(json, maxResultChars)
 }

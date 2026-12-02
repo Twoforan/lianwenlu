@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -91,6 +92,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import com.lianwenqi.app.R
 import androidx.compose.ui.text.font.FontWeight
@@ -144,7 +146,8 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AgentChatScreen(
-    onModeChange: (String) -> Unit
+    onModeChange: (String) -> Unit,
+    onPreviewBook: (Long, Long) -> Unit = { _, _ -> }
 ) {
     val vm = appViewModel(key = "agent-main") { AgentChatViewModel(it) }
     val sessions by vm.sessions.collectAsState()
@@ -185,6 +188,7 @@ fun AgentChatScreen(
     val books by vm.books.collectAsState()
     val models by vm.models.collectAsState()
     val providers by vm.providers.collectAsState()
+    val providerKeys by vm.providerKeys.collectAsState()
     val modelId by vm.currentModelId.collectAsState()
     val search by vm.searchQuery.collectAsState()
     val filterBookId by vm.filterBookId.collectAsState()
@@ -364,7 +368,7 @@ fun AgentChatScreen(
                         message.kind == AgentMessageKind.USER_INPUT &&
                             message.content.startsWith(CLARIFICATION_MESSAGE_PREFIX)
                     }
-                val previewsByReply = agentPreviewsByReply(branchMessages, visibleMessages)
+                val previewsByReply = agentPreviewsByReply(branchMessages, visibleMessages, tasks)
                 val unansweredPreviews = agentUnansweredPreviewsByTask(branchMessages, visibleMessages, tasks)
                 val task = currentTask
                 // 同一提问的多个版本：在消息操作栏用 < n/m > 切换，不再单独弹窗展示分支
@@ -964,36 +968,61 @@ fun AgentChatScreen(
                 }
             }
 
-            // 生成 / 规划 / 执行中：提供「停止响应」图标
-            if (planning || sendingTask || executingCurrent || recoveringCurrent) {
+            // 生成 / 规划 / 执行中：提供「停止响应」；暂停后在同一位置提供绿色「继续」和「结束任务」。
+            val pausedTaskId = currentTask?.takeIf { it.status == AgentTaskStatus.PAUSED }?.id
+            if (planning || sendingTask || executingCurrent || recoveringCurrent || pausedTaskId != null) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        modifier = Modifier.clickable {
-                            if (planning) vm.cancelPlanning() else vm.cancelExecution()
-                        }
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    if (pausedTaskId != null) {
+                        Button(
+                            onClick = { pausedTaskId.let(vm::resumeTask) },
+                            modifier = Modifier.testTag("agent_continue_task"),
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF2E9B67),
+                                contentColor = Color.White
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(8.dp)
                         ) {
-                            Icon(
-                                Icons.Filled.Stop,
-                                contentDescription = "停止响应",
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                "停止响应",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
+                            Text("继续", style = MaterialTheme.typography.labelSmall)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = vm::endWaitingTask,
+                            modifier = Modifier.testTag("agent_end_paused_task"),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("结束任务", style = MaterialTheme.typography.labelSmall)
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.clickable {
+                                if (planning) vm.cancelPlanning() else vm.cancelExecution()
+                            }
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Filled.Stop,
+                                    contentDescription = "停止响应",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    "停止响应",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
                         }
                     }
                 }
@@ -1045,7 +1074,20 @@ fun AgentChatScreen(
     }
     if (selectedPreview != null && previewMessage != null) {
         if (selectedPreview.type == "CONTENT") {
-            AgentChapterPreview(selectedPreview, onBack = { contentPreviewId = null })
+            var opening by remember(previewMessage.id) { mutableStateOf(true) }
+            var openError by remember(previewMessage.id) { mutableStateOf<String?>(null) }
+            LaunchedEffect(previewMessage.id) {
+                try {
+                    val target = vm.contentPreviewReaderTarget(previewMessage.id)
+                    contentPreviewId = null
+                    onPreviewBook(target.bookId, target.chapterId)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    openError = e.message ?: "暂时无法打开本章"
+                } finally { opening = false }
+            }
+            AgentChapterPreviewStatus(selectedPreview.title, opening, openError, onDismiss = { contentPreviewId = null })
         } else {
             AgentContentPreviewDialog(
                 preview = selectedPreview,
@@ -1080,7 +1122,8 @@ fun AgentChatScreen(
             bookTitle = selectedBookTitle,
             onStart = vm::startNovelExtraction,
             onSendNormally = vm::sendNovelAsNormalAttachment,
-            onDismiss = vm::dismissNovelExtraction
+            onDismiss = vm::dismissNovelExtraction,
+            onChangeBook = { showBookPicker = true }
         )
     }
 
@@ -1264,10 +1307,23 @@ fun AgentChatScreen(
         BookPickerDialog(
             books = books,
             groups = groups,
+            aiModels = models,
+            aiProviders = providers,
+            aiProviderKeys = providerKeys,
             selectedId = session?.bookId ?: filterBookId,
             onSelect = { bookId ->
                 val sessionId = session?.id
-                if (sessionId != null) vm.bindBook(sessionId, bookId) else vm.setFilterBook(bookId)
+                if (novelExtractionOffer != null) {
+                    // 拆书确认期间换书只更新绑定，不新建会话或清空待发送正文/附件。
+                    if (bookId != null) {
+                        if (sessionId != null) vm.bindNovelExtractionBook(sessionId, bookId)
+                        else vm.setFilterBook(bookId)
+                    }
+                } else if (sessionId != null) {
+                    vm.bindBook(sessionId, bookId)
+                } else {
+                    vm.setFilterBook(bookId)
+                }
                 showBookPicker = false
             },
             onCreateBook = { result -> vm.createBookFull(result) },
@@ -1508,12 +1564,24 @@ private fun AgentHistoryTaskBlock(item: AgentTaskArtifacts) {
  * 顺序产生的根任务全部展示；发生重新生成 / 编辑分支时，只保留当前任务所在的链条，
  * 避免同一次提问的旧版本重复出现。
  */
-private fun continuousMessages(
+internal fun continuousMessages(
     messages: List<AgentMessage>,
     tasks: List<AgentTask>,
     currentTask: AgentTask?
 ): List<AgentMessage> {
-    if (currentTask == null) return messages.filter { it.taskId == null }
+    // 暂停或用户主动结束的版本仍携带原始目标与快照；切换分支时也保留其消息。
+    val retainedTaskIds = tasks.asSequence()
+        .filter {
+            it.status == AgentTaskStatus.PAUSED ||
+                it.pauseRequested ||
+                (it.status == AgentTaskStatus.CANCELLED && it.errorMessage == AgentTask.USER_ENDED_REASON)
+        }
+        .map { it.id }
+        .toSet()
+    if (currentTask == null) {
+        val visibleTaskIds = selectVisibleAgentTaskIds(tasks, null) + retainedTaskIds
+        return messages.filter { it.taskId == null || it.taskId in visibleTaskIds }
+    }
     val parentsWithChildren = tasks.mapNotNull { it.parentTaskId }.toSet()
     val chain = mutableSetOf<Long>()
     var cursor: AgentTask? = currentTask
@@ -1525,7 +1593,7 @@ private fun continuousMessages(
     val visibleTaskIds = tasks
         .filter { it.id in chain || (it.parentTaskId == null && it.id !in parentsWithChildren) }
         .map { it.id }
-        .toSet()
+        .toSet() + retainedTaskIds
     return messages.filter { it.taskId == null || it.taskId in visibleTaskIds }
 }
 

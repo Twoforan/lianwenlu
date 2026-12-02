@@ -15,6 +15,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
+/** Policy is shared with tests so normal deduplication never weakens recovery replacement. */
+internal fun taskWorkPolicy(recovery: Boolean): ExistingWorkPolicy =
+    if (recovery) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
+
 /**
  * Agent 任务调度抽象。
  *
@@ -22,6 +26,16 @@ import java.util.concurrent.TimeUnit
  */
 interface AgentTaskScheduler {
     suspend fun enqueue(taskId: Long, reason: String = "USER")
+
+    /**
+     * Requeue a task whose database lease proves its old execution is orphaned.
+     * Implementations may replace stale WorkManager retry/backoff state; callers must
+     * only use this after a durable lease scan found the task interrupted.
+     */
+    suspend fun enqueueRecoveryTask(taskId: Long, reason: String) {
+        enqueue(taskId, reason)
+    }
+
     suspend fun cancelScheduled(taskId: Long)
     suspend fun enqueueRecoveryScan(reason: String = "MANUAL")
     suspend fun ensurePeriodicRecovery()
@@ -38,11 +52,25 @@ class WorkManagerAgentTaskScheduler(private val context: Context) : AgentTaskSch
     private val workManager: WorkManager get() = WorkManager.getInstance(context)
 
     override suspend fun enqueue(taskId: Long, reason: String) {
+        enqueueWithPolicy(taskId, reason, taskWorkPolicy(recovery = false))
+    }
+
+    override suspend fun enqueueRecoveryTask(taskId: Long, reason: String) {
+        // Recovery has already proven that the DB lease is orphaned. Replace any
+        // stale WorkManager retry/backoff row so its delayed retry cannot pin the task.
+        enqueueWithPolicy(taskId, reason, taskWorkPolicy(recovery = true))
+    }
+
+    private suspend fun enqueueWithPolicy(
+        taskId: Long,
+        reason: String,
+        policy: ExistingWorkPolicy
+    ) {
         if (taskId <= 0) return
         val scheduled = await {
             workManager.enqueueUniqueWork(
                 workName(taskId),
-                ExistingWorkPolicy.KEEP,
+                policy,
                 taskRequest(taskId, reason)
             )
         }

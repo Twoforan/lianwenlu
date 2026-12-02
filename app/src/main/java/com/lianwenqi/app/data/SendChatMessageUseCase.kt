@@ -520,7 +520,8 @@ class SendChatMessageUseCase(
                     temperature = 0f,
                     maxTokens = 0,
                     systemPrompt = request.systemPrompt,
-                    tools = tools
+                    tools = tools,
+                    webSearch = request.webSearch
                 )
             ) { dc, dr ->
                 if (dc.isNotEmpty()) trySend(ChatEvent.Chunk(dc))

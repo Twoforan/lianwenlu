@@ -1,18 +1,19 @@
 package com.lianwenqi.app.agent.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,62 +21,46 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.lianwenqi.app.agent.preview.AgentContentPreview
 import com.lianwenqi.app.agent.preview.AgentContentPreviewType
 import com.lianwenqi.app.agent.preview.AgentPreviewOutlineItem
-import com.lianwenqi.app.appContainer
 import com.lianwenqi.app.data.OUTLINE_HEAD_LABEL
 import com.lianwenqi.app.data.isStructuredOutlineContent
-import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.data.entity.OutlineItem
 import com.lianwenqi.app.data.entity.outlineCategoryLabel
 import com.lianwenqi.app.ui.screens.BookDetailWorkspaceDialog
 import com.lianwenqi.app.ui.screens.OutlineField
 import com.lianwenqi.app.ui.screens.OutlineRow
-import com.lianwenqi.app.ui.screens.PagedReader
-import com.lianwenqi.app.ui.screens.ReaderBackgroundLayer
-import com.lianwenqi.app.ui.screens.ScrollReader
 import com.lianwenqi.app.ui.screens.bookDetailColors
 import com.lianwenqi.app.ui.screens.outlineContentOf
 import com.lianwenqi.app.ui.screens.outlineTitleOf
 import com.lianwenqi.app.ui.screens.parseOutlineFields
-import com.lianwenqi.app.util.FormatSettings
-import com.lianwenqi.app.util.ReaderPageStyle
-import com.lianwenqi.app.util.ReaderSettings
-import com.lianwenqi.app.util.StyleSettings
-import com.lianwenqi.app.util.readerFontFamily
 
 /** 独立于 AI 回复正文和卡片操作栏，点击后由页面选择相应的预览窗口。 */
 @Composable
@@ -111,10 +96,8 @@ internal fun AgentContentPreviewDialog(
     onSave: (AgentContentPreview) -> Unit,
     onDismiss: () -> Unit
 ) {
-    if (preview.type == AgentContentPreviewType.CONTENT) {
-        AgentChapterPreview(preview = preview, onBack = onDismiss)
-        return
-    }
+    // 正文必须由页面先校验真实章节，再进入现有阅读路由；不在这里构造临时章节。
+    require(preview.type != AgentContentPreviewType.CONTENT) { "正文预览请使用现有阅读页" }
     var draft by remember(preview) { mutableStateOf(preview) }
     var category by remember(preview) { mutableStateOf<String?>(null) }
     var editingIndex by remember(preview) { mutableStateOf<Int?>(null) }
@@ -136,25 +119,34 @@ internal fun AgentContentPreviewDialog(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(
+                    OutlinedButton(
                         onClick = dismiss,
                         enabled = !saving,
-                        modifier = Modifier.testTag("agent_preview_cancel")
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, colors.divider),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("agent_preview_cancel")
                     ) { Text("取消") }
-                    Spacer(Modifier.width(8.dp))
                     Button(
                         onClick = { onSave(draft) },
                         enabled = !saving && if (outline) draft.outlineItems.isNotEmpty() else draft.text.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
-                        modifier = Modifier.testTag("agent_preview_save")
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accent,
+                            contentColor = if (colors.page.luminance() < 0.5f) colors.page else Color.White,
+                            disabledContainerColor = colors.accent.copy(alpha = 0.1f),
+                            disabledContentColor = colors.secondary
+                        ),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("agent_preview_save")
                     ) {
                         if (saving) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp,
+                                color = colors.secondary)
                             Spacer(Modifier.width(6.dp))
                         }
-                        Text(if (saving) "保存中" else "保存修改")
+                        Text(if (saving) "保存中" else "保存修改", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -214,18 +206,43 @@ internal fun AgentContentPreviewDialog(
         } else {
             Column(
                 Modifier.fillMaxWidth().weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()).padding(16.dp)
-                    .testTag("agent_preview_synopsis")
+                    .verticalScroll(rememberScrollState()).padding(20.dp)
+                    .testTag("agent_preview_synopsis"),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Outlined.Description, null,
+                        Modifier.clip(RoundedCornerShape(12.dp))
+                            .background(colors.accent.copy(alpha = 0.08f)).padding(10.dp).size(22.dp),
+                        tint = colors.accent)
+                    Column {
+                        Text("本章梗概", color = colors.text, fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold, lineHeight = 22.sp)
+                        Text("可直接编辑，保存后更新本次预览", color = colors.secondary,
+                            fontSize = 12.sp, lineHeight = 20.sp)
+                    }
+                }
                 OutlinedTextField(
                     value = draft.text,
                     onValueChange = { draft = draft.copy(text = it) },
                     enabled = !saving,
                     label = { Text("梗概") },
                     minLines = 8,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = colors.text, unfocusedTextColor = colors.text,
+                        disabledTextColor = colors.text.copy(alpha = 0.65f),
+                        focusedLabelColor = colors.accent, unfocusedLabelColor = colors.secondary,
+                        focusedBorderColor = colors.accent, unfocusedBorderColor = colors.divider,
+                        focusedContainerColor = colors.page, unfocusedContainerColor = colors.page,
+                        disabledContainerColor = colors.page, cursorColor = colors.accent
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("agent_preview_synopsis_text"),
-                    textStyle = MaterialTheme.typography.bodyMedium
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp)
                 )
+                Text("${draft.text.length} 字", color = colors.secondary, fontSize = 12.sp,
+                    modifier = Modifier.align(Alignment.End).testTag("agent_preview_synopsis_count"))
             }
         }
     }
@@ -307,79 +324,32 @@ private fun AgentPreviewOutlineEditor(
     }
 }
 
-/** 全屏草稿阅读窗口；Agent 仍保留在原 composition，关闭后输入和滚动位置不丢失。 */
+/** 仅显示打开现有阅读页的校验状态；正文不在 Agent 内另建阅读页面。 */
 @Composable
-internal fun AgentChapterPreview(preview: AgentContentPreview, onBack: () -> Unit) {
-    val prefs = LocalContext.current.appContainer.prefs
-    val rawStyle by prefs.readerStyle.collectAsState(initial = StyleSettings())
-    val format by prefs.readerFormat.collectAsState(initial = FormatSettings())
-    val settings by prefs.readerSettings.collectAsState(initial = ReaderSettings())
-    val fontFamily = remember(rawStyle.fontLabel, settings.importedFonts) {
-        readerFontFamily(rawStyle.fontLabel, settings.importedFonts)
-    }
-    val style = remember(rawStyle, fontFamily) { rawStyle.copy(fontFamily = fontFamily) }
-    val chapter = remember(preview) {
-        Chapter(id = 1L, bookId = 0L, title = preview.title, content = preview.text)
-    }
-    var progress by remember(preview) { mutableStateOf(0f to 1) }
-    Dialog(
-        onDismissRequest = onBack,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnClickOutside = false
-        )
+internal fun AgentChapterPreviewStatus(
+    title: String,
+    loading: Boolean,
+    error: String?,
+    onDismiss: () -> Unit
+) {
+    val colors = bookDetailColors()
+    BookDetailWorkspaceDialog(
+        title = if (loading) "正在打开本章" else "暂时无法预览",
+        subtitle = title,
+        onDismissRequest = onDismiss,
+        footer = {
+            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp).testTag("agent_chapter_preview_close"),
+                colors = ButtonDefaults.textButtonColors(contentColor = colors.accent)) { Text("关闭") }
+        }
     ) {
-        Box(Modifier.fillMaxSize().testTag("agent_chapter_preview")) {
-            ReaderBackgroundLayer(style = style, reader = settings)
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                Row(
-                    Modifier.fillMaxWidth().height(56.dp)
-                        .background(Color(style.backgroundColor).copy(alpha = 0.96f)),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = onBack,
-                        modifier = Modifier.testTag("agent_chapter_preview_back")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回 Agent",
-                            tint = Color(style.textColor))
-                    }
-                    Text(preview.title, Modifier.weight(1f), color = Color(style.textColor),
-                        fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("草稿预览", Modifier.padding(horizontal = 16.dp),
-                        color = Color(style.textColor).copy(alpha = 0.65f), fontSize = 11.sp)
-                }
-                HorizontalDivider(color = Color(style.textColor).copy(alpha = 0.12f))
-                Box(Modifier.fillMaxWidth().weight(1f).testTag("agent_chapter_preview_content")) {
-                    key(preview) {
-                        if (settings.pageStyle == ReaderPageStyle.SCROLL) {
-                            ScrollReader(
-                                chapters = listOf(chapter), initialIndex = 0, jumpIndex = 0,
-                                jumpTick = 0, navTick = 0, navDir = 0, seekProgress = 0f, seekTick = 0,
-                                style = style, format = format,
-                                onToggleMenu = {}, onCurrentIndex = {},
-                                onProgress = { fraction, pages -> progress = fraction to pages }
-                            )
-                        } else {
-                            PagedReader(
-                                chapter = chapter, style = style, format = format,
-                                reader = settings, pageStyle = settings.pageStyle,
-                                navTick = 0, navDir = 0, seekProgress = 0f, seekTick = 0,
-                                previousChapterData = null, nextChapterData = null,
-                                onToggleMenu = {}, onPrevChapter = {}, onNextChapter = {},
-                                onProgress = { fraction, pages -> progress = fraction to pages }
-                            )
-                        }
-                    }
-                    Text(
-                        "${(progress.first * 100).toInt()}% · ${progress.second} 页",
-                        modifier = Modifier.align(Alignment.BottomEnd)
-                            .padding(end = 20.dp, bottom = 28.dp)
-                            .testTag("agent_chapter_preview_progress"),
-                        color = Color(style.textColor).copy(alpha = 0.6f), fontSize = 10.sp
-                    )
-                }
-            }
+        Row(Modifier.fillMaxWidth().padding(20.dp).testTag("agent_chapter_preview_status"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (loading) CircularProgressIndicator(Modifier.size(20.dp), color = colors.accent, strokeWidth = 2.dp)
+            Text(if (loading) "正在核对已保存的正文…" else error.orEmpty(),
+                color = colors.secondary, fontSize = 14.sp, lineHeight = 24.sp,
+                modifier = Modifier.testTag("agent_chapter_preview_status_text"))
         }
     }
 }

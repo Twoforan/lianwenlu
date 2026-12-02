@@ -141,6 +141,8 @@ class Prefs(private val context: Context) {
 
         // Agent 模式上次打开的会话 id（0 表示无）；退出重进后恢复该会话
         val agentLastSessionId = longPreferencesKey("agent_last_session_id")
+        // Agent 联网搜索开关：后台任务恢复后继续读取最新偏好
+        val agentWebSearchEnabled = booleanPreferencesKey("agent_web_search_enabled")
 
         // Agent 任务模型（规划 / 执行使用）；0 表示跟随会话或全局模型
         val agentTaskModelId = longPreferencesKey("agent_task_model_id")
@@ -381,6 +383,11 @@ class Prefs(private val context: Context) {
 
     /** Agent 模式上次打开的会话 id（0 表示无） */
     val agentLastSessionId: Flow<Long> = context.dataStore.data.map { it[K.agentLastSessionId] ?: 0L }
+
+    /** Agent 模式联网搜索开关，默认关闭 */
+    val agentWebSearchEnabled: Flow<Boolean> = context.dataStore.data.map {
+        it[K.agentWebSearchEnabled] ?: false
+    }
 
     /** Agent 任务模型；0 表示跟随会话或全局模型 */
     val agentTaskModelId: Flow<Long> = context.dataStore.data.map {
@@ -662,6 +669,8 @@ class Prefs(private val context: Context) {
     /** F6：修改 Agent 写入权限策略；只影响后续写入提议，不回溯已确认操作 */
     suspend fun setAgentWritePolicy(v: String) = writePrefs { it[K.agentWritePolicy] = v }
     suspend fun setAgentLastSessionId(v: Long) = writePrefs { it[K.agentLastSessionId] = v }
+    suspend fun setAgentWebSearchEnabled(v: Boolean) =
+        writePrefs { it[K.agentWebSearchEnabled] = v }
 
     /** 设置 Agent 任务模型；0 表示跟随会话或全局模型 */
     suspend fun setAgentTaskModelId(v: Long) = writePrefs { it[K.agentTaskModelId] = v }

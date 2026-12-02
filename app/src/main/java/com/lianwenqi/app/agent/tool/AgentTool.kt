@@ -70,7 +70,9 @@ data class AgentExecutionContext(
     val bookId: Long?,
     val bookTitle: String = "",
     /** F6：当前执行节点；写入操作用于按步骤核对 */
-    val nodeId: Long? = null
+    val nodeId: Long? = null,
+    /** 当前工具执行记录；生成工具用它更新运行中的请求详情 */
+    val toolExecutionId: Long? = null
 )
 
 /** 工具执行结果；contentJson 必须是可解析 JSON 对象 */

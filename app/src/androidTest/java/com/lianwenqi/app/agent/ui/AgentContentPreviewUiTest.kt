@@ -40,15 +40,11 @@ import com.lianwenqi.app.agent.data.entity.AgentMessageRole
 import com.lianwenqi.app.agent.preview.AgentContentPreview
 import com.lianwenqi.app.agent.preview.AgentContentPreviewType
 import com.lianwenqi.app.agent.preview.AgentPreviewOutlineItem
-import com.lianwenqi.app.appContainer
 import com.lianwenqi.app.data.OUTLINE_HEAD_LABEL
 import com.lianwenqi.app.data.decodeOutlineFields
 import com.lianwenqi.app.data.encodeOutlineFields
 import com.lianwenqi.app.ui.theme.AppTypography
-import com.lianwenqi.app.util.ReaderPageStyle
 import java.io.File
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -89,67 +85,75 @@ class AgentContentPreviewUiTest {
     }
 
     @Test
-    fun chapterDraftUsesActualReaderAndBothBackPathsKeepChatInputAndScroll() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val prefs = context.appContainer.prefs
-        val previous = runBlocking { prefs.readerSettings.first() }
-        runBlocking { prefs.updateReaderSettings { it.copy(pageStyle = ReaderPageStyle.SCROLL) } }
-        try {
-            var retainedScroll: ScrollState? = null
-            var mounts = 0
-            var disposals = 0
-            compose.setContent {
-                MaterialTheme(typography = AppTypography) {
-                    var opened by remember { mutableStateOf(false) }
-                    var input by remember { mutableStateOf("返回后保留这段未发送输入") }
-                    val scroll = rememberScrollState()
-                    retainedScroll = scroll
-                    DisposableEffect(Unit) { mounts++; onDispose { disposals++ } }
-                    Column(Modifier.fillMaxSize()) {
-                        Column(Modifier.weight(1f).verticalScroll(scroll).testTag("retained_chat")) {
-                            repeat(30) { Text("已存在的对话消息 $it", Modifier.padding(16.dp)) }
-                            Text("聊天底部锚点", Modifier.testTag("chat_anchor"))
-                        }
-                        AgentContentPreviewButton(1L, content()) { opened = true }
-                        OutlinedTextField(input, { input = it },
-                            modifier = Modifier.fillMaxWidth().testTag("retained_input"))
+    fun unavailableChapterExplainsLegacyDraftAndBothBackPathsKeepInputAndScroll() {
+        var retainedScroll: ScrollState? = null
+        var mounts = 0
+        var disposals = 0
+        compose.setContent {
+            MaterialTheme(typography = AppTypography) {
+                var opened by remember { mutableStateOf(false) }
+                var input by remember { mutableStateOf("返回后保留这段未发送输入") }
+                val scroll = rememberScrollState()
+                retainedScroll = scroll
+                DisposableEffect(Unit) { mounts++; onDispose { disposals++ } }
+                Column(Modifier.fillMaxSize()) {
+                    Column(Modifier.weight(1f).verticalScroll(scroll).testTag("retained_chat")) {
+                        repeat(30) { Text("已存在的对话消息 $it", Modifier.padding(16.dp)) }
+                        Text("聊天底部锚点", Modifier.testTag("chat_anchor"))
                     }
-                    if (opened) AgentChapterPreview(content()) { opened = false }
+                    AgentContentPreviewButton(1L, content()) { opened = true }
+                    OutlinedTextField(input, { input = it },
+                        modifier = Modifier.fillMaxWidth().testTag("retained_input"))
                 }
+                if (opened) AgentChapterPreviewStatus(
+                    title = content().title,
+                    loading = false,
+                    error = "这份历史草稿未关联章节，请先将正文保存到书籍后再预览。",
+                    onDismiss = { opened = false }
+                )
             }
-            compose.onNodeWithTag("chat_anchor").performScrollTo()
-            var scrollBefore = 0
-            compose.runOnIdle { scrollBefore = requireNotNull(retainedScroll).value }
-            compose.onNodeWithTag("agent_preview_button_1").performClick()
-            compose.onNodeWithTag("agent_chapter_preview").assertIsDisplayed()
-            compose.onNodeWithText("这是仅在预览中的草稿首段", substring = true).assertExists()
-            compose.onNodeWithText("草稿末段标记", substring = true).assertExists()
-            screenshot("chapter-long-draft")
-            compose.onNodeWithTag("agent_chapter_preview_back").performClick()
-            compose.onNodeWithTag("agent_chapter_preview").assertDoesNotExist()
-            compose.onNodeWithTag("retained_input").assertTextContains("返回后保留这段未发送输入")
-            compose.runOnIdle {
-                assertEquals(scrollBefore, requireNotNull(retainedScroll).value)
-                assertEquals(1, mounts)
-                assertEquals(0, disposals)
-            }
-            compose.onNodeWithTag("agent_preview_button_1").performClick()
-            compose.onNodeWithTag("agent_chapter_preview").assertIsDisplayed()
-            assertTrue(InstrumentationRegistry.getInstrumentation().uiAutomation
-                .performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithTag("agent_chapter_preview").fetchSemanticsNodes().isEmpty()
-            }
-            compose.onNodeWithTag("agent_chapter_preview").assertDoesNotExist()
-            compose.onNodeWithTag("retained_input").assertTextContains("返回后保留这段未发送输入")
-            compose.runOnIdle {
-                assertEquals(scrollBefore, requireNotNull(retainedScroll).value)
-                assertEquals(0, disposals)
-            }
-            screenshot("chapter-return-retained-chat")
-        } finally {
-            runBlocking { prefs.updateReaderSettings { previous } }
         }
+        compose.onNodeWithTag("chat_anchor").performScrollTo()
+        var scrollBefore = 0
+        compose.runOnIdle { scrollBefore = requireNotNull(retainedScroll).value }
+        compose.onNodeWithTag("agent_preview_button_1").performClick()
+        compose.onNodeWithTag("agent_chapter_preview_status").assertIsDisplayed()
+        compose.onNodeWithTag("agent_chapter_preview_status_text").assertTextContains("历史草稿未关联章节", substring = true)
+        compose.onNodeWithText("这是仅在预览中的草稿首段", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("agent_chapter_preview").assertDoesNotExist()
+        screenshot("chapter-unavailable-status")
+        compose.onNodeWithTag("agent_chapter_preview_close").performClick()
+        compose.onNodeWithTag("agent_chapter_preview_status").assertDoesNotExist()
+        compose.onNodeWithTag("retained_input").assertTextContains("返回后保留这段未发送输入")
+        compose.runOnIdle {
+            assertEquals(scrollBefore, requireNotNull(retainedScroll).value)
+            assertEquals(1, mounts)
+            assertEquals(0, disposals)
+        }
+        compose.onNodeWithTag("agent_preview_button_1").performClick()
+        compose.onNodeWithTag("agent_chapter_preview_status").assertIsDisplayed()
+        assertTrue(InstrumentationRegistry.getInstrumentation().uiAutomation
+            .performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("agent_chapter_preview_status").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithTag("retained_input").assertTextContains("返回后保留这段未发送输入")
+        compose.runOnIdle {
+            assertEquals(scrollBefore, requireNotNull(retainedScroll).value)
+            assertEquals(0, disposals)
+        }
+    }
+
+    @Test
+    fun chapterOpeningStatusOnlyShowsPersistenceCheckWithoutASecondReader() {
+        compose.setContent {
+            MaterialTheme(typography = AppTypography) {
+                AgentChapterPreviewStatus(content().title, loading = true, error = null, onDismiss = {})
+            }
+        }
+        compose.onNodeWithText("正在打开本章").assertIsDisplayed()
+        compose.onNodeWithTag("agent_chapter_preview_status_text").assertTextEquals("正在核对已保存的正文…")
+        compose.onNodeWithTag("agent_chapter_preview").assertDoesNotExist()
     }
 
     @Test

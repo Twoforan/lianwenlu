@@ -148,7 +148,7 @@ class AgentActivityPresentationTest {
     }
 
     @Test
-    fun toolDetailsAreBoundedAndUnknownOutcomesAreExplicit() {
+    fun toolDetailsRemainCompleteAndUnknownOutcomesAreExplicit() {
         val task = task(status = AgentTaskStatus.RUNNING, currentNodeId = 10, runId = "run-a")
         val huge = "x".repeat(5_000)
         val uncertain = tool(
@@ -178,7 +178,9 @@ class AgentActivityPresentationTest {
         assertEquals("章节检索", toolItem.title)
         assertEquals("第 2 次调用 · 状态待核实", toolItem.subtitle)
         assertEquals(123L, toolItem.durationMs)
-        assertTrue(toolItem.details.all { it.second.length <= 2_020 })
+        assertEquals(uncertain.argumentsJson, toolItem.details.single { it.first == "参数" }.second)
+        assertEquals(uncertain.resultJson, toolItem.details.single { it.first == "结果" }.second)
+        assertEquals(uncertain.toolName, toolItem.details.single { it.first == "工具" }.second)
         assertTrue(toolItem.details.any { it.first == "错误" })
         assertEquals(AgentActivityState.FAILED, toolItem.state)
         assertTrue(toolItem.details.any { it.second.contains("UNCERTAIN") })

@@ -33,7 +33,7 @@ class AgentTaskRecoveryCoordinator(
             if (AgentTaskStatus.isTerminal(task.status)) return@forEach
             if (task.status != AgentTaskStatus.RUNNING) return@forEach
             val ok = runCatching {
-                scheduler.enqueue(task.id, "RECOVERY:$reason")
+                scheduler.enqueueRecoveryTask(task.id, "RECOVERY:$reason")
                 true
             }.getOrDefault(false)
             if (ok) {

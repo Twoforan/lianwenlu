@@ -412,8 +412,13 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
                     onOpenAi = { navigation.selectTab("ai") }
                 )
             }
-            guardedComposable(tabNav, "ai", parent = shellNavigation) { _, _ ->
-                AiChatScreen(initialBookId = null)
+            guardedComposable(tabNav, "ai", parent = shellNavigation) { _, navigation ->
+                AiChatScreen(
+                    initialBookId = null,
+                    onPreviewBook = { bookId, chapterId ->
+                        navigation.navigateInParent(Routes.reader(bookId, chapterId))
+                    }
+                )
             }
             guardedComposable(tabNav, "settings", parent = shellNavigation) { _, navigation ->
                 SettingsScreen(

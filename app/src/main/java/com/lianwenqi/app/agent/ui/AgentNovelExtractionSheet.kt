@@ -2,6 +2,7 @@ package com.lianwenqi.app.agent.ui
 
 import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -67,10 +69,11 @@ internal fun AgentNovelExtractionSheet(
     bookTitle: String?,
     onStart: (Set<String>) -> Unit,
     onSendNormally: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onChangeBook: () -> Unit = {}
 ) {
     val colors = agentHistoryPalette()
-    var selectedTargets by remember(charCount, bookTitle) { mutableStateOf(emptySet<String>()) }
+    var selectedTargets by remember(charCount) { mutableStateOf(emptySet<String>()) }
     val hasBook = !bookTitle.isNullOrBlank()
     val canStart = hasBook && selectedTargets.isNotEmpty()
     val accentContent = if (colors.surface.luminance() < 0.5f) Color(0xFF171722) else Color.White
@@ -156,20 +159,35 @@ internal fun AgentNovelExtractionSheet(
                     lineHeight = 21.sp
                 )
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onChangeBook)
+                        .testTag("agent_novel_book_picker"),
                     shape = RoundedCornerShape(14.dp),
                     color = colors.surface,
                     border = BorderStroke(1.dp, colors.line)
                 ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("绑定书籍", color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp)
-                        Text(
-                            if (hasBook) bookTitle.orEmpty() else "尚未绑定书籍，请先绑定书籍再开始拆书。",
-                            modifier = Modifier.testTag("agent_novel_book"),
-                            color = if (hasBook) colors.ink else colors.accent,
-                            fontSize = 14.sp,
-                            lineHeight = 21.sp,
-                            fontWeight = FontWeight.Medium
+                    Row(
+                        Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("绑定书籍", color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp)
+                            Text(
+                                if (hasBook) bookTitle.orEmpty() else "尚未绑定书籍，请先绑定书籍再开始拆书。",
+                                modifier = Modifier.testTag("agent_novel_book"),
+                                color = if (hasBook) colors.ink else colors.accent,
+                                fontSize = 14.sp,
+                                lineHeight = 21.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        Text("更换", color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "更换绑定书籍",
+                            tint = colors.muted,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }

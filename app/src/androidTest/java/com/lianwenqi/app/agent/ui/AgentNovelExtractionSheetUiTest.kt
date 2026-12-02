@@ -64,6 +64,20 @@ class AgentNovelExtractionSheetUiTest {
     }
 
     @Test
+    fun boundBookRowOpensBookPickerWithoutStartingExtraction() {
+        var changeBookRequests = 0
+        var starts = 0
+        mount(onChangeBook = { changeBookRequests++ }, onStart = { starts++ })
+
+        compose.onNodeWithTag("agent_novel_book_picker").performScrollTo().assertIsDisplayed().performClick()
+
+        compose.runOnIdle {
+            assertEquals(1, changeBookRequests)
+            assertEquals(0, starts)
+        }
+    }
+
+    @Test
     fun multipleTargetsCanBeToggledAndOnlyExplicitStartReturnsTheirSnapshot() {
         var started: Set<String>? = null
         var normalSends = 0
@@ -209,7 +223,8 @@ class AgentNovelExtractionSheetUiTest {
         darkTheme: Boolean = false,
         onStart: (Set<String>) -> Unit = {},
         onSendNormally: () -> Unit = {},
-        onDismiss: () -> Unit = {}
+        onDismiss: () -> Unit = {},
+        onChangeBook: () -> Unit = {}
     ) {
         compose.setContent {
             val density = LocalDensity.current.density
@@ -227,7 +242,8 @@ class AgentNovelExtractionSheetUiTest {
                                 bookTitle = bookTitle,
                                 onStart = onStart,
                                 onSendNormally = onSendNormally,
-                                onDismiss = { visible.value = false; onDismiss() }
+                                onDismiss = { visible.value = false; onDismiss() },
+                                onChangeBook = onChangeBook
                             )
                         }
                     }

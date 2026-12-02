@@ -2,7 +2,6 @@ package com.lianwenqi.app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,10 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -72,6 +67,7 @@ import com.lianwenqi.app.data.CompressionOutlineUpdateMode
 import com.lianwenqi.app.data.CompressionSourceMode
 import com.lianwenqi.app.data.VolumeCompressionConfig
 import com.lianwenqi.app.data.entity.AiModel
+import com.lianwenqi.app.data.entity.Provider
 import com.lianwenqi.app.ui.appViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -90,6 +86,12 @@ class VolumeCompressionSettingsViewModel(container: AppContainer) : ViewModel() 
     )
 
     val models: StateFlow<List<AiModel>> = configRepository.observeModels().stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        emptyList()
+    )
+
+    val providers: StateFlow<List<Provider>> = configRepository.observeProviders().stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
         emptyList()
@@ -144,10 +146,10 @@ fun VolumeCompressionSettingsScreen(onBack: () -> Unit) {
     val vm = appViewModel { VolumeCompressionSettingsViewModel(it) }
     val config by vm.config.collectAsState()
     val models by vm.models.collectAsState()
+    val providers by vm.providers.collectAsState()
     val nightMode by vm.nightMode.collectAsState()
     val palette = compressionSettingsPalette(nightMode)
 
-    var modelMenu by remember { mutableStateOf(false) }
     var maxCharsText by remember(config.maxCharsPerRequest) {
         mutableStateOf(config.maxCharsPerRequest.toString())
     }
@@ -255,36 +257,15 @@ fun VolumeCompressionSettingsScreen(onBack: () -> Unit) {
             CompressionCard(palette) {
                 CompressionFieldLabel("分卷压缩模型", "默认调用这个模型；列表显示模型备注名。", palette)
                 Spacer(Modifier.height(9.dp))
-                Box(Modifier.fillMaxWidth()) {
-                    CompressionSelectField(
-                        value = selectedModel?.displayName ?: "尚未配置模型",
-                        enabled = models.isNotEmpty(),
-                        expanded = modelMenu,
-                        palette = palette,
-                        onClick = { modelMenu = true }
-                    )
-                    DropdownMenu(
-                        expanded = modelMenu,
-                        onDismissRequest = { modelMenu = false },
-                        modifier = Modifier.background(palette.card)
-                    ) {
-                        models.forEach { model ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        model.displayName,
-                                        color = palette.title,
-                                        fontSize = 13.sp
-                                    )
-                                },
-                                onClick = {
-                                    vm.update { current -> current.copy(compressionModelId = model.id) }
-                                    modelMenu = false
-                                }
-                            )
-                        }
-                    }
-                }
+                AssistantModelSelector(
+                    models = models,
+                    providers = providers,
+                    activeId = selectedModel?.id ?: config.compressionModelId,
+                    onSelect = { id ->
+                        vm.update { current -> current.copy(compressionModelId = id) }
+                    },
+                    enabled = models.isNotEmpty()
+                )
                 if (models.isEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -698,41 +679,6 @@ private fun CompressionChoiceRow(
                 lineHeight = 14.sp
             )
         }
-    }
-}
-
-@Composable
-private fun CompressionSelectField(
-    value: String,
-    enabled: Boolean,
-    expanded: Boolean,
-    palette: CompressionSettingsPalette,
-    onClick: () -> Unit
-) {
-    val shape = RoundedCornerShape(11.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (enabled) palette.field else palette.border.copy(alpha = 0.35f))
-            .border(1.dp, palette.border, shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            value,
-            modifier = Modifier.weight(1f),
-            color = if (enabled) palette.title else palette.body,
-            fontSize = 13.sp,
-            maxLines = 1
-        )
-        Icon(
-            imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-            contentDescription = if (expanded) "收起模型列表" else "展开模型列表",
-            tint = palette.body,
-            modifier = Modifier.size(20.dp)
-        )
     }
 }
 

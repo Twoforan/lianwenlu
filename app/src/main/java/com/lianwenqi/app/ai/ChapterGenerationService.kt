@@ -2,6 +2,12 @@ package com.lianwenqi.app.ai
 
 import kotlinx.coroutines.CancellationException
 
+/** 生文模型即将发送的安全请求快照；不包含 API Key 或其他凭据。 */
+data class ChapterGenerationRequestSnapshot(
+    val modelId: Long,
+    val request: AiRequest
+)
+
 /** 一次生成请求的原始结果（未做字数兜底，供需要自行解析的调用方使用） */
 data class ChapterCompletion(
     val text: String = "",
@@ -35,6 +41,7 @@ data class ChapterGenerationResult(
  * 服务不读写聊天会话，也不落库；调用方决定结果如何展示、保存或写入。
  */
 class ChapterGenerationService(
+    private val prepareRequest: suspend (Long, AiRequest) -> AiRequest = { _, request -> request },
     private val sendToModel: suspend (
         modelId: Long,
         request: AiRequest,
@@ -46,15 +53,18 @@ class ChapterGenerationService(
     suspend fun complete(
         modelId: Long,
         turns: List<ChatTurn>,
-        onDelta: ((String, String) -> Unit)? = null
+        onDelta: ((String, String) -> Unit)? = null,
+        onRequestPrepared: (suspend (ChapterGenerationRequestSnapshot) -> Unit)? = null
     ): ChapterCompletion {
         if (modelId <= 0L) {
             return ChapterCompletion(errorMessage = "请先在设置中配置并选择一个模型")
         }
         val result = try {
+            val request = prepareRequest(modelId, AiRequest(turns = turns, model = "", temperature = 0f, maxTokens = 0))
+            onRequestPrepared?.invoke(ChapterGenerationRequestSnapshot(modelId, request))
             sendToModel(
                 modelId,
-                AiRequest(turns = turns, model = "", temperature = 0f, maxTokens = 0),
+                request,
                 onDelta
             )
         } catch (e: CancellationException) {
@@ -84,7 +94,9 @@ class ChapterGenerationService(
         styleBlock: String = "",
         referenceBlock: String = "",
         /** 非空时走流式请求，可用于实时显示或保持长连接 */
-        onDelta: ((String, String) -> Unit)? = null
+        onDelta: ((String, String) -> Unit)? = null,
+        /** 请求组装完成、发送前回调；快照不含 API Key */
+        onRequestPrepared: (suspend (ChapterGenerationRequestSnapshot) -> Unit)? = null
     ): ChapterGenerationResult {
         val turns = buildGenerationPrefixTurns(
             customPrefix = "",
@@ -96,7 +108,12 @@ class ChapterGenerationService(
             referenceBlock = referenceBlock,
             chapterTitle = chapterTitle
         )
-        val completion = complete(modelId, turns, onDelta)
+        val completion = complete(
+            modelId = modelId,
+            turns = turns,
+            onDelta = onDelta,
+            onRequestPrepared = onRequestPrepared
+        )
         if (!completion.success) {
             return ChapterGenerationResult(errorMessage = completion.errorMessage)
         }
@@ -122,7 +139,9 @@ class ChapterGenerationService(
         range: IntRange?,
         styleBlock: String = "",
         /** 非空时走流式请求，可用于实时显示或保持长连接 */
-        onDelta: ((String, String) -> Unit)? = null
+        onDelta: ((String, String) -> Unit)? = null,
+        /** 请求组装完成、发送前回调；快照不含 API Key */
+        onRequestPrepared: (suspend (ChapterGenerationRequestSnapshot) -> Unit)? = null
     ): ChapterGenerationResult {
         val turns = buildGenerationPrefixTurns(
             customPrefix = "",
@@ -136,7 +155,12 @@ class ChapterGenerationService(
             range = range,
             chapterTitle = chapterTitle
         )
-        val completion = complete(modelId, turns, onDelta)
+        val completion = complete(
+            modelId = modelId,
+            turns = turns,
+            onDelta = onDelta,
+            onRequestPrepared = onRequestPrepared
+        )
         if (!completion.success) {
             return ChapterGenerationResult(errorMessage = completion.errorMessage)
         }

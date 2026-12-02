@@ -25,6 +25,8 @@ import com.lianwenqi.app.agent.data.entity.AgentWorkMode
 import com.lianwenqi.app.agent.preview.AgentContentPreview
 import com.lianwenqi.app.agent.preview.AgentContentPreviewCodec
 import com.lianwenqi.app.agent.preview.AgentContentPreviewType
+import com.lianwenqi.app.data.entity.Book
+import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.agent.tool.AgentExecutionContext
 import com.lianwenqi.app.agent.tool.AgentToolParseResult
 import com.lianwenqi.app.agent.tool.AgentToolValidator
@@ -55,7 +57,7 @@ import org.junit.runner.RunWith
 
 /**
  * registry -> 真正 Room 预览消息 -> AgentChatScreen -> 保存 -> Room 的串行集成流程。
- * 不创建书籍、不发送聊天请求；完成态任务不会触发执行恢复。
+ * 仅创建并清理本测试自己的书籍 / 章节，不发送聊天请求；完成态任务不会触发执行恢复。
  */
 @RunWith(AndroidJUnit4::class)
 class AgentContentPreviewScreenTest {
@@ -65,6 +67,9 @@ class AgentContentPreviewScreenTest {
     private var originalLastSessionId: Long? = null
     private var testSessionId = 0L
     private var testTaskId = 0L
+    private var testBookId = 0L
+    private var testChapterId = 0L
+    private var validPreviewId = 0L
     private val previewIds = mutableMapOf<String, Long>()
     private val showScreen = mutableStateOf(true)
     private var screenMounted = false
@@ -73,7 +78,14 @@ class AgentContentPreviewScreenTest {
     fun createCompletedTaskAndCallRegisteredPreviewTools() = runBlocking {
         originalLastSessionId = container.prefs.agentLastSessionId.first()
         val marker = UUID.randomUUID().toString().take(8)
-        testSessionId = container.agentSessionRepository.createSession(title = "预览集成测试-$marker")
+        testBookId = container.database.bookDao().insert(Book(title = "预览回归测试书-$marker"))
+        testChapterId = container.database.chapterDao().insert(
+            Chapter(bookId = testBookId, title = "第一章 · 已保存正文", content = "已保存的章节正文")
+        )
+        testSessionId = container.agentSessionRepository.createSession(
+            bookId = testBookId,
+            title = "预览集成测试-$marker"
+        )
         val dao = container.database.agentDao()
         val now = System.currentTimeMillis()
         testTaskId = container.database.agentTaskDao().insertTask(
@@ -137,6 +149,8 @@ class AgentContentPreviewScreenTest {
             runBlocking {
                 try {
                     if (testSessionId > 0L) container.agentSessionRepository.deleteSession(testSessionId)
+                    if (testChapterId > 0L) container.database.chapterDao().deleteById(testChapterId)
+                    if (testBookId > 0L) container.database.bookDao().deleteById(testBookId)
                 } finally {
                     originalLastSessionId?.let { container.prefs.setAgentLastSessionId(it) }
                 }
@@ -160,14 +174,15 @@ class AgentContentPreviewScreenTest {
         screenshot("integration-real-chat-three-buttons")
 
         openPreview(AgentContentPreviewType.CONTENT)
-        compose.onNodeWithTag("agent_chapter_preview").assertIsDisplayed()
+        waitForTag("agent_chapter_preview_status")
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("集成草稿首段", substring = true).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("这份历史草稿未关联章节", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("集成草稿首段", substring = true).assertExists()
-        screenshot("integration-real-content-preview")
-        compose.onNodeWithTag("agent_chapter_preview_back").performClick()
-        waitForTagGone("agent_chapter_preview")
+        compose.onNodeWithTag("agent_chapter_preview").assertDoesNotExist()
+        compose.onNodeWithText("这份历史草稿未关联章节", substring = true).assertIsDisplayed()
+        screenshot("integration-legacy-content-preview-status")
+        compose.onNodeWithTag("agent_chapter_preview_close").performClick()
+        waitForTagGone("agent_chapter_preview_status")
         compose.onNodeWithText(FINAL_ANSWER).assertExists()
         assertEquals(CONTENT_TEXT, readPreview(AgentContentPreviewType.CONTENT).text)
 
@@ -200,14 +215,14 @@ class AgentContentPreviewScreenTest {
         compose.onNodeWithTag("agent_preview_cancel").performClick()
         waitForTagGone("agent_preview_outline")
 
-        // 真正系统返回同样只关闭正文弹窗，不离开 AgentChatScreen。
+        // 历史正文校验提示也可用系统返回关闭，仍停留在 AgentChatScreen。
         openPreview(AgentContentPreviewType.CONTENT)
-        compose.onNodeWithTag("agent_chapter_preview").assertIsDisplayed()
+        compose.onNodeWithTag("agent_chapter_preview_status").assertIsDisplayed()
         compose.waitForIdle()
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
         assertTrue(InstrumentationRegistry.getInstrumentation().uiAutomation
             .performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
-        waitForTagGone("agent_chapter_preview")
+        waitForTagGone("agent_chapter_preview_status")
         compose.onNodeWithText(FINAL_ANSWER).assertExists()
         runBlocking {
             val task = requireNotNull(container.database.agentTaskDao().getTask(testTaskId))
@@ -217,6 +232,45 @@ class AgentContentPreviewScreenTest {
             assertEquals("仅原提问、三个工具预览和最终回复", 5, messages.size)
             assertEquals(3, messages.count { it.kind == AgentMessageKind.CONTENT_PREVIEW })
         }
+    }
+
+    @Test
+    fun 有效章节正文预览点击调用onPreviewBook且不创建独立Reader() = runBlocking {
+        val execution = AgentExecutionContext(
+            sessionId = testSessionId,
+            taskId = testTaskId,
+            runId = 1L,
+            bookId = testBookId
+        )
+        validPreviewId = container.agentPreviewRepository.create(
+            execution,
+            AgentContentPreview(
+                type = AgentContentPreviewType.CONTENT,
+                title = "第一章 · 已保存正文",
+                text = "已保存的章节正文",
+                chapterId = testChapterId
+            )
+        )
+        val opened = mutableListOf<Pair<Long, Long>>()
+        compose.setContent {
+            LianWenQiTheme(darkTheme = false) {
+                if (showScreen.value) {
+                    AgentChatScreen(
+                        onModeChange = {},
+                        onPreviewBook = { bookId, chapterId -> opened += bookId to chapterId }
+                    )
+                }
+            }
+        }
+        screenMounted = true
+        val tag = "agent_preview_button_$validPreviewId"
+        waitForTag(tag)
+        compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
+        compose.waitUntil(10_000) { opened.isNotEmpty() }
+
+        assertEquals(listOf(testBookId to testChapterId), opened)
+        compose.onNodeWithTag("agent_chapter_preview").assertDoesNotExist()
+        compose.onNodeWithText("已保存的章节正文", substring = true).assertDoesNotExist()
     }
 
     @Test

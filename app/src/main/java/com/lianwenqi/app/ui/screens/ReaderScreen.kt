@@ -757,10 +757,10 @@ internal fun ScrollReader(
         if (initialIndex in chapters.indices) listState.scrollToItem(initialIndex)
     }
 
-    // 外部跳转（上一章 / 下一章 / 目录）
+    // 外部跳转（上一章 / 下一章 / 目录）直接定位，不播放长距离滚动动画
     LaunchedEffect(jumpTick) {
         if (jumpTick > 0 && jumpIndex in chapters.indices) {
-            listState.animateScrollToItem(jumpIndex)
+            listState.scrollToItem(jumpIndex)
         }
     }
 

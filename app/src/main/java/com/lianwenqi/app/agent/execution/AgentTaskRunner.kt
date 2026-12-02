@@ -112,8 +112,8 @@ class AgentTaskRunner(
         val lease = leases.acquire(taskId, owner, processStartedAt)
             ?: return AgentRunOutcome(
                 taskId,
-                AgentRunOutcome.NO_OP,
-                "同一任务已有有效执行者，跳过重复执行"
+                AgentRunOutcome.RETRY,
+                "同一任务已有有效执行者，稍后重试"
             )
         if (previousOwner.isNotBlank() && previousOwner != owner) {
             runCatching {

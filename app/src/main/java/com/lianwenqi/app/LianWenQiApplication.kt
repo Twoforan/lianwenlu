@@ -164,13 +164,33 @@ class AppContainer(val app: Application) {
     val agentModelClient: AgentModelClient = AgentModelClient(
         endpointFor = { modelId -> configRepository.endpointFor(modelId) },
         invoke = { endpoint, turns ->
-            aiClient.chat(endpoint, turns, onDelta = agentPlanningStreamSink)
+            aiClient.chat(
+                endpoint,
+                turns,
+                onDelta = agentPlanningStreamSink,
+                webSearch = endpoint.requestWebSearch
+            )
         },
         invokeWithTools = { endpoint, turns, tools ->
-            aiClient.chat(endpoint, turns, tools, onDelta = agentPlanningStreamSink)
+            aiClient.chat(
+                endpoint,
+                turns,
+                tools,
+                onDelta = agentPlanningStreamSink,
+                webSearch = endpoint.requestWebSearch
+            )
         },
         invokeWithToolsStreaming = { endpoint, turns, tools, onDelta ->
-            aiClient.chat(endpoint, turns, tools, onDelta = onDelta)
+            aiClient.chat(
+                endpoint,
+                turns,
+                tools,
+                onDelta = onDelta,
+                webSearch = endpoint.requestWebSearch
+            )
+        },
+        webSearchForModel = { modelId ->
+            prefs.agentWebSearchEnabled.first() && configRepository.getModel(modelId)?.webSearchEnabled == true
         }
     )
     val agentPlanParser: AgentPlanParser = AgentPlanParser()
@@ -188,6 +208,17 @@ class AppContainer(val app: Application) {
     val configRepository: ConfigRepository = ConfigRepository(database, aiClient, prefs)
     /** 章节梗概 / 正文生成的共享服务：普通 AI 助手与 Agent 生成工具共用 */
     val chapterGenerationService: ChapterGenerationService = ChapterGenerationService(
+        prepareRequest = { modelId, request ->
+            val endpoint = configRepository.endpointFor(modelId)
+            request.copy(
+                model = endpoint?.modelName.orEmpty(),
+                temperature = endpoint?.temperature ?: request.temperature,
+                maxTokens = endpoint?.maxTokens ?: request.maxTokens,
+                systemPrompt = endpoint?.systemPrompt?.takeIf { it.isNotBlank() } ?: request.systemPrompt,
+                nonStreaming = prefs.generationNonStreaming.first(),
+                antiTruncation = prefs.generationAntiTruncation.first()
+            )
+        },
         sendToModel = { modelId, request, onDelta ->
             configRepository.sendToModel(modelId, request, onDelta)
         }
@@ -449,7 +480,9 @@ class AppContainer(val app: Application) {
                 summaryWordRange = { prefs.genSummaryWordRange.first() },
                 contentWordRange = { prefs.genContentWordRange.first() },
                 generationService = chapterGenerationService,
-                preferenceRulesProvider = { agentPreferenceRuleRepository.enabled() }
+                preferenceRulesProvider = { agentPreferenceRuleRepository.enabled() },
+                toolExecutions = agentToolExecutionRepository,
+                writeGeneratedContent = agentPreviewRepository::saveGeneratedContent
             ).create()
         )
     }

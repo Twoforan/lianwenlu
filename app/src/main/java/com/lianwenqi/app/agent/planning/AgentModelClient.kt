@@ -57,7 +57,8 @@ class AgentModelClient(
         List<ChatTurn>,
         List<AiToolSpec>,
         (String, String) -> Unit
-    ) -> AiResult)? = null
+    ) -> AiResult)? = null,
+    private val webSearchForModel: suspend (Long) -> Boolean = { false }
 ) {
 
     /** F3 规划请求：不携带工具 */
@@ -95,7 +96,8 @@ class AgentModelClient(
             )
         val endpoint = base.copy(
             systemPrompt = "",
-            temperature = AGENT_TEMPERATURE
+            temperature = AGENT_TEMPERATURE,
+            requestWebSearch = webSearchForModel(modelId)
         )
         if (tools != null && invokeWithTools == null && invokeWithToolsStreaming == null) {
             return AgentModelResponse(

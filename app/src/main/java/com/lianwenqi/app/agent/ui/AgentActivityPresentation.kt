@@ -1,5 +1,9 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.agent.data.agentJson
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import com.lianwenqi.app.agent.data.entity.AgentClarification
 import com.lianwenqi.app.agent.data.entity.AgentClarificationStatus
 import com.lianwenqi.app.agent.data.entity.AgentExecutionNode
@@ -14,6 +18,7 @@ import com.lianwenqi.app.agent.data.entity.AgentToolStatus
 
 internal enum class AgentActivityKind {
     THINKING,
+    GENERATION,
     TOOL,
     QUESTION,
     STEP,
@@ -53,15 +58,11 @@ private const val MAX_TITLE_CHARS = 180
 private const val MAX_SUBTITLE_CHARS = 320
 private const val MAX_QUESTION_CHARS = 1_000
 private const val MAX_ANSWER_CHARS = 2_000
-private const val MAX_TOOL_ARGUMENT_CHARS = 1_200
-private const val MAX_TOOL_RESULT_CHARS = 2_000
-private const val MAX_TOOL_ERROR_CHARS = 1_000
 
 /**
  * 公开执行证据到聊天时间线的纯 Kotlin 映射。
  *
- * 这个映射只读取持久化状态、时间戳和工具的结构化摘要，不读取模型提示词、响应正文或隐藏
- * 推理文本。每个来源先转换成节点，再按事件时间升序排列；相同时间保留来源列表中的顺序，
+ * 读取公开执行状态和真实工具请求 / 结果，不推测模型隐藏推理。每个来源先转换成节点，再按事件时间升序排列；相同时间保留来源列表中的顺序，
  * 同时用来源类型保证节点 → 模型请求 → 工具 → 用户交互的稳定顺序。
  */
 internal fun buildAgentActivityPresentation(
@@ -404,35 +405,56 @@ private fun toolItem(tool: AgentToolExecution, task: AgentTask?, recovering: Boo
     val state = adjustActiveState(rawState, current, task, recovering)
     val displayName = tool.toolDisplayName.trim().takeIf { it.isNotEmpty() } ?: tool.toolName
     val duration = duration(tool.startedAt, tool.completedAt, tool.durationMs)
+    val generation = tool.toolName in setOf("generate_chapter_content", "generate_chapter_synopsis")
+    val resultObject = if (generation) runCatching {
+        agentJson.parseToJsonElement(tool.resultJson) as? JsonObject
+    }.getOrNull() else null
+    val request = resultObject?.get("generationRequest") as? JsonObject
+    val resultText = if (request != null) {
+        JsonObject(resultObject.filterKeys { it != "generationRequest" }).toString()
+    } else tool.resultJson
     val details = buildList {
-        tool.argumentsJson.takeIf { it.isNotBlank() && it != "{}" }?.let {
-            add("参数" to limit(it, MAX_TOOL_ARGUMENT_CHARS))
+        add("工具" to tool.toolName)
+        add("参数" to tool.argumentsJson.ifBlank { "{}" })
+        if (request != null) {
+            add("生文模型配置" to JsonObject(request.filterKeys { it != "turns" && it != "systemPrompt" }).toString())
+            (request["systemPrompt"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }?.let {
+                add("发送给生文模型的系统指令" to it)
+            }
+            (request["turns"] as? JsonArray)?.forEachIndexed { index, element ->
+                val turn = element as? JsonObject
+                val role = (turn?.get("role") as? JsonPrimitive)?.content.orEmpty()
+                val content = (turn?.get("content") as? JsonPrimitive)?.content
+                add("发送给生文模型的消息 ${index + 1} · $role" to (content ?: element.toString()))
+            }
+        } else if (generation) {
+            add("生文请求" to if (state == AgentActivityState.RUNNING) "正在组装生文请求" else "此记录未保存生文请求详情")
         }
-        tool.resultJson.takeIf { it.isNotBlank() && it != "{}" }?.let {
-            add("结果" to limit(it, MAX_TOOL_RESULT_CHARS))
-        }
-        tool.errorMessage.takeIf { it.isNotBlank() }?.let {
-            add("错误" to limit(it, MAX_TOOL_ERROR_CHARS))
-        }
-        if (tool.status == AgentToolStatus.UNCERTAIN) {
-            add("状态" to "UNCERTAIN：无法确认工具是否已完成，请核对实际数据")
-        }
+        if (resultText.isNotBlank() && resultText != "{}") add("结果" to resultText)
+        else if (state == AgentActivityState.RUNNING || state == AgentActivityState.PENDING) add("结果" to "等待工具返回")
+        else if (tool.status == AgentToolStatus.SUCCEEDED) add("结果" to "{}")
+        tool.errorMessage.takeIf { it.isNotBlank() }?.let { add("错误" to it) }
+        if (tool.status == AgentToolStatus.UNCERTAIN) add("状态" to "UNCERTAIN：无法确认工具是否已完成，请核对实际数据")
     }
     val attempt = if (tool.attempt > 1) "第 ${tool.attempt} 次调用" else "调用"
-    val subtitle = if (tool.status == AgentToolStatus.UNCERTAIN && state != AgentActivityState.RUNNING) {
-        "$attempt · 状态待核实"
-    } else {
-        attempt
+    val subtitle = when {
+        tool.status == AgentToolStatus.UNCERTAIN && state != AgentActivityState.RUNNING -> "$attempt · 状态待核实"
+        generation -> (if (tool.toolName == "generate_chapter_content") "生成章节正文" else "生成章节梗概") + " · $attempt"
+        else -> attempt
     }
+    val title = if (generation) when (state) {
+        AgentActivityState.RUNNING -> "Agent 正在调用生文模型"
+        AgentActivityState.SUCCEEDED -> "生文模型调用完成"
+        AgentActivityState.FAILED -> "生文模型调用失败"
+        AgentActivityState.WAITING -> "生文模型调用等待继续"
+        AgentActivityState.STOPPED -> "生文模型调用已停止"
+        AgentActivityState.PENDING -> "等待调用生文模型"
+    } else limit(displayName, MAX_TITLE_CHARS)
     return AgentActivityItem(
         id = "tool:${toolToken(tool)}",
-        kind = AgentActivityKind.TOOL,
-        title = limit(displayName, MAX_TITLE_CHARS),
-        subtitle = limit(subtitle, MAX_SUBTITLE_CHARS),
-        state = state,
-        timestamp = tool.startedAt ?: tool.createdAt,
-        durationMs = duration,
-        details = details
+        kind = if (generation) AgentActivityKind.GENERATION else AgentActivityKind.TOOL,
+        title = title, subtitle = limit(subtitle, MAX_SUBTITLE_CHARS), state = state,
+        timestamp = tool.startedAt ?: tool.createdAt, durationMs = duration, details = details
     )
 }
 
@@ -578,6 +600,7 @@ private fun presentationSummary(
             active.kind == AgentActivityKind.QUESTION -> "等待你的回答"
             active.kind == AgentActivityKind.CONFIRMATION -> "等待确认"
             active.kind == AgentActivityKind.RECOVERY -> "正在恢复执行"
+            active.kind == AgentActivityKind.GENERATION -> active.title
             active.kind == AgentActivityKind.THINKING && active.state == AgentActivityState.RUNNING -> "正在思考"
             active.kind == AgentActivityKind.TOOL && active.state == AgentActivityState.RUNNING ->
                 "正在使用 ${active.title}"
@@ -832,4 +855,23 @@ private fun limit(value: String, maxChars: Int): String {
     val clean = value.trim()
     if (clean.length <= maxChars) return clean
     return clean.take(maxChars) + "…（已截断）"
+}
+
+/** 分段排版保留所有字符，并避免拆开 UTF-16 代理对。 */
+internal fun agentActivityDetailChunks(value: String, maxChunkChars: Int = 8_000): List<String> {
+    require(maxChunkChars >= 2)
+    if (value.isEmpty()) return listOf("")
+    return buildList {
+        var start = 0
+        while (start < value.length) {
+            var end = (start + maxChunkChars).coerceAtMost(value.length)
+            if (end < value.length) {
+                val newline = value.lastIndexOf('\n', end - 1)
+                if (newline >= start + maxChunkChars / 2) end = newline + 1
+                if (Character.isHighSurrogate(value[end - 1]) && Character.isLowSurrogate(value[end])) end--
+            }
+            add(value.substring(start, end))
+            start = end
+        }
+    }
 }

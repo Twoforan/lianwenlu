@@ -1,9 +1,11 @@
 package com.lianwenqi.app.agent.tool
 
+import com.lianwenqi.app.agent.data.AgentToolExecutionRepository
 import com.lianwenqi.app.agent.data.jsonPayload
 import com.lianwenqi.app.agent.rules.AgentPreferenceRule
 import com.lianwenqi.app.agent.rules.AgentPreferenceRuleLoadException
 import com.lianwenqi.app.agent.rules.AgentPreferenceRulePrompt
+import com.lianwenqi.app.ai.ChapterGenerationRequestSnapshot
 import com.lianwenqi.app.ai.ChapterGenerationService
 import com.lianwenqi.app.data.outlineFieldsForDisplay
 import com.lianwenqi.app.data.entity.Book
@@ -12,13 +14,29 @@ import com.lianwenqi.app.data.entity.OutlineItem
 import com.lianwenqi.app.data.entity.Volume
 import com.lianwenqi.app.data.entity.VolumeSummary
 import com.lianwenqi.app.data.entity.outlineCategoryLabel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+
+/** 正文自动写入结果；conflict=true 表示生成期间章节已被其他写入修改。 */
+data class AgentGeneratedContentWriteResult(
+    val written: Boolean,
+    val conflict: Boolean = false,
+    val errorMessage: String = "",
+    /** 可选：与正文写入同一事务创建的 CONTENT_PREVIEW 消息。 */
+    val previewMessageId: Long? = null
+)
 
 /**
- * Agent 生成工具：只调用共享生成服务产出草稿，不直接修改章节。
- *
- * 生成结果作为工具输出返回给模型供后续步骤使用；
- * 需要保存时必须再由模型调用受控写入工具，经用户确认后才会写入。
+ * Agent 生成工具：梗概保留为草稿；正文成功后由专用回调原子保存正文和预览。
+ * 真实请求在发送前记录到执行详情，完整产出持久化，模型上下文单独限长。
  */
 class AgentGenerationTools(
     private val bookOf: suspend (Long) -> Book?,
@@ -35,7 +53,21 @@ class AgentGenerationTools(
     private val summaryWordRange: suspend () -> IntRange,
     private val contentWordRange: suspend () -> IntRange,
     private val generationService: ChapterGenerationService,
-    private val preferenceRulesProvider: suspend () -> List<AgentPreferenceRule> = { emptyList() }
+    private val preferenceRulesProvider: suspend () -> List<AgentPreferenceRule> = { emptyList() },
+    /** 可选：把请求快照实时合并到当前工具执行记录；不改变 schema。 */
+    private val toolExecutions: AgentToolExecutionRepository? = null,
+    /** 可选：正文生成成功后，用 CAS 持久化完整正文。 */
+    private val writeGeneratedContent: (suspend (
+        context: AgentExecutionContext,
+        chapter: Chapter,
+        generatedText: String
+    ) -> AgentGeneratedContentWriteResult)? = null,
+    /** 可选：正文已写入后创建独立 CONTENT_PREVIEW，返回消息 id。 */
+    private val onContentSaved: (suspend (
+        context: AgentExecutionContext,
+        chapter: Chapter,
+        generatedText: String
+    ) -> Long?)? = null
 ) {
 
     /**
@@ -77,6 +109,7 @@ class AgentGenerationTools(
         } catch (e: AgentPreferenceRuleLoadException) {
             return@AgentTool AgentToolResult.fail(e.message.orEmpty())
         }
+        var generationRequestJson = "{}"
         val result = generationService.generateSynopsis(
             modelId = modelId,
             chapterTitle = chapter.title,
@@ -84,7 +117,11 @@ class AgentGenerationTools(
             range = summaryWordRange(),
             styleBlock = systemPrefix,
             referenceBlock = buildSynopsisReference(book, chapter),
-            onDelta = streamingKeepAlive
+            onDelta = streamingKeepAlive,
+            onRequestPrepared = { snapshot ->
+                generationRequestJson = requestSnapshotJson(snapshot)
+                persistGenerationRequest(context, generationRequestJson)
+            }
         )
         if (!result.success) {
             return@AgentTool AgentToolResult.fail(result.errorMessage.ifBlank { "梗概生成失败" })
@@ -94,15 +131,16 @@ class AgentGenerationTools(
             chapter = chapter,
             text = result.text,
             over = result.over,
-            under = result.under
+            under = result.under,
+            generationRequestJson = generationRequestJson
         )
     }
 
     private fun generateChapterContent(): AgentTool = AgentTool(
         toolKey = "generate_chapter_content",
         name = "generate_chapter_content",
-        description = "生成指定章节的正文草稿；只返回文本，不写入章节。" +
-            "需要保存时另行调用 update_chapter_content。" +
+        description = "生成指定章节的正文；若当前任务启用自动写入，成功后会直接写入章节并生成预览。" +
+            "未启用自动写入时仅返回草稿；已自动写入时不要重复调用 update_chapter_content 或预览工具。" +
             "如果本章还没有已保存的梗概，请在 summary 参数中提供梗概。",
         capabilityKey = "GENERATE_CONTENT",
         permissionLevel = AgentToolPermission.GENERATE,
@@ -144,6 +182,7 @@ class AgentGenerationTools(
         } catch (e: AgentPreferenceRuleLoadException) {
             return@AgentTool AgentToolResult.fail(e.message.orEmpty())
         }
+        var generationRequestJson = "{}"
         val result = generationService.generateContent(
             modelId = modelId,
             chapterTitle = chapter.title,
@@ -153,17 +192,59 @@ class AgentGenerationTools(
             memoryBlock = buildMemoryBlock(bookId, summary),
             range = contentWordRange(),
             styleBlock = systemPrefix,
-            onDelta = streamingKeepAlive
+            onDelta = streamingKeepAlive,
+            onRequestPrepared = { snapshot ->
+                generationRequestJson = requestSnapshotJson(snapshot)
+                persistGenerationRequest(context, generationRequestJson)
+            }
         )
         if (!result.success) {
             return@AgentTool AgentToolResult.fail(result.errorMessage.ifBlank { "正文生成失败" })
+        }
+
+        fun unsavedResult(message: String): AgentToolResult = generationOk(
+            generationType = "CONTENT", chapter = chapter, text = result.text,
+            over = result.over, under = result.under, generationRequestJson = generationRequestJson
+        ).copy(success = false, errorMessage = message, summary = message)
+        var written = false
+        var previewMessageId: Long? = null
+        if (writeGeneratedContent != null) {
+            currentCoroutineContext().ensureActive()
+            val write = try {
+                writeGeneratedContent.invoke(context, chapter, result.text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                return@AgentTool unsavedResult(e.message ?: "正文写入失败")
+            }
+            if (!write.written) {
+                return@AgentTool unsavedResult(
+                    write.errorMessage.ifBlank {
+                        if (write.conflict) "章节在生成期间已被修改，未写入生成结果" else "正文写入失败"
+                    }
+                )
+            }
+            written = true
+            previewMessageId = write.previewMessageId
+            if (previewMessageId == null && onContentSaved != null) {
+                previewMessageId = try {
+                    onContentSaved.invoke(context, chapter, result.text)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
+            }
         }
         generationOk(
             generationType = "CONTENT",
             chapter = chapter,
             text = result.text,
             over = result.over,
-            under = result.under
+            under = result.under,
+            generationRequestJson = generationRequestJson,
+            written = written,
+            previewMessageId = previewMessageId
         )
     }
 
@@ -178,36 +259,91 @@ class AgentGenerationTools(
         chapter: Chapter,
         text: String,
         over: Boolean,
-        under: Boolean
+        under: Boolean,
+        generationRequestJson: String = "{}",
+        written: Boolean = false,
+        previewMessageId: Long? = null
     ): AgentToolResult {
-        val capped = text.take(MAX_RESULT_TEXT_CHARS)
-        val truncated = capped.length < text.length
         val label = if (generationType == "SYNOPSIS") "梗概" else "正文"
+        val note = when {
+            written && previewMessageId != null -> "正文已自动写入章节，并已创建可展开预览"
+            written -> "正文已自动写入章节；预览消息尚未创建"
+            else -> "仅生成草稿，尚未写入章节；如需保存请调用受控写入工具"
+        }
         return AgentToolResult.ok(
             contentJson = jsonPayload {
                 put("generationType", generationType)
                 put("chapterId", chapter.id)
                 put("chapterTitle", chapter.title)
                 put("wordCount", text.length)
-                put("text", capped)
+                put("text", text)
                 put("wordRangeExceeded", over)
                 put("wordRangeUnder", under)
-                put("truncated", truncated)
-                put("written", false)
-                put(
-                    "note",
-                    if (truncated) {
-                        "生成结果过长，仅返回前 $MAX_RESULT_TEXT_CHARS 字；尚未写入章节"
-                    } else {
-                        "仅生成草稿，尚未写入章节；如需保存请调用受控写入工具"
-                    }
-                )
+                put("truncated", false)
+                put("written", written)
+                put("previewSaved", previewMessageId != null)
+                previewMessageId?.let { put("previewMessageId", it) }
+                put("generationRequest", Json.parseToJsonElement(generationRequestJson))
+                put("note", note)
             },
-            summary = "已生成《${chapter.title}》$label ${text.length} 字（未写入章节）",
-            truncated = truncated
+            summary = "已生成《${chapter.title}》$label ${text.length} 字" +
+                if (written) "（已写入章节）" else "（未写入章节）",
+            truncated = false
         )
     }
 
+    /** 请求开始后立即更新 PENDING/RUNNING 工具记录；最终结果仍会再次携带同一快照。 */
+    private suspend fun persistGenerationRequest(context: AgentExecutionContext, requestJson: String) {
+        val executionId = context.toolExecutionId ?: return
+        val repository = toolExecutions ?: return
+        try {
+            repository.updateResult(
+                executionId,
+                jsonPayload {
+                    put("generationRequest", Json.parseToJsonElement(requestJson))
+                }
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // 最终结果仍会持久化同一份快照；临时详情更新失败不触发二次模型请求。
+        }
+    }
+
+    /** 仅记录实际生文提示和安全配置；图片只记录数量/字符数，不落 API Key 或 data URL。 */
+    private fun requestSnapshotJson(snapshot: ChapterGenerationRequestSnapshot): String {
+        val request = snapshot.request
+        return buildJsonObject {
+            put("modelId", snapshot.modelId)
+            put("model", request.model)
+            put("temperature", request.temperature)
+            put("maxTokens", request.maxTokens)
+            put("systemPrompt", request.systemPrompt)
+            put("webSearch", request.webSearch)
+            put("nonStreaming", request.nonStreaming)
+            put("antiTruncation", request.antiTruncation)
+            putJsonArray("turns") {
+                request.turns.forEach { turn ->
+                    add(buildJsonObject {
+                        put("role", turn.role.name)
+                        put("content", turn.content)
+                        put("cacheBreakpoint", turn.cacheBreakpoint)
+                        put("imageCount", turn.images.size)
+                        put("imageChars", turn.images.sumOf { it.length })
+                    })
+                }
+            }
+            putJsonArray("tools") {
+                request.tools.forEach { tool ->
+                    add(buildJsonObject {
+                        put("name", tool.name)
+                        put("description", tool.description)
+                        put("parametersJson", tool.parametersJson)
+                    })
+                }
+            }
+        }.toString()
+    }
     private suspend fun buildSynopsisReference(book: Book, chapter: Chapter): String = buildString {
         append("【书籍】《").append(book.title).append('》')
         if (book.intro.isNotBlank()) {
@@ -333,7 +469,6 @@ class AgentGenerationTools(
 
         private const val MAX_INSTRUCTION_CHARS = 2_000
         private const val MAX_SUMMARY_CHARS = 20_000
-        private const val MAX_RESULT_TEXT_CHARS = 20_000
 
         private const val MAX_BOOK_INTRO_CHARS = 300
         private const val MAX_OUTLINE_ITEMS = 40

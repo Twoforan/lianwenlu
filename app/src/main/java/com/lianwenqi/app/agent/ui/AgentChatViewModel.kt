@@ -51,6 +51,7 @@ import com.lianwenqi.app.data.entity.OutlineItem
 import com.lianwenqi.app.data.entity.Prompt
 import com.lianwenqi.app.data.entity.PromptType
 import com.lianwenqi.app.data.entity.Provider
+import com.lianwenqi.app.data.entity.ProviderKey
 import com.lianwenqi.app.data.entity.Volume
 import com.lianwenqi.app.data.entity.VolumeSummary
 import com.lianwenqi.app.data.entity.outlineCategoryLabel
@@ -127,6 +128,18 @@ internal fun selectVisibleAgentTaskIds(
             ?: rootVersions.maxWithOrNull(compareBy<AgentTask> { it.createdAt }.thenBy { it.id })
     }.mapTo(mutableSetOf()) { it.id }
 }
+
+private val AGENT_RESUME_COMMANDS = setOf("继续", "继续执行", "继续任务", "接着执行")
+
+/** 仅显式继续指令且任务确实暂停时，才把发送动作解释为恢复原任务。 */
+internal fun shouldResumePausedAgentTask(
+    command: String,
+    taskStatus: String,
+    pauseRequested: Boolean,
+    hasPendingAttachments: Boolean
+): Boolean = !hasPendingAttachments &&
+    command.trim() in AGENT_RESUME_COMMANDS &&
+    (taskStatus == AgentTaskStatus.PAUSED || pauseRequested)
 
 /**
  * Agent 输入栏工具信息。
@@ -211,7 +224,8 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
     val searchQuery = MutableStateFlow("")
     val filterBookId = MutableStateFlow<Long?>(null)
     val input = MutableStateFlow("")
-
+    val webSearchEnabled: StateFlow<Boolean> = prefs.agentWebSearchEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     /** 按会话保存的消息正文折叠状态；整段折叠单独作为临时覆盖，不改写单条偏好。 */
     val collapsedMessageIds: StateFlow<Set<Long>> = _currentSessionId
         .flatMapLatest { sessionId ->
@@ -398,6 +412,10 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
 
     val providers: StateFlow<List<Provider>> =
         configRepository.observeProviders()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val providerKeys: StateFlow<List<ProviderKey>> =
+        configRepository.observeProviderKeys()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val globalModelId: StateFlow<Long> = prefs.activeModelId
@@ -1042,6 +1060,13 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** 编辑本轮预览草稿，保存成功后才关闭弹窗；正式书籍写入仍使用原有写入流程。 */
+    suspend fun contentPreviewReaderTarget(messageId: Long): com.lianwenqi.app.agent.preview.AgentPreviewReaderTarget {
+        val sessionId = requireNotNull(_currentSessionId.value) { "当前会话已关闭" }
+        val target = container.agentPreviewRepository.readerTarget(sessionId, messageId)
+        check(_currentSessionId.value == sessionId) { "当前会话已切换" }
+        return target
+    }
+
     suspend fun saveContentPreview(
         messageId: Long,
         preview: AgentContentPreview
@@ -1085,6 +1110,20 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** 拆书确认中的换书：仅更新绑定，保留当前会话和待提交输入快照。 */
+    fun bindNovelExtractionBook(sessionId: Long, bookId: Long) = viewModelScope.launch {
+        val session = sessionRepository.getSession(sessionId) ?: return@launch
+        if (session.bookId == bookId) return@launch
+        val lastTask = session.lastTaskId?.let { taskRepository.getTask(it) }
+        if (lastTask != null && lastTask.status in AgentTaskStatus.unfinished) {
+            _planError.value = "任务执行中不能更换书籍，请先结束当前任务"
+            return@launch
+        }
+        sessionRepository.bindBook(sessionId, bookId)
+        filterBookId.value = null
+        clearContextSelection()
+    }
+
     /** 完整表单新建书籍（复用普通 AI 聊天的选书弹窗），返回新书 id；失败返回 0 */
     suspend fun createBookFull(r: BookFormResult): Long = try {
         if (r.styleId != 0L && styleRepository.getProfile(r.styleId) == null) {
@@ -1099,7 +1138,11 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
                 volumePrefix = r.volumePrefix,
                 chapterPrefix = r.chapterPrefix,
                 groupId = r.groupId,
-                styleId = r.styleId
+                styleId = r.styleId,
+                coverGlyph = r.coverGlyph,
+                coverEnglish = r.coverEnglish,
+                coverTitleMode = r.coverTitleMode,
+                aiModelId = r.aiModelId
             )
         }
     } catch (e: CancellationException) {
@@ -1153,6 +1196,10 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setInput(text: String) {
         input.value = text
+    }
+
+    fun toggleWebSearch() = viewModelScope.launch {
+        prefs.setAgentWebSearchEnabled(!webSearchEnabled.value)
     }
 
     /** 快捷提示词：追加到任务目标输入框 */
@@ -1280,9 +1327,13 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
      * 发送任务：创建任务 + 用户消息 → 保存自动执行步骤 → 开始执行。
      * 模型未配置时不会创建任务，输入内容保留。
      */
-    fun sendTask() = launchSendTask()
+    fun sendTask() = launchSendTask(resumePausedTaskIfRequested = true)
 
-    private fun launchSendTask(novelTargets: Set<String>? = null, sendNormally: Boolean = false) {
+    private fun launchSendTask(
+        novelTargets: Set<String>? = null,
+        sendNormally: Boolean = false,
+        resumePausedTaskIfRequested: Boolean = false
+    ) {
         if (_planning.value || _sendingTask.value) return
         if (attachmentImportsInFlight > 0) {
             _planError.value = "附件仍在读取，请稍候再发送"
@@ -1292,6 +1343,7 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         sendTaskJob = viewModelScope.launch {
             _sendingTask.value = true
             try {
+                if (resumePausedTaskIfRequested && resumePausedTaskFromSend()) return@launch
                 createAndExecuteTask(novelTargets, sendNormally)
             } catch (e: CancellationException) {
                 throw e
@@ -1303,6 +1355,50 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
                 sendTaskOriginalId = null
             }
         }
+    }
+
+    /**
+     * 发送显式「继续」时从 Room 恢复原暂停任务。任务目标、USER 消息、附件清单与上下文快照
+     * 都以持久化记录为准，不用当前输入框内容构造新任务。
+     * 若最近任务并未暂停，则返回 false，由常规发送流程处理输入。
+     */
+    private suspend fun resumePausedTaskFromSend(): Boolean {
+        val command = input.value
+        if (!shouldResumePausedAgentTask(
+                command = command,
+                taskStatus = AgentTaskStatus.PAUSED,
+                pauseRequested = false,
+                hasPendingAttachments = _pendingAttachments.value.isNotEmpty()
+            )
+        ) return false
+
+        val sessionId = _currentSessionId.value ?: return false
+        val taskId = _currentTaskId.value
+            ?: sessionRepository.getSession(sessionId)?.lastTaskId
+            ?: return false
+        val task = taskRepository.getTask(taskId) ?: return false
+        if (task.sessionId != sessionId || !shouldResumePausedAgentTask(
+                command = command,
+                taskStatus = task.status,
+                pauseRequested = task.pauseRequested,
+                hasPendingAttachments = _pendingAttachments.value.isNotEmpty()
+            )
+        ) return false
+
+        // 重新加载 USER 消息快照，保证进程重建后继续/后续分支操作也有持久化上下文。
+        restoreTaskAttachmentContext(task.id)
+
+        _currentTaskId.value = task.id
+        _planError.value = null
+        _planEditError.value = null
+        _executionError.value = null
+        if (!taskController.resume(task.id)) {
+            _executionError.value = "任务当前状态不能恢复"
+            return true
+        }
+        if (input.value == command) input.value = ""
+        _executingTaskId.value = task.id
+        return true
     }
 
     private suspend fun createAndExecuteTask(novelTargets: Set<String>?, sendNormally: Boolean) {
@@ -2080,12 +2176,21 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    /** 恢复已暂停的任务 */
+    /** 恢复已暂停的任务；重新加载 USER 消息保存的附件与正文快照。 */
     fun resumeTask(taskId: Long) = viewModelScope.launch {
         _executionError.value = null
+        restoreTaskAttachmentContext(taskId)
         if (!taskController.resume(taskId)) {
             _executionError.value = "任务当前状态不能恢复"
+        } else if (_currentTaskId.value == taskId) {
+            _executingTaskId.value = taskId
         }
+    }
+
+    private suspend fun restoreTaskAttachmentContext(taskId: Long) {
+        taskRepository.lastUserMessage(taskId)
+            ?.takeIf { it.taskId == taskId && it.role == AgentMessageRole.USER }
+            ?.let { taskAttachmentContexts[taskId] = contextFromMessage(it) }
     }
 
     /** 取消当前执行；未执行的写入提议同步失效 */
@@ -2095,7 +2200,12 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
             _sendingTask.value = false
             return@launch
         }
-        cancelRunningTask(reportError = true)
+        val taskId = _currentTaskId.value ?: return@launch
+        _executionError.value = null
+        // 前台“停止响应”是可续接的暂停，不终结任务，也不删除已提交的用户消息。
+        if (!taskController.pause(taskId)) {
+            _executionError.value = "任务当前状态不能暂停"
+        }
     }
 
     /**
