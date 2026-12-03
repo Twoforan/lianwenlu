@@ -6,6 +6,23 @@
 | --- | --- |
 | JDK / Gradle | JDK 17.0.20.1、Gradle Wrapper 8.9 |
 | JVM 单元测试 | 98 个套件、796 项：795 通过、1 项真实供应商缓存探测跳过，0 失败、0 错误 |
+| AndroidTest Kotlin 编译 | `:app:compileDebugAndroidTestKotlin` 通过，含 Agent 单条展开、文风结果弹窗及后台任务 UI 回归用例 |
+| Release Lint | `:app:lintRelease` 通过 |
+| Release APK | `:app:assembleRelease` 通过；包名 `com.lianwenqi.app`、版本 4.9.1、versionCode 107 |
+| 签名 | `apksigner verify --verbose --print-certs` 通过；证书 SHA-256 与既有正式包一致 |
+| APK 结构 | `aapt2 dump badging` 确认非 debuggable；`zipalign -c -P 16 4` 与 ZIP `testzip()` 通过；native ABI 仅 `arm64-v8a` |
+| VCS provenance | APK 内 revision 与本次发布提交一致 |
+| 设备仪器测试 | 本轮未运行，以免在未备份设备数据前运行可能影响应用数据的测试 |
+| Git 空白检查 | `git diff --check` 通过（保留已有 CRLF 转换提醒） |
+
+APK、SHA-256、build-info 与测试说明保存在 `dist/`，该目录忽略于 Git。
+
+## v4.9.1 发布验证（2026-12-03，versionCode 107）
+
+| 检查 | 本轮结果 |
+| --- | --- |
+| JDK / Gradle | JDK 17.0.20.1、Gradle Wrapper 8.9 |
+| JVM 单元测试 | 98 个套件、796 项：795 通过、1 项真实供应商缓存探测跳过，0 失败、0 错误 |
 | AndroidTest Kotlin 编译 | `:app:compileDebugAndroidTestKotlin` 通过，含 Agent 单条展开和文风结果弹窗回归用例 |
 | Release Lint | `:app:lintRelease` 通过 |
 | 设备仪器测试 | 本轮未运行；避免对连接设备执行可能重装或影响应用数据的完整 connected / UTP 测试 |
