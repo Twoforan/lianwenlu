@@ -24,6 +24,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -146,6 +147,49 @@ class AgentConversationUiTest {
         composeRule.onNodeWithText("model: deepseek").assertIsDisplayed()
         composeRule.runOnIdle {
             assertEquals(listOf("copy", "log", "regenerate", "edit", "delete", "delete", "collapse", "collapse"), actions)
+        }
+    }
+
+    @Test
+    fun individuallyExpandsReplyWhileAllMessagesAreCollapsed() {
+        val userExpanded = mutableSetOf<Long>()
+        val assistantExpanded = mutableSetOf<Long>()
+        composeRule.setContent {
+            MaterialTheme {
+                var allCollapsed by remember { mutableStateOf(true) }
+                var expandedIds by remember { mutableStateOf(emptySet<Long>()) }
+                Column(Modifier.fillMaxSize().background(Color(0xFFF5F6FA)).verticalScroll(rememberScrollState())) {
+                    Message(
+                        message = user,
+                        collapsed = agentMessageIsCollapsed(user.id, allCollapsed, expandedIds, emptySet())
+                    ) {
+                        if (it == "collapse") {
+                            expandedIds = if (user.id in expandedIds) expandedIds - user.id else expandedIds + user.id
+                            if (user.id in expandedIds) userExpanded += user.id else userExpanded -= user.id
+                        }
+                    }
+                    Message(
+                        message = assistant,
+                        collapsed = agentMessageIsCollapsed(assistant.id, allCollapsed, expandedIds, emptySet())
+                    ) {
+                        if (it == "collapse") {
+                            expandedIds = if (assistant.id in expandedIds) expandedIds - assistant.id else expandedIds + assistant.id
+                            if (assistant.id in expandedIds) assistantExpanded += assistant.id else assistantExpanded -= assistant.id
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("agent-message-collapse-1").assertIsDisplayed()
+        composeRule.onNodeWithTag("agent-message-collapse-2").performClick()
+        composeRule.onNodeWithText("model: deepseek").assertIsDisplayed()
+        composeRule.onNodeWithTag("agent-message-collapse-1").assertIsDisplayed()
+        composeRule.onNodeWithTag("agent-message-collapse-1").performClick()
+        composeRule.onNodeWithText(assistant.content).assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertEquals(setOf(2L), assistantExpanded)
+            assertEquals(setOf(1L), userExpanded)
         }
     }
 

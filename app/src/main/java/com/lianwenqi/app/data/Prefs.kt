@@ -301,10 +301,33 @@ class Prefs(private val context: Context) {
         return context.dataStore.data.map { it[key] ?: false }
     }
 
+    /** 全部收起状态下临时展开的消息；不改写各消息自己的折叠偏好。 */
+    fun agentMessagesExpandedDuringAllCollapse(sessionId: Long): Flow<Set<Long>> {
+        val key = stringSetPreferencesKey("agent_all_collapse_expanded_messages_$sessionId")
+        return context.dataStore.data.map { prefs ->
+            prefs[key].orEmpty().mapNotNullTo(mutableSetOf()) { it.toLongOrNull()?.takeIf { id -> id > 0L } }
+        }
+    }
+
     suspend fun setAgentAllMessagesCollapsed(sessionId: Long, collapsed: Boolean) {
         if (sessionId <= 0L) return
-        val key = booleanPreferencesKey("agent_all_messages_collapsed_$sessionId")
-        writePrefs { it[key] = collapsed }
+        val allCollapsedKey = booleanPreferencesKey("agent_all_messages_collapsed_$sessionId")
+        val expandedKey = stringSetPreferencesKey("agent_all_collapse_expanded_messages_$sessionId")
+        writePrefs {
+            it[allCollapsedKey] = collapsed
+            it.remove(expandedKey)
+        }
+    }
+
+    suspend fun toggleAgentMessageExpandedDuringAllCollapse(sessionId: Long, messageId: Long) {
+        if (sessionId <= 0L || messageId <= 0L) return
+        val key = stringSetPreferencesKey("agent_all_collapse_expanded_messages_$sessionId")
+        val id = messageId.toString()
+        writePrefs { prefs ->
+            val current = prefs[key].orEmpty()
+            val next = if (id in current) current - id else current + id
+            if (next.isEmpty()) prefs.remove(key) else prefs[key] = next
+        }
     }
 
     /** Agent 会话中已收起的消息，按会话 id 隔离并持久化 */

@@ -9,9 +9,10 @@
 - **长期记忆**：把本书已写正文向量化，写新章节时自动检索相关片段作为参考资料（支持厂商 Embedding API 或本地离线模型）
 - **内置《炼文炉 · 使用说明书》**：首次启动自动生成在书架上，覆盖全部功能，可阅读 / 导出，也可作为 AI 上下文书籍直接提问用法；随 App 版本自动更新
 - **自动化（Agent 模式）**：新任务、编辑重发与重新生成统一自动执行，按需调用工具并展示全过程；写入小说数据前仍按权限策略生成预览并确认，支持后台执行与进程恢复。旧计划和计划书库保留，打开历史计划不会自动执行
+- **Agent 拆书与正文预览**：拆书原文按最多 50,000 字符切片，后续批次读取已保存的人设、世界观并更新字段；Agent 生成正文后先弹出可编辑草稿，点「写入」保存到对应章节，点「预览」进入本书阅读器，返回原 Agent 会话。
 - **后台运行**：开启后通过常驻状态通知保持后台写作会话，切出应用后可继续 AI 请求；需允许通知、后台运行通知渠道及电池不受限制，空闲时不持有唤醒锁，可从通知直接关闭
 - **后台文风蒸馏**：按约 50,000 字符逐批提炼，可离开页面继续写作或切换应用；通知和文风中心任务卡可重开进度。成功批次持久保存，系统中断后可手动继续，完成后命名保存档案。
-- 当前测试版本：**release4.9.0**（versionName 4.9.0 / versionCode 106，minSdk 26 / targetSdk 35，Room v39），包含本次全部工作区改动，详见 [更新日志](CHANGELOG.md)。既有正式安装包见 [Releases](https://github.com/Twoforan/lianwenlu/releases/latest)。
+- 当前版本：**v4.9.1**（versionName 4.9.1 / versionCode 107，minSdk 26 / targetSdk 35，Room v39），更新内容见 [更新日志](CHANGELOG.md)。历史正式安装包见 [Releases](https://github.com/Twoforan/lianwenlu/releases/latest)。
 
 开发者入口：[文档目录](docs/README.md) · [功能实现索引](docs/IMPLEMENTATION.md) · [目录与开发约定](docs/WORKSPACE.md) · [验证记录](docs/VALIDATION.md)。内置说明书统一维护在 [assets/manual.txt](app/src/main/assets/manual.txt)，早期需求与旧说明书见 [历史资料](docs/archive/README.md)。
 

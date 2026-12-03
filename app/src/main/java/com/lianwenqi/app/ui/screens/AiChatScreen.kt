@@ -181,6 +181,7 @@ import com.lianwenqi.app.ui.components.ChatToolsDialog
 import com.lianwenqi.app.ui.components.QuickPromptPanel
 import com.lianwenqi.app.agent.ui.AgentChatMode
 import com.lianwenqi.app.agent.ui.AgentChatScreen
+import com.lianwenqi.app.agent.preview.AgentPreviewReaderTarget
 import com.lianwenqi.app.ai.CacheRateCalculator
 import com.lianwenqi.app.ai.describe
 import com.lianwenqi.app.ai.GenerationDialog
@@ -238,14 +239,19 @@ import kotlinx.coroutines.launch
 @Composable
 fun AiChatScreen(
     initialBookId: Long?,
-    onPreviewBook: (bookId: Long, chapterId: Long) -> Unit = { _, _ -> }
+    onPreviewBook: (bookId: Long, chapterId: Long) -> Unit = { _, _ -> },
+    onPreviewDraft: (AgentPreviewReaderTarget) -> Unit = { onPreviewBook(it.bookId, it.chapterId) }
 ) {
     val vm = appViewModel(key = "ai-mode") { AiChatModeViewModel(it.prefs) }
     val savedMode by vm.mode.collectAsState()
     val mode = savedMode ?: return
     val onModeChange: (String) -> Unit = vm::setMode
     if (mode == AgentChatMode.AGENT) {
-        AgentChatScreen(onModeChange = onModeChange, onPreviewBook = onPreviewBook)
+        AgentChatScreen(
+            onModeChange = onModeChange,
+            onPreviewBook = onPreviewBook,
+            onPreviewDraft = onPreviewDraft
+        )
     } else {
         NormalAiChatScreen(
             initialBookId = initialBookId,

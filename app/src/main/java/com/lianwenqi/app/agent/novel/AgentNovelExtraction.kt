@@ -34,13 +34,23 @@ data class AgentNovelExtractionSpec(
     val sources: List<AgentNovelSource>
 )
 
-/** 原文的 UTF-16 半开区间；正文保存同一区间，不让模型重新抄写原文。 */
+/** 原文中的正文写入段；多个短章可归入同一模型批次，但仍逐章建章。 */
+@Serializable
+data class AgentNovelContentSegment(
+    val start: Int,
+    val end: Int,
+    val title: String
+)
+
+/** 原文的 UTF-16 半开区间；正文按 contentSegments 保存，不让模型重写原文。 */
 @Serializable
 data class AgentNovelBatch(
     val sourceIndex: Int,
     val start: Int,
     val end: Int,
-    val title: String
+    val title: String,
+    /** 旧计划缺省为空；执行器向后兼容为一个原有章节段。 */
+    val contentSegments: List<AgentNovelContentSegment> = emptyList()
 )
 
 data class AgentNovelInput(val path: String, val name: String, val text: String)
@@ -48,7 +58,7 @@ data class AgentNovelInput(val path: String, val name: String, val text: String)
 object AgentNovelExtractionPlans {
     const val CAPABILITY = "EXTRACT_NOVEL_BATCH"
     const val OFFER_THRESHOLD = 100_000L
-    const val BATCH_CHARS = 12_000
+    const val BATCH_CHARS = 50_000
     const val MAX_BATCHES = 2_000
     const val MAX_PLAN_CHARS = 2 * 1024 * 1024
 
@@ -88,7 +98,7 @@ object AgentNovelExtractionPlans {
         return AgentPlan(
             taskTitle = "拆书：$scope",
             goalSummary = "将 ${inputs.size} 份原文分 ${batches.size} 批拆解为$scope，并逐批保存到绑定书籍",
-            thinkingSummary = "按原文章节与段落分批处理，每批先保存结果再继续；同名设定合并补充",
+            thinkingSummary = "以约五万字为一批读取原文；按原章节保留正文，结合已保存设定整合更新并去重",
             novelExtraction = spec,
             steps = batches.mapIndexed { index, batch ->
                 AgentPlanStep(
@@ -96,7 +106,7 @@ object AgentNovelExtractionPlans {
                     title = "拆书 ${index + 1}/${batches.size}：${batch.title}".take(120),
                     description = "处理《${inputs[batch.sourceIndex].name.take(100)}》第 ${batch.start + 1}–${batch.end} 字，提取$scope",
                     capabilityKey = CAPABILITY,
-                    expectedOutput = "本批原文按所选范围保存到绑定书籍；保留既有设定并补充新事实",
+                    expectedOutput = "本批原文按所选范围保存到绑定书籍；读取已存设定后整合更新并消除重复",
                     dependencies = if (index == 0) emptyList() else listOf("novel_$index"),
                     riskLevel = AgentRiskLevel.MEDIUM,
                     novelBatch = batch
@@ -131,6 +141,18 @@ object AgentNovelExtractionPlans {
                     batch.end.toLong() - batch.start > BATCH_CHARS || batch.title.isBlank() || batch.title.length > 100) {
                     add("拆书批次范围不完整或超过单批上限")
                 }
+                if (batch.contentSegments.isNotEmpty()) {
+                    var segmentEnd = batch.start
+                    batch.contentSegments.forEach { segment ->
+                        if (segment.start != segmentEnd || segment.end <= segment.start || segment.end > batch.end ||
+                            segment.end.toLong() - segment.start > BATCH_CHARS ||
+                            segment.title.isBlank() || segment.title.length > 100) {
+                            add("拆书批次正文片段范围无效")
+                        }
+                        segmentEnd = segment.end
+                    }
+                    if (segmentEnd != batch.end) add("拆书批次正文片段未完整覆盖原文")
+                }
                 ends[batch.sourceIndex] = batch.end
                 previousSource = batch.sourceIndex
             }
@@ -144,7 +166,7 @@ object AgentNovelExtractionPlans {
         val headings = CHAPTER_HEADING.findAll(input.text).toList()
         val starts = (listOf(0) + headings.map { it.range.first }).distinct()
         val baseTitle = input.name.substringBeforeLast('.').ifBlank { "导入原文" }.take(65)
-        return buildList {
+        val segments = buildList {
             starts.forEachIndexed { chapterIndex, start ->
                 val end = starts.getOrNull(chapterIndex + 1) ?: input.text.length
                 val heading = headings.firstOrNull { it.range.first == start }?.value?.trim()
@@ -161,13 +183,43 @@ object AgentNovelExtractionPlans {
                             cut < input.text.length && Character.isLowSurrogate(input.text[cut])) cut--
                     }
                     val partTitle = if (cursor == start && cut == end) title else "$title（分段 $part）"
-                    add(AgentNovelBatch(sourceIndex, cursor, cut, partTitle.take(100)))
+                    add(AgentNovelContentSegment(cursor, cut, partTitle.take(100)))
                     cursor = cut
                     part++
-                    require(size <= MAX_BATCHES) { "拆书超过 $MAX_BATCHES 批，请分次上传" }
                 }
             }
         }
+
+        val batches = mutableListOf<AgentNovelBatch>()
+        val pendingSegments = mutableListOf<AgentNovelContentSegment>()
+        var pendingLength = 0
+        fun flushBatch() {
+            if (pendingSegments.isEmpty()) return
+            val first = pendingSegments.first()
+            val last = pendingSegments.last()
+            val batchTitle = if (pendingSegments.size == 1) first.title
+                else "${first.title} 等 ${pendingSegments.size} 段"
+            batches += AgentNovelBatch(
+                sourceIndex = sourceIndex,
+                start = first.start,
+                end = last.end,
+                title = batchTitle.take(100),
+                contentSegments = pendingSegments.toList()
+            )
+            pendingSegments.clear()
+            pendingLength = 0
+        }
+        segments.forEach { segment ->
+            val segmentLength = segment.end - segment.start
+            require(segmentLength in 1..BATCH_CHARS) { "拆书正文片段超过单批安全上限" }
+            if (pendingSegments.isNotEmpty() && pendingLength + segmentLength > BATCH_CHARS) flushBatch()
+            pendingSegments += segment
+            pendingLength += segmentLength
+            if (pendingLength == BATCH_CHARS) flushBatch()
+        }
+        flushBatch()
+        require(batches.size <= MAX_BATCHES) { "拆书超过 $MAX_BATCHES 批，请分次上传" }
+        return batches
     }
 
     private val CHAPTER_HEADING = Regex(

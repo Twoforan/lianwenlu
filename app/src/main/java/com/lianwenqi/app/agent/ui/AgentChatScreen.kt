@@ -110,6 +110,7 @@ import com.lianwenqi.app.agent.data.entity.AgentWorkMode
 import com.lianwenqi.app.agent.data.entity.AgentWritePermissionPolicy
 import com.lianwenqi.app.agent.data.entity.AgentReferenceMode
 import com.lianwenqi.app.agent.preview.AgentContentPreviewCodec
+import com.lianwenqi.app.agent.preview.AgentPreviewReaderTarget
 import com.lianwenqi.app.agent.model.AgentPlan
 import com.lianwenqi.app.agent.model.AgentRiskLevel
 import com.lianwenqi.app.data.ChatAttachment
@@ -147,12 +148,15 @@ import kotlin.math.roundToInt
 @Composable
 fun AgentChatScreen(
     onModeChange: (String) -> Unit,
-    onPreviewBook: (Long, Long) -> Unit = { _, _ -> }
+    onPreviewBook: (Long, Long) -> Unit = { _, _ -> },
+    onPreviewDraft: (AgentPreviewReaderTarget) -> Unit = { onPreviewBook(it.bookId, it.chapterId) }
 ) {
     val vm = appViewModel(key = "agent-main") { AgentChatViewModel(it) }
     val sessions by vm.sessions.collectAsState()
     val currentSession by vm.currentSession.collectAsState()
-    val messages by vm.messages.collectAsState()
+    val messageSnapshot by vm.messageSnapshot.collectAsState()
+    val messages = messageSnapshot.second
+    val messagesLoadedSessionId = messageSnapshot.first
     val agentBackgroundImage by vm.agentBackgroundImage.collectAsState()
     val planPublished by vm.planPublished.collectAsState()
     val tasks by vm.tasks.collectAsState()
@@ -182,6 +186,7 @@ fun AgentChatScreen(
     val input by vm.input.collectAsState()
     val collapsedMessageIds by vm.collapsedMessageIds.collectAsState()
     val allMessagesCollapsed by vm.allMessagesCollapsed.collectAsState()
+    val expandedDuringAllCollapseMessageIds by vm.expandedDuringAllCollapseMessageIds.collectAsState()
     val generationNonStreaming by vm.generationNonStreaming.collectAsState()
     val generationAntiTruncation by vm.generationAntiTruncation.collectAsState()
     val thinkingExpanded by vm.thinkingExpanded.collectAsState()
@@ -236,6 +241,26 @@ fun AgentChatScreen(
     var contentPreviewId by remember(currentSessionId) { mutableStateOf<Long?>(null) }
     var previewSaving by remember(currentSessionId) { mutableStateOf(false) }
     var previewError by remember(currentSessionId) { mutableStateOf<String?>(null) }
+    var previewBaselineSessionId by remember { mutableStateOf<Long?>(null) }
+    var knownPreviewMessageIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    // Room 初始历史快照只作基线；新生成正文消息到达时自动打开可编辑草稿弹窗。
+    LaunchedEffect(currentSessionId, messagesLoadedSessionId, messages) {
+        val sessionId = currentSessionId ?: return@LaunchedEffect
+        if (messagesLoadedSessionId != sessionId) return@LaunchedEffect
+        val previews = messages.filter { it.kind == AgentMessageKind.CONTENT_PREVIEW }
+        if (previewBaselineSessionId != sessionId) {
+            previewBaselineSessionId = sessionId
+            knownPreviewMessageIds = previews.mapTo(mutableSetOf()) { it.id }
+            return@LaunchedEffect
+        }
+        val newPreviews = previews.filter { it.id !in knownPreviewMessageIds }
+        if (newPreviews.isEmpty()) return@LaunchedEffect
+        knownPreviewMessageIds = knownPreviewMessageIds + newPreviews.map { it.id }
+        val generatedContent = newPreviews.lastOrNull { message ->
+            AgentContentPreviewCodec.decode(message.content)?.type == "CONTENT"
+        }
+        if (generatedContent != null && contentPreviewId == null) contentPreviewId = generatedContent.id
+    }
     var renaming by remember { mutableStateOf<AgentSession?>(null) }
     var editingMessageId by remember { mutableStateOf<Long?>(null) }
     var messageDraft by remember { mutableStateOf("") }
@@ -582,7 +607,12 @@ fun AgentChatScreen(
                             },
                             thinkingExpanded = thinkingExpanded,
                             onToggleThinkingExpanded = vm::toggleThinkingExpanded,
-                            collapsed = allMessagesCollapsed || message.id in collapsedMessageIds,
+                            collapsed = agentMessageIsCollapsed(
+                                messageId = message.id,
+                                allMessagesCollapsed = allMessagesCollapsed,
+                                expandedDuringAllCollapseMessageIds = expandedDuringAllCollapseMessageIds,
+                                collapsedMessageIds = collapsedMessageIds
+                            ),
                             onToggleCollapsed = { vm.toggleMessageCollapsed(message.id) },
                             thinkingNodes = executionNodes,
                             thinkingTools = toolExecutions,
@@ -968,7 +998,7 @@ fun AgentChatScreen(
                 }
             }
 
-            // 生成 / 规划 / 执行中：提供「停止响应」；暂停后在同一位置提供绿色「继续」和「结束任务」。
+            // 运行与暂停状态均使用停止响应式的紧凑图标文字操作。
             val pausedTaskId = currentTask?.takeIf { it.status == AgentTaskStatus.PAUSED }?.id
             if (planning || sendingTask || executingCurrent || recoveringCurrent || pausedTaskId != null) {
                 Row(
@@ -976,55 +1006,12 @@ fun AgentChatScreen(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (pausedTaskId != null) {
-                        Button(
-                            onClick = { pausedTaskId.let(vm::resumeTask) },
-                            modifier = Modifier.testTag("agent_continue_task"),
-                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF2E9B67),
-                                contentColor = Color.White
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text("继续", style = MaterialTheme.typography.labelSmall)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        OutlinedButton(
-                            onClick = vm::endWaitingTask,
-                            modifier = Modifier.testTag("agent_end_paused_task"),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text("结束任务", style = MaterialTheme.typography.labelSmall)
-                        }
-                    } else {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.clickable {
-                                if (planning) vm.cancelPlanning() else vm.cancelExecution()
-                            }
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Filled.Stop,
-                                    contentDescription = "停止响应",
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    "停止响应",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                            }
-                        }
-                    }
+                    AgentResponseControls(
+                        paused = pausedTaskId != null,
+                        onStop = { if (planning) vm.cancelPlanning() else vm.cancelExecution() },
+                        onContinue = { pausedTaskId?.let(vm::resumeTask) },
+                        onEnd = vm::endWaitingTask
+                    )
                 }
             }
 
@@ -1073,47 +1060,81 @@ fun AgentChatScreen(
         previewMessage?.content?.let(AgentContentPreviewCodec::decode)
     }
     if (selectedPreview != null && previewMessage != null) {
-        if (selectedPreview.type == "CONTENT") {
-            var opening by remember(previewMessage.id) { mutableStateOf(true) }
-            var openError by remember(previewMessage.id) { mutableStateOf<String?>(null) }
-            LaunchedEffect(previewMessage.id) {
-                try {
-                    val target = vm.contentPreviewReaderTarget(previewMessage.id)
-                    contentPreviewId = null
-                    onPreviewBook(target.bookId, target.chapterId)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    openError = e.message ?: "暂时无法打开本章"
-                } finally { opening = false }
-            }
-            AgentChapterPreviewStatus(selectedPreview.title, opening, openError, onDismiss = { contentPreviewId = null })
-        } else {
-            AgentContentPreviewDialog(
-                preview = selectedPreview,
-                saving = previewSaving,
-                error = previewError,
-                onDismiss = { if (!previewSaving) contentPreviewId = null },
-                onSave = { edited ->
-                    if (!previewSaving) {
-                        previewSaving = true
-                        previewError = null
-                        val savingId = previewMessage.id
-                        scope.launch {
-                            try {
-                                val error = vm.saveContentPreview(savingId, edited)
-                                if (contentPreviewId == savingId) {
-                                    previewError = error
-                                    if (error == null) contentPreviewId = null
-                                }
-                            } finally {
-                                previewSaving = false
+        val previewSessionId = currentSessionId
+        AgentContentPreviewDialog(
+            preview = selectedPreview,
+            saving = previewSaving,
+            error = previewError,
+            onDismiss = { if (!previewSaving) contentPreviewId = null },
+            onSave = { edited ->
+                val sessionId = previewSessionId ?: return@AgentContentPreviewDialog
+                if (!previewSaving) {
+                    previewSaving = true
+                    previewError = null
+                    val savingId = previewMessage.id
+                    scope.launch {
+                        try {
+                            val error = vm.saveContentPreview(sessionId, savingId, edited)
+                            if (currentSessionId == sessionId && contentPreviewId == savingId) {
+                                previewError = error
+                                if (error == null) contentPreviewId = null
                             }
+                        } finally {
+                            if (currentSessionId == sessionId) previewSaving = false
                         }
                     }
                 }
-            )
-        }
+            },
+            onWriteChapter = { edited ->
+                val sessionId = previewSessionId ?: return@AgentContentPreviewDialog
+                if (!previewSaving) {
+                    previewSaving = true
+                    previewError = null
+                    val savingId = previewMessage.id
+                    scope.launch {
+                        try {
+                            val error = vm.writeContentPreview(sessionId, savingId, edited)
+                            if (currentSessionId == sessionId && contentPreviewId == savingId) {
+                                previewError = error
+                                if (error == null) contentPreviewId = null
+                            }
+                        } finally {
+                            if (currentSessionId == sessionId) previewSaving = false
+                        }
+                    }
+                }
+            },
+            onPreviewChapter = { edited ->
+                val sessionId = previewSessionId ?: return@AgentContentPreviewDialog
+                if (!previewSaving) {
+                    previewSaving = true
+                    previewError = null
+                    val savingId = previewMessage.id
+                    scope.launch {
+                        try {
+                            val saveError = vm.saveContentPreview(sessionId, savingId, edited)
+                            if (saveError != null) {
+                                if (currentSessionId == sessionId && contentPreviewId == savingId) previewError = saveError
+                                return@launch
+                            }
+                            val target = vm.contentPreviewReaderTarget(sessionId, savingId)
+                            if (currentSessionId == sessionId && contentPreviewId == savingId) {
+                                contentPreviewId = null
+                                onPreviewDraft(target)
+                            }
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            if (currentSessionId == sessionId && contentPreviewId == savingId) {
+                                previewError = error.message ?: "暂时无法打开本章"
+                            }
+                        } finally {
+                            if (currentSessionId == sessionId) previewSaving = false
+                        }
+                    }
+                }
+            }
+        )
     }
 
     novelExtractionOffer?.let { offer ->

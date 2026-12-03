@@ -21,7 +21,8 @@ class AgentNovelExtractionPlansTest {
         val text = "前言\r\n" + (1..45).joinToString("") { "第${it}章 旅程\r\n" + "甲乙😀。\n".repeat(700) } + "末尾独有证据"
         val plan = AgentNovelExtractionPlans.build(1, AgentNovelTarget.all, listOf(input(text)))
         val batches = plan.steps.map { it.novelBatch!! }
-        assertTrue(batches.size > 30)
+        assertEquals("约五万字分批后应得到五个连续批次", 5, batches.size)
+        assertTrue("除最后一批外应充分合并短章", batches.dropLast(1).all { it.end - it.start >= 40_000 })
         assertTrue(batches.all { it.end - it.start <= AgentNovelExtractionPlans.BATCH_CHARS })
         assertEquals(text, batches.joinToString("") { text.substring(it.start, it.end) })
         assertTrue(AgentPlanValidator().validate(plan).errors.toString(), AgentPlanValidator().validate(plan).isValid)

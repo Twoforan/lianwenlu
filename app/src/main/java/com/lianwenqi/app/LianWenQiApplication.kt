@@ -427,7 +427,8 @@ class AppContainer(val app: Application) {
                 },
                 outlineItemCountOf = { bookId, category ->
                     outlineRepository.getOutline(bookId).count { it.category == category }
-                }
+                },
+                hasUnwrittenContentPreview = agentPreviewRepository::hasUnwrittenContentPreview
             ).create()
         )
         registerAll(
@@ -482,7 +483,7 @@ class AppContainer(val app: Application) {
                 generationService = chapterGenerationService,
                 preferenceRulesProvider = { agentPreferenceRuleRepository.enabled() },
                 toolExecutions = agentToolExecutionRepository,
-                writeGeneratedContent = agentPreviewRepository::saveGeneratedContent
+                saveGeneratedContentPreview = agentPreviewRepository::createGeneratedContentPreview
             ).create()
         )
     }

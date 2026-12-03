@@ -75,6 +75,11 @@ class AgentExecutionPolicyTest {
             assertTrue(prompt.contains("不要在聊天") || prompt.contains("不在聊天"))
             assertTrue(prompt.contains("简短"))
             assertTrue(prompt.contains("受控写入"))
+            assertTrue(prompt.contains("written=false"))
+            assertTrue(prompt.contains("写入本章"))
+            assertTrue(prompt.contains("不得调用 update_chapter_content"))
+            assertFalse(prompt.contains("自动保存本章正文"))
+            assertFalse(prompt.contains("先经受控写入工具保存"))
         }
     }
 

@@ -21,8 +21,7 @@ class AgentGenerationTraceRegressionTest {
 
     private fun generation(
         send: suspend () -> AiResult = { AiResult.ok("完整生成正文") },
-        write: suspend (AgentExecutionContext, Chapter, String) -> AgentGeneratedContentWriteResult,
-        preview: (suspend (AgentExecutionContext, Chapter, String) -> Long?)? = null,
+        preview: suspend (AgentExecutionContext, Chapter, String) -> Long = { _, _, _ -> 99 },
         style: String = "文风要求"
     ) = AgentGenerationTools(
         bookOf = { Book(id = 1, title = "测试书") }, chapterOf = { chapter },
@@ -31,38 +30,37 @@ class AgentGenerationTraceRegressionTest {
         memoryRetrieve = { _, _, _ -> emptyList() }, modelIdOfTask = { 7 },
         summaryWordRange = { 1..100_000 }, contentWordRange = { 1..100_000 },
         generationService = ChapterGenerationService { _, _, _ -> send() },
-        writeGeneratedContent = write, onContentSaved = preview
+        saveGeneratedContentPreview = preview
     ).create().single { it.name == "generate_chapter_content" }
 
-    @Test fun fullContentIsSavedOnceAndAtomicPreviewIdIsReused() = runBlocking {
+    @Test fun fullContentIsSavedOnceAsDraftAndNeverReportedAsWritten() = runBlocking {
         val text = "正文。".repeat(20_000)
-        var writes = 0
         var previewCalls = 0
-        val tool = generation(send = { AiResult.ok(text) }, write = { execution, snapshot, generated ->
-            writes++
+        val tool = generation(send = { AiResult.ok(text) }, preview = { execution, snapshot, generated ->
+            previewCalls++
             assertEquals(context, execution)
             assertEquals(chapter, snapshot)
             assertEquals(text, generated)
-            AgentGeneratedContentWriteResult(written = true, previewMessageId = 99)
-        }, preview = { _, _, _ -> previewCalls++; 100 })
+            99
+        })
         val result = tool.execute(args, context)
         assertTrue(result.success)
         val payload = Json.parseToJsonElement(result.contentJson).jsonObject
         assertEquals(text, payload.getValue("text").jsonPrimitive.content)
-        assertTrue(payload.getValue("written").jsonPrimitive.boolean)
+        assertFalse(payload.getValue("written").jsonPrimitive.boolean)
+        assertTrue(payload.getValue("previewSaved").jsonPrimitive.boolean)
         assertEquals(99L, payload.getValue("previewMessageId").jsonPrimitive.long)
-        assertEquals(1, writes)
-        assertEquals(0, previewCalls)
+        assertEquals(1, previewCalls)
+        assertTrue(payload.getValue("note").jsonPrimitive.content.contains("等待用户"))
+        assertFalse(result.summary.contains("已写入章节"))
     }
 
     @Test fun failedOrCancelledModelNeverWritesOrCreatesPreview() = runBlocking {
-        var writes = 0
         var previews = 0
         for (cancelled in listOf(false, true)) {
             val tool = generation(send = {
                 if (cancelled) throw CancellationException("停止") else AiResult.fail("模型请求失败")
-            }, write = { _, _, _ -> writes++; AgentGeneratedContentWriteResult(true) },
-                preview = { _, _, _ -> previews++; 99 })
+            }, preview = { _, _, _ -> previews++; 99 })
             try {
                 assertFalse(tool.execute(args, context).success)
                 assertFalse(cancelled)
@@ -70,26 +68,43 @@ class AgentGenerationTraceRegressionTest {
                 assertTrue(cancelled)
             }
         }
-        assertEquals(0, writes)
         assertEquals(0, previews)
     }
 
-    @Test fun saveConflictRetainsGeneratedTextForInspectionAndDoesNotCreatePreview() = runBlocking {
+    @Test fun failedPreviewPersistenceRetainsFullGeneratedTextWithoutReportingSuccess() = runBlocking {
         var previewCalls = 0
-        val tool = generation(write = { _, _, _ -> AgentGeneratedContentWriteResult(false, conflict = true) },
-            preview = { _, _, _ -> previewCalls++; 99 })
+        val tool = generation(preview = { _, _, _ ->
+            previewCalls++
+            throw IllegalStateException("草稿存储失败")
+        })
         val result = tool.execute(args, context)
         assertFalse(result.success)
-        assertTrue(result.errorMessage.contains("修改"))
+        assertEquals("草稿存储失败", result.errorMessage)
         val payload = Json.parseToJsonElement(result.contentJson).jsonObject
         assertFalse(payload.getValue("written").jsonPrimitive.boolean)
+        assertFalse(payload.getValue("previewSaved").jsonPrimitive.boolean)
         assertEquals("完整生成正文", payload.getValue("text").jsonPrimitive.content)
-        assertEquals(0, previewCalls)
+        assertEquals(1, previewCalls)
+    }
+
+    @Test fun cancelledPreviewPersistenceIsPropagated() = runBlocking {
+        try {
+            generation(preview = { _, _, _ -> throw CancellationException("已暂停") }).execute(args, context)
+            fail("Cancellation must not become a successful draft")
+        } catch (expected: CancellationException) {
+            assertEquals("已暂停", expected.message)
+        }
+    }
+
+    @Test fun invalidPreviewIdentityIsNotReportedAsSaved() = runBlocking {
+        val result = generation(preview = { _, _, _ -> 0 }).execute(args, context)
+        assertFalse(result.success)
+        assertTrue(result.errorMessage.contains("预览消息"))
     }
 
     @Test fun completeRequestSnapshotContainsUncutSystemAndUserMessages() = runBlocking {
         val style = "风格说明".repeat(20_000) + "风格末尾"
-        val result = generation(style = style, write = { _, _, _ -> AgentGeneratedContentWriteResult(true) })
+        val result = generation(style = style)
             .execute(args, context)
         val request = Json.parseToJsonElement(result.contentJson).jsonObject.getValue("generationRequest").jsonObject
         val prompt = request.getValue("turns").jsonArray.joinToString("\n") { it.jsonObject.getValue("content").jsonPrimitive.content }

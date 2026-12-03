@@ -15,7 +15,9 @@ data class AgentContentPreview(
     val title: String,
     val text: String = "",
     val chapterId: Long? = null,
-    val outlineItems: List<AgentPreviewOutlineItem> = emptyList()
+    val outlineItems: List<AgentPreviewOutlineItem> = emptyList(),
+    /** SHA-256 of the chapter text at generation time; used only for explicit write CAS. */
+    val sourceContentHash: String? = null
 ) {
     companion object {
         const val CONTENT = AgentContentPreviewType.CONTENT
@@ -88,6 +90,11 @@ object AgentContentPreviewCodec {
         require(preview.title.isNotBlank()) { "预览标题不能为空" }
         require(preview.title.length <= MAX_TITLE_CHARS) { "预览标题不能超过 $MAX_TITLE_CHARS 字" }
         require(preview.chapterId == null || preview.chapterId > 0) { "chapterId 必须是正整数" }
+        require(preview.sourceContentHash == null ||
+            (preview.type == AgentContentPreviewType.CONTENT && preview.chapterId != null &&
+                preview.sourceContentHash.matches(Regex("[0-9a-f]{64}")))) {
+            "正文快照必须是已绑定章节的 SHA-256 值"
+        }
         require(preview.text.length <= MAX_TEXT_CHARS) { "预览文本不能超过 $MAX_TEXT_CHARS 字" }
         require(preview.outlineItems.size <= MAX_OUTLINE_ITEMS) { "大纲预览最多 $MAX_OUTLINE_ITEMS 项" }
         require('\u0000' !in preview.title && '\u0000' !in preview.text) { "预览不能包含空字符" }

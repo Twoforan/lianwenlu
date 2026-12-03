@@ -157,11 +157,54 @@ class AgentContentPreviewUiTest {
     }
 
     @Test
+    fun contentDraftDialogIsEditableAndSeparatesReaderPreviewFromExplicitWrite() {
+        val opened = mutableListOf<AgentContentPreview>()
+        val written = mutableListOf<AgentContentPreview>()
+        val initial = content().copy(chapterId = 42L, text = "原始正文草稿")
+        compose.setContent {
+            MaterialTheme(typography = AppTypography) {
+                AgentContentPreviewDialog(
+                    preview = initial,
+                    saving = false,
+                    error = null,
+                    onSave = {},
+                    onWriteChapter = { written += it },
+                    onPreviewChapter = { opened += it },
+                    onDismiss = {}
+                )
+            }
+        }
+        compose.onNodeWithText("正文草稿预览").assertIsDisplayed()
+        compose.onNodeWithTag("agent_preview_content_text")
+            .performTextReplacement("编辑后的正文草稿，预览不会直接写入本章。")
+        compose.onNodeWithTag("agent_preview_content_text")
+            .assertTextContains("编辑后的正文草稿", substring = true)
+        compose.runOnIdle {
+            assertTrue(opened.isEmpty())
+            assertTrue(written.isEmpty())
+        }
+        screenshot("agent-content-draft-dialog.png")
+
+        compose.onNodeWithTag("agent_preview_open_reader").performClick()
+        compose.runOnIdle {
+            assertEquals(1, opened.size)
+            assertEquals("编辑后的正文草稿，预览不会直接写入本章。", opened.single().text)
+            assertTrue(written.isEmpty())
+        }
+        compose.onNodeWithTag("agent_preview_write_chapter").performClick()
+        compose.runOnIdle {
+            assertEquals(1, written.size)
+            assertEquals(opened.single().text, written.single().text)
+            assertEquals(42L, written.single().chapterId)
+        }
+    }
+
+    @Test
     fun outlineCategoriesAndStructuredFieldsEditLocallyUntilOuterSave() {
         var saved: AgentContentPreview? = null
         compose.setContent {
             MaterialTheme(typography = AppTypography) {
-                AgentContentPreviewDialog(outline(), false, null, { saved = it }, {})
+                AgentContentPreviewDialog(outline(), false, null, onSave = { saved = it }, onDismiss = {})
             }
         }
         compose.onNodeWithTag("agent_preview_category_CHARACTER").performClick()
@@ -193,7 +236,7 @@ class AgentContentPreviewUiTest {
         var saved: AgentContentPreview? = null
         compose.setContent {
             MaterialTheme(typography = AppTypography) {
-                AgentContentPreviewDialog(outline(), false, null, { saved = it }, {})
+                AgentContentPreviewDialog(outline(), false, null, onSave = { saved = it }, onDismiss = {})
             }
         }
         compose.onNodeWithTag("agent_preview_category_WORLD").performClick()
@@ -289,7 +332,7 @@ class AgentContentPreviewUiTest {
     private fun screenshot(name: String) {
         compose.waitForIdle()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val directory = requireNotNull(instrumentation.targetContext.getExternalFilesDir("agent-preview-review"))
+        val directory = File(instrumentation.targetContext.filesDir, "agent-flow-screenshots")
         check(directory.isDirectory || directory.mkdirs())
         val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
         File(directory, "$name.png").outputStream().use {

@@ -24,6 +24,7 @@ import com.lianwenqi.app.data.encodeOutlineFields
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.data.entity.OutlineItem
+import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -106,6 +107,10 @@ class AgentContentPreviewFlowTest {
         return payload.getValue("messageId").jsonPrimitive.long
     }
 
+    private fun contentHash(text: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(text.toByteArray(Charsets.UTF_8))
+        .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+
     private fun textArguments(preview: AgentContentPreview): JsonObject = buildJsonObject {
         put("title", preview.title)
         put("text", preview.text)
@@ -139,7 +144,8 @@ class AgentContentPreviewFlowTest {
             )
         )
         val expected = linkedMapOf(
-            generate("preview_chapter_content", execution, textArguments(content)) to content,
+            generate("preview_chapter_content", execution, textArguments(content)) to
+                content.copy(sourceContentHash = contentHash("书内原正文")),
             generate("preview_outline", execution, buildJsonObject {
                 put("title", outline.title)
                 put("itemsJson", Json.encodeToString(ListSerializer(AgentPreviewOutlineItem.serializer()), outline.outlineItems))
@@ -238,15 +244,26 @@ class AgentContentPreviewFlowTest {
     fun 多任务预览挂在各自最后回复且编辑触发Flow并保留其他任务和书籍() = runBlocking {
         val sessionId = sessions.createSession(bookId = bookId)
         val firstTask = newContext(sessionId)
-        val generated = AgentContentPreview(AgentContentPreviewType.CONTENT, "独立正文", "生成的正文快照", chapterId)
+        val generated = AgentContentPreview(AgentContentPreviewType.CONTENT, "独立正文", "生成的正文快照", chapterId,
+            sourceContentHash = contentHash("书内原正文"))
         val firstPreviewId = generate("preview_chapter_content", firstTask, textArguments(generated))
         assertEquals(firstPreviewId, generate("preview_chapter_content", firstTask, textArguments(generated)))
         val firstReply = sessions.addMessage(
             sessionId, AgentMessageRole.ASSISTANT, AgentMessageKind.FINAL_ANSWER, "第一份已完成", firstTask.taskId
         )
+        val secondChapterId = db.chapterDao().insert(
+            Chapter(bookId = bookId, title = "第二章", content = "第二章原正文")
+        )
         val secondTask = newContext(sessionId)
-        val secondPreviewId = generate("preview_chapter_content", secondTask, textArguments(generated))
+        val secondGenerated = generated.copy(title = "独立第二章正文", chapterId = secondChapterId)
+        val secondPreviewId = generate(
+            "preview_chapter_content", secondTask,
+            textArguments(secondGenerated)
+        )
         assertNotEquals(firstPreviewId, secondPreviewId)
+        assertEquals(secondChapterId, AgentContentPreviewCodec.decode(
+            requireNotNull(db.agentDao().getMessage(secondPreviewId)).content
+        )!!.chapterId)
         val secondReply = sessions.addMessage(
             sessionId, AgentMessageRole.ASSISTANT, AgentMessageKind.FINAL_ANSWER, "第二份已完成", secondTask.taskId
         )
@@ -272,7 +289,8 @@ class AgentContentPreviewFlowTest {
         assertEquals(emitted, reread)
         assertEquals(before.filter { it.id != firstPreviewId }, reread.filter { it.id != firstPreviewId })
         assertEquals(edited, AgentContentPreviewCodec.decode(reread.single { it.id == firstPreviewId }.content))
-        assertEquals(generated, AgentContentPreviewCodec.decode(reread.single { it.id == secondPreviewId }.content))
+        assertEquals(secondGenerated.copy(sourceContentHash = contentHash("第二章原正文")),
+            AgentContentPreviewCodec.decode(reread.single { it.id == secondPreviewId }.content))
         val replies = reread.filter { it.kind == AgentMessageKind.FINAL_ANSWER }
         val placement = agentPreviewsByReply(reread, replies)
         assertFalse(placement.containsKey(firstReply))

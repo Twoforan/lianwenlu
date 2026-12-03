@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -48,6 +50,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.components.CenteredDialogLayout
+import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -58,6 +64,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
@@ -1718,43 +1725,106 @@ private fun StyleLibraryEmptyState(palette: StyleSettingsPalette) {
 }
 
 /** 文风样本空状态：可直接打开系统文件选择器导入样本 */
-/** 完整分析结果：十个维度 + 证据与可信度 */
+/** 完整分析结果：沿用文风中心卡片与统一居中弹窗规范。 */
 @Composable
-private fun StyleAnalysisDetailDialog(analysis: StyleAnalysis, onDismiss: () -> Unit) {
-    AlertDialog(
+internal fun StyleAnalysisDetailDialog(analysis: StyleAnalysis, onDismiss: () -> Unit) {
+    val palette = rememberStyleSettingsPalette()
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("文风分析结果") },
-        text = {
-            Column(
-                Modifier
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState())
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        CenteredDialogLayout(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)) {
+            Surface(
+                modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().heightIn(max = minOf(720.dp, maxHeight))
+                    .testTag("style-analysis-detail-dialog").dialogContentTouchShield(),
+                shape = RoundedCornerShape(18.dp), color = palette.card, contentColor = palette.title,
+                border = BorderStroke(1.dp, palette.border), shadowElevation = 16.dp
             ) {
-                Text("整体风格", style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(2.dp))
-                Text(analysis.overview, style = MaterialTheme.typography.bodySmall)
-                analysisSections(analysis).forEach { section ->
-                    Spacer(Modifier.height(10.dp))
-                    Text(section.label, style = MaterialTheme.typography.titleSmall)
-                    section.items.forEach { item ->
-                        Text("· $item", style = MaterialTheme.typography.bodySmall)
+                Column {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.MenuBook, contentDescription = null,
+                            modifier = Modifier.clip(RoundedCornerShape(11.dp)).background(palette.tile)
+                                .padding(9.dp).size(21.dp),
+                            tint = palette.accent
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("文风分析结果", color = palette.title, fontSize = 17.sp, lineHeight = 24.sp,
+                                fontWeight = FontWeight.SemiBold)
+                            Text("整体风格、写作特征与证据", color = palette.secondary, fontSize = 11.sp, lineHeight = 17.sp)
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Filled.Close, "关闭文风分析结果", Modifier.size(18.dp), tint = palette.secondary)
+                        }
                     }
-                }
-                Spacer(Modifier.height(10.dp))
-                Text("证据与可信度", style = MaterialTheme.typography.titleSmall)
-                analysis.evidenceAndConfidence.forEach { evidence ->
-                    Text(
-                        "· ${analysisDimensionLabel(evidence.dimension)}｜" +
-                            "${analysisEvidenceConfidenceLabel(evidence)}：${evidence.evidence}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    HorizontalDivider(color = palette.border)
+                    Column(
+                        Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(11.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp), color = palette.tile,
+                            border = BorderStroke(1.dp, palette.border)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text("整体风格", color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(analysis.overview, color = palette.title, fontSize = 13.sp, lineHeight = 21.sp)
+                            }
+                        }
+                        analysisSections(analysis).forEach { section ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp), color = palette.page,
+                                border = BorderStroke(1.dp, palette.border)
+                            ) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(section.label, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    section.items.forEach { item ->
+                                        Text("•  $item", color = palette.title, fontSize = 12.sp, lineHeight = 19.sp)
+                                    }
+                                }
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp), color = palette.page,
+                            border = BorderStroke(1.dp, palette.border)
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Text("证据与可信度", color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                analysis.evidenceAndConfidence.forEach { evidence ->
+                                    Text(
+                                        "${analysisDimensionLabel(evidence.dimension)} · " +
+                                            "${analysisEvidenceConfidenceLabel(evidence)}\n${evidence.evidence}",
+                                        color = palette.title, fontSize = 11.sp, lineHeight = 18.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = palette.border)
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
+                            .heightIn(min = 46.dp),
+                        shape = RoundedCornerShape(11.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = palette.accent,
+                            contentColor = if (palette.page.luminance() < 0.45f) Color(0xFF21194B) else Color.White
+                        )
+                    ) { Text("关闭", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
         }
-    )
+    }
 }
 
 internal data class AnalysisSection(val label: String, val items: List<String>)

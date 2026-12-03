@@ -251,26 +251,68 @@ internal fun StyleNewProfilePage(
             }
 
             if (backgroundTask != null) {
+                val taskStatusLabel = when (backgroundTask.status) {
+                    StyleDistillationTaskStatus.QUEUED -> "等待后台处理"
+                    StyleDistillationTaskStatus.RUNNING -> "正在后台运行"
+                    StyleDistillationTaskStatus.PAUSED -> "已暂停"
+                    StyleDistillationTaskStatus.FAILED -> "需要处理"
+                    StyleDistillationTaskStatus.READY_TO_SAVE -> "结果已就绪"
+                    StyleDistillationTaskStatus.SAVING -> "正在保存档案"
+                    StyleDistillationTaskStatus.SAVED -> "已保存"
+                }
+                val taskStatusMessage = when (backgroundTask.status) {
+                    StyleDistillationTaskStatus.QUEUED, StyleDistillationTaskStatus.RUNNING ->
+                        "离开此页后任务仍会在后台继续，成功批次会自动保存。"
+                    StyleDistillationTaskStatus.PAUSED -> "任务已暂停，检查点已保存；可返回后继续处理。"
+                    StyleDistillationTaskStatus.FAILED -> "任务遇到问题，已保留成功批次，可稍后重试。"
+                    StyleDistillationTaskStatus.READY_TO_SAVE -> "蒸馏结果已保留；可稍后返回命名并保存。"
+                    StyleDistillationTaskStatus.SAVING -> "档案正在保存；离开页面不会取消保存。"
+                    StyleDistillationTaskStatus.SAVED -> "档案已保存到文风管理。"
+                }
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    color = palette.tile
+                    modifier = Modifier.fillMaxWidth().testTag("style-background-task-status"),
+                    shape = RoundedCornerShape(12.dp), color = palette.card,
+                    border = BorderStroke(1.dp, palette.border), shadowElevation = 1.dp
                 ) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text(
-                            when (backgroundTask.status) {
-                                StyleDistillationTaskStatus.QUEUED, StyleDistillationTaskStatus.RUNNING ->
-                                    "后台任务正在运行；离开此页后仍会继续处理。"
-                                StyleDistillationTaskStatus.PAUSED -> "任务已暂停，检查点已保存；可返回文风中心后再继续。"
-                                StyleDistillationTaskStatus.FAILED -> "任务失败，已保留成功批次；可稍后重试。"
-                                StyleDistillationTaskStatus.READY_TO_SAVE -> "蒸馏结果已保留；可稍后返回命名并保存。"
-                                StyleDistillationTaskStatus.SAVING -> "档案正在保存；离开页面不会取消保存。"
-                                StyleDistillationTaskStatus.SAVED -> "档案已保存到文风管理。"
-                            },
-                            color = palette.title, fontSize = 12.sp, lineHeight = 18.sp
-                        )
-                        backgroundTask.error?.takeIf {
-                            it.isNotBlank() && !(hasResult && phase is StyleAnalysisPhase.SaveFailed)
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(
+                                Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(palette.tile),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Outlined.Info, null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("后台蒸馏任务", color = palette.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(taskStatusLabel, color = palette.accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            }
+                            if (backgroundTask.totalBatches > 0) {
+                                Surface(shape = RoundedCornerShape(7.dp), color = palette.tile) {
+                                    Text(
+                                        "${backgroundTask.completedBatches}/${backgroundTask.totalBatches} 批",
+                                        color = palette.accent, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = palette.border)
+                        Text(taskStatusMessage, color = palette.secondary, fontSize = 11.sp, lineHeight = 17.sp)
+                        if (backgroundTask.status != StyleDistillationTaskStatus.SAVED) {
+                            val taskProgress = if (backgroundTask.totalChars > 0) {
+                                (backgroundTask.completedChars.toFloat() / backgroundTask.totalChars).coerceIn(0f, 1f)
+                            } else 0f
+                            LinearProgressIndicator(
+                                progress = { taskProgress }, modifier = Modifier.fillMaxWidth(),
+                                color = palette.accent, trackColor = palette.tile
+                            )
+                            Text(
+                                "已处理 ${backgroundTask.completedChars} / ${backgroundTask.totalChars} 字",
+                                color = palette.secondary, fontSize = 10.sp, lineHeight = 15.sp
+                            )
+                        }
+                        backgroundTask.error?.takeIf { it.isNotBlank() &&
+                            !(hasResult && phase is StyleAnalysisPhase.SaveFailed)
                         }?.let {
                             Text(it, color = if (backgroundTask.status == StyleDistillationTaskStatus.PAUSED) palette.secondary
                                 else MaterialTheme.colorScheme.error, fontSize = 11.sp, lineHeight = 16.sp)
@@ -282,7 +324,10 @@ internal fun StyleNewProfilePage(
                             OutlinedButton(
                                 onClick = onLeaveBackgroundTask,
                                 enabled = !taskCommandBusy,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, palette.border),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.accent)
                             ) {
                                 Text(when (backgroundTask.status) {
                                     StyleDistillationTaskStatus.QUEUED, StyleDistillationTaskStatus.RUNNING -> "离开页面，后台继续"

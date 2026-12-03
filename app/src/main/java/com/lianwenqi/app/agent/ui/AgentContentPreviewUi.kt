@@ -23,10 +23,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -50,17 +50,16 @@ import androidx.compose.ui.unit.sp
 import com.lianwenqi.app.agent.preview.AgentContentPreview
 import com.lianwenqi.app.agent.preview.AgentContentPreviewType
 import com.lianwenqi.app.agent.preview.AgentPreviewOutlineItem
-import com.lianwenqi.app.data.OUTLINE_HEAD_LABEL
 import com.lianwenqi.app.data.isStructuredOutlineContent
 import com.lianwenqi.app.data.entity.OutlineItem
 import com.lianwenqi.app.data.entity.outlineCategoryLabel
 import com.lianwenqi.app.ui.screens.BookDetailWorkspaceDialog
-import com.lianwenqi.app.ui.screens.OutlineField
+import com.lianwenqi.app.ui.screens.OutlineCategoryTab
+import com.lianwenqi.app.ui.screens.OutlineEditorDialog
 import com.lianwenqi.app.ui.screens.OutlineRow
 import com.lianwenqi.app.ui.screens.bookDetailColors
 import com.lianwenqi.app.ui.screens.outlineContentOf
 import com.lianwenqi.app.ui.screens.outlineTitleOf
-import com.lianwenqi.app.ui.screens.parseOutlineFields
 
 /** 独立于 AI 回复正文和卡片操作栏，点击后由页面选择相应的预览窗口。 */
 @Composable
@@ -69,6 +68,7 @@ internal fun AgentContentPreviewButton(
     preview: AgentContentPreview,
     onClick: () -> Unit
 ) {
+    val accent = bookDetailColors().accent
     val label = when (preview.type) {
         AgentContentPreviewType.CONTENT -> "预览本章"
         AgentContentPreviewType.OUTLINE -> "预览大纲"
@@ -78,7 +78,12 @@ internal fun AgentContentPreviewButton(
         OutlinedButton(
             onClick = onClick,
             modifier = Modifier.testTag("agent_preview_button_$messageId"),
-            shape = RoundedCornerShape(12.dp)
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, accent),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = Color.White,
+                contentColor = accent
+            )
         ) {
             Icon(Icons.Filled.Visibility, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
@@ -94,10 +99,14 @@ internal fun AgentContentPreviewDialog(
     saving: Boolean,
     error: String?,
     onSave: (AgentContentPreview) -> Unit,
+    onWriteChapter: ((AgentContentPreview) -> Unit)? = null,
+    onPreviewChapter: ((AgentContentPreview) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
-    // 正文必须由页面先校验真实章节，再进入现有阅读路由；不在这里构造临时章节。
-    require(preview.type != AgentContentPreviewType.CONTENT) { "正文预览请使用现有阅读页" }
+    require(preview.type != AgentContentPreviewType.CONTENT ||
+        (onWriteChapter != null && onPreviewChapter != null)) {
+        "正文草稿预览需要显式的写入与阅读预览操作"
+    }
     var draft by remember(preview) { mutableStateOf(preview) }
     var category by remember(preview) { mutableStateOf<String?>(null) }
     var editingIndex by remember(preview) { mutableStateOf<Int?>(null) }
@@ -105,7 +114,10 @@ internal fun AgentContentPreviewDialog(
     val outline = preview.type == AgentContentPreviewType.OUTLINE
     val dismiss = { if (!saving) onDismiss() }
     BookDetailWorkspaceDialog(
-        title = if (outline) "大纲预览" else "梗概预览",
+        title = when (preview.type) {
+            AgentContentPreviewType.CONTENT -> "正文草稿预览"
+            else -> if (outline) "大纲预览" else "梗概预览"
+        },
         subtitle = preview.title,
         onDismissRequest = dismiss,
         footer = {
@@ -119,34 +131,83 @@ internal fun AgentContentPreviewDialog(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(
-                        onClick = dismiss,
-                        enabled = !saving,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, colors.divider),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("agent_preview_cancel")
-                    ) { Text("取消") }
-                    Button(
-                        onClick = { onSave(draft) },
-                        enabled = !saving && if (outline) draft.outlineItems.isNotEmpty() else draft.text.isNotBlank(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = if (colors.page.luminance() < 0.5f) colors.page else Color.White,
-                            disabledContainerColor = colors.accent.copy(alpha = 0.1f),
-                            disabledContentColor = colors.secondary
-                        ),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("agent_preview_save")
-                    ) {
-                        if (saving) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp,
-                                color = colors.secondary)
-                            Spacer(Modifier.width(6.dp))
+                    if (preview.type == AgentContentPreviewType.CONTENT) {
+                        OutlinedButton(
+                            onClick = dismiss,
+                            enabled = !saving,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, colors.divider),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.weight(0.75f).heightIn(min = 48.dp).testTag("agent_preview_cancel")
+                        ) { Text("取消", fontSize = 12.sp) }
+                        OutlinedButton(
+                            onClick = { onPreviewChapter?.invoke(draft) },
+                            enabled = !saving && draft.text.isNotBlank() && draft.chapterId != null,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, colors.accent),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accent),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.weight(1.05f).heightIn(min = 48.dp).testTag("agent_preview_open_reader")
+                        ) {
+                            Icon(Icons.Filled.Visibility, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (saving) "处理中" else "预览", fontSize = 12.sp, maxLines = 1)
                         }
-                        Text(if (saving) "保存中" else "保存修改", fontWeight = FontWeight.SemiBold)
+                        Button(
+                            onClick = { onWriteChapter?.invoke(draft) },
+                            enabled = !saving && draft.text.isNotBlank() && draft.chapterId != null,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accent,
+                                contentColor = if (colors.page.luminance() < 0.5f) colors.page else Color.White,
+                                disabledContainerColor = colors.accent.copy(alpha = 0.1f),
+                                disabledContentColor = colors.secondary
+                            ),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.weight(1.3f).heightIn(min = 48.dp).testTag("agent_preview_write_chapter")
+                        ) {
+                            if (saving) {
+                                CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp,
+                                    color = colors.secondary)
+                                Spacer(Modifier.width(4.dp))
+                            } else {
+                                Icon(Icons.Outlined.Save, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                            }
+                            Text(if (saving) "处理中" else "写入本章", fontSize = 12.sp, maxLines = 1,
+                                fontWeight = FontWeight.SemiBold)
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = dismiss,
+                            enabled = !saving,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, colors.divider),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("agent_preview_cancel")
+                        ) { Text("取消") }
+                        Button(
+                            onClick = { onSave(draft) },
+                            enabled = !saving && if (outline) draft.outlineItems.isNotEmpty() else draft.text.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accent,
+                                contentColor = if (colors.page.luminance() < 0.5f) colors.page else Color.White,
+                                disabledContainerColor = colors.accent.copy(alpha = 0.1f),
+                                disabledContentColor = colors.secondary
+                            ),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("agent_preview_save")
+                        ) {
+                            if (saving) {
+                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp,
+                                    color = colors.secondary)
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(if (saving) "保存中" else "保存修改", fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -160,17 +221,21 @@ internal fun AgentContentPreviewDialog(
                         .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterChip(
+                    OutlineCategoryTab(
+                        label = "全部",
+                        count = draft.outlineItems.size,
                         selected = category == null,
                         onClick = { category = null },
-                        label = { Text("全部 ${draft.outlineItems.size}") },
+                        onLongClick = {},
                         modifier = Modifier.testTag("agent_preview_category_all")
                     )
                     categories.forEach { key ->
-                        FilterChip(
+                        OutlineCategoryTab(
+                            label = outlineCategoryLabel(key),
+                            count = draft.outlineItems.count { it.category == key },
                             selected = category == key,
                             onClick = { category = key },
-                            label = { Text(outlineCategoryLabel(key)) },
+                            onLongClick = {},
                             modifier = Modifier.testTag("agent_preview_category_$key")
                         )
                     }
@@ -202,6 +267,47 @@ internal fun AgentContentPreviewDialog(
                         }
                     }
                 }
+            }
+        } else if (preview.type == AgentContentPreviewType.CONTENT) {
+            Column(
+                Modifier.fillMaxWidth().weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()).padding(20.dp)
+                    .testTag("agent_preview_content"),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Outlined.Description, null,
+                        Modifier.clip(RoundedCornerShape(12.dp))
+                            .background(colors.accent.copy(alpha = 0.08f)).padding(10.dp).size(22.dp),
+                        tint = colors.accent)
+                    Column {
+                        Text("本章正文草稿", color = colors.text, fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold, lineHeight = 22.sp)
+                        Text("可编辑；阅读预览不会写入章节，点击“写入本章”后才保存。",
+                            color = colors.secondary, fontSize = 12.sp, lineHeight = 20.sp)
+                    }
+                }
+                OutlinedTextField(
+                    value = draft.text,
+                    onValueChange = { draft = draft.copy(text = it) },
+                    enabled = !saving,
+                    label = { Text("章节正文") },
+                    minLines = 12,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = colors.text, unfocusedTextColor = colors.text,
+                        disabledTextColor = colors.text.copy(alpha = 0.65f),
+                        focusedLabelColor = colors.accent, unfocusedLabelColor = colors.secondary,
+                        focusedBorderColor = colors.accent, unfocusedBorderColor = colors.divider,
+                        focusedContainerColor = colors.page, unfocusedContainerColor = colors.page,
+                        disabledContainerColor = colors.page, cursorColor = colors.accent
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("agent_preview_content_text"),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp)
+                )
+                Text("${draft.text.length} 字", color = colors.secondary, fontSize = 12.sp,
+                    modifier = Modifier.align(Alignment.End).testTag("agent_preview_content_count"))
             }
         } else {
             Column(
@@ -248,78 +354,34 @@ internal fun AgentContentPreviewDialog(
     }
     editingIndex?.let { index ->
         draft.outlineItems.getOrNull(index)?.let { item ->
-            AgentPreviewOutlineEditor(
-                item = item,
+            OutlineEditorDialog(
+                categoryKey = item.category,
+                categoryLabel = outlineCategoryLabel(item.category),
+                initial = OutlineItem(
+                    id = index.toLong() + 1L,
+                    bookId = 0L,
+                    category = item.category,
+                    title = item.title,
+                    content = item.content
+                ),
+                loadFields = { emptyList() },
+                onSaveFields = {},
                 onDismiss = { editingIndex = null },
-                onSave = { edited ->
+                onSave = { fields ->
+                    val remainsLegacyText = !isStructuredOutlineContent(item.content) && fields.size <= 2
+                    val edited = item.copy(
+                        title = outlineTitleOf(fields),
+                        content = if (remainsLegacyText) fields.getOrNull(1)?.value.orEmpty()
+                        else outlineContentOf(fields)
+                    )
                     draft = draft.copy(outlineItems = draft.outlineItems.mapIndexed { i, existing ->
                         if (i == index) edited else existing
                     })
                     editingIndex = null
-                }
+                },
+                showTemplateAction = false,
+                testTagPrefix = "agent_preview_outline"
             )
-        }
-    }
-}
-
-/** 复用大纲字段编解码，避免把结构化 JSON 直接交给用户编辑。 */
-@Composable
-private fun AgentPreviewOutlineEditor(
-    item: AgentPreviewOutlineItem,
-    onSave: (AgentPreviewOutlineItem) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val structured = remember(item) { isStructuredOutlineContent(item.content) }
-    var fields by remember(item) {
-        mutableStateOf(
-            if (structured) {
-                parseOutlineFields(item.content).mapIndexed { index, pair ->
-                    OutlineField(if (index == 0) OUTLINE_HEAD_LABEL else pair.first, pair.second)
-                }.ifEmpty { listOf(OutlineField(OUTLINE_HEAD_LABEL, item.title)) }
-            } else {
-                listOf(OutlineField(OUTLINE_HEAD_LABEL, item.title), OutlineField("内容", item.content))
-            }
-        )
-    }
-    BookDetailWorkspaceDialog(
-        title = "编辑${outlineCategoryLabel(item.category)}",
-        subtitle = item.title,
-        onDismissRequest = onDismiss,
-        footer = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss,
-                    modifier = Modifier.testTag("agent_preview_outline_edit_cancel")) { Text("取消") }
-                Button(
-                    onClick = {
-                        onSave(item.copy(
-                            title = outlineTitleOf(fields),
-                            content = if (structured) outlineContentOf(fields) else fields.getOrNull(1)?.value.orEmpty()
-                        ))
-                    },
-                    enabled = fields.firstOrNull()?.value?.isNotBlank() == true &&
-                        fields.drop(1).any { it.value.isNotBlank() },
-                    modifier = Modifier.testTag("agent_preview_outline_edit_apply")
-                ) { Text("应用修改") }
-            }
-        }
-    ) {
-        Column(Modifier.fillMaxWidth().weight(1f, fill = false)
-            .verticalScroll(rememberScrollState()).padding(16.dp)
-            .testTag("agent_preview_outline_editor"),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            fields.forEachIndexed { index, field ->
-                OutlinedTextField(
-                    value = field.value,
-                    onValueChange = { value ->
-                        fields = fields.mapIndexed { i, existing ->
-                            if (i == index) existing.copy(value = value) else existing
-                        }
-                    },
-                    label = { Text(field.name) },
-                    minLines = if (index == 0) 1 else 3,
-                    modifier = Modifier.fillMaxWidth().testTag("agent_preview_outline_field_$index")
-                )
-            }
         }
     }
 }

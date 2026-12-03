@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,6 +40,18 @@ import com.lianwenqi.app.agent.data.entity.AgentMessageRole
 import com.lianwenqi.app.agent.data.entity.AgentToolExecution
 import com.lianwenqi.app.ai.CacheRateCalculator
 import com.lianwenqi.app.ai.describe
+
+/** 全部收起是默认覆盖；单条展开集合可在此状态下为指定消息取消覆盖。 */
+internal fun agentMessageIsCollapsed(
+    messageId: Long,
+    allMessagesCollapsed: Boolean,
+    expandedDuringAllCollapseMessageIds: Set<Long>,
+    collapsedMessageIds: Set<Long>
+): Boolean = if (allMessagesCollapsed) {
+    messageId !in expandedDuringAllCollapseMessageIds
+} else {
+    messageId in collapsedMessageIds
+}
 
 @Composable
 internal fun AgentMessageRow(
@@ -180,7 +193,8 @@ internal fun AgentMessageRow(
                             Icons.Filled.KeyboardArrowUp
                         },
                         description = if (collapsed) "展开" else "收起",
-                        onClick = onToggleCollapsed
+                        onClick = onToggleCollapsed,
+                        testTag = "agent-message-collapse-${message.id}"
                     )
                 }
             }
@@ -312,12 +326,13 @@ private fun MessageIcon(
     description: String,
     enabled: Boolean = true,
     tint: Color? = null,
+    testTag: String? = null,
     onClick: () -> Unit
 ) {
     IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.size(34.dp)
+        modifier = Modifier.size(34.dp).then(testTag?.let { Modifier.testTag(it) } ?: Modifier)
     ) {
         Icon(
             icon,

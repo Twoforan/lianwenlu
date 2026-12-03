@@ -23,6 +23,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -84,6 +85,28 @@ class StyleNewProfileUiTest {
     private val providers = listOf(
         Provider(id = 1L, name = "内存测试供应商", baseUrl = "https://example.invalid/v1")
     )
+
+    @Test
+    fun analysisResultUsesCenteredStyleDialogAndKeepsAllDetailsScrollable() {
+        var dismissed = false
+        val analysis = analysisDraft(listOf(readySample())).analysis
+        compose.setContent {
+            MaterialTheme(colorScheme = lightColorScheme(
+                primary = Indigo40, secondary = IndigoGrey40, tertiary = Teal40,
+                background = PaperLight, surface = PaperLight
+            ), typography = AppTypography) {
+                if (!dismissed) StyleAnalysisDetailDialog(analysis = analysis, onDismiss = { dismissed = true })
+            }
+        }
+
+        compose.onNodeWithTag("style-analysis-detail-dialog").assertIsDisplayed()
+        compose.onNodeWithText("文风分析结果").assertIsDisplayed()
+        compose.onNodeWithText(analysis.overview).assertIsDisplayed()
+        compose.onNodeWithText("叙述方式").assertIsDisplayed()
+        compose.onNodeWithText("证据与可信度").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("关闭文风分析结果").performClick()
+        compose.runOnIdle { assertTrue(dismissed) }
+    }
 
     @Test
     fun creationModeChooserDispatchesBothOriginalModes() {

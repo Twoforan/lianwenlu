@@ -82,7 +82,9 @@ internal fun OutlineCreationForm(
     onDeleteField: (Int) -> Unit,
     onSaveTemplate: () -> Unit,
     onDismiss: () -> Unit,
-    onSave: () -> Unit
+    onSave: () -> Unit,
+    showTemplateAction: Boolean = true,
+    testTagPrefix: String? = null
 ) {
     val colors = bookDetailColors().let {
         if (it.page.luminance() < 0.5f) it
@@ -193,7 +195,9 @@ internal fun OutlineCreationForm(
                                     },
                                     label = field.name,
                                     placeholder = if (index == 0) "输入条目在列表中显示的标题" else "请输入${field.name}",
-                                    colors = colors, minLines = 1,
+                                    colors = colors,
+                                    modifier = testTagPrefix?.let { Modifier.testTag("${it}_field_$index") } ?: Modifier,
+                                    minLines = 1,
                                     maxLines = if (index == 0) 3 else 6
                                 )
                                 if (index == 0) Text(
@@ -216,20 +220,22 @@ internal fun OutlineCreationForm(
                             Spacer(Modifier.width(6.dp))
                             Text("新增项+", fontSize = 12.sp)
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            TextButton(
-                                onClick = onSaveTemplate,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.textButtonColors(contentColor = colors.accent)
-                            ) {
-                                Icon(Icons.Outlined.Save, null, Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("保存当前表", fontSize = 12.sp)
+                        if (showTemplateAction) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                TextButton(
+                                    onClick = onSaveTemplate,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.textButtonColors(contentColor = colors.accent)
+                                ) {
+                                    Icon(Icons.Outlined.Save, null, Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("保存当前表", fontSize = 12.sp)
+                                }
+                                Text(
+                                    "保存为模板后，下次新建${categoryLabel}时沿用这些字段。",
+                                    color = colors.secondary, fontSize = 10.sp, lineHeight = 17.sp
+                                )
                             }
-                            Text(
-                                "保存为模板后，下次新建${categoryLabel}时沿用这些字段。",
-                                color = colors.secondary, fontSize = 10.sp, lineHeight = 17.sp
-                            )
                         }
                     }
                     HorizontalDivider(color = colors.divider)
@@ -240,7 +246,9 @@ internal fun OutlineCreationForm(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedButton(
-                            onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                            onClick = onDismiss,
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                                .then(testTagPrefix?.let { Modifier.testTag("${it}_edit_cancel") } ?: Modifier),
                             shape = RoundedCornerShape(13.dp), border = BorderStroke(1.dp, colors.divider),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.secondary),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
@@ -250,7 +258,8 @@ internal fun OutlineCreationForm(
                         Button(
                             onClick = onSave, enabled = canSave,
                             modifier = Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(13.dp))
-                                .background(buttonBrush, alpha = if (canSave) 1f else 0.45f),
+                                .background(buttonBrush, alpha = if (canSave) 1f else 0.45f)
+                                .then(testTagPrefix?.let { Modifier.testTag("${it}_edit_apply") } ?: Modifier),
                             shape = RoundedCornerShape(13.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color.Transparent, contentColor = outlineCreationOnAccent(colors),

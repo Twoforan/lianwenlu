@@ -63,7 +63,8 @@ class AgentWriteToolGuardTest {
                     chapterContentOf = { writer.chapterContent(it) },
                     outlineOf = { writer.outline(it) },
                     volumeOf = { writer.volume(it) },
-                    writeService = service
+                    writeService = service,
+                    hasUnwrittenContentPreview = com.lianwenqi.app.agent.preview.AgentPreviewRepository(db)::hasUnwrittenContentPreview
                 ).create()
             )
         }
@@ -139,6 +140,25 @@ class AgentWriteToolGuardTest {
             (parsed as com.lianwenqi.app.agent.tool.AgentToolParseResult.Failure)
                 .message.contains("未知参数")
         )
+    }
+
+    @Test
+    fun 同任务正文草稿存在时覆盖工具不能绕过弹窗即使草稿等于现有正文() = runBlocking {
+        val previews = com.lianwenqi.app.agent.preview.AgentPreviewRepository(db)
+        db.chapterDao().updateContent(chapterA, "已有正文", System.currentTimeMillis())
+        val original = requireNotNull(db.chapterDao().getById(chapterA))
+        val draft = com.lianwenqi.app.agent.preview.AgentContentPreview(
+            com.lianwenqi.app.agent.preview.AgentContentPreviewType.CONTENT,
+            original.title, original.content.ifBlank { "已有正文" }, chapterA
+        )
+        previews.create(context(), draft)
+        val result = registry.findByName("update_chapter_content")!!.execute(
+            args("""{"chapterId":$chapterA,"content":"模型绕过确认的正文","reason":"测试"}"""), context()
+        )
+        assertFalse(result.success)
+        assertTrue(result.errorMessage.contains("预览弹窗"))
+        assertTrue(operations.ofTask(taskId).isEmpty())
+        assertEquals(original, db.chapterDao().getById(chapterA))
     }
 
     @Test

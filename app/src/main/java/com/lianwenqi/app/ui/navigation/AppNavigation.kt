@@ -78,7 +78,7 @@ object Routes {
     const val SHELL = "shell"
     const val BOOK = "book/{bookId}"
     const val EDITOR = "editor/{bookId}/{chapterId}"
-    const val READER = "reader/{bookId}/{chapterId}?resume={resume}"
+    const val READER = "reader/{bookId}/{chapterId}?resume={resume}&agentSessionId={agentSessionId}&agentPreviewMessageId={agentPreviewMessageId}"
     const val BOOK_SEARCH = "booksearch/{bookId}"
     const val AI_TOOLS = "aitools"
     const val PREFIX_MANAGE = "prefix"
@@ -111,8 +111,18 @@ object Routes {
 
     fun book(id: Long) = "book/$id"
     fun editor(bookId: Long, chapterId: Long) = "editor/$bookId/$chapterId"
-    fun reader(bookId: Long, chapterId: Long, resume: Boolean = false) =
-        "reader/$bookId/$chapterId?resume=$resume"
+    fun reader(
+        bookId: Long,
+        chapterId: Long,
+        resume: Boolean = false,
+        agentSessionId: Long? = null,
+        agentPreviewMessageId: Long? = null
+    ) = buildString {
+        append("reader/$bookId/$chapterId?resume=$resume")
+        if (agentSessionId != null && agentPreviewMessageId != null) {
+            append("&agentSessionId=$agentSessionId&agentPreviewMessageId=$agentPreviewMessageId")
+        }
+    }
     fun bookSearch(bookId: Long) = "booksearch/$bookId"
     fun styleProfile(profileId: Long) = "style/$profileId"
     fun styleProfileTags(profileId: Long) = "styletags/$profileId"
@@ -357,6 +367,14 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
                 navArgument("resume") {
                     type = NavType.BoolType
                     defaultValue = false
+                },
+                navArgument("agentSessionId") {
+                    type = NavType.LongType
+                    defaultValue = 0L
+                },
+                navArgument("agentPreviewMessageId") {
+                    type = NavType.LongType
+                    defaultValue = 0L
                 }
             )
         ) { entry, navigation ->
@@ -364,6 +382,8 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
                 bookId = entry.arguments?.getLong("bookId") ?: 0L,
                 chapterId = entry.arguments?.getLong("chapterId") ?: 0L,
                 resume = entry.arguments?.getBoolean("resume") ?: false,
+                agentPreviewSessionId = entry.arguments?.getLong("agentSessionId")?.takeIf { it > 0L },
+                agentPreviewMessageId = entry.arguments?.getLong("agentPreviewMessageId")?.takeIf { it > 0L },
                 onBack = { navigation.popBackStack() }
             )
         }
@@ -417,6 +437,16 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
                     initialBookId = null,
                     onPreviewBook = { bookId, chapterId ->
                         navigation.navigateInParent(Routes.reader(bookId, chapterId))
+                    },
+                    onPreviewDraft = { target ->
+                        navigation.navigateInParent(
+                            Routes.reader(
+                                target.bookId,
+                                target.chapterId,
+                                agentSessionId = target.sessionId,
+                                agentPreviewMessageId = target.messageId
+                            )
+                        )
                     }
                 )
             }

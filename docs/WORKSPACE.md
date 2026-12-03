@@ -1,6 +1,6 @@
 # 开发工作区说明
 
-本项目是纯本地存储的 Android 写作应用「炼文炉」，使用 Kotlin、Jetpack Compose、Room、DataStore、OkHttp 和 WorkManager。当前测试版本为 **release4.9.0（versionName 4.9.0 / versionCode 106）**，Room 数据库版本为 **39**；本次汇总原 v4.9.0 / 105 发布后的全部工作区改动，原发布记录和标签保留。
+本项目是纯本地存储的 Android 写作应用「炼文炉」，使用 Kotlin、Jetpack Compose、Room、DataStore、OkHttp 和 WorkManager。当前版本为 **v4.9.1（versionName 4.9.1 / versionCode 107）**，Room 数据库版本为 **39**。
 
 功能与源码对应见 [实现索引](IMPLEMENTATION.md)，文档入口见 [文档目录](README.md)，历史构建结果与当前工作区验证分别记录在 [验证记录](VALIDATION.md)。
 

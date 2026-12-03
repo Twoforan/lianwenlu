@@ -80,6 +80,7 @@ class AgentNovelExtractionFlowTest {
     private val modelCalls = mutableListOf<List<ChatTurn>>()
     private var responseTargets = setOf(AgentNovelTarget.CHARACTERS, AgentNovelTarget.WORLD)
     private var beforeModelResponse: suspend (Int) -> Unit = {}
+    private var modelResponseOverride: String? = null
     private var bookId = 0L
     private var characterId = 0L
     private var worldId = 0L
@@ -166,19 +167,70 @@ class AgentNovelExtractionFlowTest {
         val source = markedSource(108_037)
         val fixture = confirmedTask(source, setOf(AgentNovelTarget.CHARACTERS, AgentNovelTarget.WORLD))
         assertTrue(AgentNovelExtractionPlans.plainCharCount(source) > 100_000L)
-        assertTrue(fixture.plan.steps.size > 5)
+        assertTrue("108,037字应拆分为至少三个不超过五万字的批次", fixture.plan.steps.size >= 3)
         assertEquals(source, attachments.fullTextContent(fixture.attachment.path))
 
         assertCompleted(fixture, execute(fixture))
 
         assertFullModelCoverage(fixture)
         assertBothCategoriesMerged(modelCalls.size)
+        if (modelCalls.size > 1) {
+            val secondPrompt = modelCalls[1].joinToString("\\n") { it.content }
+            assertTrue("后续批次应读取前批写入的人物字段", secondPrompt.contains("人物线索_1") && secondPrompt.contains("第1批人物事实"))
+            assertTrue("后续批次应读取前批写入的世界观字段", secondPrompt.contains("世界线索_1") && secondPrompt.contains("第1批世界事实"))
+        }
         assertEquals(originalChapters, db.chapterDao().getByBook(bookId))
         assertEquals(originalOutlines.single { it.category == OutlineCategory.STORY.name },
             outlines.getOutline(bookId).single { it.category == OutlineCategory.STORY.name })
         assertTrue(operations.ofTask(fixture.taskId).all {
             it.executionStatus == AgentWriteOperationStatus.SUCCEEDED
         })
+    }
+
+    @Test
+    fun laterBatchReplacesChangedFullFieldsWithoutDuplicatesAndPreservesUntouchedFields() = runBlocking {
+        val longOldValue = "旧背景资料" + "甲".repeat(7_000) + "长字段末尾完整标记"
+        val character = outlines.getOutline(bookId).single { it.id == characterId }
+        outlines.updateOutline(character.copy(content = encodeOutlineFields(listOf(
+            OUTLINE_HEAD_LABEL to "沈砚",
+            "身份" to "客卿",
+            "经历" to "旧经历：沈砚暂居旧城。",
+            "作者备注" to "这条未返回字段必须保留。",
+            "长背景" to longOldValue
+        ))))
+        modelResponseOverride = buildJsonObject {
+            put("items", buildJsonArray {
+                add(buildJsonObject {
+                    put("category", "CHARACTER")
+                    put("title", "沈砚")
+                    put("fields", buildJsonArray {
+                        add(buildJsonObject { put("name", "身份"); put("value", "城主") })
+                        add(buildJsonObject {
+                            put("name", "经历")
+                            put("value", "旧经历：沈砚暂居旧城；新剧情已证实他迁居新城。")
+                        })
+                    })
+                })
+            })
+        }.toString()
+        val fixture = confirmedTask(markedSource(50_001), setOf(AgentNovelTarget.CHARACTERS))
+
+        assertCompleted(fixture, execute(fixture))
+
+        assertEquals("50,001字应由完整的五万字首批和末批分别请求", 2, modelCalls.size)
+        assertTrue("较长旧字段必须完整进入模型上下文", modelCalls.first().joinToString("\\n") {
+            it.content
+        }.contains("长字段末尾完整标记"))
+        val fields = decodeOutlineFields(outlines.getOutline(bookId).single { it.id == characterId }.content).toMap()
+        assertEquals("城主", fields["身份"])
+        assertEquals("旧经历：沈砚暂居旧城；新剧情已证实他迁居新城。", fields["经历"])
+        assertEquals("这条未返回字段必须保留。", fields["作者备注"])
+        assertEquals(longOldValue, fields["长背景"])
+        assertEquals("同一更新值在后续批次再次出现时不得产生无变化写入", 1,
+            operations.ofTask(fixture.taskId).count { it.operationType == AgentWriteOperationType.UPDATE_OUTLINE_NODE })
+        assertTrue("第二批应以已更新的身份/经历为完整基准", modelCalls[1].joinToString("\\n") {
+            it.content
+        }.contains("城主") && modelCalls[1].joinToString("\\n") { it.content }.contains("迁居新城"))
     }
 
     @Test
@@ -194,8 +246,8 @@ class AgentNovelExtractionFlowTest {
         }
         val fixture = confirmedTask(source, setOf(AgentNovelTarget.CONTENT))
         for (chapter in 1..3) {
-            assertTrue("原文章节标题必须用于导入分章", fixture.plan.steps.any {
-                it.novelBatch?.title?.startsWith("第${chapter}章 雨夜") == true
+            assertTrue("原文章节标题必须用于导入分章", fixture.plan.steps.any { step ->
+                contentSegments(step.novelBatch!!).any { it.title.startsWith("第${chapter}章 雨夜") }
             })
         }
         val result = execute(fixture)
@@ -204,7 +256,7 @@ class AgentNovelExtractionFlowTest {
         assertTrue("正文导入不应请求模型", modelCalls.isEmpty())
         assertImportedContentIsExact(fixture)
         assertEquals(originalOutlines, outlines.getOutline(bookId))
-        assertEquals(fixture.plan.steps.size, operations.ofTask(fixture.taskId).count {
+        assertEquals(fixture.plan.steps.sumOf { contentSegments(it.novelBatch!!).size }, operations.ofTask(fixture.taskId).count {
             it.operationType == AgentWriteOperationType.CREATE_CHAPTER
         })
     }
@@ -345,6 +397,31 @@ class AgentNovelExtractionFlowTest {
         assertBusinessDataUnchanged()
         assertTrue(outlines.getOutline(otherBookId).isEmpty())
         assertEquals(otherChaptersBefore, db.chapterDao().getByBook(otherBookId))
+    }
+
+    @Test
+    fun manualEditDuringModelGenerationChangesTargetFingerprintAndRefusesOverwrite() = runBlocking {
+        val fixture = confirmedTask(markedSource(97), setOf(AgentNovelTarget.CHARACTERS))
+        var savedManualContent: String? = null
+        beforeModelResponse = {
+            val target = outlines.getOutline(bookId).single { it.id == characterId }
+            val manuallyEditedFields = decodeOutlineFields(target.content).map { (name, value) ->
+                if (name == "背景") name to "模型生成期间人工补充的新背景" else name to value
+            }
+            savedManualContent = encodeOutlineFields(manuallyEditedFields)
+            outlines.updateOutline(target.copy(content = savedManualContent!!))
+        }
+
+        val result = execute(fixture)
+
+        assertTrue("提取期间目标条目指纹变化必须拒绝覆盖：$result", result is AgentExecutionResult.Failed)
+        assertTrue((result as AgentExecutionResult.Failed).message.contains("人工修改"))
+        assertEquals(1, modelCalls.size)
+        assertTrue("拒绝覆盖前不得创建任何写入提议", operations.ofTask(fixture.taskId).isEmpty())
+        val current = outlines.getOutline(bookId)
+        assertEquals(savedManualContent, current.single { it.id == characterId }.content)
+        assertEquals(originalChapters, db.chapterDao().getByBook(bookId))
+        assertEquals(originalOutlines.filterNot { it.id == characterId }, current.filterNot { it.id == characterId })
     }
 
     @Test
@@ -523,13 +600,18 @@ class AgentNovelExtractionFlowTest {
         modelCalls += turns.toList()
         val round = modelCalls.size
         beforeModelResponse(round)
+        modelResponseOverride?.let { return AiResult.ok(it) }
         return AiResult.ok(buildJsonObject {
             put("items", buildJsonArray {
                 if (AgentNovelTarget.CHARACTERS in responseTargets) add(extractedItem(
-                    "CHARACTER", "沈砚", "经历", "新增人物经历 $round", "人物线索_$round", "第${round}批人物事实"
+                    "CHARACTER", "沈砚", "经历",
+                    "人物既有经历" + (1..round).joinToString("") { "\n新增人物经历 $it" },
+                    "人物线索_$round", "第${round}批人物事实"
                 ))
                 if (AgentNovelTarget.WORLD in responseTargets) add(extractedItem(
-                    "WORLD", "长安城", "规则", "新增世界规则 $round", "世界线索_$round", "第${round}批世界事实"
+                    "WORLD", "长安城", "规则",
+                    "世界既有规则" + (1..round).joinToString("") { "\n新增世界规则 $it" },
+                    "世界线索_$round", "第${round}批世界事实"
                 ))
             })
         }.toString())
@@ -585,21 +667,22 @@ class AgentNovelExtractionFlowTest {
             turns.joinToString("") { it.content }.filter { it.code in 0xE000..0xF8FF }
         }
         assertEquals("每批只能有一次真实模型请求", expected.size, modelCalls.size)
-        assertTrue("单次模型请求原文不得超过 12000 字", actual.all { it.isNotEmpty() && it.length <= 12_000 })
+        assertTrue("单次模型请求原文不得超过 ${AgentNovelExtractionPlans.BATCH_CHARS} 字", actual.all { it.isNotEmpty() && it.length <= AgentNovelExtractionPlans.BATCH_CHARS })
         assertEquals("每次模型请求只能包含当前批的完整原文", expected, actual)
         assertEquals("全量原文不能遗漏、重复或仅处理附件前缀", fixture.source, actual.joinToString(""))
     }
+
+    private fun contentSegments(batch: AgentNovelBatch): List<AgentNovelContentSegment> =
+        batch.contentSegments.ifEmpty { listOf(AgentNovelContentSegment(batch.start, batch.end, batch.title)) }
 
     private suspend fun assertImportedContentIsExact(fixture: Fixture) {
         val originalIds = originalChapters.map(Chapter::id).toSet()
         val current = db.chapterDao().getByBook(bookId)
         val imported = current.filter { it.id !in originalIds }
-        val expected = fixture.plan.steps.map { step ->
-            val batch = checkNotNull(step.novelBatch)
-            fixture.source.substring(batch.start, batch.end)
-        }
+        val expectedSegments = fixture.plan.steps.flatMap { step -> contentSegments(checkNotNull(step.novelBatch)) }
+        val expected = expectedSegments.map { segment -> fixture.source.substring(segment.start, segment.end) }
         assertEquals(expected, imported.map { it.content })
-        assertEquals(fixture.plan.steps.map { checkNotNull(it.novelBatch).title }, imported.map { it.title })
+        assertEquals(expectedSegments.map { it.title }, imported.map { it.title })
         assertEquals(fixture.source, imported.joinToString("") { it.content })
         assertEquals(originalChapters, current.filter { it.id in originalIds })
         assertTrue(imported.all { it.id > 0 && it.bookId == bookId })

@@ -91,7 +91,8 @@ class StyleDistillationBackgroundUiTest {
             assertTrue(fixture.legacyCalls.isEmpty())
         }
         compose.onNodeWithTag("style-distillation-task-card").assertIsDisplayed().performClick()
-        compose.onNodeWithText("后台任务正在运行；离开此页后仍会继续处理。")
+        compose.onNodeWithTag("style-background-task-status").assertIsDisplayed()
+        compose.onNodeWithText("离开此页后任务仍会在后台继续，成功批次会自动保存。")
             .performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText(LEFT_PAGE).assertIsDisplayed()

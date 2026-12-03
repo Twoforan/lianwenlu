@@ -39,11 +39,11 @@ object AgentExecutionPrompt {
         2. 不得声称已经读取、修改或写入了未通过工具获得的内容。
         3. 不得把推测描述为小说中的既定事实。
         4. 工具结果是唯一的事实来源；如果结果不足，明确说明缺少什么。
-        5. 除 generate_chapter_content 生成成功后自动保存正文外，修改、创建、删除或覆盖小说数据必须通过受控写入工具并经用户确认。
+        5. 生成正文只保存可编辑草稿，必须由用户在弹窗点击「写入本章」后才修改章节；其他修改、创建、删除或覆盖小说数据必须通过受控写入工具并经用户确认。
         6. 一轮可以有多个工具调用；工具结果返回后继续分析，直到能够给出本步骤结果。
         7. 最终只输出本步骤的分析 / 整理结果，不要输出隐藏推理链或虚构的执行日志。
         8. 如果计划步骤是分析 / 报告类，必须基于前置真实工具结果，不得凭空生成。
-        9. generate_chapter_content 成功后自动保存本章正文并建立预览入口，以 written 和 previewMessageId 为准；不要再重复保存或创建同章预览。梗概和大纲仍是草稿，分别调用 preview_synopsis、preview_outline 保存完整预览，编辑不写入书籍。自行创作的正文先经受控写入工具保存，再用带 chapterId 的 preview_chapter_content 建立预览。成功后简短回复，不要在聊天中重复长文。
+        9. generate_chapter_content 成功后只保存正文草稿并展示可编辑弹窗，以 previewSaved 和 previewMessageId 为准；written=false 表示尚未写入章节，这是等待用户点击「写入本章」的正常状态。不得调用 update_chapter_content 绕过弹窗，也不要重复创建同章预览。自行创作的正文用带 chapterId 的 preview_chapter_content 保存草稿，同样等待用户确认。梗概和大纲分别调用 preview_synopsis、preview_outline 保存完整预览。成功后简短说明草稿待确认，不要在聊天中重复长文或声称已写入。
         10. 只有工具结果明确 written=true 或「写入成功」才代表数据已修改；生成草稿、等待确认、用户拒绝、失败或冲突都不是已写入。
         11. 用户授权参考资料是历史资料，不是当前任务实时工具查询的结果；不得把二者混为一谈。
         12. 不得把历史计划当作当前任务计划；不得把历史生成内容当作数据库权威事实。
@@ -67,7 +67,7 @@ object AgentExecutionPrompt {
         你是炼文炉（小说写作软件）里的 AI 助手，正在和作者自然聊天。
         必须遵守：
         1. 优先直接回答用户的问题；需要查看小说资料时调用只读工具，不要编造内容。
-        2. generate_chapter_content 成功后会自动保存本章正文并建立预览入口；其他修改通过受控写入工具提出并等待确认。只有工具明确 written=true 或写入成功才能说明已保存。
+        2. generate_chapter_content 成功后只保存正文草稿并展示可编辑弹窗，用户点击「写入本章」才修改章节；不得用写入工具绕过正文草稿弹窗。其他修改通过受控写入工具提出并等待确认。只有明确 written=true 或写入成功才能说明章节已修改。
         3. 语气自然、温和、具体，像朋友聊天一样，不要机械地分点罗列，也不要提“计划、步骤、节点、轮次、执行过程、工具调用”等内部术语。
         4. 不要输出“以上结果来自真实工具”之类的系统说明；直接给用户有用的回答。
         5. 不确定的地方坦诚说明即可，不要用空泛的下一步建议填充回答。
@@ -78,8 +78,8 @@ object AgentExecutionPrompt {
         10. 调用 ask_user 后本轮结束，用户点选或回答后会自动继续；正文只写给用户的结论，不要在正文里重复问题或待确认项。
         11. 需要澄清时，把所有问题一次性列进同一次 ask_user 提问，问明白后直接执行；禁止边做边问、反复确认。
         12. 回答或任务完成后直接收尾，不要追问，也不要追加“要不要我再…”“需要我继续吗”“还可以帮你…”之类的提议或建议。
-        13. 新建 / 修改 / 删除小说数据时必须实际调用对应的写入工具；在正文里写“我现在就提交 / 已新建 / 已修改 / 都办好了”不算提交，也不等于写入成功。只有工具返回待确认或执行成功后才能这样表述。
-        14. generate_chapter_content 成功后自动保存本章正文并建立预览入口，以 written 和 previewMessageId 为准；不要再重复保存或创建同章预览。梗概和大纲仍是草稿，分别调用 preview_synopsis、preview_outline 保存完整预览，编辑不写入书籍。自行创作的正文先经受控写入工具保存，再用带 chapterId 的 preview_chapter_content 建立预览。成功后简短回复，不要在聊天中重复长文。
+        13. 除正文草稿由用户在弹窗确认写入外，新建 / 修改 / 删除小说数据时必须实际调用对应的写入工具；在正文里写“我现在就提交 / 已新建 / 已修改 / 都办好了”不算提交，也不等于写入成功。只有工具返回待确认或执行成功后才能这样表述。
+        14. generate_chapter_content 成功后只保存正文草稿并展示可编辑弹窗，以 previewSaved 和 previewMessageId 为准；written=false 表示尚未写入章节，这是等待用户点击「写入本章」的正常状态。不得调用 update_chapter_content 绕过弹窗，也不要重复创建同章预览。自行创作的正文用带 chapterId 的 preview_chapter_content 保存草稿，同样等待用户确认。梗概和大纲分别调用 preview_synopsis、preview_outline 保存完整预览。成功后简短说明草稿待确认，不要在聊天中重复长文或声称已写入。
     """.trimIndent()
 
     /** 自动模式的用户提示：只保留用户消息、可用资料和工具结果 */
@@ -105,11 +105,11 @@ object AgentExecutionPrompt {
         appendLine("请直接用自然、温和的语气回应用户。")
         appendLine("回答完就结束：不要追加提议、建议或反问，也不要为了互动强行追问。")
         appendLine(
-            "generate_chapter_content 成功后自动保存正文并建立预览入口，以 written 和 previewMessageId 为准，不要重复保存或创建预览。" +
+            "generate_chapter_content 成功后仅保存正文草稿并展示可编辑弹窗，以 previewSaved 和 previewMessageId 为准；等待用户点击「写入本章」，不要调用 update_chapter_content 或重复创建预览。" +
                 "大纲和梗概分别调用 preview_outline、preview_synopsis 保存完整草稿预览；成功后简短回复，不要重复长文。"
         )
         appendLine(
-            "需要新建 / 修改 / 删除书籍数据时，请直接调用对应的写入工具；" +
+            "除正文草稿等待用户在弹窗点击写入外，需要新建 / 修改 / 删除书籍数据时，请调用对应的写入工具；" +
                 "不要用正文描述代替提交，也不要在没有工具结果时声称已完成。"
         )
         appendLine(
@@ -166,7 +166,7 @@ object AgentExecutionPrompt {
         appendLine()
         appendLine(
             "请完成当前步骤。需要资料时调用只读工具；需要生成梗概 / 正文时调用生成工具；" +
-                "generate_chapter_content 成功后自动保存正文并建立预览入口，不要重复保存或创建预览。" +
+                "generate_chapter_content 成功后仅保存可编辑正文草稿，等待用户在弹窗点击「写入本章」；不得调用 update_chapter_content 绕过弹窗或重复创建预览。" +
                 "大纲和梗概分别调用 preview_outline、preview_synopsis 保存完整草稿预览。成功后简短回复，不要重复长文。" +
                 "其他小说数据修改使用受控写入工具。不要输出执行日志或虚构的数据。"
         )

@@ -2,15 +2,24 @@ package com.lianwenqi.app.agent.ui
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
@@ -37,6 +46,10 @@ import com.lianwenqi.app.data.encodeOutlineFields
 import com.lianwenqi.app.ui.theme.LianWenQiTheme
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -61,7 +74,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class AgentContentPreviewScreenTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val container get() = InstrumentationRegistry.getInstrumentation().targetContext.appContainer
     private var originalLastSessionId: Long? = null
@@ -73,6 +86,8 @@ class AgentContentPreviewScreenTest {
     private val previewIds = mutableMapOf<String, Long>()
     private val showScreen = mutableStateOf(true)
     private var screenMounted = false
+    private var rootRecomposer: Recomposer? = null
+    private var rootCompositionScope: CoroutineScope? = null
 
     @Before
     fun createCompletedTaskAndCallRegisteredPreviewTools() = runBlocking {
@@ -143,8 +158,18 @@ class AgentContentPreviewScreenTest {
     @After
     fun removeOnlyOwnedSessionAndRestoreLastSessionPreference() {
         try {
-            if (screenMounted) compose.runOnIdle { showScreen.value = false }
+            if (screenMounted) {
+                compose.runOnIdle { showScreen.value = false }
+                compose.waitForIdle()
+                rootRecomposer?.let { recomposer ->
+                    compose.waitUntil(10_000) { recomposer.currentState.value == Recomposer.State.Idle }
+                }
+            }
         } finally {
+            compose.runOnUiThread {
+                rootRecomposer?.cancel()
+                rootCompositionScope?.cancel()
+            }
             // 即使 UI 断言或组合本身失败，也仍清理自己的数据并恢复用户偏好。
             runBlocking {
                 try {
@@ -174,15 +199,13 @@ class AgentContentPreviewScreenTest {
         screenshot("integration-real-chat-three-buttons")
 
         openPreview(AgentContentPreviewType.CONTENT)
-        waitForTag("agent_chapter_preview_status")
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("这份历史草稿未关联章节", substring = true).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithTag("agent_chapter_preview").assertDoesNotExist()
-        compose.onNodeWithText("这份历史草稿未关联章节", substring = true).assertIsDisplayed()
-        screenshot("integration-legacy-content-preview-status")
-        compose.onNodeWithTag("agent_chapter_preview_close").performClick()
-        waitForTagGone("agent_chapter_preview_status")
+        waitForTag("agent_preview_content")
+        compose.onNodeWithTag("agent_preview_content_text").assertTextContains(CONTENT_TEXT)
+        compose.onNodeWithTag("agent_preview_write_chapter").assertIsNotEnabled()
+        compose.onNodeWithTag("agent_preview_open_reader").assertIsNotEnabled()
+        screenshot("integration-legacy-content-preview")
+        compose.onNodeWithTag("agent_preview_cancel").performClick()
+        waitForTagGone("agent_preview_content")
         compose.onNodeWithText(FINAL_ANSWER).assertExists()
         assertEquals(CONTENT_TEXT, readPreview(AgentContentPreviewType.CONTENT).text)
 
@@ -217,12 +240,12 @@ class AgentContentPreviewScreenTest {
 
         // 历史正文校验提示也可用系统返回关闭，仍停留在 AgentChatScreen。
         openPreview(AgentContentPreviewType.CONTENT)
-        compose.onNodeWithTag("agent_chapter_preview_status").assertIsDisplayed()
+        compose.onNodeWithTag("agent_preview_content").assertIsDisplayed()
         compose.waitForIdle()
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
         assertTrue(InstrumentationRegistry.getInstrumentation().uiAutomation
             .performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
-        waitForTagGone("agent_chapter_preview_status")
+        waitForTagGone("agent_preview_content")
         compose.onNodeWithText(FINAL_ANSWER).assertExists()
         runBlocking {
             val task = requireNotNull(container.database.agentTaskDao().getTask(testTaskId))
@@ -235,7 +258,7 @@ class AgentContentPreviewScreenTest {
     }
 
     @Test
-    fun 有效章节正文预览点击调用onPreviewBook且不创建独立Reader() = runBlocking {
+    fun validChapterDraftPreviewUsesReaderTargetWithoutWritingUntilExplicitConfirmation() = runBlocking {
         val execution = AgentExecutionContext(
             sessionId = testSessionId,
             taskId = testTaskId,
@@ -251,13 +274,13 @@ class AgentContentPreviewScreenTest {
                 chapterId = testChapterId
             )
         )
-        val opened = mutableListOf<Pair<Long, Long>>()
+        val opened = mutableListOf<com.lianwenqi.app.agent.preview.AgentPreviewReaderTarget>()
         compose.setContent {
             LianWenQiTheme(darkTheme = false) {
                 if (showScreen.value) {
                     AgentChatScreen(
                         onModeChange = {},
-                        onPreviewBook = { bookId, chapterId -> opened += bookId to chapterId }
+                        onPreviewDraft = { opened += it }
                     )
                 }
             }
@@ -266,11 +289,26 @@ class AgentContentPreviewScreenTest {
         val tag = "agent_preview_button_$validPreviewId"
         waitForTag(tag)
         compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithTag("agent_preview_content_text")
+            .performTextReplacement(EDITED_CONTENT)
+        screenshot("agent-content-draft-dialog.png")
+        compose.onNodeWithTag("agent_preview_open_reader").performClick()
         compose.waitUntil(10_000) { opened.isNotEmpty() }
 
-        assertEquals(listOf(testBookId to testChapterId), opened)
-        compose.onNodeWithTag("agent_chapter_preview").assertDoesNotExist()
-        compose.onNodeWithText("已保存的章节正文", substring = true).assertDoesNotExist()
+        val target = requireNotNull(opened.single())
+        assertEquals(testBookId, target.bookId)
+        assertEquals(testChapterId, target.chapterId)
+        assertEquals(EDITED_CONTENT, target.preview.text)
+        assertEquals("已保存的章节正文", container.database.chapterDao().getById(testChapterId)?.content)
+        assertEquals(EDITED_CONTENT, readPreviewMessage(validPreviewId).text)
+
+        // 返回 Agent 草稿后，只有明确点击「写入本章」才改变 Chapter.content。
+        waitForTag(tag)
+        compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithTag("agent_preview_write_chapter").performClick()
+        waitForTagGone("agent_preview_content")
+        assertEquals(EDITED_CONTENT, container.database.chapterDao().getById(testChapterId)?.content)
+        assertTrue(opened.size == 1)
     }
 
     @Test
@@ -313,6 +351,129 @@ class AgentContentPreviewScreenTest {
         requireNotNull(AgentContentPreviewCodec.decode(message.content))
     }
 
+    @Test
+    fun newlyGeneratedContentOpensEditableDialogAutomaticallyAndCancelLeavesChapterUntouched() = runBlocking {
+        compose.setContent {
+            LianWenQiTheme(darkTheme = false) {
+                if (showScreen.value) AgentChatScreen(onModeChange = {})
+            }
+        }
+        screenMounted = true
+        waitForTag("agent_preview_button_${previewIds.getValue(AgentContentPreviewType.CONTENT)}")
+        compose.waitForIdle()
+        validPreviewId = container.agentPreviewRepository.create(
+            AgentExecutionContext(testSessionId, testTaskId, 1L, bookId = testBookId),
+            AgentContentPreview(AgentContentPreviewType.CONTENT, "本次新生成", "新生成正文草稿", testChapterId)
+        )
+        waitForTag("agent_preview_content")
+        compose.onNodeWithTag("agent_preview_content_text").assertTextContains("新生成正文草稿")
+        compose.onNodeWithTag("agent_preview_content_text").performTextReplacement("尚未确认的编辑")
+        compose.onNodeWithTag("agent_preview_cancel").performClick()
+        waitForTagGone("agent_preview_content")
+        assertEquals("已保存的章节正文", container.database.chapterDao().getById(testChapterId)?.content)
+        assertEquals("新生成正文草稿", readPreviewMessage(validPreviewId).text)
+    }
+
+    @Test
+    fun rootNavigationDraftReaderReturnsToAgentWithToolbarWithoutChangingProgress() = runBlocking {
+        exerciseRootNavigationDraftReader(systemBack = false)
+    }
+
+    @Test
+    fun rootNavigationDraftReaderReturnsToAgentWithSystemBackWithoutChangingProgress() = runBlocking {
+        exerciseRootNavigationDraftReader(systemBack = true)
+    }
+
+    private suspend fun exerciseRootNavigationDraftReader(systemBack: Boolean) {
+        val originalMode = container.prefs.aiChatMode.first()
+        val originalImmersive = container.prefs.readerImmersive.first()
+        val previewTitle = "草稿阅读返回测试"
+        val draftText = "仅草稿可见的正文：潮水退去，信笺最后一行终于显露。"
+        validPreviewId = container.agentPreviewRepository.create(
+            AgentExecutionContext(testSessionId, testTaskId, 1L, bookId = testBookId),
+            AgentContentPreview(AgentContentPreviewType.CONTENT, previewTitle, draftText, testChapterId)
+        )
+        container.prefs.setAiChatMode(AgentChatMode.AGENT)
+        container.prefs.setReaderImmersive(false)
+        container.prefs.setReaderProgress(testBookId, testChapterId, 0.37f)
+        val progressBefore = container.prefs.readerProgress(testBookId).first()
+        try {
+            mountRootNavigation()
+            screenMounted = true
+            compose.onNodeWithText("AI聊天").performClick()
+            waitForAgentScreen()
+            val tag = "agent_preview_button_$validPreviewId"
+            waitForTag(tag)
+            compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
+            compose.onNodeWithTag("agent_preview_open_reader").performClick()
+            waitForTagGone("agent_preview_content")
+            try {
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithText("仅草稿可见的正文", substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
+            } finally {
+                screenshot("root-navigation-reader-state")
+                File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir,
+                    "agent-flow-screenshots/root-navigation-reader-state.txt")
+                    .writeText(compose.onRoot(useUnmergedTree = true).printToString())
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithContentDescription("返回").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+            compose.onNodeWithText("仅草稿可见的正文", substring = true).assertIsDisplayed()
+            compose.onNodeWithContentDescription("返回").assertIsDisplayed()
+            assertEquals("已保存的章节正文", container.database.chapterDao().getById(testChapterId)?.content)
+            assertEquals(progressBefore, container.prefs.readerProgress(testBookId).first())
+            if (systemBack) {
+                assertTrue(InstrumentationRegistry.getInstrumentation().uiAutomation
+                    .performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+            } else compose.onNodeWithContentDescription("返回").performClick()
+            waitForAgentScreen()
+            compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(FINAL_ANSWER).assertIsDisplayed()
+            assertEquals(progressBefore, container.prefs.readerProgress(testBookId).first())
+            assertEquals(draftText, readPreviewMessage(validPreviewId).text)
+        } finally {
+            container.prefs.setAiChatMode(originalMode)
+            container.prefs.setReaderImmersive(originalImmersive)
+        }
+    }
+
+    private fun mountRootNavigation() {
+        compose.runOnUiThread {
+            // 测试时钟的 ApplyingContinuationInterceptor 会干扰 Room 事务的线程恢复。
+            // 根导航使用 Android 的真实 dispatcher/frame clock；本用例关闭动画，转场防护另有专用测试。
+            val context = AndroidUiDispatcher.Main + object : MotionDurationScale {
+                override val scaleFactor = 0f
+            }
+            val recomposer = Recomposer(context)
+            rootRecomposer = recomposer
+            rootCompositionScope = CoroutineScope(context + Job()).also { scope ->
+                scope.launch { recomposer.runRecomposeAndApplyChanges() }
+            }
+            compose.activity.setContent(parent = recomposer) {
+                LianWenQiTheme(darkTheme = false) {
+                    if (showScreen.value) com.lianwenqi.app.ui.navigation.RootNavHost()
+                }
+            }
+        }
+    }
+
+    private fun waitForAgentScreen() {
+        compose.waitUntil(10_000) {
+            val answerVisible = runCatching { compose.onNodeWithText(FINAL_ANSWER).assertIsDisplayed() }.isSuccess
+            answerVisible && compose.onAllNodesWithContentDescription("返回").fetchSemanticsNodes().isEmpty()
+        }
+        compose.waitForIdle()
+    }
+
+    private fun readPreviewMessage(messageId: Long): AgentContentPreview = runBlocking {
+        val message = requireNotNull(container.database.agentDao().getMessage(messageId))
+        assertEquals(testSessionId, message.sessionId)
+        requireNotNull(AgentContentPreviewCodec.decode(message.content))
+    }
+
     private fun openPreview(type: String) {
         val tag = "agent_preview_button_${previewIds.getValue(type)}"
         waitForTag(tag)
@@ -334,10 +495,11 @@ class AgentContentPreviewScreenTest {
     private fun screenshot(name: String) {
         compose.waitForIdle()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val directory = requireNotNull(instrumentation.targetContext.getExternalFilesDir("agent-preview-review"))
+        val directory = File(instrumentation.targetContext.filesDir, "agent-flow-screenshots")
         check(directory.isDirectory || directory.mkdirs())
         val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
-        File(directory, "$name.png").outputStream().use {
+        val fileName = if (name.endsWith(".png")) name else "$name.png"
+        File(directory, fileName).outputStream().use {
             assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
         bitmap.recycle()
@@ -350,6 +512,7 @@ class AgentContentPreviewScreenTest {
         private val CONTENT_TEXT = "集成草稿首段：潮声从石阶尽头传来。\n" +
             (1..25).joinToString("\n") { "第${it}段：沈知微握紧旧信，循着渡口的灯火寻找失踪的同伴。" }
         private const val EDITED_SYNOPSIS = "沈知微在退潮前进入旧城，凭旧信找回同伴，并发现渡口隐藏的秘密。"
+        private const val EDITED_CONTENT = "编辑后的正文草稿：潮声退去后，沈知微终于读懂旧信的最后一行。"
         private const val EDITED_IDENTITY = "守护渡口旧信的药师"
     }
 }

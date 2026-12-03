@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -98,6 +100,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
+import com.lianwenqi.app.agent.preview.AgentPreviewReaderTarget
 import com.lianwenqi.app.data.ReaderProgress
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.Chapter
@@ -199,6 +202,7 @@ private fun applyParagraphSpacing(content: String, blankLines: Int): String {
 class ReaderViewModel(container: AppContainer, private val bookId: Long) : ViewModel() {
     private val bookRepository = container.bookRepository
     private val prefs = container.prefs
+    private val agentPreviews = container.agentPreviewRepository
 
     val book: StateFlow<Book?> =
         bookRepository.observeBook(bookId).stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -221,6 +225,12 @@ class ReaderViewModel(container: AppContainer, private val bookId: Long) : ViewM
     // null 表示尚未读到持久化设置，避免用默认值决定菜单初始状态。
     val immersive: StateFlow<Boolean?> =
         prefs.readerImmersive.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    suspend fun agentPreviewTarget(sessionId: Long, messageId: Long): AgentPreviewReaderTarget {
+        val target = agentPreviews.readerTarget(sessionId, messageId)
+        require(target.bookId == bookId) { "正文草稿不属于当前阅读书籍" }
+        return target
+    }
 
     fun updateStyle(block: (StyleSettings) -> StyleSettings) = viewModelScope.launch {
         prefs.updateReaderStyle(block)
@@ -259,22 +269,82 @@ class ReaderViewModel(container: AppContainer, private val bookId: Long) : ViewM
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack: () -> Unit) {
+fun ReaderScreen(
+    bookId: Long,
+    chapterId: Long,
+    resume: Boolean = false,
+    agentPreviewSessionId: Long? = null,
+    agentPreviewMessageId: Long? = null,
+    onBack: () -> Unit
+) {
     val vm = appViewModel(key = "reader-$bookId") { ReaderViewModel(it, bookId) }
     val book by vm.book.collectAsState()
     val rawChapters by vm.chapters.collectAsState()
     val volumes by vm.volumes.collectAsState()
     val chapterWordCounts by vm.chapterWordCounts.collectAsState()
-    // 阅读顺序按「分卷顺序 + 卷内顺序」重排，避免章节跨卷移动后翻页跳到错误的卷
-    val chapters = remember(rawChapters, volumes) {
-        readerOrderedChapters(rawChapters, volumes)
-    }
     val rawStyle by vm.style.collectAsState()
     val format by vm.format.collectAsState()
     val settings by vm.settings.collectAsState()
     val savedImmersive by vm.immersive.collectAsState()
+    val isAgentDraftPreview = agentPreviewSessionId != null || agentPreviewMessageId != null
+    var agentPreviewTarget by remember(agentPreviewSessionId, agentPreviewMessageId) {
+        mutableStateOf<AgentPreviewReaderTarget?>(null)
+    }
+    var agentPreviewLoading by remember(agentPreviewSessionId, agentPreviewMessageId) {
+        mutableStateOf(isAgentDraftPreview)
+    }
+    var agentPreviewError by remember(agentPreviewSessionId, agentPreviewMessageId) {
+        mutableStateOf<String?>(null)
+    }
+    LaunchedEffect(bookId, chapterId, agentPreviewSessionId, agentPreviewMessageId) {
+        if (!isAgentDraftPreview) return@LaunchedEffect
+        agentPreviewLoading = true
+        agentPreviewError = null
+        try {
+            val sessionId = requireNotNull(agentPreviewSessionId) { "正文预览会话参数缺失" }
+            val messageId = requireNotNull(agentPreviewMessageId) { "正文预览消息参数缺失" }
+            require(sessionId > 0L && messageId > 0L) { "正文预览路由参数不合法" }
+            val target = vm.agentPreviewTarget(sessionId, messageId)
+            require(target.chapterId == chapterId) { "正文预览章节与导航目标不一致" }
+            agentPreviewTarget = target
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            agentPreviewError = error.message ?: "无法加载正文草稿预览"
+        } finally {
+            agentPreviewLoading = false
+        }
+    }
     // 设置加载完成后才创建阅读界面，首次进入也按已保存的全屏选项初始化。
     val immersive = savedImmersive ?: return
+    if (isAgentDraftPreview && agentPreviewLoading) {
+        Column(Modifier.fillMaxSize().background(Color.White).padding(24.dp),
+            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("正在校验正文草稿预览…", style = MaterialTheme.typography.bodyLarge)
+            TextButton(onClick = onBack) { Text("返回 Agent") }
+        }
+        return
+    }
+    if (isAgentDraftPreview && !agentPreviewError.isNullOrBlank()) {
+        Column(Modifier.fillMaxSize().background(Color.White).padding(24.dp),
+            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(agentPreviewError.orEmpty(), color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = onBack) { Text("返回 Agent") }
+        }
+        return
+    }
+    // 阅读顺序按「分卷顺序 + 卷内顺序」重排；草稿只替换内存中的目标章节内容。
+    val chapters = remember(rawChapters, volumes, agentPreviewTarget) {
+        val ordered = readerOrderedChapters(rawChapters, volumes)
+        val target = agentPreviewTarget
+        if (target == null) ordered else ordered.map { chapter ->
+            if (chapter.id == target.chapterId) chapter.copy(
+                title = target.preview.title,
+                content = target.preview.text
+            ) else chapter
+        }
+    }
 
     val scope = rememberCoroutineScope()
     val view = LocalView.current
@@ -352,12 +422,12 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
 
     LaunchedEffect(currentId) {
         chapterProgress = 0f
-        vm.rememberProgress(currentId)
+        if (!isAgentDraftPreview) vm.rememberProgress(currentId)
     }
 
     // 全书预览：章节数据就绪后恢复上次阅读的章节
-    LaunchedEffect(savedProgress, chapters, resume) {
-        if (!resume || progressRestored) return@LaunchedEffect
+    LaunchedEffect(savedProgress, chapters, resume, isAgentDraftPreview) {
+        if (isAgentDraftPreview || !resume || progressRestored) return@LaunchedEffect
         val saved = savedProgress ?: return@LaunchedEffect
         if (chapters.none { it.id == saved.chapterId }) return@LaunchedEffect
         progressRestored = true
@@ -369,10 +439,11 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
     // 菜单 / 面板开合后重新拿回按键焦点，保证音量键翻页一直可用
     LaunchedEffect(menuVisible, panel, catalogOpen) { focusRequester.requestFocus() }
 
-    BackHandler(enabled = menuVisible || panel != null || catalogOpen) {
+    BackHandler(enabled = isAgentDraftPreview || menuVisible || panel != null || catalogOpen) {
         when {
             catalogOpen -> catalogOpen = false
             panel != null -> panel = null
+            isAgentDraftPreview -> onBack()
             else -> menuVisible = false
         }
     }
@@ -380,7 +451,7 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
     /** 跳转到指定章节：更新当前章节并请求滚动列表定位 */
     fun jumpTo(target: Int) {
         if (target in chapters.indices) {
-            if (resume && currentId > 0L) vm.saveReaderProgress(currentId, chapterProgress)
+            if (!isAgentDraftPreview && resume && currentId > 0L) vm.saveReaderProgress(currentId, chapterProgress)
             jumpIndex = target
             jumpTick++
             currentId = chapters[target].id
@@ -408,8 +479,8 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
     }
 
     // 全书预览：等阅读器完成首次布局后恢复到上次章内位置（只执行一次）
-    LaunchedEffect(startProgress, startChapterId, chapters, resume) {
-        if (!resume || startProgress <= 0.01f || initialSeekApplied) return@LaunchedEffect
+    LaunchedEffect(startProgress, startChapterId, chapters, resume, isAgentDraftPreview) {
+        if (isAgentDraftPreview || !resume || startProgress <= 0.01f || initialSeekApplied) return@LaunchedEffect
         initialSeekApplied = true
         delay(600)
         seekTo(startProgress)
@@ -417,7 +488,7 @@ fun ReaderScreen(bookId: Long, chapterId: Long, resume: Boolean = false, onBack:
 
     // 全书预览：阅读位置变化后节流保存，退出前 0.7 秒内无变化即可落盘
     LaunchedEffect(resume, savedLoaded, currentId, chapterProgress) {
-        if (!resume || !savedLoaded || currentId <= 0L) return@LaunchedEffect
+        if (isAgentDraftPreview || !resume || !savedLoaded || currentId <= 0L) return@LaunchedEffect
         delay(700)
         vm.saveReaderProgress(currentId, chapterProgress)
     }

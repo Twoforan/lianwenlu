@@ -105,6 +105,13 @@ interface AgentDao {
     )
     suspend fun findContentPreview(sessionId: Long, taskId: Long, content: String): Long?
 
+    /** 同任务草稿目标校验；只选取该任务的预览 JSON，避免载入整段会话消息。 */
+    @Query(
+        "SELECT content FROM agent_message WHERE sessionId = :sessionId AND taskId = :taskId " +
+            "AND kind = 'CONTENT_PREVIEW' AND role = 'ASSISTANT' ORDER BY sequence DESC, id DESC"
+    )
+    suspend fun contentPreviewContents(sessionId: Long, taskId: Long): List<String>
+
     @Query(
         "SELECT EXISTS(SELECT 1 FROM agent_message WHERE sessionId = :sessionId " +
             "AND taskId = :taskId AND kind = 'CONTENT_PREVIEW' AND role = 'ASSISTANT')"

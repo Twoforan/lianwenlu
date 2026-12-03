@@ -1,5 +1,91 @@
 # 验证记录
 
+## v4.9.1 发布验证（2026-12-03，versionCode 107）
+
+| 检查 | 本轮结果 |
+| --- | --- |
+| JDK / Gradle | JDK 17.0.20.1、Gradle Wrapper 8.9 |
+| JVM 单元测试 | 98 个套件、796 项：795 通过、1 项真实供应商缓存探测跳过，0 失败、0 错误 |
+| AndroidTest Kotlin 编译 | `:app:compileDebugAndroidTestKotlin` 通过，含 Agent 单条展开和文风结果弹窗回归用例 |
+| Release Lint | `:app:lintRelease` 通过 |
+| 设备仪器测试 | 本轮未运行；避免对连接设备执行可能重装或影响应用数据的完整 connected / UTP 测试 |
+| Git 空白检查 | `git diff --check` 通过（保留已有 CRLF 转换提醒） |
+
+Release APK 构建及签名、版本、ABI、ZIP 对齐和 SHA-256 核验结果随本次构建信息保存在 `dist/`。
+
+## 拆书与正文预览续测：根导航阅读返回（2026-12-03，4.9.0 / versionCode 106）
+
+接续上一轮尚未通过的两个根 `RootNavHost` 正文草稿阅读返回用例，修复测试宿主并完成隔离设备回归。最终只调整 AndroidTest 与验证记录，生产源码保持续测开始时的内容，已有 Release APK 未重新构建或替换。
+
+| 检查 | 本轮实际结果 |
+| --- | --- |
+| Debug / AndroidTest 构建 | JDK 17.0.20.1、Gradle 8.9，离线 `:app:assembleDebug :app:assembleDebugAndroidTest` 通过；独立 applicationId `com.lianwenqi.app.agentflowtest` |
+| 定向设备回归 | MuMu Android 15 / `emulator-5554`：9 类、61 项全部通过，0 失败、0 跳过 |
+| 拆书 | `AgentNovelExtractionFlowTest` 16 项通过，包含约 50,000 字符切片、增量合并与冲突保护 |
+| 预览持久化与取消 | 仓储 13 项、预览 Flow 3 项、取消结果留存 1 项通过；仓储测试移除 `allowMainThreadQueries()`，新增真实主线程调用 `readerTarget`、调用线程恢复及正式章节未变的检查 |
+| 预览界面与页面 | 组件 8 项、真实聊天页面 6 项通过；覆盖草稿编辑、显式写入、新草稿自动打开，以及根导航阅读后的工具栏返回和系统返回 |
+| 正文与进度隔离 | 两种根导航用例都确认阅读器显示草稿正文、数据库章节正文保持原样、书籍阅读进度仍为预置值，返回后原回复和预览入口可见 |
+| 控件与写入保护 | 响应控件 2 项、写入拦截 4 项通过 |
+| 导航转场防护 | 既有 `ScreenNavigationTest` 8 项通过，继续检查真实转场期间的来源校验、旧回调拒绝及重复点击保护 |
+| 测试宿主清理 | 根导航组合先卸载，再停止其 Recomposer / 协程域；整轮仪器测试正常结束，无 `INITIALIZED` 销毁崩溃 |
+| 正式应用保护 | 正式包安装路径未变；测试前后数据库、files 与 no_backup 共 17 个私有文件逐文件 SHA-256 一致；两个隔离包均卸载成功 |
+| 既有 Release | SHA-256 仍为 `a36a14d6f4d1e3e2cf4e7115627fc769d97b6da7ef2f0d1a75dac1f56d449663` |
+| Git 空白检查 | `git diff --check` 通过，既有 CRLF 转换提醒保留；未提交、推送或发布 |
+
+诊断首先修复了上轮使用不存在的 `UiAutomation.dumpWindowHierarchy` 而导致的 AndroidTest 编译失败。随后语义树证实：点击阅读预览后弹窗关闭，但仍停在 Agent；临时日志捕获到 Room 挂起恢复后在 `arch_disk_io_0` 调用 Navigation，抛出“必须在主线程调用”的异常。仅给 Compose 测试规则指定主线程还不足够：测试时钟的 `ApplyingContinuationInterceptor` 又把 Room 事务恢复调度到主线程。独立仓储的真实主线程调用通过，确认问题来自测试宿主调度干扰。
+
+最终根导航用例使用 `AndroidUiDispatcher.Main` 与真实帧时钟的独立 Recomposer，关闭该宿主的动画；原有转场行为仍由 8 项专用导航测试检查。正文、两种返回、进度与清理断言均保留，未通过放宽 Room 线程检查、改写生产导航或吞掉测试异常取得通过。临时生产诊断日志已撤回。
+
+本轮仅重跑 Debug / AndroidTest 构建与上述设备回归，未重新运行 JVM 全量、Lint 或 Release 构建；这些检查的上一轮结果仍见下节。本轮未请求真实模型供应商，截图已保存但未进行模型目视验收；真实生成质量、多机型及其他先前未覆盖项仍未验证。
+
+证据保存在被忽略的 `.local-backups/agent-flow-nav-df726778/`：最终构建 `build-real-host.log`、设备日志 `final-regression/instrumentation.txt`、逐用例统计 `final-regression/test-counts.json`、清理汇总 `final-regression/summary.json`、原应用前后文件校验 `final-regression/original-integrity.json`，以及诊断失败和修复后的语义树 / 截图。测试脚本通过两包包名与 SHA-256 核对实际安装的产物，未运行 connected / UTP。
+
+## Agent 拆书增量更新、正文草稿预览与 release4.9.0 测试包（2026-12-03，versionCode 106）
+
+本轮完成：拆书连续约 50,000 UTF-16 字符批次及短章 `contentSegments` 还原、v2 完整字段替换与基准指纹保护、任务继续/结束紧凑按钮、正文生成只保存可编辑草稿、显式「写入本章」CAS、书内阅读器草稿临时显示与返回 Agent。旧 v1 检查点仍按旧追加语义恢复。
+
+| 检查 | 本轮实际结果 |
+| --- | --- |
+| JDK / Gradle | JDK 17.0.20.1、Gradle Wrapper 8.9 |
+| JVM 全量测试 | 98 个 XML 套件、796 项：795 通过、1 项真实供应商缓存探测跳过、0 失败、0 错误 |
+| AndroidTest Kotlin 编译 | `:app:compileDebugAndroidTestKotlin` 通过 |
+| Release Lint | `:app:lintRelease` 通过，0 errors、32 warnings、44 information |
+| Debug / AndroidTest APK | 隔离 applicationId `com.lianwenqi.app.agentflowtest` 构建通过；测试包为 `com.lianwenqi.app.agentflowtest.test` |
+| 定向设备回归 | MuMu Android 15 / `emulator-5554`：50 项通过；覆盖拆书流程、预览仓储/Flow、取消 trace、草稿 UI、响应控件、写入拦截；隔离包均卸载，正式包安装状态保持不变 |
+| 截图 | 15 张 PNG 已从隔离包导出并通过 PNG 头校验，包含草稿弹窗、三类预览、响应控件及大字体场景 |
+| Release 构建 | `:app:assembleRelease` 通过；包名 `com.lianwenqi.app`、版本 `4.9.0`、versionCode 106 |
+| 签名 | `apksigner verify --verbose --print-certs` 通过；证书 SHA-256 `57e7ba02b70cfe0370af2bf2156f77d09fbea6d2a1bdbffc522901275ed3ee4f` 与既有正式包一致 |
+| APK 结构 | `aapt2 dump badging` 确认非 debuggable；`zipalign -c -P 16 4` 和 ZIP `testzip()` 通过；native ABI 仅 `arm64-v8a` |
+| VCS provenance | APK 内 revision `6c3d80f98ac9f27b82412bd15e90ff26c746862d` 与构建时 `git rev-parse HEAD` 一致 |
+| Release SHA-256 | `a36a14d6f4d1e3e2cf4e7115627fc769d97b6da7ef2f0d1a75dac1f56d449663` |
+| Git 空白检查 | `git diff --check` 通过（保留已有 CRLF 转换提醒） |
+
+交付 APK、校验和、build-info 与测试说明位于 `dist/`，文件名以 `lianwenlu-4.9.0-agent-flow-20261203` 开头。
+
+当时根 `RootNavHost` 阅读返回回归尚未通过：曾在 Activity 销毁时出现 `NavBackStackEntry` 生命周期处于 INITIALIZED 的崩溃，后续诊断也复现过等待阅读器正文超时；这些失败均不计入前述 50 项通过结果。此前“正文与返回断言已执行”的说明不足以代表整项通过。续测已确认测试宿主协程 / Room 事务调度干扰并修复，两种返回及完整 61 项最终结果见本页顶部续测记录。
+
+未向真实模型供应商发起请求；真实小说抽取质量、约 50,000 字符上下文兼容性、多机型体验及截图目视验收仍需实际配置和人工验收。
+
+## Agent 预览 UI 对齐与 release4.9.0 测试包（历史记录）
+
+
+Agent 的正文、大纲、梗概预览入口改为白底紫边紫字；大纲预览分类筛选复用书籍大纲页分类胶囊；编辑大纲复用章节编辑页 `OutlineEditorDialog`。预览编辑隐藏分类模板保存操作，仍只修改本次草稿。版本名和内部构建号沿用现有 `4.9.0 / 106`。
+
+| 检查 | 本轮结果 |
+| --- | --- |
+| JDK / Gradle | JDK 17.0.20.1、Gradle Wrapper 8.9 |
+| JVM 全量测试 | 97 个 XML 套件、784 项：783 通过、1 项真实供应商缓存探测跳过、0 失败、0 错误 |
+| AndroidTest Kotlin 编译 | `:app:compileDebugAndroidTestKotlin` 通过；未运行设备仪器测试 |
+| Release Lint | `:app:lintRelease` 通过，0 errors |
+| Release 构建 | `:app:assembleRelease` 通过；包名 `com.lianwenqi.app`、版本 `4.9.0`、versionCode 106 |
+| 签名 | `apksigner verify --verbose --print-certs` 通过；证书 SHA-256 与已有 `dist/lianwenlu-release4.9.0.apk` 一致 |
+| APK 结构 | `aapt2 dump badging` 确认非 debuggable；`zipalign -c -P 16 4` 和 ZIP `testzip()` 通过；native ABI 仅 `arm64-v8a` |
+| VCS provenance | APK 内 revision 与构建时 `git rev-parse HEAD` 一致（`6c3d80f98ac9f27b82412bd15e90ff26c746862d`） |
+| SHA-256 | `3545d86bc20e89a6ec8778bd90a22c32a90a18b2c24e2d63b8e0c07b2048d3e3` |
+| Git 空白检查 | `git diff --check` 通过 |
+
+交付 APK、校验和、build-info 与测试说明位于 `dist/`，文件名以 `lianwenlu-release4.9.0-agent-ui` 开头。自动化 UI 仪器用例已编译但未在设备上执行，因此尚未做设备端视觉/交互验收。
+
 ## Agent 长篇小说分批拆书（2026-12-03，4.9.0 / versionCode 105，未发布）
 
 新增上传长文本的拆书询问、正文/世界观/人设多选、完整原文保存、章节/段落分批及同名设定增量合并。单批最多 12,000 字符；正文原样新建章节，初始正文与执行后快照同事务保存；提取检查点先于写入提议落库，确认及恢复优先复用成功/拒绝记录。写入事务内再次检查会话绑定。应用版本、Room v39 和依赖未因拆书功能改变。

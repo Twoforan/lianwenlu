@@ -99,6 +99,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -994,20 +995,21 @@ private fun OutlineFooter(
 /** 可点选筛选、长按管理的分类统计胶囊。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun OutlineCategoryTab(
+internal fun OutlineCategoryTab(
     label: String,
     count: Int,
     selected: Boolean,
     pinned: Boolean = false,
     updatable: Boolean = false,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = bookDetailColors()
     val background = if (selected) colors.accent.copy(alpha = 0.09f) else colors.page
     val foreground = if (selected) colors.accent else colors.secondary
     Row(
-        Modifier
+        modifier
             .widthIn(min = 62.dp, max = 128.dp)
             .height(OUTLINE_CATEGORY_TAB_HEIGHT)
             .clip(RoundedCornerShape(10.dp))
@@ -1296,7 +1298,9 @@ internal fun OutlineEditorDialog(
     loadFields: suspend (String) -> List<String>,
     onSaveFields: (List<String>) -> Unit,
     onDismiss: () -> Unit,
-    onSave: (List<OutlineField>) -> Unit
+    onSave: (List<OutlineField>) -> Unit,
+    showTemplateAction: Boolean = true,
+    testTagPrefix: String? = null
 ) {
     val context = LocalContext.current
     var fields by remember { mutableStateOf<List<OutlineField>>(emptyList()) }
@@ -1350,7 +1354,9 @@ internal fun OutlineEditorDialog(
             Toast.makeText(context, "已保存当前表", Toast.LENGTH_SHORT).show()
         },
         onDismiss = onDismiss,
-        onSave = { onSave(fields) }
+        onSave = { onSave(fields) },
+        showTemplateAction = showTemplateAction,
+        testTagPrefix = testTagPrefix
     )
 
     deleteIndex?.let { index ->

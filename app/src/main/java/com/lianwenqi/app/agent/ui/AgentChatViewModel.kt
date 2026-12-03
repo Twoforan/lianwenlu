@@ -241,9 +241,23 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    /** 全部收起时单独展开的消息；全局状态关闭后自动清空。 */
+    val expandedDuringAllCollapseMessageIds: StateFlow<Set<Long>> = _currentSessionId
+        .flatMapLatest { sessionId ->
+            if (sessionId == null) flowOf(emptySet())
+            else prefs.agentMessagesExpandedDuringAllCollapse(sessionId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
     fun toggleMessageCollapsed(messageId: Long) {
         val sessionId = _currentSessionId.value ?: return
-        viewModelScope.launch { prefs.toggleAgentMessageCollapsed(sessionId, messageId) }
+        viewModelScope.launch {
+            if (allMessagesCollapsed.value) {
+                prefs.toggleAgentMessageExpandedDuringAllCollapse(sessionId, messageId)
+            } else {
+                prefs.toggleAgentMessageCollapsed(sessionId, messageId)
+            }
+        }
     }
 
     fun setMessagesCollapsed(messageIds: Collection<Long>, collapsed: Boolean) {
@@ -431,11 +445,21 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         .flatMapLatest { id -> if (id == null) flowOf(null) else sessionRepository.observeSession(id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val messages: StateFlow<List<AgentMessage>> = _currentSessionId
+    /** 当前会话消息与对应加载会话成对发射，UI可安全地区分Room历史快照和新增预览。 */
+    val messageSnapshot: StateFlow<Pair<Long?, List<AgentMessage>>> = _currentSessionId
         .flatMapLatest { id ->
-            if (id == null) flowOf(emptyList()) else sessionRepository.observeMessages(id)
+            if (id == null) flowOf(null to emptyList())
+            else sessionRepository.observeMessages(id).map { id to it }
         }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null to emptyList())
+
+    val messages: StateFlow<List<AgentMessage>> = messageSnapshot
+        .map { it.second }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val messagesLoadedSessionId: StateFlow<Long?> = messageSnapshot
+        .map { it.first }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** 当前任务的消息；任务消息必须带 taskId，不与会话级消息混淆 */
     val taskMessages: StateFlow<List<AgentMessage>> =
@@ -1059,26 +1083,50 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         sessionRepository.updateMessageContent(messageId, text)
     }
 
-    /** 编辑本轮预览草稿，保存成功后才关闭弹窗；正式书籍写入仍使用原有写入流程。 */
-    suspend fun contentPreviewReaderTarget(messageId: Long): com.lianwenqi.app.agent.preview.AgentPreviewReaderTarget {
-        val sessionId = requireNotNull(_currentSessionId.value) { "当前会话已关闭" }
+    /** 正文预览仅读取草稿；读/写前后均绑定调用时的会话 ID，避免切换会话后旧弹窗误写新目标。 */
+    suspend fun contentPreviewReaderTarget(
+        sessionId: Long,
+        messageId: Long
+    ): com.lianwenqi.app.agent.preview.AgentPreviewReaderTarget {
+        check(_currentSessionId.value == sessionId) { "当前会话已切换" }
         val target = container.agentPreviewRepository.readerTarget(sessionId, messageId)
         check(_currentSessionId.value == sessionId) { "当前会话已切换" }
         return target
     }
 
+    /** 编辑并保存预览消息，不触碰章节业务数据。 */
     suspend fun saveContentPreview(
+        sessionId: Long,
         messageId: Long,
         preview: AgentContentPreview
     ): String? {
-        val sessionId = _currentSessionId.value ?: return "当前会话已关闭"
+        if (_currentSessionId.value != sessionId) return "当前会话已切换，草稿未保存"
         return try {
             container.agentPreviewRepository.update(sessionId, messageId, preview)
-            null
+            if (_currentSessionId.value == sessionId) null else "当前会话已切换，草稿未保存"
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             error.message ?: "保存预览失败，请重试"
+        }
+    }
+
+    /** 只有此显式用户动作能把正文草稿写入本章；仓储事务复核会话与 CAS 基线。 */
+    suspend fun writeContentPreview(
+        sessionId: Long,
+        messageId: Long,
+        preview: AgentContentPreview
+    ): String? {
+        if (_currentSessionId.value != sessionId) return "当前会话已切换，正文未写入"
+        return try {
+            container.agentPreviewRepository.writeContentDraft(sessionId, messageId, preview) {
+                _currentSessionId.value == sessionId
+            }
+            null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            error.message ?: "写入本章失败，请重试"
         }
     }
 

@@ -8,6 +8,7 @@ import com.lianwenqi.app.agent.data.entity.AgentWriteOperationType
 import com.lianwenqi.app.agent.data.entity.AgentWriteRiskLevel
 import com.lianwenqi.app.agent.data.entity.AgentWriteTargetType
 import com.lianwenqi.app.agent.data.jsonPayload
+import com.lianwenqi.app.agent.tool.AgentExecutionContext
 import com.lianwenqi.app.agent.tool.AgentTool
 import com.lianwenqi.app.agent.tool.AgentToolParam
 import com.lianwenqi.app.agent.tool.AgentToolParamType
@@ -42,7 +43,9 @@ class AgentWriteTools(
     /** 当前书籍的大纲分类标签（存储值有序列表） */
     private val outlineCategoriesOf: suspend (Long) -> List<String> = { emptyList() },
     /** 某分类下的大纲条目数 */
-    private val outlineItemCountOf: suspend (Long, String) -> Int = { _, _ -> 0 }
+    private val outlineItemCountOf: suspend (Long, String) -> Int = { _, _ -> 0 },
+    /** 当前任务有未写入的正文草稿时，阻止模型用覆盖写入工具绕过用户确认弹窗。 */
+    private val hasUnwrittenContentPreview: suspend (AgentExecutionContext, Long) -> Boolean = { _, _ -> false }
 ) {
 
     fun create(): List<AgentTool> = listOf(
@@ -138,7 +141,7 @@ class AgentWriteTools(
     private fun updateChapterContent(): AgentTool = AgentTool(
         toolKey = "update_chapter_content",
         name = "update_chapter_content",
-        description = "提出覆盖指定章节正文；高风险操作，必须逐次确认，不会立即写入。",
+        description = "提出覆盖指定章节正文；高风险操作，必须逐次确认，不会立即写入。正文生成草稿必须在用户预览弹窗中确认，不能用此工具绕过。",
         capabilityKey = "WRITE_CHAPTER_CONTENT",
         permissionLevel = AgentToolPermission.OVERWRITE,
         maxArgumentsChars = 120_000,
@@ -166,6 +169,11 @@ class AgentWriteTools(
         if (chapter.contentLength > AgentWriteLimits.MAX_CONTENT_CHARS) {
             return@AgentTool AgentToolResult.fail(
                 "当前章节正文超过受控写入上限（${AgentWriteLimits.MAX_CONTENT_CHARS} 字）"
+            )
+        }
+        if (hasUnwrittenContentPreview(context, chapterId)) {
+            return@AgentTool AgentToolResult.fail(
+                "当前任务已有本章正文草稿，请在正文预览弹窗中编辑并明确点击“写入本章”；不能用写入工具绕过确认"
             )
         }
         val content = args.string("content")
