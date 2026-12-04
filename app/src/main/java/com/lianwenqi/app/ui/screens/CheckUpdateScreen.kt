@@ -168,8 +168,9 @@ fun CheckUpdateScreen(onBack: () -> Unit) {
         vm.download {
             if (background) {
                 Toast.makeText(context, "已转入后台更新，可继续使用应用", Toast.LENGTH_SHORT).show()
-                onBack()
             }
+            // 任一下载方式成功启动后立即关闭弹窗；关闭入口本身仍不会发起下载。
+            onBack()
         }
     }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -379,6 +380,12 @@ internal fun CheckUpdateDialogContent(
                             )
                         }
                     }
+                    AuthorQqContactCard(
+                        background = colors.row,
+                        foreground = colors.text,
+                        muted = colors.muted,
+                        accent = colors.accent
+                    )
                     if (info != null || active || ready) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Outlined.NotificationsNone, null, Modifier.size(17.dp), tint = colors.muted)

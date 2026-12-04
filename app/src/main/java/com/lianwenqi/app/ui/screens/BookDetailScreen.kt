@@ -60,6 +60,10 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.AlertDialog
@@ -329,6 +333,7 @@ fun BookDetailScreen(
                 outlineContent = {
                     OutlineTab(
                         bookId = bookId,
+                        isActive = detailPagerState.currentPage == 1,
                         outline = outline,
                         expandedItemIds = expandedOutlineIds,
                         onToggleExpanded = { id, expanded -> vm.setOutlineExpanded(id, expanded) },
@@ -344,7 +349,9 @@ fun BookDetailScreen(
                         onDelete = { vm.deleteOutline(it) },
                         onMove = { item, cat -> vm.moveOutline(item, cat) },
                         onToggleUpdatable = { vm.toggleOutlineUpdatable(it) },
-                        onTogglePinned = { vm.toggleOutlinePinned(it) }
+                        onTogglePinned = { vm.toggleOutlinePinned(it) },
+                        onDeleteSelected = { vm.deleteOutlineItems(it) },
+                        onMoveSelected = { ids, destination -> vm.moveOutlineItems(ids, destination) }
                     )
                 }
             )
@@ -694,9 +701,58 @@ internal fun OutlineTab(
     onToggleUpdatable: (OutlineItem) -> Unit,
     onTogglePinned: (OutlineItem) -> Unit,
     expandedItemIds: Set<Long> = emptySet(),
-    onToggleExpanded: ((Long, Boolean) -> Unit)? = null
+    onToggleExpanded: ((Long, Boolean) -> Unit)? = null,
+    onDeleteSelected: (suspend (List<Long>) -> Unit)? = null,
+    onMoveSelected: (suspend (List<Long>, String) -> Unit)? = null,
+    isActive: Boolean = true
 ) {
-    var category by remember { mutableStateOf<String?>(null) }
+    var category by remember(bookId) { mutableStateOf<String?>(null) }
+    // 多选严格限于当前标签；切换标签时同步清空，不把其他标签的条目带入操作。
+    var selectionMode by remember(bookId, category) { mutableStateOf(false) }
+    var selectedIds by remember(bookId, category) { mutableStateOf(emptySet<Long>()) }
+    var pendingDeleteIds by remember(bookId, category) { mutableStateOf<List<Long>?>(null) }
+    var choosingMoveCategory by remember(bookId, category) { mutableStateOf(false) }
+    var batchBusy by remember(bookId) { mutableStateOf(false) }
+    val selectionScope = rememberCoroutineScope()
+    val selectionContext = LocalContext.current
+    fun exitSelection() {
+        selectedIds = emptySet()
+        pendingDeleteIds = null
+        choosingMoveCategory = false
+        selectionMode = false
+    }
+    fun performSelectedAction(ids: List<Long>, destination: String? = null) {
+        if (batchBusy) return
+        val currentIds = outline.asSequence()
+            .filter { category == null || it.category == category }
+            .map { it.id }.toSet()
+        val scopedIds = ids.filter { it in currentIds }.distinct()
+        if (scopedIds.isEmpty()) return
+        batchBusy = true
+        selectionScope.launch {
+            try {
+                if (destination == null) {
+                    if (onDeleteSelected != null) onDeleteSelected(scopedIds) else scopedIds.forEach(onDelete)
+                } else {
+                    if (onMoveSelected != null) onMoveSelected(scopedIds, destination)
+                    else outline.filter { it.id in scopedIds }.forEach { onMove(it, destination) }
+                }
+                exitSelection()
+                Toast.makeText(
+                    selectionContext,
+                    if (destination == null) "已删除 ${scopedIds.size} 条大纲" else "已移动 ${scopedIds.size} 条大纲",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(selectionContext, e.message ?: "操作失败，请重试", Toast.LENGTH_LONG).show()
+            } finally {
+                batchBusy = false
+            }
+        }
+    }
+    BackHandler(enabled = selectionMode && isActive) { if (!batchBusy) exitSelection() }
     var editing by remember { mutableStateOf<OutlineItem?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var showAddLabel by remember { mutableStateOf(false) }
@@ -728,9 +784,26 @@ internal fun OutlineTab(
 
     val colors = bookDetailColors()
     val visibleItems = outline.filter { category == null || it.category == category }
+    val selectedItems = visibleItems.filter { it.id in selectedIds }
     val pinnedCount = outline.count { it.pinned }
+    LaunchedEffect(outline) {
+        selectedIds = selectedIds.intersect(visibleItems.mapTo(mutableSetOf()) { it.id })
+    }
 
     Column(Modifier.fillMaxSize().background(colors.page)) {
+        if (selectionMode) {
+            OutlineSelectionToolbar(
+                selectedCount = selectedItems.size,
+                allVisibleSelected = visibleItems.isNotEmpty() && selectedItems.size == visibleItems.size,
+                hasVisibleItems = visibleItems.isNotEmpty(),
+                busy = batchBusy,
+                onToggleAll = {
+                    selectedIds = if (selectedItems.size == visibleItems.size) emptySet()
+                    else visibleItems.mapTo(mutableSetOf()) { it.id }
+                },
+                onExit = ::exitSelection
+            )
+        }
         Row(
             Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -742,7 +815,7 @@ internal fun OutlineTab(
             ) {
                 OutlineCategoryTab(
                     label = "全部", count = outline.size, selected = category == null,
-                    onClick = { category = null }, onLongClick = {}
+                    onClick = { if (!batchBusy) category = null }, onLongClick = {}
                 )
                 categories.forEach { key ->
                     val count = outline.count { it.category == key }
@@ -752,8 +825,8 @@ internal fun OutlineTab(
                             selected = key == category,
                             pinned = key in pinnedCategories,
                             updatable = key in updatableCategories,
-                            onClick = { category = key },
-                            onLongClick = { labelMenu = key }
+                            onClick = { if (!batchBusy) category = key },
+                            onLongClick = { if (!selectionMode && !batchBusy) labelMenu = key }
                         )
                         DropdownMenu(
                             expanded = labelMenu == key,
@@ -828,7 +901,13 @@ internal fun OutlineTab(
                         onMove = { itemToMove = item },
                         onDelete = { itemToDelete = item },
                         onTogglePinned = { onTogglePinned(item) },
-                        onToggleUpdatable = { onToggleUpdatable(item) }
+                        onToggleUpdatable = { onToggleUpdatable(item) },
+                        selectionMode = selectionMode,
+                        selected = item.id in selectedIds,
+                        selectionEnabled = !batchBusy,
+                        onToggleSelected = {
+                            selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id
+                        }
                     )
                 }
             }
@@ -838,6 +917,17 @@ internal fun OutlineTab(
             itemCount = outline.size,
             categoryCount = categories.size,
             pinnedCount = pinnedCount,
+            selectionMode = selectionMode,
+            selectedCount = selectedItems.size,
+            busy = batchBusy,
+            onStartSelection = {
+                if (visibleItems.isNotEmpty() && !batchBusy) {
+                    labelMenu = null
+                    selectionMode = true
+                }
+            },
+            onDeleteSelected = { pendingDeleteIds = selectedItems.map { it.id } },
+            onMoveSelected = { choosingMoveCategory = true },
             onNewOutline = {
                 if (categories.isEmpty()) {
                     showAddLabel = true
@@ -852,6 +942,36 @@ internal fun OutlineTab(
                     choosingCategoryForNew = true
                 }
             }
+        )
+    }
+
+    pendingDeleteIds?.let { ids ->
+        DeleteConfirmDialog(
+            type = "大纲",
+            name = "选中的 ${ids.size} 条大纲",
+            note = "删除后无法恢复。",
+            confirmEnabled = !batchBusy,
+            confirmLabel = if (batchBusy) "删除中…" else "删除",
+            onConfirm = { performSelectedAction(ids) },
+            onDismiss = { if (!batchBusy) pendingDeleteIds = null }
+        )
+    }
+
+    if (choosingMoveCategory) {
+        val selected = selectedItems.map { it.id }
+        val targets = categories.filter { key -> selectedItems.any { it.category != key } }
+        ActionMenuDialog(
+            title = "移动选中的 ${selected.size} 条大纲",
+            subtitle = if (targets.isEmpty()) "暂无其他分类，请先新增标签。" else "选择目标分类",
+            actions = targets.map { key ->
+                outlineCategoryLabel(key) to {
+                    if (!batchBusy) {
+                        choosingMoveCategory = false
+                        performSelectedAction(selected, key)
+                    }
+                }
+            },
+            onDismiss = { if (!batchBusy) choosingMoveCategory = false }
         )
     }
 
@@ -957,41 +1077,6 @@ internal fun OutlineTab(
     }
 }
 
-/** 大纲页常驻底栏：汇总条目数量与常驻状态，并提供随时可达的新建入口。 */
-@Composable
-private fun OutlineFooter(
-    itemCount: Int,
-    categoryCount: Int,
-    pinnedCount: Int,
-    onNewOutline: () -> Unit
-) {
-    val colors = bookDetailColors()
-    Column(Modifier.fillMaxWidth().background(colors.page)) {
-        HorizontalDivider(thickness = 1.dp, color = colors.divider)
-        Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("已整理${itemCount}条大纲", color = colors.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                Text("${categoryCount}个分类·${pinnedCount}条常驻", color = colors.secondary, fontSize = 10.sp)
-            }
-            Button(
-                onClick = onNewOutline,
-                modifier = Modifier.widthIn(min = 112.dp).height(40.dp),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Icon(Icons.Filled.Add, null, Modifier.size(15.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("新建大纲", fontSize = 12.sp, maxLines = 1)
-            }
-        }
-    }
-}
-
 /** 可点选筛选、长按管理的分类统计胶囊。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1047,7 +1132,11 @@ internal fun OutlineRow(
     onToggleUpdatable: () -> Unit,
     expanded: Boolean? = null,
     onToggleExpanded: ((Boolean) -> Unit)? = null,
-    showManagementActions: Boolean = true
+    showManagementActions: Boolean = true,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    selectionEnabled: Boolean = true,
+    onToggleSelected: () -> Unit = {}
 ) {
     val structured = remember(item.content) { isStructuredOutlineContent(item.content) }
     val pairs = remember(item.content, structured) {
@@ -1075,29 +1164,44 @@ internal fun OutlineRow(
     val fieldWidth = ((pairs.maxOfOrNull { it.first.length } ?: 2).coerceIn(2, 6) * 11 + 7).dp
 
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("outline-item-${item.id}")
+            .then(
+                if (selectionMode) Modifier.toggleable(
+                    value = selected, enabled = selectionEnabled, role = Role.Checkbox,
+                    onValueChange = { onToggleSelected() }
+                ) else Modifier
+            ),
         shape = RoundedCornerShape(10.dp),
-        color = detailColors.page,
-        border = BorderStroke(1.dp, detailColors.divider),
+        color = if (selectionMode && selected) detailColors.accent.copy(alpha = 0.06f) else detailColors.page,
+        border = BorderStroke(1.dp, if (selectionMode && selected) detailColors.accent else detailColors.divider),
         shadowElevation = 2.dp
     ) {
         Column {
             Column(
                 Modifier.fillMaxWidth().heightIn(min = 124.dp)
                     .then(
-                        if (canExpand) Modifier.clickable(
+                        if (canExpand && !selectionMode) Modifier.clickable(
                             role = Role.Button,
                             onClickLabel = if (isExpanded) "收起大纲条目" else "展开大纲条目"
                         ) { toggleExpanded(!isExpanded) } else Modifier
                     )
                     .padding(start = 13.dp, end = 5.dp, top = 8.dp, bottom = 5.dp)
             ) {
-                OutlineItemHeader(
-                    label = label,
-                    onMove = onMove,
-                    onDelete = onDelete,
-                    showManagementActions = showManagementActions
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (selectionMode) {
+                        Checkbox(
+                            checked = selected, onCheckedChange = null,
+                            colors = CheckboxDefaults.colors(checkedColor = detailColors.accent),
+                            modifier = Modifier.padding(end = 8.dp).size(24.dp).clearAndSetSemantics {}
+                        )
+                    }
+                    OutlineItemHeader(
+                        label = label,
+                        onMove = onMove,
+                        onDelete = onDelete,
+                        showManagementActions = showManagementActions && !selectionMode
+                    )
+                }
 
                 if (structured && pairs.isNotEmpty()) {
                     Column(
@@ -1149,15 +1253,17 @@ internal fun OutlineRow(
                 }
             }
 
-            HorizontalDivider(thickness = 1.dp, color = detailColors.divider)
-            OutlineItemActions(
-                pinned = item.pinned,
-                updatable = item.updatable,
-                onTogglePinned = onTogglePinned,
-                onToggleUpdatable = onToggleUpdatable,
-                onEdit = onEdit,
-                showManagementActions = showManagementActions
-            )
+            if (!selectionMode) {
+                HorizontalDivider(thickness = 1.dp, color = detailColors.divider)
+                OutlineItemActions(
+                    pinned = item.pinned,
+                    updatable = item.updatable,
+                    onTogglePinned = onTogglePinned,
+                    onToggleUpdatable = onToggleUpdatable,
+                    onEdit = onEdit,
+                    showManagementActions = showManagementActions
+                )
+            }
         }
     }
 }

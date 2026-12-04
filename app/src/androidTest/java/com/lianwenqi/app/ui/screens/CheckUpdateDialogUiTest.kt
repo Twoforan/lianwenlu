@@ -10,6 +10,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
 import java.io.File
 import com.lianwenqi.app.ui.theme.LianWenQiTheme
@@ -52,6 +54,17 @@ class CheckUpdateDialogUiTest {
             assertEquals(1, backgroundClicks)
             assertEquals(1, downloadClicks)
             assertEquals(1, dismissClicks)
+        }
+    }
+
+    @Test fun authorQqIsVisibleAndCopiesOnTap() {
+        show()
+        compose.onNodeWithText("如果有什么改进建议和发现ui有未覆盖到的地方，添加作者qq：").assertIsDisplayed()
+        compose.onNodeWithText("1983845064").performClick()
+        compose.runOnIdle {
+            val clipboard = InstrumentationRegistry.getInstrumentation().targetContext
+                .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            assertEquals("1983845064", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         }
     }
 

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.data.BookSummary
+import com.lianwenqi.app.data.GroupFilterPage
 import com.lianwenqi.app.data.SortMode
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.Book
@@ -110,8 +111,12 @@ class BookshelfViewModel(private val container: AppContainer) : ViewModel() {
     val sortAsc: StateFlow<Boolean> =
         prefs.sortAsc.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    val groups: StateFlow<List<BookGroup>> =
-        bookRepository.observeGroups().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val persistentGroupFilter = PersistentGroupFilter(
+        viewModelScope,
+        prefs.groupFilter(GroupFilterPage.BOOKSHELF, container.appScope),
+        bookRepository.observeGroups()
+    )
+    val groups: StateFlow<List<BookGroup>> = persistentGroupFilter.groups
 
     val aiModels: StateFlow<List<AiModel>> =
         configRepository.observeModels().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -132,11 +137,11 @@ class BookshelfViewModel(private val container: AppContainer) : ViewModel() {
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    /** 当前筛选的分组 id，null 表示全部 */
-    val groupFilter = MutableStateFlow<Long?>(null)
+    /** 当前筛选的分组 id，null 表示全部；按页面持久化并在分组确实删除后回退。 */
+    val groupFilter: StateFlow<Long?> = persistentGroupFilter.selectedGroupId
 
     fun setGroupFilter(groupId: Long?) {
-        groupFilter.value = groupId
+        persistentGroupFilter.select(groupId)
     }
 
     fun toggleNight() = viewModelScope.launch { prefs.setNightMode(!nightMode.value) }

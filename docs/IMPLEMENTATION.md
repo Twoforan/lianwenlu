@@ -1,6 +1,6 @@
 # 当前实现索引
 
-本索引描述仓库源码中已有的功能，便于从需求找到代码和测试；不是待开发清单，也不等于某个历史 APK 的功能清单。当前源码版本为 **v4.9.1 / versionCode 107**，Room 为 **v39**。历史与本次发布变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
+本索引描述仓库源码中已有的功能，便于从需求找到代码和测试；不是待开发清单，也不等于某个历史 APK 的功能清单。当前源码版本为 **v4.9.2 / versionCode 108**，Room 为 **v39**。历史与本次发布变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
 
 以下源码路径除特别标注外，均相对于 `app/src/main/java/com/lianwenqi/app/`。使用方法见 [项目 README](../README.md) 与 [内置说明书](../app/src/main/assets/manual.txt)，目录和构建规范见 [工作区说明](WORKSPACE.md)。
 
@@ -42,6 +42,8 @@ MainActivity / LianWenQiApplication
 | 个性化与后台 | `PersonalizationSettings*` / `BackgroundRunningSettings*`：书架/聊天/Agent 独立背景、字体颜色、后台运行开关 | `Prefs` / `ShelfBackgroundStore`；`BackgroundRunningController` 与前台状态服务管理权限及请求保护 |
 | 备份、导出、说明书 | `DataBackupDialog`、书架/编辑器分享、`ManualGuideScreen` | `BackupRepository` / `ExportUtil` / `FileUtil`；`ManualSeeder` 按版本和内容签名导入 `assets/manual.txt` |
 | 应用更新 | `CheckUpdateScreen`：检查版本、下载状态、权限引导与安装 | `update/`：唯一 WorkManager 任务、文件/ZIP/包名/签名校验，发布提供哈希时校验 SHA-256 |
+
+4.9.2 的大纲多选入口与操作栏位于 `BookDetailOutlineSelectionUi`，批量事务在 `OutlineRepository`；书架与向量化进度通过 `PersistentGroupFilter` 和 `GroupFilterPreference` 分页保存筛选。`CheckUpdateScreen` 在下载成功入队后关闭，`AuthorQqContactCard` 共用联系信息；`MainActivity`、`UpdateAnnouncementPolicy` / `UpdateAnnouncementStore` 与 `UpdateAnnouncementDialog` 负责升级后的一次性公告，全新安装不显示。
 
 相关目录：[界面](../app/src/main/java/com/lianwenqi/app/ui/screens/)、[业务与存储](../app/src/main/java/com/lianwenqi/app/data/)、[模型服务](../app/src/main/java/com/lianwenqi/app/ai/)、[更新](../app/src/main/java/com/lianwenqi/app/update/)。
 

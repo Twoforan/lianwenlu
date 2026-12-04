@@ -15,7 +15,8 @@ class OutlineRepository(private val db: AppDatabase) {
     /** F6：按范围快照读取真实条目；空列表直接返回，避免无意义的 IN () 查询 */
     suspend fun getByIds(ids: List<Long>): List<OutlineItem> {
         val distinct = ids.filter { it > 0 }.distinct()
-        return if (distinct.isEmpty()) emptyList() else outlineDao.getByIds(distinct)
+        // 部分受支持的 Android SQLite 版本仍限制每次查询最多 999 个绑定参数。
+        return distinct.chunked(900).flatMap { outlineDao.getByIds(it) }
     }
 
     suspend fun getById(id: Long): OutlineItem? = outlineDao.getById(id)
@@ -29,6 +30,24 @@ class OutlineRepository(private val db: AppDatabase) {
     }
 
     suspend fun deleteOutline(id: Long) = outlineDao.deleteById(id)
+
+    /** 多选删除在一个事务中完成，并校验条目归属，避免部分成功或跨书籍误删。 */
+    suspend fun deleteOutlines(bookId: Long, ids: List<Long>) = db.withTransaction {
+        val items = getByIds(ids)
+        require(items.all { it.bookId == bookId }) { "所选大纲不属于当前书籍，请重新选择" }
+        items.forEach { outlineDao.deleteById(it.id) }
+    }
+
+    /** 重新读取最新条目，只修改分类，保留选中后发生的正文与状态变化。 */
+    suspend fun moveOutlines(bookId: Long, ids: List<Long>, category: String) = db.withTransaction {
+        require(category.isNotBlank()) { "请选择目标分类" }
+        val items = getByIds(ids)
+        require(items.all { it.bookId == bookId }) { "所选大纲不属于当前书籍，请重新选择" }
+        val now = System.currentTimeMillis()
+        items.filter { it.category != category }.forEach { item ->
+            outlineDao.update(item.copy(category = category, updatedAt = now))
+        }
+    }
 
     /** 删除某个分类标签下的全部条目 */
     suspend fun deleteOutlineByCategory(bookId: Long, category: String) =

@@ -191,7 +191,11 @@ fun BookshelfScreen(
     val groupFilter by vm.groupFilter.collectAsState()
     val books = shelfBooks?.books.orEmpty()
     val visibleBooks = remember(books, groupFilter) {
-        if (groupFilter == null) books else books.filter { it.book.groupId == groupFilter }
+        when (groupFilter) {
+            null -> books
+            -1L -> books.filter { it.book.groupId == null }
+            else -> books.filter { it.book.groupId == groupFilter }
+        }
     }
     val previewMode by vm.previewMode.collectAsState()
     val listMode by vm.listMode.collectAsState()
@@ -420,8 +424,8 @@ fun BookshelfScreen(
                     // 分组筛选：只显示某个分组的书籍
                     Box {
                         ToolbarChip(
-                            text = groups.firstOrNull { it.id == groupFilter }?.name
-                                ?: "全部分组",
+                            text = if (groupFilter == -1L) "未分组" else
+                                groups.firstOrNull { it.id == groupFilter }?.name ?: "全部分组",
                             palette = palette,
                             onClick = { showGroupFilterMenu = true }
                         )
@@ -707,7 +711,6 @@ fun BookshelfScreen(
             onDismiss = { deleteGroupTarget = null },
             onConfirm = {
                 vm.deleteGroup(group.id)
-                if (groupFilter == group.id) vm.setGroupFilter(null)
                 deleteGroupTarget = null
             }
         )

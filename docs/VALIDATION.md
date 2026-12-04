@@ -1,5 +1,38 @@
 # 验证记录
 
+## v4.9.2 发布验证（2026-12-05，versionCode 108）
+
+在独立发布工作树中仅纳入大纲多选、分组筛选记忆、检查更新及升级公告相关改动；原工作区的 Agent 预览和启动图标改动保留待单独处理。
+
+| 检查 | 本次结果 |
+| --- | --- |
+| JDK / Gradle | JDK 17.0.20.1、Gradle Wrapper 8.9；离线构建 |
+| JVM 单元测试 | 100 个套件、811 项：810 通过，1 项 `CacheHitProbeTest.probeRealProviderCache` 真实供应商探测跳过，0 失败、0 错误 |
+| AndroidTest Kotlin 编译 | `:app:compileDebugAndroidTestKotlin` 通过；实际启动 Activity 的设备测试夹具改为读取安装版本，避免 4.9.2 触发旧版本夹具未处理的公告 |
+| Release Lint | `:app:lintRelease` 通过：0 errors、33 warnings、44 information；未关闭规则或新增 baseline |
+| Release APK | `:app:assembleRelease` 通过；包名 `com.lianwenqi.app`、版本 4.9.2、versionCode 108；6 GiB 堆、最多 2 workers、关闭并行项目构建 |
+| 签名 | `apksigner verify --verbose --print-certs` 通过；证书 SHA-256 `57e7ba02b70cfe0370af2bf2156f77d09fbea6d2a1bdbffc522901275ed3ee4f`，与已发布 v4.9.1 正式包一致 |
+| APK 结构 | `aapt2 dump badging` 确认 minSdk 26 / targetSdk 35、非 debuggable；`zipalign -c -P 16 4`、ZIP `testzip()` 通过，native ABI 仅 `arm64-v8a` |
+| VCS provenance | 最终交付从干净的发布提交重新打包；Git worktree 的本地 Gradle 初始化脚本读取实际 `git rev-parse HEAD` 生成标准 VCS 元数据，交付校验要求 APK revision 与发布提交完全一致 |
+| Git 空白检查 | `git diff --check` 通过 |
+
+AGP 8.7.3 原生提取器无法识别 worktree 的 `.git` 文件，初次产物记录 `NO_VALID_GIT_FOUND`，因此未作为交付包。最终打包使用被忽略的 `.local-backups/worktree-vcs.init.gradle` 兼容提取步骤，只有工作树干净且 Git 返回有效提交号时才写入元数据；功能源码、签名和校验规则保持原有配置。APK、SHA-256、build-info、更新说明及测试说明保存在 `dist/`，最终哈希、提交号与提取方式以 build-info 为准。
+
+## v4.9.2 功能设备验证（2026-12-05）
+
+本次发布对应“大纲多选与更新体验优化”及“MuMu测试大纲多选与更新”两段会话。功能设备验证使用版本号调整前的 **4.9.1 / versionCode 107 调试包**，运行在 MuMu Android 15；不等同于 4.9.2 正式签名包已在设备上安装验证。
+
+| 检查 | 已核对结果 |
+| --- | --- |
+| 核心设备用例 | `OutlineBatchOperationsTest`、`BookDetailOutlineSelectionUiTest`、`BookshelfInteractionTest`、`CheckUpdateDialogUiTest`、`UpdateAnnouncementDialogUiTest` 共 20 项全部通过 |
+| 下载与公告流程 | 4/4：入队失败保留弹窗、普通与后台下载成功入队后关闭、公告跨 Activity 重建只显示一次、区分全新安装与旧版升级 |
+| 分组跨进程恢复 | Seed 后重启进程，Verify 用例通过；书架与向量化进度各自恢复，删除分组后回到全部 |
+| 真实主界面操作 | `realMainActivityBatchMoveAndDeletePersistWithoutComposeClock` 1/1：触摸主界面完成大纲批量移动、删除并核对持久化 |
+| 数据恢复 | 私有与外部文件的清单及 SHA-256 与备份精确匹配，清理 3 个私有测试文件、10 个外部测试文件；SQLite 完整性为 ok（41 张表） |
+| 权限与安装 | 通知权限及 app-op 恢复；设备保留 4.9.1 / 107 调试包，安装 APK 哈希与测试构建一致，原 AndroidTest APK 已恢复 |
+
+设备证据保存在原工作区被忽略的 `.local-backups/mumu-selection-update-20261205/`：`core-instrumentation.txt`、`device-flow-v4.txt`、`group-verify.txt`、`real-main-touch.txt` 与 `restore-verification.json`。中间的语义节点读取失败未计入通过结果，最终改用真实触摸用例复测通过。本次发布不重新运行会影响原设备数据的 connected / UTP 测试，也不发起真实供应商请求。
+
 ## v4.9.1 发布验证（2026-12-03，versionCode 107）
 
 | 检查 | 本轮结果 |

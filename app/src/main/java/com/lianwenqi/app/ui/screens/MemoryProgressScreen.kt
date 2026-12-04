@@ -43,6 +43,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.data.BookRepository
+import com.lianwenqi.app.data.GroupFilterPage
 import com.lianwenqi.app.data.SortMode
 import com.lianwenqi.app.data.VectorizeProgress
 import com.lianwenqi.app.data.entity.Book
@@ -91,9 +92,14 @@ class MemoryProgressViewModel(private val container: AppContainer) : ViewModel()
     val books: StateFlow<List<Book>> = bookRepo.observeBooks(SortMode.TIME, false)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    private val persistentGroupFilter = PersistentGroupFilter(
+        viewModelScope,
+        container.prefs.groupFilter(GroupFilterPage.MEMORY_PROGRESS, container.appScope),
+        bookRepo.observeGroups()
+    )
+
     /** 分组列表（横向标签筛选用） */
-    val groups: StateFlow<List<BookGroup>> = bookRepo.observeGroups()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val groups: StateFlow<List<BookGroup>> = persistentGroupFilter.groups
 
     private val _progress = MutableStateFlow<List<BookMemoryProgress>>(emptyList())
     val progress: StateFlow<List<BookMemoryProgress>> = _progress
@@ -102,8 +108,8 @@ class MemoryProgressViewModel(private val container: AppContainer) : ViewModel()
     private val _detail = MutableStateFlow<BookMemoryDetail?>(null)
     val detail: StateFlow<BookMemoryDetail?> = _detail
 
-    /** 分组筛选：null = 全部书籍，-1 = 未分组，其余为分组 id */
-    val selectedGroupId = MutableStateFlow<Long?>(null)
+    /** 分组筛选：null = 全部书籍，-1 = 未分组，其余为分组 id；与书架独立保存。 */
+    val selectedGroupId: StateFlow<Long?> = persistentGroupFilter.selectedGroupId
 
     /** 正在进行的向量化进度；为空表示空闲 */
     val vectorizing = MutableStateFlow<VectorizeProgress?>(null)
@@ -117,7 +123,7 @@ class MemoryProgressViewModel(private val container: AppContainer) : ViewModel()
     }
 
     fun selectGroup(groupId: Long?) {
-        selectedGroupId.value = groupId
+        persistentGroupFilter.select(groupId)
     }
 
     /** 打开某本书的向量化详情（每卷每章的已向量化状态） */

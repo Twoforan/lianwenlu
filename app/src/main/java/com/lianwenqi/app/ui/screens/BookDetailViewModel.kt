@@ -99,6 +99,18 @@ class BookDetailViewModel(
         container.prefs.setOutlineItemExpanded(bookId, id, expanded = false)
     }
 
+    /** 由多选界面等待事务完成，失败时保留选择并允许重试。 */
+    suspend fun deleteOutlineItems(ids: List<Long>) {
+        outlineRepository.deleteOutlines(bookId, ids)
+        container.prefs.removeOutlineItemsExpanded(bookId, ids.toSet())
+    }
+
+    suspend fun moveOutlineItems(ids: List<Long>, category: String) {
+        val current = container.prefs.outlineCategories(bookId) ?: defaultOutlineKeys
+        require(category in current) { "目标分类已不存在，请重新选择" }
+        outlineRepository.moveOutlines(bookId, ids, category)
+    }
+
     /** 切换条目的「可更新」标记；「仅可更新大纲」只处理带闪电标记的条目 */
     fun toggleOutlineUpdatable(item: OutlineItem) = viewModelScope.launch {
         outlineRepository.setOutlineUpdatable(item.id, !item.updatable)

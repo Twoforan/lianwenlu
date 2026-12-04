@@ -36,11 +36,13 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.LianWenQiApplication
+import com.lianwenqi.app.data.GroupFilterPage
 import com.lianwenqi.app.data.SortMode
 import com.lianwenqi.app.ui.theme.LianWenQiTheme
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -81,7 +83,9 @@ class BookshelfInteractionTest {
             sortAsc = prefs.sortAsc.first(),
             listMode = prefs.listMode.first(),
             previewMode = prefs.shelfPreviewMode.first(),
-            nightMode = prefs.nightMode.first()
+            nightMode = prefs.nightMode.first(),
+            groupFilter = prefs.groupFilter(GroupFilterPage.BOOKSHELF, container.appScope)
+                .selection.filterNotNull().first().groupId
         )
         prefs.setSortMode(SortMode.TIME.name)
         prefs.setSortAsc(false)
@@ -142,6 +146,8 @@ class BookshelfInteractionTest {
                                 container.prefs.setListMode(saved.listMode)
                                 container.prefs.setShelfPreviewMode(saved.previewMode)
                                 container.prefs.setNightMode(saved.nightMode)
+                                container.prefs.groupFilter(GroupFilterPage.BOOKSHELF, container.appScope)
+                                    .select(saved.groupFilter).join()
                             }
                         }
                     }
@@ -368,7 +374,8 @@ class BookshelfInteractionTest {
         val sortAsc: Boolean,
         val listMode: Boolean,
         val previewMode: Boolean,
-        val nightMode: Boolean
+        val nightMode: Boolean,
+        val groupFilter: Long?
     )
 
     private companion object {

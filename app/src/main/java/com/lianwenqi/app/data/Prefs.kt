@@ -22,6 +22,7 @@ import com.lianwenqi.app.util.ReaderSettings
 import com.lianwenqi.app.util.StyleSettings
 import com.lianwenqi.app.util.TextTool
 import com.lianwenqi.app.util.importedName
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -66,6 +67,13 @@ const val GEN_WORDS_HARD_MAX = 99_999
 data class ReaderProgress(val chapterId: Long, val fraction: Float)
 
 class Prefs(private val context: Context) {
+    private val groupFilters = mutableMapOf<GroupFilterPage, GroupFilterPreference>()
+
+    /** 应用内按页面共享最近选择及待写入状态，scope 必须为应用级，不能随页面销毁。 */
+    @Synchronized
+    internal fun groupFilter(page: GroupFilterPage, scope: CoroutineScope): GroupFilterPreference =
+        groupFilters.getOrPut(page) { GroupFilterPreference(context.dataStore, page.key, scope) }
+
     private object K {
         val nightMode = booleanPreferencesKey("night_mode")
         // 内置说明书的导入状态：上次导入时的 App 版本号 + 说明书书籍 id + 说明书内容签名
@@ -1138,6 +1146,7 @@ class Prefs(private val context: Context) {
             name.startsWith("outline_expanded_") ||
             name.startsWith("manual_") ||
             name.startsWith("chat_expanded_") ||
+            GroupFilterPage.entries.any { name == it.key.name } ||
             name in setOf("active_model_id", "last_book_id", "last_chapter_id")
 
     private suspend fun <T> Flow<T>.firstValue(): T = first()
