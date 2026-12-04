@@ -61,8 +61,6 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
@@ -804,73 +802,75 @@ internal fun OutlineTab(
                 onExit = ::exitSelection
             )
         }
-        Row(
-            Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        if (!selectionMode) {
             Row(
-                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlineCategoryTab(
-                    label = "全部", count = outline.size, selected = category == null,
-                    onClick = { if (!batchBusy) category = null }, onLongClick = {}
-                )
-                categories.forEach { key ->
-                    val count = outline.count { it.category == key }
-                    Box {
-                        OutlineCategoryTab(
-                            label = outlineCategoryLabel(key), count = count,
-                            selected = key == category,
-                            pinned = key in pinnedCategories,
-                            updatable = key in updatableCategories,
-                            onClick = { if (!batchBusy) category = key },
-                            onLongClick = { if (!selectionMode && !batchBusy) labelMenu = key }
-                        )
-                        DropdownMenu(
-                            expanded = labelMenu == key,
-                            onDismissRequest = { labelMenu = null }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(if (key in pinnedCategories) "取消常驻化" else "常驻化") },
-                                onClick = {
-                                    labelMenu = null
-                                    onToggleCategoryPinned(key)
-                                }
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlineCategoryTab(
+                        label = "全部", count = outline.size, selected = category == null,
+                        onClick = { if (!batchBusy) category = null }, onLongClick = {}
+                    )
+                    categories.forEach { key ->
+                        val count = outline.count { it.category == key }
+                        Box {
+                            OutlineCategoryTab(
+                                label = outlineCategoryLabel(key), count = count,
+                                selected = key == category,
+                                pinned = key in pinnedCategories,
+                                updatable = key in updatableCategories,
+                                onClick = { if (!batchBusy) category = key },
+                                onLongClick = { if (!selectionMode && !batchBusy) labelMenu = key }
                             )
-                            DropdownMenuItem(
-                                text = { Text(if (key in updatableCategories) "取消可更新" else "可更新") },
-                                onClick = {
-                                    labelMenu = null
-                                    onToggleCategoryUpdatable(key)
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("编辑名称") },
-                                onClick = {
-                                    labelMenu = null
-                                    labelToRename = key
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("删除") },
-                                onClick = {
-                                    labelMenu = null
-                                    labelToDelete = key
-                                }
-                            )
+                            DropdownMenu(
+                                expanded = labelMenu == key,
+                                onDismissRequest = { labelMenu = null }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(if (key in pinnedCategories) "取消常驻化" else "常驻化") },
+                                    onClick = {
+                                        labelMenu = null
+                                        onToggleCategoryPinned(key)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (key in updatableCategories) "取消可更新" else "可更新") },
+                                    onClick = {
+                                        labelMenu = null
+                                        onToggleCategoryUpdatable(key)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("编辑名称") },
+                                    onClick = {
+                                        labelMenu = null
+                                        labelToRename = key
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("删除") },
+                                    onClick = {
+                                        labelMenu = null
+                                        labelToDelete = key
+                                    }
+                                )
+                            }
                         }
                     }
                 }
-            }
-            Box(
-                Modifier.padding(start = 6.dp).size(OUTLINE_CATEGORY_TAB_HEIGHT).clip(RoundedCornerShape(10.dp))
-                    .background(colors.page).border(1.dp, colors.divider, RoundedCornerShape(10.dp))
-                    .clickable(role = Role.Button, onClick = { showAddLabel = true }),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "新增标签", Modifier.size(20.dp), tint = colors.accent)
+                Box(
+                    Modifier.padding(start = 6.dp).size(OUTLINE_CATEGORY_TAB_HEIGHT).clip(RoundedCornerShape(10.dp))
+                        .background(colors.page).border(1.dp, colors.divider, RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button, onClick = { showAddLabel = true }),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = "新增标签", Modifier.size(20.dp), tint = colors.accent)
+                }
             }
         }
 
@@ -907,6 +907,13 @@ internal fun OutlineTab(
                         selectionEnabled = !batchBusy,
                         onToggleSelected = {
                             selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id
+                        },
+                        onStartSelection = {
+                            if (!batchBusy) {
+                                labelMenu = null
+                                selectedIds = selectedIds + item.id
+                                selectionMode = true
+                            }
                         }
                     )
                 }
@@ -1121,7 +1128,8 @@ internal fun OutlineCategoryTab(
     }
 }
 
-/** 大纲条目卡片：首字头像、两行字段预览和独立底部操作栏。 */
+/** 大纲条目卡片：长按选中并进入多选，普通点击保留内容展开。 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun OutlineRow(
     item: OutlineItem,
@@ -1136,7 +1144,8 @@ internal fun OutlineRow(
     selectionMode: Boolean = false,
     selected: Boolean = false,
     selectionEnabled: Boolean = true,
-    onToggleSelected: () -> Unit = {}
+    onToggleSelected: () -> Unit = {},
+    onStartSelection: (() -> Unit)? = null
 ) {
     val structured = remember(item.content) { isStructuredOutlineContent(item.content) }
     val pairs = remember(item.content, structured) {
@@ -1169,18 +1178,26 @@ internal fun OutlineRow(
                 if (selectionMode) Modifier.toggleable(
                     value = selected, enabled = selectionEnabled, role = Role.Checkbox,
                     onValueChange = { onToggleSelected() }
+                ) else if (onStartSelection != null) Modifier.combinedClickable(
+                    enabled = selectionEnabled,
+                    onClick = { if (canExpand) toggleExpanded(!isExpanded) },
+                    onClickLabel = if (canExpand) {
+                        if (isExpanded) "收起大纲条目" else "展开大纲条目"
+                    } else null,
+                    onLongClickLabel = "选中并进入大纲多选",
+                    onLongClick = onStartSelection
                 ) else Modifier
             ),
         shape = RoundedCornerShape(10.dp),
         color = if (selectionMode && selected) detailColors.accent.copy(alpha = 0.06f) else detailColors.page,
         border = BorderStroke(1.dp, if (selectionMode && selected) detailColors.accent else detailColors.divider),
-        shadowElevation = 2.dp
+        shadowElevation = if (selectionMode) 0.dp else 2.dp
     ) {
         Column {
             Column(
                 Modifier.fillMaxWidth().heightIn(min = 124.dp)
                     .then(
-                        if (canExpand && !selectionMode) Modifier.clickable(
+                        if (canExpand && !selectionMode && onStartSelection == null) Modifier.clickable(
                             role = Role.Button,
                             onClickLabel = if (isExpanded) "收起大纲条目" else "展开大纲条目"
                         ) { toggleExpanded(!isExpanded) } else Modifier
@@ -1189,11 +1206,17 @@ internal fun OutlineRow(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (selectionMode) {
-                        Checkbox(
-                            checked = selected, onCheckedChange = null,
-                            colors = CheckboxDefaults.colors(checkedColor = detailColors.accent),
-                            modifier = Modifier.padding(end = 8.dp).size(24.dp).clearAndSetSemantics {}
-                        )
+                        Box(
+                            Modifier.padding(end = 8.dp).size(22.dp).clip(CircleShape)
+                                .background(if (selected) detailColors.accent else detailColors.page)
+                                .border(1.5.dp, detailColors.accent, CircleShape)
+                                .clearAndSetSemantics {},
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (selected) {
+                                Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = Color.White)
+                            }
+                        }
                     }
                     OutlineItemHeader(
                         label = label,
