@@ -2,6 +2,7 @@ package com.lianwenqi.app.ui.screens
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -29,11 +30,22 @@ class UpdateAnnouncementDialogUiTest {
             }
         }
         compose.onNodeWithText("更新公告").assertIsDisplayed()
-        compose.onNodeWithText("1983845064").performClick()
-        compose.runOnIdle {
-            val clipboard = InstrumentationRegistry.getInstrumentation().targetContext
-                .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            assertEquals("1983845064", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        val clipboard = InstrumentationRegistry.getInstrumentation().targetContext
+            .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val originalClip = clipboard.primaryClip
+        try {
+            compose.onNodeWithText("1983845064").performClick()
+            compose.runOnIdle {
+                assertEquals("1983845064", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+            }
+        } finally {
+            compose.runOnIdle {
+                if (originalClip != null) {
+                    clipboard.setPrimaryClip(originalClip)
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    clipboard.clearPrimaryClip()
+                }
+            }
         }
         compose.onNodeWithText("我知道了").performClick()
         compose.waitForIdle()

@@ -336,6 +336,7 @@ class AppContainer(val app: Application) {
     )
 
     val memoryRepository: MemoryRepository = MemoryRepository(database, memoryEmbeddingGateway)
+    val storageManagement by lazy { com.lianwenqi.app.data.StorageManagementService(this) }
 
     /** F6：受控写入操作仓库、业务适配、确认等待器与执行服务 */
     val agentWriteOperationRepository: AgentWriteOperationRepository =

@@ -63,6 +63,26 @@ class ChapterGenerationServiceTest {
     }
 
     @Test
+    fun 正文超出字数上限时保留完整输出并标记超限() = runBlocking {
+        val fullText = "第一句不能丢。第二句也要完整保留。".repeat(20)
+        val result = service(fullText).generateContent(
+            modelId = 1L,
+            chapterTitle = "第一章",
+            instruction = "",
+            summary = "本章梗概",
+            outlineBlock = "",
+            memoryBlock = "",
+            range = 10..20
+        )
+
+        assertTrue(result.success)
+        assertTrue(result.over)
+        assertFalse(result.under)
+        assertEquals(fullText, result.text)
+        assertEquals(1, capturedTurns.size)
+    }
+
+    @Test
     fun 模型返回空内容时失败() = runBlocking {
         val result = service("   ").generateSynopsis(
             modelId = 1L,

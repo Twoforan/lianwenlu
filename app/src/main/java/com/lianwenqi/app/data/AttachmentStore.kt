@@ -76,7 +76,9 @@ class AttachmentStore(private val context: Context) {
         scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
         if (scaled !== decoded) decoded.recycle()
         scaled.recycle()
-        val file = File(dir, "${UUID.randomUUID()}.jpg")
+        val file = File(dir, "${UUID.randomUUID()}.jpg").also {
+            com.lianwenqi.app.data.storage.StorageFileSafety.retainForProcess(it)
+        }
         file.writeBytes(out.toByteArray())
         ChatAttachment(type = "image", name = name.ifBlank { "图片" }, path = file.absolutePath)
     }.getOrNull()
@@ -89,7 +91,9 @@ class AttachmentStore(private val context: Context) {
             if (n <= 0) "" else String(buf, 0, n, Charsets.UTF_8)
         } ?: return null
         if (text.isBlank()) return null
-        val file = File(dir, "${UUID.randomUUID()}.txt")
+        val file = File(dir, "${UUID.randomUUID()}.txt").also {
+            com.lianwenqi.app.data.storage.StorageFileSafety.retainForProcess(it)
+        }
         file.writeText(text)
         ChatAttachment(type = "file", name = name.ifBlank { "文本文件" }, path = file.absolutePath)
     }.getOrNull()
@@ -107,7 +111,9 @@ class AttachmentStore(private val context: Context) {
         require(text.toByteArray(Charsets.UTF_8).size <= LongTextAttachmentReader.MAX_BYTES) {
             "文本超过 32 MB，请分次上传"
         }
-        val file = File(dir, "${UUID.randomUUID()}.txt")
+        val file = File(dir, "${UUID.randomUUID()}.txt").also {
+            com.lianwenqi.app.data.storage.StorageFileSafety.retainForProcess(it)
+        }
         file.writeText(text, Charsets.UTF_8)
         return ChatAttachment(type = "file", name = name, path = file.absolutePath)
     }
@@ -145,7 +151,9 @@ class AttachmentStore(private val context: Context) {
         } else {
             "来源：$url\n\n" + text.take(MAX_INJECT_CHARS)
         }
-        val file = File(dir, "${UUID.randomUUID()}.txt")
+        val file = File(dir, "${UUID.randomUUID()}.txt").also {
+            com.lianwenqi.app.data.storage.StorageFileSafety.retainForProcess(it)
+        }
         file.writeText(content)
         ChatAttachment(type = "link", name = title.ifBlank { url }, path = file.absolutePath, url = url)
     }

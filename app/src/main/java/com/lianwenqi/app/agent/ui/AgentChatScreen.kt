@@ -649,17 +649,9 @@ fun AgentChatScreen(
                                 ""
                             }
                         )
-                        previewsByReply[message.id].orEmpty().forEach { entry ->
-                            key(entry.messageId) {
-                                AgentContentPreviewButton(
-                                    messageId = entry.messageId,
-                                    preview = entry.preview,
-                                    onClick = {
-                                        previewError = null
-                                        contentPreviewId = entry.messageId
-                                    }
-                                )
-                            }
+                        AgentContentPreviewButtons(previewsByReply[message.id].orEmpty()) { messageId ->
+                            previewError = null
+                            contentPreviewId = messageId
                         }
                         historyBlocks.first[index]?.let { item ->
                             key(item.task.id) { AgentHistoryTaskBlock(item) }
@@ -814,11 +806,9 @@ fun AgentChatScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
                             )
-                            entries.forEach { entry ->
-                                AgentContentPreviewButton(entry.messageId, entry.preview) {
-                                    previewError = null
-                                    contentPreviewId = entry.messageId
-                                }
+                            AgentContentPreviewButtons(entries) { messageId ->
+                                previewError = null
+                                contentPreviewId = messageId
                             }
                         }
                     }
@@ -1061,6 +1051,22 @@ fun AgentChatScreen(
     }
     if (selectedPreview != null && previewMessage != null) {
         val previewSessionId = currentSessionId
+        var previewSubtitle by remember(previewSessionId, previewMessage.id, selectedPreview.title) {
+            mutableStateOf(selectedPreview.title)
+        }
+        LaunchedEffect(previewSessionId, previewMessage.id, selectedPreview.type, selectedPreview.title) {
+            previewSubtitle = selectedPreview.title
+            previewSessionId?.let { sessionId ->
+                previewSubtitle = when (selectedPreview.type) {
+                    com.lianwenqi.app.agent.preview.AgentContentPreviewType.CONTENT ->
+                        vm.contentPreviewSubtitle(sessionId, previewMessage.id)
+                    com.lianwenqi.app.agent.preview.AgentContentPreviewType.SYNOPSIS ->
+                        vm.synopsisPreviewSubtitle(sessionId, previewMessage.id)
+                    else -> null
+                } ?: selectedPreview.title
+            }
+        }
+        key(previewMessage.id) {
         AgentContentPreviewDialog(
             preview = selectedPreview,
             saving = previewSaving,
@@ -1075,6 +1081,70 @@ fun AgentChatScreen(
                     scope.launch {
                         try {
                             val error = vm.saveContentPreview(sessionId, savingId, edited)
+                            if (currentSessionId == sessionId && contentPreviewId == savingId) {
+                                previewError = error
+                                if (error == null) contentPreviewId = null
+                            }
+                        } finally {
+                            if (currentSessionId == sessionId) previewSaving = false
+                        }
+                    }
+                }
+            },
+            subtitle = previewSubtitle,
+            onDeleteChapterContent = {
+                val sessionId = previewSessionId ?: return@AgentContentPreviewDialog
+                if (!previewSaving) {
+                    previewSaving = true
+                    previewError = null
+                    val savingId = previewMessage.id
+                    scope.launch {
+                        try {
+                            val error = vm.clearContentPreview(sessionId, savingId)
+                            if (currentSessionId == sessionId && contentPreviewId == savingId) {
+                                previewError = error
+                                if (error == null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                                    if (currentSessionId == sessionId && contentPreviewId == savingId) {
+                                        android.widget.Toast.makeText(
+                                            context, "本章正文已清空", android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            }
+                        } finally {
+                            if (currentSessionId == sessionId) previewSaving = false
+                        }
+                    }
+                }
+            },
+            onWriteSynopsis = { edited ->
+                val sessionId = previewSessionId ?: return@AgentContentPreviewDialog
+                if (!previewSaving) {
+                    previewSaving = true
+                    previewError = null
+                    val savingId = previewMessage.id
+                    scope.launch {
+                        try {
+                            val error = vm.writeSynopsisPreview(sessionId, savingId, edited)
+                            if (currentSessionId == sessionId && contentPreviewId == savingId) {
+                                previewError = error
+                                if (error == null) contentPreviewId = null
+                            }
+                        } finally {
+                            if (currentSessionId == sessionId) previewSaving = false
+                        }
+                    }
+                }
+            },
+            onDeleteSynopsis = {
+                val sessionId = previewSessionId ?: return@AgentContentPreviewDialog
+                if (!previewSaving) {
+                    previewSaving = true
+                    previewError = null
+                    val savingId = previewMessage.id
+                    scope.launch {
+                        try {
+                            val error = vm.clearSynopsisPreview(sessionId, savingId)
                             if (currentSessionId == sessionId && contentPreviewId == savingId) {
                                 previewError = error
                                 if (error == null) contentPreviewId = null
@@ -1135,6 +1205,7 @@ fun AgentChatScreen(
                 }
             }
         )
+        }
     }
 
     novelExtractionOffer?.let { offer ->

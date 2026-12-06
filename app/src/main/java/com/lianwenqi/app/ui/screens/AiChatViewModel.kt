@@ -1149,11 +1149,11 @@ class AiChatViewModel(
             return
         }
         val raw = completion.text
-        val enforced = enforceWordRange(raw, plan.contentWordRange)
-        // 落库的是截断 / 校正后的正文：把回显内容同步成最终文本，避免完成后内容突变
+        val enforced = enforceWordRange(raw, plan.contentWordRange, truncateOverLimit = false)
+        // 正文超出上限时保留完整生成内容；仅同步字数状态，避免完成后内容突变
         if (streamingContent.value.isNotEmpty()) streamingContent.value = enforced.text
         if (enforced.over) {
-            generationMessage.value = "正文超出设定上限，已截断到最后一个完整句子"
+            generationMessage.value = "正文超出设定上限，已保留完整生成内容"
         } else if (enforced.under) {
             generationMessage.value = "正文略短于设定下限，可继续让 AI 补写"
         }

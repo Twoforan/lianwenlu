@@ -13,6 +13,8 @@ import com.lianwenqi.app.agent.tool.AgentExecutionContext
 import com.lianwenqi.app.data.AppDatabase
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.Chapter
+import com.lianwenqi.app.data.entity.Volume
+import com.lianwenqi.app.util.TextTool
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,6 +24,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -37,6 +40,7 @@ class AgentPreviewRepositoryTest {
     private lateinit var tasks: AgentTaskRepository
     private lateinit var previews: AgentPreviewRepository
     private val databaseName = "agent-preview-repository-${UUID.randomUUID()}.db"
+    private val emptyContentHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
     @Before
     fun setUp() {
@@ -138,6 +142,316 @@ class AgentPreviewRepositoryTest {
         } catch (_: IllegalArgumentException) {
             // require 校验应在事务提交前拒绝操作。
         }
+    }
+
+    @Test
+    fun clearSynopsisPreviewEmptiesOnlyTheOwnedChapterSummary() = runBlocking {
+        val fixture = generatedFixture(summary = "已有章节梗概", content = "正文必须保留")
+        val preview = AgentContentPreview(
+            type = AgentContentPreviewType.SYNOPSIS,
+            title = "生成的梗概草稿",
+            text = "可继续写入的梗概预览",
+            chapterId = fixture.chapter.id
+        )
+        val messageId = previews.create(fixture.execution, preview)
+
+        assertEquals("《正文事务测试书》·原章节标题", previews.synopsisChapterLabel(fixture.sessionId, messageId))
+        previews.clearChapterSynopsis(fixture.sessionId, messageId)
+
+        val cleared = requireNotNull(db.chapterDao().getById(fixture.chapter.id))
+        assertEquals("", cleared.summary)
+        assertEquals("正文必须保留", cleared.content)
+        assertEquals(preview, AgentContentPreviewCodec.decode(
+            requireNotNull(db.agentDao().getMessage(messageId)).content
+        ))
+    }
+
+    @Test
+    fun writeSynopsisPreviewUpdatesSummaryAndSavesEditedDraftWithoutTouchingBody() = runBlocking {
+        val fixture = generatedFixture(summary = "旧梗概", content = "已有正文", lastCursor = 4)
+        val preview = AgentContentPreview(
+            type = AgentContentPreviewType.SYNOPSIS,
+            title = "章节梗概草稿",
+            text = "初稿梗概",
+            chapterId = fixture.chapter.id
+        )
+        val messageId = previews.create(fixture.execution, preview)
+        val edited = preview.copy(text = "编辑后的梗概")
+
+        previews.writeChapterSynopsis(fixture.sessionId, messageId, edited)
+
+        val saved = requireNotNull(db.chapterDao().getById(fixture.chapter.id))
+        assertEquals("编辑后的梗概", saved.summary)
+        assertEquals("已有正文", saved.content)
+        assertEquals(4, saved.lastCursor)
+        assertEquals(edited, AgentContentPreviewCodec.decode(
+            requireNotNull(db.agentDao().getMessage(messageId)).content
+        ))
+    }
+
+    @Test
+    fun synopsisDeletionRejectsChapterFromAnotherBook() = runBlocking {
+        val fixture = generatedFixture(summary = "自己的梗概")
+        val otherBookId = db.bookDao().insert(Book(title = "其他作品"))
+        val otherChapterId = db.chapterDao().insert(
+            Chapter(bookId = otherBookId, title = "其他章节", summary = "不可清空")
+        )
+        val foreignPreview = AgentContentPreview(
+            type = AgentContentPreviewType.SYNOPSIS,
+            title = "外部梗概预览",
+            text = "预览文字",
+            chapterId = otherChapterId
+        )
+        val messageId = previews.create(fixture.execution, foreignPreview)
+
+        expectRejected { previews.clearChapterSynopsis(fixture.sessionId, messageId) }
+        assertEquals("不可清空", db.chapterDao().getById(otherChapterId)?.summary)
+        assertEquals("自己的梗概", db.chapterDao().getById(fixture.chapter.id)?.summary)
+    }
+
+    @Test
+    fun clearContentPreviewEmptiesOnlyTargetContentAndPreservesDraftSynopsisAndTask() = runBlocking {
+        val fixture = generatedFixture(summary = "章节梗概必须保留", content = "最初正文", lastCursor = 9)
+        val otherChapterId = db.chapterDao().insert(
+            Chapter(bookId = fixture.bookId, title = "同书其他章节", summary = "其他梗概", content = "其他正文")
+        )
+        val otherBookId = db.bookDao().insert(Book(title = "其他书籍"))
+        val foreignChapterId = db.chapterDao().insert(
+            Chapter(bookId = otherBookId, title = "其他书章节", summary = "跨书梗概", content = "跨书正文")
+        )
+        val messageId = previews.createGeneratedContentPreview(fixture.execution, fixture.chapter, "本次生成正文草稿")
+        val original = previews.readerTarget(fixture.sessionId, messageId).preview
+        val draft = original.copy(title = "用户编辑后的草稿标题", text = "用户保留的正文草稿")
+        previews.update(fixture.sessionId, messageId, draft)
+        val synopsisId = previews.create(
+            fixture.execution,
+            AgentContentPreview(AgentContentPreviewType.SYNOPSIS, "梗概草稿", "梗概草稿也必须保留", fixture.chapter.id)
+        )
+        // 明确删除的是点击时的已保存正文，即使生成基线已过期也允许清空。
+        db.chapterDao().updateContent(fixture.chapter.id, "作者在生成之后修改的已保存正文", 1234L)
+        val chapterBefore = requireNotNull(db.chapterDao().getById(fixture.chapter.id))
+        val otherBefore = db.chapterDao().getById(otherChapterId)
+        val foreignBefore = db.chapterDao().getById(foreignChapterId)
+        val messageBefore = requireNotNull(db.agentDao().getMessage(messageId))
+        val synopsisBefore = db.agentDao().getMessage(synopsisId)
+        val taskBefore = db.agentTaskDao().getTask(fixture.taskId)
+        val sessionBefore = sessions.getSession(fixture.sessionId)
+        val bookBefore = db.bookDao().getById(fixture.bookId)
+        val messagesBefore = sessions.getMessages(fixture.sessionId)
+        assertTrue(TextTool.countWords(chapterBefore.content) > 0)
+
+        previews.clearChapterContent(fixture.sessionId, messageId)
+        reopenDatabase()
+
+        val cleared = requireNotNull(db.chapterDao().getById(fixture.chapter.id))
+        assertEquals(chapterBefore.copy(content = "", updatedAt = cleared.updatedAt), cleared)
+        assertEquals(0, TextTool.countWords(cleared.content))
+        assertEquals(0, cleared.content.length)
+        assertEquals(otherBefore, db.chapterDao().getById(otherChapterId))
+        assertEquals(foreignBefore, db.chapterDao().getById(foreignChapterId))
+        val refreshed = draft.copy(sourceContentHash = emptyContentHash)
+        val refreshedMessage = messageBefore.copy(content = AgentContentPreviewCodec.encode(refreshed))
+        assertEquals(refreshedMessage, db.agentDao().getMessage(messageId))
+        assertEquals(synopsisBefore, db.agentDao().getMessage(synopsisId))
+        assertEquals(taskBefore, db.agentTaskDao().getTask(fixture.taskId))
+        assertEquals(sessionBefore, sessions.getSession(fixture.sessionId))
+        assertEquals(bookBefore, db.bookDao().getById(fixture.bookId))
+        assertEquals(messagesBefore.map { if (it.id == messageId) refreshedMessage else it }, sessions.getMessages(fixture.sessionId))
+
+        previews.clearChapterContent(fixture.sessionId, messageId)
+        assertEquals(cleared, db.chapterDao().getById(fixture.chapter.id))
+        assertEquals(refreshedMessage, db.agentDao().getMessage(messageId))
+    }
+
+    @Test
+    fun contentDraftCanBeRewrittenAfterClearAndStillRejectsConcurrentChanges() = runBlocking {
+        val fixture = generatedFixture()
+        val messageId = previews.createGeneratedContentPreview(fixture.execution, fixture.chapter, "可重新写入的正文草稿")
+        val generated = previews.readerTarget(fixture.sessionId, messageId).preview
+        previews.writeContentDraft(fixture.sessionId, messageId, generated)
+        val written = previews.readerTarget(fixture.sessionId, messageId).preview
+
+        previews.clearChapterContent(fixture.sessionId, messageId)
+        val refreshed = previews.readerTarget(fixture.sessionId, messageId).preview
+        assertEquals(written.copy(sourceContentHash = emptyContentHash), refreshed)
+        expectRejected { previews.writeContentDraft(fixture.sessionId, messageId, written) }
+        assertEquals("", db.chapterDao().getById(fixture.chapter.id)?.content)
+        previews.writeContentDraft(fixture.sessionId, messageId, refreshed)
+        val rewritten = requireNotNull(db.chapterDao().getById(fixture.chapter.id))
+        assertEquals(generated.text, rewritten.content)
+        assertEquals(fixture.chapter.summary, rewritten.summary)
+        assertTrue(TextTool.countWords(rewritten.content) > 0)
+
+        previews.clearChapterContent(fixture.sessionId, messageId)
+        val retry = previews.readerTarget(fixture.sessionId, messageId).preview
+        val messageBefore = db.agentDao().getMessage(messageId)
+        db.chapterDao().updateContent(fixture.chapter.id, "清空之后另一编辑器保存的新正文", 2345L)
+        val concurrentChapter = db.chapterDao().getById(fixture.chapter.id)
+        expectRejected { previews.writeContentDraft(fixture.sessionId, messageId, retry) }
+        assertEquals(concurrentChapter, db.chapterDao().getById(fixture.chapter.id))
+        assertEquals(messageBefore, db.agentDao().getMessage(messageId))
+    }
+
+    @Test
+    fun clearContentPreviewAcceptsLegacyDraftAndAlreadyEmptyChapterIdempotently() = runBlocking {
+        val fixture = generatedFixture(content = "")
+        val messageId = previews.createGeneratedContentPreview(fixture.execution, fixture.chapter, "历史正文草稿")
+        val legacy = previews.readerTarget(fixture.sessionId, messageId).preview.copy(sourceContentHash = null)
+        db.agentDao().updateMessageContent(messageId, AgentContentPreviewCodec.encode(legacy))
+        val taskBefore = db.agentTaskDao().getTask(fixture.taskId)
+
+        previews.clearChapterContent(fixture.sessionId, messageId)
+        val refreshedMessage = db.agentDao().getMessage(messageId)
+        assertEquals(legacy.copy(sourceContentHash = emptyContentHash), previews.readerTarget(fixture.sessionId, messageId).preview)
+        assertEquals(fixture.chapter, db.chapterDao().getById(fixture.chapter.id))
+        previews.clearChapterContent(fixture.sessionId, messageId)
+        assertEquals(refreshedMessage, db.agentDao().getMessage(messageId))
+        assertEquals(fixture.chapter, db.chapterDao().getById(fixture.chapter.id))
+        assertEquals(taskBefore, db.agentTaskDao().getTask(fixture.taskId))
+
+        previews.writeContentDraft(fixture.sessionId, messageId, previews.readerTarget(fixture.sessionId, messageId).preview)
+        assertEquals(legacy.text, db.chapterDao().getById(fixture.chapter.id)?.content)
+    }
+
+    @Test
+    fun clearContentPreviewRejectsOtherSessionAndOtherBookWithoutChangingEitherChapter() = runBlocking {
+        val fixture = generatedFixture()
+        val messageId = previews.createGeneratedContentPreview(fixture.execution, fixture.chapter, "本会话草稿")
+        val draft = previews.readerTarget(fixture.sessionId, messageId).preview
+        val otherSessionId = sessions.createSession(bookId = fixture.bookId)
+        val ownMessage = db.agentDao().getMessage(messageId)
+        expectRejected { previews.clearChapterContent(otherSessionId, messageId) }
+        assertNull(previews.contentChapterLabel(otherSessionId, messageId))
+        assertEquals(ownMessage, db.agentDao().getMessage(messageId))
+        assertEquals(fixture.chapter, db.chapterDao().getById(fixture.chapter.id))
+        assertTrue(sessions.getMessages(otherSessionId).isEmpty())
+
+        val otherBookId = db.bookDao().insert(Book(title = "其他作品"))
+        val otherChapterId = db.chapterDao().insert(
+            Chapter(bookId = otherBookId, title = "不可越权清空", summary = "其他梗概", content = "其他正文")
+        )
+        val otherChapter = db.chapterDao().getById(otherChapterId)
+        // 绕过 create 的前置保护，验证清空接口自身在真实事务中拒绝损坏的跨书绑定。
+        db.agentDao().updateMessageContent(messageId, AgentContentPreviewCodec.encode(draft.copy(chapterId = otherChapterId)))
+        val foreignMessage = db.agentDao().getMessage(messageId)
+        expectRejected { previews.clearChapterContent(fixture.sessionId, messageId) }
+        assertNull(previews.contentChapterLabel(fixture.sessionId, messageId))
+        assertEquals(foreignMessage, db.agentDao().getMessage(messageId))
+        assertEquals(otherChapter, db.chapterDao().getById(otherChapterId))
+        assertEquals(fixture.chapter, db.chapterDao().getById(fixture.chapter.id))
+
+        db.agentDao().updateMessageContent(messageId, AgentContentPreviewCodec.encode(draft))
+        for (bookId in listOf(otherBookId, null, Long.MAX_VALUE)) {
+            db.agentDao().bindBook(fixture.sessionId, bookId, 3456L)
+            val sessionBefore = sessions.getSession(fixture.sessionId)
+            expectRejected { previews.clearChapterContent(fixture.sessionId, messageId) }
+            assertEquals(sessionBefore, sessions.getSession(fixture.sessionId))
+            assertEquals(fixture.chapter, db.chapterDao().getById(fixture.chapter.id))
+            assertEquals(otherChapter, db.chapterDao().getById(otherChapterId))
+            assertEquals(ownMessage, db.agentDao().getMessage(messageId))
+        }
+    }
+
+    @Test
+    fun clearContentPreviewRejectsInvalidRoleKindTaskTypeAndChapter() = runBlocking {
+        val fixture = generatedFixture()
+        val messageId = previews.createGeneratedContentPreview(fixture.execution, fixture.chapter, "原始正文草稿")
+        val originalMessage = requireNotNull(db.agentDao().getMessage(messageId))
+        val draft = previews.readerTarget(fixture.sessionId, messageId).preview
+        val otherSessionId = sessions.createSession(bookId = fixture.bookId)
+        val otherTaskId = tasks.createTask(otherSessionId, "其他会话任务")
+        val invalidMessages = listOf(
+            originalMessage.copy(taskId = null),
+            originalMessage.copy(taskId = Long.MAX_VALUE),
+            originalMessage.copy(taskId = otherTaskId),
+            originalMessage.copy(role = AgentMessageRole.USER),
+            originalMessage.copy(kind = AgentMessageKind.FINAL_ANSWER),
+            originalMessage.copy(content = AgentContentPreviewCodec.encode(
+                draft.copy(type = AgentContentPreviewType.SYNOPSIS, sourceContentHash = null)
+            )),
+            originalMessage.copy(content = AgentContentPreviewCodec.encode(
+                draft.copy(chapterId = null, sourceContentHash = null)
+            )),
+            originalMessage.copy(content = AgentContentPreviewCodec.encode(draft.copy(chapterId = Long.MAX_VALUE))),
+            originalMessage.copy(content = "损坏的预览数据")
+        )
+        val taskBefore = db.agentTaskDao().getTask(fixture.taskId)
+        val otherTaskBefore = db.agentTaskDao().getTask(otherTaskId)
+        for (invalid in invalidMessages) {
+            val invalidId = db.agentDao().insertMessage(
+                invalid.copy(id = 0, sequence = db.agentDao().maxSequence(fixture.sessionId) + 1)
+            )
+            val messagesBefore = sessions.getMessages(fixture.sessionId)
+            expectRejected { previews.clearChapterContent(fixture.sessionId, invalidId) }
+            assertEquals(fixture.chapter, db.chapterDao().getById(fixture.chapter.id))
+            assertEquals(messagesBefore, sessions.getMessages(fixture.sessionId))
+        }
+        expectRejected { previews.clearChapterContent(Long.MAX_VALUE, messageId) }
+        expectRejected { previews.clearChapterContent(fixture.sessionId, Long.MAX_VALUE) }
+        expectRejected { previews.clearChapterContent(0, messageId) }
+        assertEquals(originalMessage, db.agentDao().getMessage(messageId))
+        assertEquals(taskBefore, db.agentTaskDao().getTask(fixture.taskId))
+        assertEquals(otherTaskBefore, db.agentTaskDao().getTask(otherTaskId))
+    }
+
+    @Test
+    fun clearContentPreviewRollsBackWhenSessionChangesBeforeOrAfterEitherWrite() = runBlocking {
+        val fixture = generatedFixture(content = "需要事务回滚的正文", summary = "保留的梗概")
+        val messageId = previews.createGeneratedContentPreview(fixture.execution, fixture.chapter, "保留的生成草稿")
+        val messagesBefore = sessions.getMessages(fixture.sessionId)
+        val taskBefore = db.agentTaskDao().getTask(fixture.taskId)
+        val sessionBefore = sessions.getSession(fixture.sessionId)
+        for (successfulChecks in 0..2) {
+            var checks = 0
+            expectRejected {
+                previews.clearChapterContent(fixture.sessionId, messageId) { ++checks <= successfulChecks }
+            }
+            assertEquals(successfulChecks + 1, checks)
+            assertEquals(fixture.chapter, db.chapterDao().getById(fixture.chapter.id))
+            assertEquals(messagesBefore, sessions.getMessages(fixture.sessionId))
+            assertEquals(taskBefore, db.agentTaskDao().getTask(fixture.taskId))
+            assertEquals(sessionBefore, sessions.getSession(fixture.sessionId))
+        }
+        reopenDatabase()
+        assertEquals(fixture.chapter, db.chapterDao().getById(fixture.chapter.id))
+        assertEquals(messagesBefore, sessions.getMessages(fixture.sessionId))
+        assertEquals(taskBefore, db.agentTaskDao().getTask(fixture.taskId))
+        assertEquals(sessionBefore, sessions.getSession(fixture.sessionId))
+    }
+
+    @Test
+    fun contentChapterLabelUsesBookVolumeAndChapterAndKeepsSynopsisInterface() = runBlocking {
+        val fixture = generatedFixture(title = "真实章节名")
+        val volumeId = db.volumeDao().insert(Volume(bookId = fixture.bookId, title = "真实卷名"))
+        val chapter = fixture.chapter.copy(volumeId = volumeId)
+        db.chapterDao().update(chapter)
+        val messageId = previews.create(
+            fixture.execution,
+            AgentContentPreview(AgentContentPreviewType.CONTENT, "独立草稿标题", "草稿正文", chapter.id)
+        )
+        val synopsisId = previews.create(
+            fixture.execution,
+            AgentContentPreview(AgentContentPreviewType.SYNOPSIS, "梗概标题", "梗概草稿", chapter.id)
+        )
+        val expected = "《正文事务测试书》·真实卷名·真实章节名"
+        assertEquals(expected, previews.contentChapterLabel(fixture.sessionId, messageId))
+        assertEquals(expected, previews.synopsisChapterLabel(fixture.sessionId, synopsisId))
+        assertNull(previews.contentChapterLabel(fixture.sessionId, synopsisId))
+        assertNull(previews.synopsisChapterLabel(fixture.sessionId, messageId))
+        assertNull(previews.contentChapterLabel(0, messageId))
+        assertNull(previews.contentChapterLabel(fixture.sessionId, Long.MAX_VALUE))
+        val legacyId = previews.create(
+            fixture.execution,
+            AgentContentPreview(AgentContentPreviewType.CONTENT, "未绑定历史草稿", "正文草稿")
+        )
+        assertNull(previews.contentChapterLabel(fixture.sessionId, legacyId))
+
+        db.chapterDao().update(chapter.copy(volumeId = null))
+        assertEquals("《正文事务测试书》·真实章节名", previews.contentChapterLabel(fixture.sessionId, messageId))
+        val foreignBookId = db.bookDao().insert(Book(title = "外部书籍"))
+        val foreignVolumeId = db.volumeDao().insert(Volume(bookId = foreignBookId, title = "不可串书的卷名"))
+        db.chapterDao().update(chapter.copy(volumeId = foreignVolumeId))
+        assertEquals("《正文事务测试书》·真实章节名", previews.contentChapterLabel(fixture.sessionId, messageId))
     }
 
     @Test

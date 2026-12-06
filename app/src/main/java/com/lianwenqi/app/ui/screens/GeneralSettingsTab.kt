@@ -47,7 +47,8 @@ internal fun GeneralSettingsTab(
     onOpenCompression: () -> Unit,
     onOpenMemory: () -> Unit,
     onOpenStyle: () -> Unit,
-    onOpenBackgroundRunning: () -> Unit
+    onOpenBackgroundRunning: () -> Unit,
+    onOpenStorage: () -> Unit = {}
 ) {
     val background = settingsPageBackground(nightMode)
     val card = if (nightMode) Color(0xFF201F28) else Color.White
@@ -68,6 +69,7 @@ internal fun GeneralSettingsTab(
         GeneralSettingItem("分卷压缩", "整卷梗概的默认来源、完成后是否更新大纲，以及大纲更新范围", R.drawable.ic_general_compression, onOpenCompression),
         GeneralSettingItem("长期记忆（书本向量化）", "书籍正文向量化后，发送时按本章梗概与提示词语义检索相关片段，作为参考资料写入本轮对话", R.drawable.ic_general_memory, onOpenMemory),
         GeneralSettingItem("文风管理", "管理文风档案、样本与标签", R.drawable.ic_general_style, onOpenStyle),
+        GeneralSettingItem("存储管理", "查看本机占用，按需清理临时文件、无引用附件、本地模型与检索索引", R.drawable.ic_general_storage, onOpenStorage),
         GeneralSettingItem("后台运行", "查看电池、通知授权与常驻通知渠道状态；完成授权后可持续保持后台服务", R.drawable.ic_general_background, onOpenBackgroundRunning)
     )
 

@@ -17,7 +17,7 @@ sealed class AiError(val userMessage: String) {
     class Unauthorized : AiError("API Key 无效或已过期")
 
     /** IOException 等网络层失败 */
-    class Network(val cause: Throwable) : AiError("网络连接失败")
+    class Network(val cause: Throwable) : AiError(networkMessageOf(cause))
 
     /** SocketTimeoutException：连接 / 读取超时 */
     class Timeout : AiError("请求超时")
@@ -65,6 +65,21 @@ sealed class AiError(val userMessage: String) {
             is IllegalArgumentException -> InvalidConfig(e.message ?: "请求配置不合法")
             else -> Unknown(e)
         }
+    }
+}
+
+/** 明文策略错误单独提示；不直接展示异常里的地址、查询参数或其他敏感信息。 */
+private fun networkMessageOf(cause: Throwable): String {
+    val cleartextBlocked = generateSequence(cause) { it.cause }.take(8).any { error ->
+        val message = error.message.orEmpty()
+        message.contains("CLEARTEXT", ignoreCase = true) &&
+            (message.contains("not permitted", ignoreCase = true) ||
+                message.contains("not enabled", ignoreCase = true))
+    }
+    return if (cleartextBlocked) {
+        "HTTP 明文连接被安全策略阻止：本机反代请使用 127.0.0.1、localhost 或 [::1]，其他地址请使用 HTTPS"
+    } else {
+        "网络连接失败"
     }
 }
 

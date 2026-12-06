@@ -139,7 +139,7 @@ print('metadata OK:', element)
 
 - `apksigner verify --verbose --print-certs` 通过；
 - Release 证书 SHA-256 与既有正式包一致，确保可以覆盖升级；
-- `aapt2 dump badging` 确认包名 `com.lianwenqi.app`、版本 `4.9.3`、versionCode 为当前源码值，且不是 debuggable；
+- `aapt2 dump badging` 确认包名 `com.lianwenqi.app`、版本 `4.9.4`、versionCode 为当前源码值，且不是 debuggable；
 - `zipalign -c -P 16 4` 通过；
 - APK ZIP `testzip()` 无损坏；
 - APK 内 native ABI 只有 `arm64-v8a`；
@@ -150,7 +150,7 @@ print('metadata OK:', element)
 ## 7. 版本与提交
 
 - 版本号以 `app/build.gradle.kts` 为准，不要只根据旧 APK 或旧文档判断版本。
-- 当前发布版本约定为 `versionName 4.9.3 / versionCode 109`；版本变化时，必须同步检查 README、CHANGELOG 和验证记录。
+- 当前发布版本约定为 `versionName 4.9.4 / versionCode 110`；版本变化时，必须同步检查 README、CHANGELOG 和验证记录。
 - 提交前执行 `git diff --check`、`git status --short --branch`。
 - 不移动或覆盖已有 `v4.9.0` 标签；旧标签指向历史正式发布提交。
 - 提交范围只包含源码、测试和文档；不要提交 `local.properties`、`keystore/`、`app/build/`、`dist/`、`.local-backups/`、截图或设备数据。

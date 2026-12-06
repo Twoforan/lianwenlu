@@ -812,31 +812,17 @@ fun BookshelfScreen(
 
     if (showExportDialog) {
         val book = sheetBook?.book
-        AlertDialog(
-            onDismissRequest = { showExportDialog = false },
-            title = { Text("导出书籍") },
-            text = {
-                Column {
-                    ExportOption("导出整本为单个 txt") {
-                        doExport(scope, context, vm, book, ExportKind.BOOK_TXT_SINGLE)
-                        showExportDialog = false; sheetBook = null
-                    }
-                    ExportOption("导出所有章节为 txt") {
-                        doExport(scope, context, vm, book, ExportKind.BOOK_TXT_ALL)
-                        showExportDialog = false; sheetBook = null
-                    }
-                    ExportOption("导出整本为单个 word") {
-                        doExport(scope, context, vm, book, ExportKind.BOOK_DOC_SINGLE)
-                        showExportDialog = false; sheetBook = null
-                    }
-                    ExportOption("导出所有章节为 word") {
-                        doExport(scope, context, vm, book, ExportKind.BOOK_DOC_ALL)
-                        showExportDialog = false; sheetBook = null
-                    }
+        BookExportDialog(
+            night = night,
+            bookTitle = book?.title ?: "未命名书籍",
+            onDismiss = { showExportDialog = false },
+            onExport = { action ->
+                if (book != null) {
+                    doExport(scope, context, vm, book, action)
+                    showExportDialog = false
+                    sheetBook = null
                 }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { showExportDialog = false }) { Text("关闭") } }
+            }
         )
     }
 
@@ -886,48 +872,40 @@ private fun toggleSelection(selected: androidx.compose.runtime.MutableState<Set<
         if (id in selected.value) selected.value - id else selected.value + id
 }
 
-private enum class ExportKind { BOOK_TXT_SINGLE, BOOK_TXT_ALL, BOOK_DOC_SINGLE, BOOK_DOC_ALL }
-
 private fun doExport(
     scope: kotlinx.coroutines.CoroutineScope,
     context: android.content.Context,
     vm: BookshelfViewModel,
     book: Book?,
-    kind: ExportKind
+    action: BookExportAction
 ) {
     if (book == null) return
     scope.launch {
         val chapters = vm.chaptersOf(book.id)
-        when (kind) {
-            ExportKind.BOOK_TXT_SINGLE -> {
-                val f = ExportUtil.bookToTxt(context, book, vm.volumesOf(book.id), chapters, true)
-                ExportUtil.shareFile(context, f, "text/plain")
+        val volumes = vm.volumesOf(book.id)
+        when (action) {
+            BookExportAction.BOOK_TXT -> {
+                val f = ExportUtil.bookToTxt(context, book, volumes, chapters, singleFile = true)
+                ExportUtil.shareFile(context, f, "text/plain", "导出书籍正文")
             }
-            ExportKind.BOOK_TXT_ALL -> {
-                val f = ExportUtil.bookToTxt(context, book, vm.volumesOf(book.id), chapters, false)
-                ExportUtil.shareFile(context, f, "text/plain")
+            BookExportAction.BOOK_WORD -> {
+                val f = ExportUtil.bookToWord(context, book, chapters, singleFile = true)
+                ExportUtil.shareFile(context, f, "application/msword", "导出书籍正文")
             }
-            ExportKind.BOOK_DOC_SINGLE -> {
-                val f = ExportUtil.bookToWord(context, book, chapters, true)
-                ExportUtil.shareFile(context, f, "application/msword")
+            BookExportAction.BOOK_PDF -> {
+                val f = ExportUtil.bookToPdf(context, book, volumes, chapters)
+                ExportUtil.shareFile(context, f, "application/pdf", "导出书籍正文")
             }
-            ExportKind.BOOK_DOC_ALL -> {
-                val f = ExportUtil.bookToWord(context, book, chapters, false)
-                ExportUtil.shareFile(context, f, "application/msword")
+            BookExportAction.OUTLINE_JSON -> {
+                val f = ExportUtil.bookOutlinesToJson(context, book, vm.outlinesOf(book.id))
+                ExportUtil.shareFile(context, f, "application/json", "导出世界书")
+            }
+            BookExportAction.OUTLINE_TAG_ZIP -> {
+                val f = ExportUtil.bookOutlinesByTagToZip(context, book, vm.outlinesOf(book.id))
+                ExportUtil.shareFile(context, f, "application/zip", "导出世界书")
             }
         }
     }
-}
-
-@Composable
-private fun ExportOption(text: String, onClick: () -> Unit) {
-    Text(
-        text = text,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp)
-    )
 }
 
 /** 参考书架设计稿的紧凑菜单行：34dp 高、12sp 黑体、左右 15dp 内边距 */

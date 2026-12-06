@@ -64,6 +64,7 @@ import com.lianwenqi.app.ui.screens.BackgroundRunningSettingsScreen
 import com.lianwenqi.app.ui.screens.PrefixManageScreen
 import com.lianwenqi.app.ui.screens.ReaderScreen
 import com.lianwenqi.app.ui.screens.SettingsScreen
+import com.lianwenqi.app.ui.screens.StorageManagementScreen
 import com.lianwenqi.app.ui.screens.StyleNewProfileScreen
 import com.lianwenqi.app.ui.screens.StyleProfileDetailScreen
 import com.lianwenqi.app.ui.screens.StyleProfileStyleScreen
@@ -108,6 +109,8 @@ object Routes {
     const val PERSONALIZATION = "personalization"
     /** 后台运行与系统电池优化权限 */
     const val BACKGROUND_RUNNING = "background-running"
+    /** 本机存储占用与按需清理 */
+    const val STORAGE_MANAGEMENT = "storage-management"
 
     fun book(id: Long) = "book/$id"
     fun editor(bookId: Long, chapterId: Long) = "editor/$bookId/$chapterId"
@@ -315,6 +318,10 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
             BackgroundRunningSettingsScreen(onBack = { navigation.popBackStack() })
         }
 
+        guardedComposable(rootNav, Routes.STORAGE_MANAGEMENT) { _, navigation ->
+            StorageManagementScreen(onBack = { navigation.popBackStack() })
+        }
+
         guardedComposable(
             rootNav,
             Routes.BOOK,
@@ -460,7 +467,8 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
                     onOpenUpdate = { navigation.navigateInParent(Routes.UPDATE) },
                     onOpenCompression = { navigation.navigateInParent(Routes.COMPRESSION_SETTINGS) },
                     onOpenPersonalization = { navigation.navigateInParent(Routes.PERSONALIZATION) },
-                    onOpenBackgroundRunning = { navigation.navigateInParent(Routes.BACKGROUND_RUNNING) }
+                    onOpenBackgroundRunning = { navigation.navigateInParent(Routes.BACKGROUND_RUNNING) },
+                    onOpenStorage = { navigation.navigateInParent(Routes.STORAGE_MANAGEMENT) }
                 )
             }
         }

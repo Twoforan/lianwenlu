@@ -165,6 +165,26 @@ class MemoryRepository(
         chapterIds: Set<Long>?,
         minScore: Float
     ): List<String> {
+        val allowed = synchronized(indexActivityLock) {
+            if (indexMaintenance) false else { activeRetrievals++; true }
+        }
+        if (!allowed) return emptyList()
+        return try {
+            retrieveTopWithLease(bookId, query, topK, excludeChapterId, scope, chapterIds, minScore)
+        } finally {
+            synchronized(indexActivityLock) { activeRetrievals-- }
+        }
+    }
+
+    private suspend fun retrieveTopWithLease(
+        bookId: Long,
+        query: String,
+        topK: Int,
+        excludeChapterId: Long?,
+        scope: String,
+        chapterIds: Set<Long>?,
+        minScore: Float
+    ): List<String> {
         if (query.isBlank()) return emptyList()
         // 用户限定了检索范围时，只在这些章节的向量块里检索
         if (chapterIds != null && chapterIds.isEmpty()) return emptyList()
@@ -273,6 +293,38 @@ class MemoryRepository(
     }
 
     private val vectorizeLock = Mutex()
+    private val indexActivityLock = Any()
+    private var activeRetrievals = 0
+    private var indexMaintenance = false
+
+    /** 存储管理与向量化、检索互斥；忙碌时直接提示，不排队删除后来生成的数据。 */
+    suspend fun <T> withIdleIndexMaintenance(block: suspend () -> T): T {
+        check(vectorizeLock.tryLock()) { "正在更新检索索引，请完成后再试" }
+        var acquired = false
+        return try {
+            synchronized(indexActivityLock) {
+                check(activeRetrievals == 0 && !indexMaintenance) { "正在使用记忆检索，请完成后再试" }
+                indexMaintenance = true
+                acquired = true
+            }
+            block()
+        } finally {
+            if (acquired) synchronized(indexActivityLock) { indexMaintenance = false }
+            vectorizeLock.unlock()
+        }
+    }
+
+    /** 逐章生成成功后才替换旧索引；失败或取消时保留尚未完成章节的旧数据。 */
+    suspend fun rebuildSearchIndexes(
+        bookIds: List<Long>,
+        onProgress: (VectorizeProgress) -> Unit = {}
+    ): List<VectorizeProgress> = withIdleIndexMaintenance {
+        bookIds.map { bookId ->
+            var latest = VectorizeProgress(bookId)
+            runVectorize(bookId, { progress -> latest = progress; onProgress(progress) }, force = true)
+            latest
+        }
+    }
 
     /**
      * 增量向量化：命中哈希（内容与更新时间和已存块一致）的章节自动跳过。
@@ -281,7 +333,8 @@ class MemoryRepository(
     private suspend fun runVectorize(
         bookId: Long,
         onProgress: (VectorizeProgress) -> Unit,
-        onlyChapterIds: Set<Long>? = null
+        onlyChapterIds: Set<Long>? = null,
+        force: Boolean = false
     ) {
         withContext(Dispatchers.IO) {
             // 只对有效章节向量化：孤儿章节不参与，也不在进度页显示
@@ -308,7 +361,7 @@ class MemoryRepository(
                 val volumeTitle = volumeTitles[chapter.volumeId] ?: ""
                 val chunks = chunkChapter(chapter.content).map { it.copy(hash = stampChunkHash(source, it.hash)) }
                 val stored = chunkDao.hashesOf(chapter.id)
-                val upToDate = !dimChanged && stored.isNotEmpty() &&
+                val upToDate = !force && !dimChanged && stored.isNotEmpty() &&
                     stored.all { it.chapterUpdatedAt == chapter.updatedAt } &&
                     stored.map { it.hash }.toSet() == chunks.map { it.hash }.toSet()
                 var stepError: String? = null

@@ -20,7 +20,7 @@ data class ChapterCompletion(
     val success: Boolean get() = errorMessage.isBlank() && text.isNotBlank()
 }
 
-/** 已按字数约束处理过的章节生成结果 */
+/** 按字数范围处理过的章节生成结果；正文超限时保留完整输出并通过 [over] 标记 */
 data class ChapterGenerationResult(
     val text: String = "",
     val over: Boolean = false,
@@ -164,7 +164,7 @@ class ChapterGenerationService(
         if (!completion.success) {
             return ChapterGenerationResult(errorMessage = completion.errorMessage)
         }
-        val enforced = enforceWordRange(completion.text, range)
+        val enforced = enforceWordRange(completion.text, range, truncateOverLimit = false)
         return ChapterGenerationResult(
             text = enforced.text,
             over = enforced.over,

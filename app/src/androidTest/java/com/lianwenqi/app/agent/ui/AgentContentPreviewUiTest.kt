@@ -59,28 +59,32 @@ class AgentContentPreviewUiTest {
 
     @Test
     fun threePreviewButtonsStayBelowAssistantCardAsIndependentControls() {
-        val previews = listOf(content(), outline(), synopsis())
-        val clicked = mutableListOf<String>()
+        val previews = listOf(synopsis(), content(), outline())
+        val entries = previews.mapIndexed { index, preview -> AgentPreviewEntry(index.toLong() + 1L, preview) }
+        val clicked = mutableListOf<Long>()
         compose.setContent {
             MaterialTheme(typography = AppTypography) {
                 Column(Modifier.fillMaxWidth()) {
                     Box(Modifier.testTag("assistant_card")) {
                         AssistantReply()
                     }
-                    previews.forEachIndexed { index, preview ->
-                        AgentContentPreviewButton(index.toLong() + 1L, preview) { clicked += preview.type }
-                    }
+                    AgentContentPreviewButtons(entries) { clicked += it }
                 }
             }
         }
         val reply = compose.onNodeWithTag("assistant_card").fetchSemanticsNode().boundsInRoot
-        previews.forEachIndexed { index, _ ->
-            val button = compose.onNodeWithTag("agent_preview_button_${index + 1}")
-            button.assertIsDisplayed()
-            assertTrue(button.fetchSemanticsNode().boundsInRoot.top >= reply.bottom)
-            button.performClick()
+        val buttons = entries.map {
+            compose.onNodeWithTag("agent_preview_button_${it.messageId}").assertIsDisplayed()
         }
-        compose.runOnIdle { assertEquals(previews.map { it.type }, clicked) }
+        val bounds = buttons.map { it.fetchSemanticsNode().boundsInRoot }
+        bounds.forEach { button ->
+            assertTrue(button.top >= reply.bottom)
+            assertEquals(bounds.first().top, button.top, 1f)
+            assertEquals(bounds.first().bottom, button.bottom, 1f)
+        }
+        bounds.zipWithNext { previous, next -> assertTrue(previous.right < next.left) }
+        buttons.forEach { it.performClick() }
+        compose.runOnIdle { assertEquals(entries.map { it.messageId }, clicked) }
         screenshot("three-independent-buttons")
     }
 
@@ -174,7 +178,7 @@ class AgentContentPreviewUiTest {
                 )
             }
         }
-        compose.onNodeWithText("正文草稿预览").assertIsDisplayed()
+        compose.onNodeWithText("正文预览").assertIsDisplayed()
         compose.onNodeWithTag("agent_preview_content_text")
             .performTextReplacement("编辑后的正文草稿，预览不会直接写入本章。")
         compose.onNodeWithTag("agent_preview_content_text")
@@ -210,8 +214,10 @@ class AgentContentPreviewUiTest {
         compose.onNodeWithTag("agent_preview_category_CHARACTER").performClick()
         compose.onNodeWithTag("agent_preview_outline_item_0").assertIsDisplayed()
         compose.onNodeWithTag("agent_preview_outline_item_1").assertDoesNotExist()
-        compose.onNodeWithContentDescription("移动到其他分类").assertDoesNotExist()
-        compose.onNodeWithText("常驻化").assertDoesNotExist()
+        compose.onNodeWithContentDescription("移动到其他分类").assertIsDisplayed()
+        compose.onNodeWithContentDescription("删除大纲条目").assertIsDisplayed()
+        compose.onNodeWithText("常驻化").assertIsDisplayed()
+        compose.onNodeWithText("可更新").assertIsDisplayed()
         compose.onNodeWithContentDescription("编辑大纲条目").performClick()
         compose.onNodeWithTag("agent_preview_outline_field_1").performTextReplacement("新的药师身份")
         screenshot("outline-edit-structured-field")
@@ -273,6 +279,64 @@ class AgentContentPreviewUiTest {
         compose.onNodeWithTag("agent_preview_save").performClick()
         compose.runOnIdle {
             assertEquals("主角循着旧信来到渡口，在潮汐退去前找到失踪的同伴。", saved?.text)
+        }
+    }
+
+    @Test
+    fun boundSynopsisPreviewWritesOrConfirmsBeforeClearingItsChapter() {
+        val initial = synopsis().copy(chapterId = 42L)
+        var deleted: AgentContentPreview? = null
+        compose.setContent {
+            MaterialTheme(typography = AppTypography) {
+                var opened by remember { mutableStateOf(true) }
+                if (opened) AgentContentPreviewDialog(
+                    preview = initial,
+                    saving = false,
+                    error = null,
+                    onSave = {},
+                    onDismiss = { opened = false },
+                    subtitle = "《书名》·第一卷·第一章",
+                    onDeleteSynopsis = { deleted = it; opened = false },
+                    onWriteSynopsis = {}
+                )
+            }
+        }
+        compose.onNodeWithText("梗概预览").assertIsDisplayed()
+        compose.onNodeWithText("《书名》·第一卷·第一章").assertIsDisplayed()
+        compose.onNodeWithTag("agent_preview_synopsis_count").assertTextContains("字数：")
+        compose.onNodeWithTag("agent_preview_write_synopsis").assertIsDisplayed()
+        compose.onNodeWithTag("agent_preview_delete_synopsis").performClick()
+        compose.onNodeWithText("删除章节梗概").assertIsDisplayed()
+        compose.runOnIdle { assertNull(deleted) }
+        compose.onNodeWithText("删除").performClick()
+        compose.runOnIdle {
+            assertEquals(42L, deleted?.chapterId)
+            assertEquals(initial.text, deleted?.text)
+        }
+        compose.onNodeWithText("梗概预览").assertDoesNotExist()
+
+        var written: AgentContentPreview? = null
+        compose.setContent {
+            MaterialTheme(typography = AppTypography) {
+                AgentContentPreviewDialog(
+                    preview = initial,
+                    saving = false,
+                    error = null,
+                    onSave = {},
+                    onDismiss = {},
+                    subtitle = "《书名》·第一卷·第一章",
+                    onDeleteSynopsis = {},
+                    onWriteSynopsis = { written = it }
+                )
+            }
+        }
+        compose.onNodeWithTag("agent_preview_synopsis_text")
+            .performTextReplacement("编辑后直接写入本章的梗概")
+        compose.onNodeWithTag("agent_preview_synopsis_count").assertTextContains("字数：")
+        compose.onNodeWithTag("agent_preview_write_synopsis").performClick()
+        compose.runOnIdle {
+            assertEquals("编辑后直接写入本章的梗概", written?.text)
+            assertEquals(42L, written?.chapterId)
         }
     }
 

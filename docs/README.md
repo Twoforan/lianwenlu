@@ -10,6 +10,7 @@
 | 每次实际执行的验证结果及未验证范围 | [验证记录](VALIDATION.md) |
 | App 内置使用说明书的维护源 | [assets/manual.txt](../app/src/main/assets/manual.txt) |
 | 版本改动 | [更新日志](../CHANGELOG.md) |
+| v4.9.4 用户更新说明 | [存储管理、Agent 草稿与导出](releases/v4.9.4.md) |
 | 最初需求与旧说明书 | [历史资料](archive/README.md) |
 | 原生工具调用导入的历史设计 | [AI 导入工具方案](plans/ai-import-tools.md) |
 

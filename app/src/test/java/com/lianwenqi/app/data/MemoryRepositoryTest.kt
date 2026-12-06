@@ -16,9 +16,16 @@ import com.lianwenqi.app.util.decodeVector
 import com.lianwenqi.app.util.encodeVector
 import com.lianwenqi.app.util.stampChunkHash
 import com.lianwenqi.app.util.stampedBy
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -171,6 +178,20 @@ class MemoryRepositoryTest {
 
     private fun chapter(id: Long, bookId: Long, volumeId: Long, content: String, updatedAt: Long) =
         Chapter(id = id, bookId = bookId, volumeId = volumeId, title = "第${id}章", content = content, updatedAt = updatedAt)
+
+    private fun storedChunks(chapter: Chapter): List<MemoryChunk> = chunkChapter(chapter.content).map { chunk ->
+        MemoryChunk(
+            bookId = chapter.bookId,
+            volumeId = chapter.volumeId,
+            chapterId = chapter.id,
+            chunkIndex = chunk.index,
+            text = chunk.text,
+            hash = stampChunkHash("fake|4", chunk.hash),
+            chapterUpdatedAt = chapter.updatedAt,
+            dim = 4,
+            vector = encodeVector(fakeVector(chunk.text))
+        )
+    }
 
     // ---------- 用例 ----------
 
@@ -376,6 +397,185 @@ class MemoryRepositoryTest {
     }
 
     @Test
+    fun rebuildSearchIndexes_embedsUnchangedChapterAndReplacesItsVectors() = runTest {
+        val current = chapter(7, 1, 10, "正文和更新时间均未改变。", 1000L)
+        val original = storedChunks(current)
+        val chunkDao = FakeChunkDao().apply { rows.addAll(original) }
+        val calls = AtomicInteger()
+        val gateway = FakeGateway(embedResult = { texts ->
+            calls.incrementAndGet()
+            Result.success(texts.map { floatArrayOf(9f, 8f, 7f, 6f) })
+        })
+        val repo = MemoryRepository(
+            FakeChapterDao(listOf(current)), FakeVolumeDao(emptyList()), chunkDao, gateway, { it() }
+        )
+
+        repo.vectorize(1)
+        assertEquals(0, calls.get())
+        assertEquals(0, chunkDao.deleteByChapterCalls)
+
+        val result = repo.rebuildSearchIndexes(listOf(1))
+
+        assertEquals(1, calls.get())
+        assertEquals(1, chunkDao.deleteByChapterCalls)
+        assertEquals(original.map { it.hash }, chunkDao.rows.map { it.hash })
+        assertTrue(chunkDao.rows.all { decodeVector(it.vector).toList() == listOf(9f, 8f, 7f, 6f) })
+        assertEquals(1, result.size)
+        assertEquals(1, result.single().done)
+        assertEquals(1, result.single().total)
+        assertFalse(result.single().running)
+        assertNull(result.single().error)
+    }
+
+    @Test
+    fun rebuildSearchIndexes_preservesFailedChapterIndexAfterAnotherChapterSucceeds() = runTest {
+        val first = chapter(7, 1, 10, "第一章的新正文。", 2000L)
+        val second = chapter(8, 1, 10, "第二章的新正文。", 2000L)
+        val oldFirst = storedChunks(first.copy(content = "第一章的旧正文。", updatedAt = 1000L))
+        val oldSecond = storedChunks(second.copy(content = "第二章的旧正文。", updatedAt = 1000L))
+        val chunkDao = FakeChunkDao().apply { rows.addAll(oldFirst + oldSecond) }
+        val calls = AtomicInteger()
+        val gateway = FakeGateway(embedResult = { texts ->
+            if (calls.incrementAndGet() == 2) Result.failure(IllegalStateException("模拟嵌入失败"))
+            else Result.success(texts.map { fakeVector(it) })
+        })
+        val repo = MemoryRepository(
+            FakeChapterDao(listOf(first, second)), FakeVolumeDao(emptyList()), chunkDao, gateway, { it() }
+        )
+
+        val result = repo.rebuildSearchIndexes(listOf(1)).single()
+
+        assertEquals(2, calls.get())
+        assertEquals(1, chunkDao.deleteByChapterCalls)
+        assertEquals(chunkChapter(first.content).map { it.text }, chunkDao.rows.filter { it.chapterId == 7L }.map { it.text })
+        assertEquals(oldSecond, chunkDao.rows.filter { it.chapterId == 8L })
+        assertEquals(2, result.done)
+        assertEquals(2, result.total)
+        assertFalse(result.running)
+        assertTrue(result.error!!.contains("第8章"))
+        assertTrue(result.error!!.contains("模拟嵌入失败"))
+    }
+
+    @Test
+    fun indexMaintenance_skipsRetrievalAndQueuesVectorizationUntilMaintenanceEnds() = runTest {
+        val current = chapter(7, 1, 10, "维护之后需要重新向量化的正文。", 2000L)
+        val chunkDao = FakeChunkDao().apply {
+            rows.addAll(storedChunks(current.copy(content = "维护之前的旧正文。", updatedAt = 1000L)))
+        }
+        val calls = AtomicInteger()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val maintenanceEnded = CompletableDeferred<Unit>()
+        val vectorized = CompletableDeferred<Unit>()
+        val gateway = FakeGateway(embedResult = { texts ->
+            assertTrue("向量化请求必须等维护回调结束", maintenanceEnded.isCompleted)
+            calls.incrementAndGet()
+            Result.success(texts.map { fakeVector(it) })
+        })
+        val repo = MemoryRepository(
+            FakeChapterDao(listOf(current)), FakeVolumeDao(emptyList()), chunkDao, gateway, { it() }
+        )
+        val maintenance = launch(start = CoroutineStart.UNDISPATCHED) {
+            repo.withIdleIndexMaintenance {
+                entered.complete(Unit)
+                release.await()
+                maintenanceEnded.complete(Unit)
+            }
+        }
+        entered.await()
+        val vectorizing = launch(start = CoroutineStart.UNDISPATCHED) {
+            repo.vectorize(1)
+            vectorized.complete(Unit)
+        }
+        try {
+            assertTrue(repo.retrieve(1, "检索旧正文", topK = 1).isEmpty())
+            assertTrue(repo.retrieveScored(1, "检索旧正文", topK = 1).isEmpty())
+            assertEquals(0, calls.get())
+            assertFalse(vectorized.isCompleted)
+            assertEquals(0, chunkDao.deleteByChapterCalls)
+        } finally {
+            release.complete(Unit)
+            maintenance.join()
+            vectorizing.join()
+        }
+
+        assertTrue(vectorized.isCompleted)
+        assertEquals(1, calls.get())
+        assertEquals(1, chunkDao.deleteByChapterCalls)
+        assertEquals(chunkChapter(current.content).map { it.text }, chunkDao.rows.map { it.text })
+    }
+
+    @Test
+    fun indexMaintenance_rejectsActiveRetrievalAndCanRunAfterRetrievalFinishes() = runTest {
+        val current = chapter(7, 1, 10, "正在检索的正文片段。", 1000L)
+        val chunkDao = FakeChunkDao().apply { rows.addAll(storedChunks(current)) }
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val gateway = FakeGateway(embedResult = { texts ->
+            entered.complete(Unit)
+            release.await()
+            Result.success(texts.map { fakeVector(it) })
+        })
+        val repo = MemoryRepository(
+            FakeChapterDao(listOf(current)), FakeVolumeDao(emptyList()), chunkDao, gateway, { it() }
+        )
+        val retrieval = async(start = CoroutineStart.UNDISPATCHED) {
+            repo.retrieve(1, current.content, topK = 1)
+        }
+        entered.await()
+        var maintenanceRan = false
+        try {
+            val rejection = runCatching {
+                repo.withIdleIndexMaintenance { maintenanceRan = true }
+            }.exceptionOrNull()
+            assertTrue(rejection is IllegalStateException)
+            assertFalse(maintenanceRan)
+        } finally {
+            release.complete(Unit)
+        }
+
+        assertEquals(listOf(current.content), retrieval.await())
+        assertTrue(repo.withIdleIndexMaintenance { true })
+        repo.vectorize(1)
+        assertEquals(0, chunkDao.deleteByChapterCalls)
+    }
+
+    @Test
+    fun indexMaintenance_releasesGuardsAfterFailureAndCancellation() = runTest {
+        val current = chapter(7, 1, 10, "异常和取消之后仍能检索的正文。", 1000L)
+        val chunkDao = FakeChunkDao().apply { rows.addAll(storedChunks(current)) }
+        val calls = AtomicInteger()
+        val repo = MemoryRepository(
+            FakeChapterDao(listOf(current)), FakeVolumeDao(emptyList()), chunkDao,
+            FakeGateway(embedResult = { texts ->
+                calls.incrementAndGet()
+                Result.success(texts.map { fakeVector(it) })
+            }), { it() }
+        )
+        val expected = IllegalStateException("模拟维护失败")
+        val failure = runCatching {
+            repo.withIdleIndexMaintenance<Unit> { throw expected }
+        }.exceptionOrNull()
+        assertEquals(expected, failure)
+        assertTrue(repo.withIdleIndexMaintenance { true })
+        assertEquals(listOf(current.content), repo.retrieve(1, current.content, topK = 1))
+
+        val entered = CompletableDeferred<Unit>()
+        val maintenance = launch(start = CoroutineStart.UNDISPATCHED) {
+            repo.withIdleIndexMaintenance {
+                entered.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        entered.await()
+        maintenance.cancelAndJoin()
+
+        assertTrue(repo.withIdleIndexMaintenance { true })
+        assertEquals(listOf(current.content), repo.retrieve(1, current.content, topK = 1))
+        assertEquals(2, calls.get())
+    }
+
+    @Test
     fun retrieve_returnsMostSimilarChunkFirst() = runTest {
         val chunkDao = FakeChunkDao()
         val target = "命中目标片段"
@@ -527,10 +727,12 @@ private fun fakeVector(text: String): FloatArray {
  */
 private class FakeGateway(
     private val dim: Int = 4,
-    private val rerankScores: (Int) -> FloatArray = { FloatArray(it) }
-) : EmbeddingGateway {
-    override suspend fun embed(texts: List<String>): Result<List<FloatArray>> =
+    private val rerankScores: (Int) -> FloatArray = { FloatArray(it) },
+    private val embedResult: suspend (List<String>) -> Result<List<FloatArray>> = { texts ->
         Result.success(texts.map { fakeVector(it) })
+    }
+) : EmbeddingGateway {
+    override suspend fun embed(texts: List<String>): Result<List<FloatArray>> = embedResult(texts)
 
     override suspend fun rerank(query: String, candidates: List<String>): Result<FloatArray> =
         Result.success(rerankScores(candidates.size))

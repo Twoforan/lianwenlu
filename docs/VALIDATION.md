@@ -1,5 +1,49 @@
 # 验证记录
 
+## v4.9.4 发布验证（2026-12-07，versionCode 110）
+
+本次汇总 v4.9.3 后的存储管理、Agent 预览与大纲操作、导出格式、本机反代兼容及完整正文保留改动；发布前补齐正文清空二次确认与按标签 ZIP 文件名唯一分配。版本同步为 4.9.4 / 110，Room 仍为 v39。
+
+| 检查 | 本次结果 |
+| --- | --- |
+| JDK / Gradle | JDK 17、Gradle Wrapper 8.9，离线构建；6 GiB 堆、单 worker、Kotlin 进程内编译 |
+| JVM 全量 | 105 个套件、850 项：849 通过、1 项真实供应商缓存探测跳过、0 失败、0 错误 |
+| 文件名回归 | `ExportFileNamesTest` 9 项全部通过，覆盖非法字符清洗、空名、截断、大小写、自然数字后缀与 Unicode；正文服务回归包含超限保留及流式完整结果 |
+| AndroidTest 编译 | `:app:compileDebugAndroidTestKotlin` 通过；最终隔离 Debug / AndroidTest APK 构建通过 |
+| Release Lint | `:app:lintRelease` 通过，0 errors、34 warnings、44 information；未关闭规则或新增 baseline |
+| Android 15 设备回归 | 独立 applicationId `com.lianwenqi.app.release494test`：10 组、29 项全部通过；包含正文确认组件 4、真实 ZIP/JSON 导出 2、真实 Agent 页面确认清空后阅读及重写 1、存储页面 8、隔离目录/SQLite 3、导出弹窗 1、HTTP 回环策略 3、大纲分类菜单 2、大纲草稿操作 4、草稿持久化 1 |
+| 设备清理 | 仅安装和卸载本次独立测试包；两包卸载成功，原 `com.lianwenqi.app` 安装路径前后一致，未覆盖原应用或操作其私有数据 |
+| 正式安装包 | 从干净发布提交构建，正式签名、包名/版本、非 debuggable、仅 arm64-v8a、16 KiB ZIP 对齐、ZIP 完整性、SHA-256 与 VCS revision 均作为交付前强制核验；最终结果及提交号随 Release 的 build-info 保存 |
+| Git | `git diff --check` 通过；仅提交源码、测试与文档，设计概念页保留在工作区 |
+
+首轮设备扩展检查中，大字号操作文字的 `hasVisualOverflow` 断言失败。最终测得 Material 按钮段落宽度为 400 px，而文字节点宽度 291 px、文字实际右边界约 290 px，文字完整位于节点内；该标志比较段落宽度，不能据此判定文字裁切。测试已改为逐行核对实际文字边界、无省略、全部字符、纵向溢出与可见区域，五个操作均通过；保留诊断和截图，没有通过改变生产布局或跳过用例取得通过。
+
+全量 JVM 与 Lint 报告位于被忽略的 `app/build/test-results/testDebugUnitTest/` 和 `app/build/reports/`；最终设备结果为 `.local-backups/v494-device-tests/summary.json`，首轮失败记录保留在 `.local-backups/v494-device-tests-first-attempt/`，大字号布局诊断及截图位于最终设备目录的 `screenshots/`。设备采用独立包和定向 `am instrument`，未运行 connected / UTP。回环 HTTP 使用测试进程内夹具；未下载模型、调用真实供应商或清理用户文件。截图已留存，未进行人工目视验收；真实供应商、多机型、正式包覆盖安装及 JNI 模型卸载仍未实测。
+
+APK、SHA-256、build-info、测试说明及更新说明归档在被忽略的 `dist/`，发布内容见 [4.9.4 更新说明](releases/v4.9.4.md)。
+
+## 存储管理实现阶段验证（2026-12-07，发布前）
+
+按本轮授权增加设置中的存储管理，沿用现有卡片、紫色配色及夜间模式。版本保持 4.9.3 / versionCode 109，阅读状态栏代码不变；未提交、打包或发布。
+
+| 检查 | 本次结果 |
+| --- | --- |
+| JDK / Gradle | JDK 17.0.20.1、Gradle Wrapper 8.9；离线验证，6 GiB 堆、单 worker、Kotlin 进程内编译 |
+| JVM 单元测试 | 104 个套件、840 项：839 通过、1 跳过、0 失败、0 错误；跳过项为真实供应商探测 `CacheHitProbeTest.probeRealProviderCache`，未为消除跳过而发送真实请求 |
+| 存储及索引相关 JVM 用例 | `StorageFilePolicyTest` 3 项、`StorageFileSafetyTest` 4 项、`StorageManagementPresenterTest` 10 项及 `MemoryRepositoryTest` 18 项全部通过；其中本轮新增 22 项 |
+| AndroidTest Kotlin 编译 | `:app:compileDebugAndroidTestKotlin` 通过（Gradle 构建缓存命中）；包含新增 8 项存储页面 UI 用例和 3 项隔离目录 / Room 集成用例，仅编译，未在设备执行 |
+| Release Lint | `:app:lintRelease` 通过：0 errors、34 warnings、44 information；存储管理相关源码无 Lint 提示，未关闭规则或增加 baseline |
+| SQLite 引用匹配补充检查 | 主机 SQLite 3.53.1 的 5 项定向检查通过，覆盖 Unicode 转义路径、文件名、无关路径、回滚快照及畸形 JSON；不等同于 Android SQLite 已实测 |
+| Git 与范围 | `git diff --check` 通过；保留其他未提交改动，阅读状态栏与版本配置无差异 |
+
+安全边界：扫描 / 刷新只读且不联网；文件物理大小与数据库 TEXT / BLOB 内容估算分开展示，不重复相加。普通允许清理的临时文件至少保留 7 天，导出 / 分享副本及更新下载残片至少保留 30 天；完整 APK、后台蒸馏任务、创作正文、聊天历史、有效附件、字体与背景不纳入自动回收。附件须超过 24 小时、未被本进程保留且引用校验通过；JSON 能力不足、目录不可读或引用不确定时保留并提示。
+
+模型删除与下载、推理及索引维护互斥；索引清理不承诺立即缩小数据库文件。重建需二次确认，API 模式可能联网并产生费用；每章新索引生成成功后才替换旧数据，离页取消未完成部分。
+
+最终验证在独立构建目录 `.local-backups/storage-validation-build/` 与独立项目缓存中完成，避免并发写入共享的 `app/build/`；日志为 `.local-backups/storage-verify-isolated.log`，JUnit XML 与 Lint 报告位于该隔离构建目录的 `app/` 下。初次编译遇到默认堆不足后，最终采用上述 6 GiB / 单 worker 配置，三项任务合并执行成功（6 分 43 秒）。另修正当前工作区整本 PDF 导出中的一行换行转义编译错误，保留导出功能的其余改动。
+
+验证范围为当前工作区源码与 JVM 测试。未运行 connected / UTP 或设备仪器测试，未安装应用、清理真实设备文件、下载模型或调用真实向量供应商；设备 UI、Android SQLite 实际清理及 JNI 模型卸载仍待设备验证。
+
 ## v4.9.3 发布范围与构建说明（versionCode 109）
 
 - 仅纳入已验收的大纲卡片长按多选、圆形紫边选择框、多选时隐藏标签栏与移除灰色阴影，以及「文火成书」启动图标；无关 Agent 预览改动继续保留在原工作区。

@@ -40,9 +40,13 @@ class LocalEngineHolder(private val store: LocalModelStore) {
     }
 
     /** 模型文件有变动（重新下载 / 删除）后调用，让下次推理重新尝试加载 */
-    suspend fun invalidate() = mutex.withLock {
-        engine?.close()
+    suspend fun invalidate() = withUnloadedEngine { }
+
+    /** 卸载后持锁执行文件维护；期间 get 不会重新加载即将删除的模型。 */
+    suspend fun <T> withUnloadedEngine(block: suspend () -> T): T = mutex.withLock {
+        withContext(Dispatchers.IO) { engine?.close() }
         engine = null
         failed = false
+        block()
     }
 }

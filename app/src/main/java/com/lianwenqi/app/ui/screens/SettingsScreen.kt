@@ -316,7 +316,8 @@ fun SettingsScreen(
     onOpenUpdate: () -> Unit = {},
     onOpenCompression: () -> Unit = {},
     onOpenPersonalization: () -> Unit = {},
-    onOpenBackgroundRunning: () -> Unit = {}
+    onOpenBackgroundRunning: () -> Unit = {},
+    onOpenStorage: () -> Unit = {}
 ) {
     val vm = appViewModel { SettingsViewModel(it) }
     val providers by vm.providers.collectAsState()
@@ -493,7 +494,8 @@ fun SettingsScreen(
                             onOpenCompression = onOpenCompression,
                             onOpenMemory = onOpenMemory,
                             onOpenStyle = onOpenStyle,
-                            onOpenBackgroundRunning = onOpenBackgroundRunning
+                            onOpenBackgroundRunning = onOpenBackgroundRunning,
+                            onOpenStorage = onOpenStorage
                         )
                         if (false) Column(
                         Modifier

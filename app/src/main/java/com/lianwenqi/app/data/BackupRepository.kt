@@ -232,7 +232,10 @@ class BackupRepository(
     suspend fun createBackupZip(sections: Set<String> = BackupSections.all.toSet()): File {
         val payload = exportPayload(sections)
         // 与 FileProvider 的 cache-path「exports/」保持一致，分享时才能取到可读 Uri
-        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val dir = File(context.cacheDir, "exports").apply {
+            com.lianwenqi.app.data.storage.StorageFileSafety.retainDirectoryForProcess(this)
+            mkdirs()
+        }
         val file = File(dir, defaultFileName())
         BufferedOutputStream(file.outputStream()).use { writeZip(payload, it) }
         return file

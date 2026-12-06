@@ -83,7 +83,7 @@ class BookDetailOutlineSelectionUiTest {
         compose.onNodeWithText("移动大纲").assertIsNotEnabled()
         compose.onNodeWithText("全选当前分类").performClick()
         compose.onNodeWithText("已选择3条大纲").assertIsDisplayed()
-        compose.onNodeWithText("人设").performClick()
+        compose.onNodeWithTag("outline-category-CHARACTER").performClick()
         compose.onNodeWithText("退出多选").assertDoesNotExist()
         compose.onNodeWithTag("outline-item-3").assertDoesNotExist()
         enterSelection()

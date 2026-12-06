@@ -158,7 +158,9 @@ class MemorySettingsViewModel(private val container: AppContainer) : ViewModel()
 
     init {
         // 模型文件可能在别处被删/被下载，进入设置页时重新核对一次
-        viewModelScope.launch { localReady.value = store.allReady() }
+        viewModelScope.launch {
+            store.fileChanges.collect { localReady.value = store.allReady() }
+        }
     }
 
     fun fetchModels() = viewModelScope.launch {
@@ -199,24 +201,23 @@ class MemorySettingsViewModel(private val container: AppContainer) : ViewModel()
             prefs.setMemoryToolMode(MemoryToolMode.LOCAL)
             return@launch
         }
-        for (spec in missing) {
-            localDownload.value = LocalDownloadState(running = true, label = spec.label)
-            val result = store.download(spec) { done, total ->
-                localDownload.value =
-                    LocalDownloadState(running = true, label = spec.label, done = done, total = total)
-            }
-            if (result.isFailure) {
-                localDownload.value = LocalDownloadState(
-                    error = result.exceptionOrNull()?.message ?: "模型下载失败，请检查网络后重试"
-                )
-                return@launch
-            }
+        localDownload.value = LocalDownloadState(running = true, label = missing.first().label)
+        val result = store.downloadMissing { spec, done, total ->
+            localDownload.value =
+                LocalDownloadState(running = true, label = spec.label, done = done, total = total)
         }
-        // 新模型需要重新加载引擎
+        if (result.isFailure) {
+            localDownload.value = LocalDownloadState(
+                error = result.exceptionOrNull()?.message ?: "模型下载失败，请检查网络后重试"
+            )
+            return@launch
+        }
+        // 新模型需要重新加载引擎；存储管理可能在下载结束后删除模型，重新核对后再启用。
         container.localEngineHolder.invalidate()
         localReady.value = store.allReady()
-        localDownload.value = LocalDownloadState(finished = true)
-        prefs.setMemoryToolMode(MemoryToolMode.LOCAL)
+        localDownload.value = if (localReady.value) LocalDownloadState(finished = true)
+            else LocalDownloadState(error = "模型文件已变更，请重新下载")
+        if (localReady.value) prefs.setMemoryToolMode(MemoryToolMode.LOCAL)
     }
 
     fun setBaseUrl(v: String) = viewModelScope.launch { prefs.setMemoryEmbeddingBaseUrl(v) }

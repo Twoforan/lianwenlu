@@ -31,7 +31,9 @@ data class AgentContentPreview(
 data class AgentPreviewOutlineItem(
     val category: String,
     val title: String,
-    val content: String
+    val content: String,
+    val pinned: Boolean = false,
+    val updatable: Boolean = false
 )
 
 object AgentContentPreviewType {
@@ -79,7 +81,12 @@ object AgentContentPreviewCodec {
     fun validate(preview: AgentContentPreview) = validate(preview, requireOutlineHead = true)
 
     /** 工具原始入参先严格校验字段，再补齐 / 移动显示标签；不能静默忽略未知数据。 */
-    internal fun validateToolInput(preview: AgentContentPreview) = validate(preview, requireOutlineHead = false)
+    internal fun validateToolInput(preview: AgentContentPreview) {
+        validate(preview, requireOutlineHead = false)
+        if (preview.type == AgentContentPreviewType.OUTLINE) {
+            require(preview.outlineItems.isNotEmpty()) { "大纲预览至少需要一个条目" }
+        }
+    }
 
     private fun validate(preview: AgentContentPreview, requireOutlineHead: Boolean) {
         require(preview.type in setOf(
@@ -106,8 +113,9 @@ object AgentContentPreviewCodec {
         }
         require(preview.text.isEmpty()) { "大纲预览请使用 outlineItems，不使用 text" }
         require(preview.chapterId == null) { "大纲预览不能绑定单个章节" }
-        require(preview.outlineItems.isNotEmpty()) { "大纲预览至少需要一个条目" }
+        // 用户可删除草稿的最后一项并保存；生成入口仍要求至少一个条目。
         var totalChars = 0L
+
         preview.outlineItems.forEach { item ->
             require(item.category.isNotBlank()) { "大纲分类不能为空" }
             require(item.category.length <= MAX_CATEGORY_CHARS) { "大纲分类不能超过 $MAX_CATEGORY_CHARS 字" }

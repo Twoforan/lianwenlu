@@ -19,38 +19,47 @@ class LocalEmbeddingEngine(
     private var rerankHandle: Long =
         if (rerankModel != null) nativeLoadModel(rerankModel.absolutePath, true) else 0L
 
+    // JNI 推理与释放必须互斥：存储管理卸载模型时不能释放正在使用的 native 句柄。
+    private val operationLock = Any()
+
     /** 向量模型是否加载成功 */
-    val isReady: Boolean get() = embedHandle != 0L
+    val isReady: Boolean get() = synchronized(operationLock) { embedHandle != 0L }
 
     /** 重排模型是否加载成功 */
-    val hasRerank: Boolean get() = rerankHandle != 0L
+    val hasRerank: Boolean get() = synchronized(operationLock) { rerankHandle != 0L }
 
     /** 向量维度；模型未就绪时为 0 */
-    val embeddingDim: Int get() = if (embedHandle != 0L) nativeEmbeddingDim(embedHandle) else 0
+    val embeddingDim: Int get() = synchronized(operationLock) {
+        if (embedHandle != 0L) nativeEmbeddingDim(embedHandle) else 0
+    }
 
     /** 批量向量化，返回与入参等长、顺序一致的归一化向量 */
     suspend fun embed(texts: List<String>): List<FloatArray> {
         if (texts.isEmpty()) return emptyList()
-        val handle = embedHandle
-        if (handle == 0L) throw AiException(AiError.LocalEngine("本地向量模型未加载"))
         return withContext(Dispatchers.Default) {
-            nativeEmbed(handle, texts.toTypedArray())?.toList()
-                ?: throw AiException(AiError.LocalEngine("本地向量推理失败"))
+            synchronized(operationLock) {
+                val handle = embedHandle
+                if (handle == 0L) throw AiException(AiError.LocalEngine("本地向量模型未加载"))
+                nativeEmbed(handle, texts.toTypedArray())?.toList()
+                    ?: throw AiException(AiError.LocalEngine("本地向量推理失败"))
+            }
         }
     }
 
     /** 对候选文本按与 [query] 的相关性打分，返回与 [candidates] 等长、顺序一致的分数 */
     suspend fun rerank(query: String, candidates: List<String>): FloatArray {
         if (candidates.isEmpty()) return FloatArray(0)
-        val handle = rerankHandle
-        if (handle == 0L) throw AiException(AiError.LocalEngine("本地重排模型未加载"))
         return withContext(Dispatchers.Default) {
-            nativeRerank(handle, query, candidates.toTypedArray())
-                ?: throw AiException(AiError.LocalEngine("本地重排推理失败"))
+            synchronized(operationLock) {
+                val handle = rerankHandle
+                if (handle == 0L) throw AiException(AiError.LocalEngine("本地重排模型未加载"))
+                nativeRerank(handle, query, candidates.toTypedArray())
+                    ?: throw AiException(AiError.LocalEngine("本地重排推理失败"))
+            }
         }
     }
 
-    override fun close() {
+    override fun close() = synchronized(operationLock) {
         val e = embedHandle
         val r = rerankHandle
         embedHandle = 0L

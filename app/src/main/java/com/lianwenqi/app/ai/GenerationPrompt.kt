@@ -6,7 +6,7 @@ import com.lianwenqi.app.data.style.StyleSampleHit
 import com.lianwenqi.app.data.style.SummarySentenceSample
 import com.lianwenqi.app.util.TextTool
 
-/** 字数兜底结果：[over] 表示被截断（原输出超上限），[under] 表示原输出低于下限（不重试，仅提示） */
+/** 字数兜底结果：[over] 表示原输出超出上限（是否截断由调用方决定），[under] 表示原输出低于下限（不重试，仅提示） */
 data class WordRangeResult(
     val text: String,
     val over: Boolean = false,
@@ -331,15 +331,21 @@ fun buildRetrievalQuery(summary: String, tagHeads: List<String> = emptyList()): 
         .joinToString("\n")
 
 /**
- * 字数兜底：超上限时截到不超过上限的最后一个完整句末标点 / 换行；
+ * 字数兜底：默认超上限时截到不超过上限的最后一个完整句末标点 / 换行；
+ * [truncateOverLimit] 为 false 时保留完整原文，仅标记超限；
  * 低于下限时只标记 [WordRangeResult.under]，不自动重试（避免额外 token）。
  */
-fun enforceWordRange(text: String, range: IntRange?): WordRangeResult {
+fun enforceWordRange(
+    text: String,
+    range: IntRange?,
+    truncateOverLimit: Boolean = true
+): WordRangeResult {
     val t = text.trim()
     val max = upperBound(range)
     if (max == null) return WordRangeResult(t)
     val count = TextTool.countWords(t)
     if (count > max) {
+        if (!truncateOverLimit) return WordRangeResult(t, over = true)
         val trimmed = trimToLastSentenceWithin(t, max)
         return WordRangeResult(trimmed ?: t, over = true)
     }

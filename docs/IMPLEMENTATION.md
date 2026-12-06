@@ -1,6 +1,6 @@
 # 当前实现索引
 
-本索引描述仓库源码中已有的功能，便于从需求找到代码和测试；不是待开发清单，也不等于某个历史 APK 的功能清单。当前源码版本为 **v4.9.2 / versionCode 108**，Room 为 **v39**。历史与本次发布变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
+本索引描述仓库源码中已有的功能，便于从需求找到代码和测试；不是待开发清单，也不等于某个历史 APK 的功能清单。当前源码版本为 **v4.9.4 / versionCode 110**，Room 为 **v39**。历史与本次发布变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
 
 以下源码路径除特别标注外，均相对于 `app/src/main/java/com/lianwenqi/app/`。使用方法见 [项目 README](../README.md) 与 [内置说明书](../app/src/main/assets/manual.txt)，目录和构建规范见 [工作区说明](WORKSPACE.md)。
 
@@ -40,7 +40,8 @@ MainActivity / LianWenQiApplication
 | 大纲同步 | `OutlineUpdateUi`：压缩后建议预览、逐字段编辑与冲突检查 | `OutlineDiffService` / `VolumeOutlineUpdateCoordinator`；按目标 ID、版本与指纹校验，删除保留确认 |
 | 自动化 Agent | `agent/ui/`：独立会话、任务/计划历史、执行过程、参考资料、模型与写入确认 | `agent/` 下规划、执行、工具、规则、写入、恢复分层，详见下一节 |
 | 个性化与后台 | `PersonalizationSettings*` / `BackgroundRunningSettings*`：书架/聊天/Agent 独立背景、字体颜色、后台运行开关 | `Prefs` / `ShelfBackgroundStore`；`BackgroundRunningController` 与前台状态服务管理权限及请求保护 |
-| 备份、导出、说明书 | `DataBackupDialog`、书架/编辑器分享、`ManualGuideScreen` | `BackupRepository` / `ExportUtil` / `FileUtil`；`ManualSeeder` 按版本和内容签名导入 `assets/manual.txt` |
+| 存储管理 | `StorageManagementScreen` / `StorageManagementUi` / `StorageManagementPresenter`：六类占用、估算、确认与结果反馈 | `StorageManagementService` / `data/storage/StorageRepository`；普通临时文件 7 天、导出及更新残片 30 天，附件 24 小时并复核引用；模型与索引维护互斥 |
+| 备份、导出、说明书 | `DataBackupDialog`、`BookExportDialog`、书架/编辑器分享、`ManualGuideScreen` | `BackupRepository` / `ExportUtil` / `ExportFileNames` / `FileUtil`；整本 TXT/Word/PDF、大纲 JSON/标签 ZIP；`ManualSeeder` 按版本和内容签名导入 `assets/manual.txt` |
 | 应用更新 | `CheckUpdateScreen`：检查版本、下载状态、权限引导与安装 | `update/`：唯一 WorkManager 任务、文件/ZIP/包名/签名校验，发布提供哈希时校验 SHA-256 |
 
 4.9.2 的大纲多选入口与操作栏位于 `BookDetailOutlineSelectionUi`，批量事务在 `OutlineRepository`；书架与向量化进度通过 `PersistentGroupFilter` 和 `GroupFilterPreference` 分页保存筛选。`CheckUpdateScreen` 在下载成功入队后关闭，`AuthorQqContactCard` 共用联系信息；`MainActivity`、`UpdateAnnouncementPolicy` / `UpdateAnnouncementStore` 与 `UpdateAnnouncementDialog` 负责升级后的一次性公告，全新安装不显示。
@@ -57,7 +58,7 @@ MainActivity / LianWenQiApplication
 | `agent/data/` | 独立 `agent_*` 会话、任务、节点、事件、请求、租约、引用快照与写入操作记录 | `AgentSessionRepository` / `AgentTaskRepository` / 各专用 Repository |
 | `agent/execution/` | 自动/历史计划执行、续跑决策、失败处理、工具循环和结果收口 | `AgentTaskRunner` / `AgentExecutionEngine` / `AgentExecutionResumePlanner` |
 | `agent/tool/` | 工具注册、参数及权限校验、只读/生成/交互工具 | `AgentToolRegistry` / `AgentToolValidator` / `AgentToolExecutor`；`AgentPreviewTools` 提供正文、大纲、梗概预览 |
-| `agent/preview/` | 本次生成结果的独立草稿及编辑；复用 `agent_message.CONTENT_PREVIEW`，不变更 Room schema、不写书籍 | `AgentContentPreview` / `AgentContentPreviewCodec` / `AgentPreviewRepository`；UI 在 `AgentContentPreviewUi`，按钮由 `AgentPreviewPlacement` 按任务挂在回复之后 |
+| `agent/preview/` | 本次生成结果的独立草稿及编辑；复用 `agent_message.CONTENT_PREVIEW`，不变更 Room schema；正文/梗概仅通过显式操作写入或清空章节，大纲编辑只改草稿 | `AgentContentPreview` / `AgentContentPreviewCodec` / `AgentPreviewRepository`；UI 在 `AgentContentPreviewUi`、`AgentChapterContentPreviewUi`、`AgentOutlinePreviewUi`，正文清空复用 `DeleteConfirmDialog`；按钮由 `AgentPreviewPlacement` 按任务挂在回复之后 |
 | `agent/novel/` | 长文本检测、无损分批计划、批次提取检查点及增量写入；正文原样建章，人设/世界观同名合并 | `AgentNovelExtractionPlans` / `AgentNovelExtractionProcessor`；入口与多选面板在 `AgentChatViewModel` / `AgentNovelExtractionSheet` |
 | `agent/write/` | 操作提议、预览、确认、版本检查、事务写入及中断恢复 | `AgentWriteTools` / `AgentWriteExecutionService` / `AgentWriteRecoveryService` |
 | `agent/rules/` | 全局规则 CRUD、提示词注入及受控规则写入 | `AgentPreferenceRuleRepository` / `AgentPreferenceRuleTools` / `AgentPreferenceRuleWritePolicy` |

@@ -16,18 +16,26 @@ import android.text.TextPaint
 import androidx.core.content.FileProvider
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.Chapter
+import com.lianwenqi.app.data.entity.OutlineItem
 import com.lianwenqi.app.data.entity.Volume
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /** 工具箱：分享 / 导出章节与整本 */
 object ExportUtil {
 
     private fun exportDir(context: Context): File =
-        File(context.cacheDir, "exports").apply { mkdirs() }
+        File(context.cacheDir, "exports").apply {
+            com.lianwenqi.app.data.storage.StorageFileSafety.retainDirectoryForProcess(this)
+            mkdirs()
+        }
 
-    private fun safeName(name: String): String =
-        name.replace(Regex("[\\\\/:*?\"<>|\\s]"), "_").take(60).ifBlank { "untitled" }
+    private fun safeName(name: String): String = ExportFileNames.safeName(name)
 
     fun chapterToTxt(context: Context, book: Book, chapter: Chapter): File {
         val sb = StringBuilder()
@@ -251,6 +259,165 @@ object ExportUtil {
         file.writeText(sb.toString())
         return file
     }
+
+    /** Export the whole book as one paginated A4 PDF. */
+    fun bookToPdf(context: Context, book: Book, volumes: List<Volume>, chapters: List<Chapter>): File {
+        val pageWidth = 595
+        val pageHeight = 842
+        val margin = 48f
+        val contentWidth = pageWidth - margin.toInt() * 2
+        val contentBottom = pageHeight - margin - 28f
+        val document = PdfDocument()
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK; textSize = 20f; typeface = Typeface.DEFAULT_BOLD
+        }
+        val volumePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.DKGRAY; textSize = 15f; typeface = Typeface.DEFAULT_BOLD
+        }
+        val chapterPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK; textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+        }
+        val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(35, 35, 35); textSize = 11f; typeface = Typeface.DEFAULT
+        }
+        val footerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.GRAY; textSize = 9f; textAlign = Paint.Align.CENTER
+        }
+        var page: PdfDocument.Page? = null
+        var canvas: Canvas? = null
+        var pageNumber = 0
+        var y = margin
+
+        fun finishPage() {
+            val current = page ?: return
+            current.canvas.drawText(pageNumber.toString(), pageWidth / 2f, pageHeight - margin / 2f, footerPaint)
+            document.finishPage(current)
+            page = null; canvas = null
+        }
+        fun startPage() {
+            finishPage()
+            pageNumber++
+            page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+            canvas = page!!.canvas
+            page!!.canvas.drawColor(Color.WHITE)
+            y = margin
+        }
+        fun addLayout(layout: StaticLayout) {
+            var firstLine = 0
+            while (firstLine < layout.lineCount) {
+                if (canvas == null) startPage()
+                val available = (contentBottom - y).toInt()
+                var endLine = firstLine
+                while (endLine < layout.lineCount && layout.getLineBottom(endLine) - layout.getLineTop(firstLine) <= available) endLine++
+                if (endLine == firstLine) { startPage(); continue }
+                val top = layout.getLineTop(firstLine)
+                val bottom = layout.getLineBottom(endLine - 1)
+                val blockHeight = bottom - top
+                val target = canvas ?: error("PDF page was not started")
+                target.save()
+                target.clipRect(margin, y, pageWidth - margin, y + blockHeight)
+                target.translate(margin, y - top)
+                layout.draw(target)
+                target.restore()
+                y += blockHeight
+                firstLine = endLine
+                if (firstLine < layout.lineCount) startPage()
+            }
+        }
+        fun addText(text: String, paint: TextPaint, gap: Float = 0f) {
+            if (text.isNotEmpty()) {
+                val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, contentWidth)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false)
+                    .setBreakStrategy(LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
+                    .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE).build()
+                addLayout(layout)
+            }
+            y = (y + gap).coerceAtMost(contentBottom)
+        }
+
+        val volumeById = volumes.associateBy { it.id }
+        val file = File(exportDir(context), "${safeName(book.title)}.pdf")
+        try {
+            startPage()
+            addText(book.title, titlePaint, 12f)
+            if (book.intro.isNotBlank()) addText(book.intro, bodyPaint, 16f)
+            chapters.forEach { chapter ->
+                volumeById[chapter.volumeId]?.let { volume -> addText(volume.title, volumePaint, 10f) }
+                addText(chapter.title, chapterPaint, 8f)
+                chapter.content.replace("\r\n", "\n").replace('\r', '\n').split('\n').forEach { paragraph ->
+                    if (paragraph.isBlank()) y = (y + bodyPaint.textSize * 1.4f).coerceAtMost(contentBottom)
+                    else addText(paragraph, bodyPaint, bodyPaint.textSize * 0.65f)
+                }
+                y = (y + 12f).coerceAtMost(contentBottom)
+            }
+            finishPage()
+            FileOutputStream(file).use { document.writeTo(it) }
+            return file
+        } finally {
+            runCatching { finishPage() }
+            runCatching { document.close() }
+        }
+    }
+
+    @Serializable
+    private data class OutlineExportEntry(
+        val id: Long,
+        val category: String,
+        val tag: String,
+        val title: String,
+        val content: String,
+        val sortOrder: Int,
+        val updatable: Boolean,
+        val pinned: Boolean
+    )
+
+    @Serializable
+    private data class OutlineExportDocument(
+        val bookId: Long,
+        val bookTitle: String,
+        val bookIntro: String,
+        val items: List<OutlineExportEntry>
+    )
+
+    private val outlineExportJson = Json { prettyPrint = true; encodeDefaults = true }
+
+    /** Export all world-book outline items as one JSON file. */
+    fun bookOutlinesToJson(context: Context, book: Book, items: List<OutlineItem>): File {
+        val file = File(exportDir(context), "${safeName(book.title)}_世界书.json")
+        file.writeText(outlineExportJson.encodeToString(outlineDocument(book, items)))
+        return file
+    }
+
+    /** Export outline items grouped by their tag as a ZIP of JSON files. */
+    fun bookOutlinesByTagToZip(context: Context, book: Book, items: List<OutlineItem>): File {
+        val file = File(exportDir(context), "${safeName(book.title)}_世界书_按标签.zip")
+        val groups = items.groupBy { it.tag.trim().ifBlank { "未分类" } }.toSortedMap().entries.toList()
+        val names = ExportFileNames.outlineTagJsonNames(groups.map { it.key })
+        ZipOutputStream(file.outputStream()).use { zip ->
+            groups.forEachIndexed { index, group ->
+                zip.putNextEntry(ZipEntry(names[index]))
+                val json = outlineExportJson.encodeToString(outlineDocument(book, group.value))
+                zip.write(json.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+            if (groups.isEmpty()) {
+                zip.putNextEntry(ZipEntry("未分类.json"))
+                zip.write(outlineExportJson.encodeToString(outlineDocument(book, emptyList())).toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+        }
+        return file
+    }
+
+    private fun outlineDocument(book: Book, items: List<OutlineItem>): OutlineExportDocument =
+        OutlineExportDocument(
+            bookId = book.id,
+            bookTitle = book.title,
+            bookIntro = book.intro,
+            items = items.sortedWith(compareBy<OutlineItem> { it.category }.thenBy { it.sortOrder }.thenBy { it.id }).map {
+                OutlineExportEntry(it.id, it.category, it.tag, it.title, it.content, it.sortOrder, it.updatable, it.pinned)
+            }
+        )
 
     fun bookToWord(context: Context, book: Book, chapters: List<Chapter>, singleFile: Boolean): File {
         val dir = exportDir(context)

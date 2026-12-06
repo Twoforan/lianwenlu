@@ -21,7 +21,7 @@ data class AgentPreviewReaderTarget(
 
 /**
  * 正文草稿的创建、编辑、确认写入与阅读导航校验。
- * 生成仅新增 CONTENT_PREVIEW 消息；只有显式 writeContentDraft 才会修改 Chapter.content。
+ * 生成仅新增 CONTENT_PREVIEW 消息；用户显式 writeContentDraft / clearChapterContent 才会修改 Chapter.content。
  */
 class AgentPreviewRepository(private val db: AppDatabase) {
     private val messages = db.agentDao()
@@ -74,6 +74,9 @@ class AgentPreviewRepository(private val db: AppDatabase) {
 
     private suspend fun createInTransaction(context: AgentExecutionContext, preview: AgentContentPreview): Long {
         require(context.sessionId > 0 && context.taskId > 0) { "预览必须关联有效会话和任务" }
+        require(preview.type != AgentContentPreviewType.OUTLINE || preview.outlineItems.isNotEmpty()) {
+            "大纲预览至少需要一个条目"
+        }
         val encoded = AgentContentPreviewCodec.encode(preview)
         requireNotNull(messages.getSession(context.sessionId)) { "预览所属会话不存在" }
         val task = requireNotNull(tasks.getTask(context.taskId)) { "预览所属任务不存在" }
@@ -141,6 +144,43 @@ class AgentPreviewRepository(private val db: AppDatabase) {
         require(stillCurrent()) { "当前会话已切换，正文未写入" }
     }
 
+    /**
+     * 用户点击正文预览的删除后清空本章已保存正文，保留本次草稿。
+     * 删除以当前绑定章节为准，不受生成时的旧快照约束；仅重置该草稿的 CAS 基线，供重新写入。
+     */
+    suspend fun clearChapterContent(
+        sessionId: Long,
+        messageId: Long,
+        stillCurrent: () -> Boolean = { true }
+    ) = db.withTransaction {
+        require(stillCurrent()) { "当前会话已切换，本章正文未清空" }
+        require(sessionId > 0 && messageId > 0) { "会话和预览消息 ID 必须是正整数" }
+        val session = requireNotNull(messages.getSession(sessionId)) { "当前会话已关闭，本章正文未清空" }
+        val message = requireNotNull(messages.getMessage(messageId)) { "正文预览不存在" }
+        require(message.sessionId == sessionId && message.role == AgentMessageRole.ASSISTANT &&
+            message.kind == AgentMessageKind.CONTENT_PREVIEW) { "正文预览不属于当前会话" }
+        val taskId = requireNotNull(message.taskId) { "正文预览没有关联任务" }
+        val task = requireNotNull(tasks.getTask(taskId)) { "正文预览所属任务不存在" }
+        require(task.sessionId == sessionId) { "正文预览所属任务不属于当前会话" }
+        val preview = requireNotNull(AgentContentPreviewCodec.decode(message.content)) { "正文预览数据已损坏" }
+        require(preview.type == AgentContentPreviewType.CONTENT) { "该预览不是章节正文" }
+        val chapterId = requireNotNull(preview.chapterId) { "正文预览未关联章节，无法清空本章正文" }
+        val bookId = requireNotNull(session.bookId) { "当前会话未绑定书籍，无法清空本章正文" }
+        requireNotNull(db.bookDao().getById(bookId)) { "目标书籍已不存在，本章正文未清空" }
+        val chapter = requireNotNull(db.chapterDao().getById(chapterId)) { "目标章节已不存在，本章正文未清空" }
+        require(chapter.bookId == bookId) { "目标章节不属于当前书籍，本章正文未清空" }
+        val emptyContentHash = contentHash("")
+        if (chapter.content.isNotEmpty()) db.chapterDao().updateContent(chapterId, "", System.currentTimeMillis())
+        require(stillCurrent()) { "当前会话已切换，本章正文未清空" }
+        if (preview.sourceContentHash != emptyContentHash) {
+            messages.updateMessageContent(
+                messageId,
+                AgentContentPreviewCodec.encode(preview.copy(sourceContentHash = emptyContentHash))
+            )
+        }
+        require(stillCurrent()) { "当前会话已切换，本章正文未清空" }
+    }
+
     /** 用户确认前后都不让模型用覆盖写入工具抢先改写同任务已生成的正文目标。 */
     suspend fun hasUnwrittenContentPreview(context: AgentExecutionContext, chapterId: Long): Boolean = db.withTransaction {
         if (context.sessionId <= 0 || context.taskId <= 0 || chapterId <= 0) return@withTransaction false
@@ -154,6 +194,94 @@ class AgentPreviewRepository(private val db: AppDatabase) {
             .asSequence()
             .mapNotNull(AgentContentPreviewCodec::decode)
             .any { it.type == AgentContentPreviewType.CONTENT && it.chapterId == chapterId && it.sourceContentHash != null }
+    }
+
+    /** 绑定章节的梗概预览使用书名、卷名与章节名作为弹窗副标题。 */
+    suspend fun synopsisChapterLabel(sessionId: Long, messageId: Long): String? =
+        chapterLabel(sessionId, messageId, AgentContentPreviewType.SYNOPSIS)
+
+    /** 正文预览同样展示绑定章节的书名、卷名与章名，不依赖草稿标题或正文快照。 */
+    suspend fun contentChapterLabel(sessionId: Long, messageId: Long): String? =
+        chapterLabel(sessionId, messageId, AgentContentPreviewType.CONTENT)
+
+    private suspend fun chapterLabel(sessionId: Long, messageId: Long, type: String): String? = db.withTransaction {
+        if (sessionId <= 0 || messageId <= 0) return@withTransaction null
+        val session = messages.getSession(sessionId) ?: return@withTransaction null
+        val message = messages.getMessage(messageId) ?: return@withTransaction null
+        if (message.sessionId != sessionId || message.kind != AgentMessageKind.CONTENT_PREVIEW ||
+            message.role != AgentMessageRole.ASSISTANT) return@withTransaction null
+        val preview = AgentContentPreviewCodec.decode(message.content) ?: return@withTransaction null
+        if (preview.type != type) return@withTransaction null
+        val chapterId = preview.chapterId ?: return@withTransaction null
+        val bookId = session.bookId ?: return@withTransaction null
+        val chapter = db.chapterDao().getById(chapterId)?.takeIf { it.bookId == bookId }
+            ?: return@withTransaction null
+        val book = db.bookDao().getById(bookId) ?: return@withTransaction null
+        val volumeTitle = chapter.volumeId?.let { db.volumeDao().getById(it) }
+            ?.takeIf { it.bookId == bookId }?.title
+        buildList {
+            add("《${book.title}》")
+            volumeTitle?.takeIf { it.isNotBlank() }?.let { add(it) }
+            add(chapter.title)
+        }.joinToString("·")
+    }
+
+    /** 由用户在梗概预览中点删除后，立即清空目标章节梗概，不删除预览草稿或章节正文。 */
+    suspend fun clearChapterSynopsis(
+        sessionId: Long,
+        messageId: Long,
+        stillCurrent: () -> Boolean = { true }
+    ) = db.withTransaction {
+        require(stillCurrent()) { "当前会话已切换，本章梗概未清空" }
+        val session = requireNotNull(messages.getSession(sessionId)) { "当前会话已关闭" }
+        val message = requireNotNull(messages.getMessage(messageId)) { "梗概预览不存在" }
+        require(message.sessionId == sessionId && message.role == AgentMessageRole.ASSISTANT &&
+            message.kind == AgentMessageKind.CONTENT_PREVIEW) { "梗概预览不属于当前会话" }
+        val taskId = requireNotNull(message.taskId) { "梗概预览没有关联任务" }
+        val task = requireNotNull(tasks.getTask(taskId)) { "梗概预览所属任务不存在" }
+        require(task.sessionId == sessionId) { "梗概预览所属任务不属于当前会话" }
+        val preview = requireNotNull(AgentContentPreviewCodec.decode(message.content)) { "梗概预览数据已损坏" }
+        require(preview.type == AgentContentPreviewType.SYNOPSIS) { "该预览不是章节梗概" }
+        val chapterId = requireNotNull(preview.chapterId) { "梗概预览未关联章节，无法清空本章梗概" }
+        val bookId = requireNotNull(session.bookId) { "当前会话未绑定书籍，无法清空本章梗概" }
+        val chapter = requireNotNull(db.chapterDao().getById(chapterId)) { "目标章节已不存在" }
+        require(chapter.bookId == bookId) { "目标章节不属于当前书籍" }
+        requireNotNull(db.bookDao().getById(bookId)) { "目标书籍已不存在" }
+        if (chapter.summary.isNotEmpty()) db.chapterDao().updateSummary(chapterId, "", System.currentTimeMillis())
+        require(stillCurrent()) { "当前会话已切换，本章梗概未清空" }
+    }
+
+    /** 用户点击「写入梗概」后才更新章节；正文与预览任务数据均原样保留。 */
+    suspend fun writeChapterSynopsis(
+        sessionId: Long,
+        messageId: Long,
+        edited: AgentContentPreview,
+        stillCurrent: () -> Boolean = { true }
+    ) = db.withTransaction {
+        require(stillCurrent()) { "当前会话已切换，本章梗概未写入" }
+        val session = requireNotNull(messages.getSession(sessionId)) { "当前会话已关闭" }
+        val message = requireNotNull(messages.getMessage(messageId)) { "梗概预览不存在" }
+        require(message.sessionId == sessionId && message.role == AgentMessageRole.ASSISTANT &&
+            message.kind == AgentMessageKind.CONTENT_PREVIEW) { "梗概预览不属于当前会话" }
+        val taskId = requireNotNull(message.taskId) { "梗概预览没有关联任务" }
+        val task = requireNotNull(tasks.getTask(taskId)) { "梗概预览所属任务不存在" }
+        require(task.sessionId == sessionId) { "梗概预览所属任务不属于当前会话" }
+        val original = requireNotNull(AgentContentPreviewCodec.decode(message.content)) { "梗概预览数据已损坏" }
+        require(original.type == AgentContentPreviewType.SYNOPSIS && edited.type == original.type) {
+            "只能写入章节梗概预览"
+        }
+        require(original.chapterId != null && edited.chapterId == original.chapterId) { "梗概预览未绑定有效章节" }
+        val bookId = requireNotNull(session.bookId) { "当前会话未绑定书籍，无法写入本章梗概" }
+        requireNotNull(db.bookDao().getById(bookId)) { "目标书籍已不存在" }
+        val chapter = requireNotNull(db.chapterDao().getById(original.chapterId)) { "目标章节已不存在" }
+        require(chapter.bookId == bookId) { "目标章节不属于当前书籍" }
+        val encoded = AgentContentPreviewCodec.encode(edited)
+        val now = System.currentTimeMillis()
+        db.chapterDao().updateSummary(chapter.id, edited.text, now)
+        require(stillCurrent()) { "当前会话已切换，本章梗概未写入" }
+        messages.updateMessageContent(messageId, encoded)
+        messages.touchSession(sessionId, now, session.lastMessageAt)
+        require(stillCurrent()) { "当前会话已切换，本章梗概未写入" }
     }
 
     /** 草稿预览只读目标章节归属，不要求草稿已落库；阅读页展示的是 preview.text 而非数据库正文。 */

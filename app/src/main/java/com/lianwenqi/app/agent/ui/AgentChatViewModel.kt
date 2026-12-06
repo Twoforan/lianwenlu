@@ -1111,6 +1111,81 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** 当前会话绑定的章节梗概目标标签；未绑定章节时由预览标题作为回退。 */
+    suspend fun synopsisPreviewSubtitle(sessionId: Long, messageId: Long): String? {
+        if (_currentSessionId.value != sessionId) return null
+        return try {
+            container.agentPreviewRepository.synopsisChapterLabel(sessionId, messageId)
+                .takeIf { _currentSessionId.value == sessionId }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** 梗概预览中的删除按钮是明确的用户操作：直接清空绑定章节的梗概，不弹二次确认。 */
+    suspend fun clearSynopsisPreview(sessionId: Long, messageId: Long): String? {
+        if (_currentSessionId.value != sessionId) return "当前会话已切换，本章梗概未清空"
+        return try {
+            container.agentPreviewRepository.clearChapterSynopsis(sessionId, messageId) {
+                _currentSessionId.value == sessionId
+            }
+            null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            error.message ?: "清空本章梗概失败，请重试"
+        }
+    }
+
+    /** 仅在用户点击「写入梗概」后更新章节梗概，并保留本次预览的编辑结果。 */
+    suspend fun writeSynopsisPreview(
+        sessionId: Long,
+        messageId: Long,
+        preview: AgentContentPreview
+    ): String? {
+        if (_currentSessionId.value != sessionId) return "当前会话已切换，本章梗概未写入"
+        return try {
+            container.agentPreviewRepository.writeChapterSynopsis(sessionId, messageId, preview) {
+                _currentSessionId.value == sessionId
+            }
+            null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            error.message ?: "写入本章梗概失败，请重试"
+        }
+    }
+
+    /** 正文预览展示绑定书籍、卷与章节名称；历史未绑定草稿使用自己的标题。 */
+    suspend fun contentPreviewSubtitle(sessionId: Long, messageId: Long): String? {
+        if (_currentSessionId.value != sessionId) return null
+        return try {
+            container.agentPreviewRepository.contentChapterLabel(sessionId, messageId)
+                .takeIf { _currentSessionId.value == sessionId }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** 用户点删除后立即清空本章正文，生成草稿仍保留供预览与再次写入。 */
+    suspend fun clearContentPreview(sessionId: Long, messageId: Long): String? {
+        if (_currentSessionId.value != sessionId) return "当前会话已切换，本章正文未清空"
+        return try {
+            container.agentPreviewRepository.clearChapterContent(sessionId, messageId) {
+                _currentSessionId.value == sessionId
+            }
+            null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            error.message ?: "清空本章正文失败，请重试"
+        }
+    }
+
     /** 只有此显式用户动作能把正文草稿写入本章；仓储事务复核会话与 CAS 基线。 */
     suspend fun writeContentPreview(
         sessionId: Long,

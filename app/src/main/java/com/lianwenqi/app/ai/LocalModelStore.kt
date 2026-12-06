@@ -34,13 +34,15 @@ class LocalModelStore(private val context: Context) {
         .build()
 
     private val modelDir: File
-        get() = File(context.getExternalFilesDir(null), "models").apply { if (!exists()) mkdirs() }
+        get() = File(requireNotNull(context.getExternalFilesDir(null)) {
+            "应用专属外部存储暂不可用，请稍后重试"
+        }, "models").apply { if (!exists()) mkdirs() }
 
     fun fileOf(spec: LocalModelSpec): File = File(modelDir, spec.fileName)
 
     private fun partOf(spec: LocalModelSpec): File = File(modelDir, "${spec.fileName}.part")
 
-    fun isReady(spec: LocalModelSpec): Boolean = isGguf(fileOf(spec))
+    fun isReady(spec: LocalModelSpec): Boolean = runCatching { isGguf(fileOf(spec)) }.getOrDefault(false)
 
     /** 两个模型是否都已就绪（本地工具可开启的条件） */
     fun allReady(): Boolean = SPECS.all { isReady(it) }
@@ -48,22 +50,63 @@ class LocalModelStore(private val context: Context) {
     /** 已就绪模型的合计占用 */
     fun downloadedBytes(): Long = SPECS.sumOf { if (isReady(it)) fileOf(it).length() else 0L }
 
+    private val fileMutex = kotlinx.coroutines.sync.Mutex()
+    private val mutableFileChanges = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val fileChanges: kotlinx.coroutines.flow.StateFlow<Long> get() = mutableFileChanges
+
+    /** 整批下载共用文件锁，删除不能插入两个模型下载之间。 */
+    suspend fun downloadMissing(
+        onProgress: (LocalModelSpec, Long, Long) -> Unit
+    ): Result<Unit> {
+        fileMutex.lock()
+        return try {
+            for (spec in SPECS.filterNot(::isReady)) {
+                val result = downloadUnlocked(spec) { done, total -> onProgress(spec, done, total) }
+                if (result.isFailure) return Result.failure(result.exceptionOrNull()!!)
+            }
+            Result.success(Unit)
+        } finally {
+            mutableFileChanges.value += 1
+            fileMutex.unlock()
+        }
+    }
+
+    /** 忙碌时拒绝维护，避免下载完成后排队执行的删除让用户误以为模型已就绪。 */
+    suspend fun <T> withIdleFileMaintenance(block: suspend () -> T): T {
+        check(fileMutex.tryLock()) { "正在下载本地模型，请完成后再试" }
+        return try { block() } finally {
+            mutableFileChanges.value += 1
+            fileMutex.unlock()
+        }
+    }
+
+    /** 调用方须持有 withIdleFileMaintenance，且先卸载本地推理引擎。 */
     fun delete(spec: LocalModelSpec) {
         fileOf(spec).delete()
         partOf(spec).delete()
+    }
+
+    /** 单个下载与整批下载、文件维护共用锁。 */
+    suspend fun download(spec: LocalModelSpec, onProgress: (Long, Long) -> Unit): Result<File> {
+        fileMutex.lock()
+        return try { downloadUnlocked(spec, onProgress) } finally {
+            mutableFileChanges.value += 1
+            fileMutex.unlock()
+        }
     }
 
     /**
      * 下载单个模型：优先断点续传（从 `.part` 已有长度继续），完成后校验魔数再改名。
      * [onProgress] 回调（已写入字节，总字节；总字节为 0 表示服务端未给出长度）。
      */
-    suspend fun download(
+    private suspend fun downloadUnlocked(
         spec: LocalModelSpec,
         onProgress: (Long, Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
-        val target = fileOf(spec)
+        val (target, part) = try { fileOf(spec) to partOf(spec) } catch (e: Exception) {
+            return@withContext Result.failure(AiException(AiError.LocalEngine(e.message ?: "模型目录不可用")))
+        }
         if (isReady(spec)) return@withContext Result.success(target)
-        val part = partOf(spec)
         var lastError: Throwable? = null
         for (url in spec.urls) {
             try {

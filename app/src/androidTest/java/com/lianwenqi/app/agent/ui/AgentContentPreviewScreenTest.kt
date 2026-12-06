@@ -11,6 +11,8 @@ import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -309,6 +311,64 @@ class AgentContentPreviewScreenTest {
         waitForTagGone("agent_preview_content")
         assertEquals(EDITED_CONTENT, container.database.chapterDao().getById(testChapterId)?.content)
         assertTrue(opened.size == 1)
+    }
+
+    @Test
+    fun confirmedDeleteClearsChapterAndRetainsDraftForReaderAndRewrite() = runBlocking {
+        val draftText = "删除已保存正文后仍保留的本次生成草稿。"
+        validPreviewId = container.agentPreviewRepository.create(
+            AgentExecutionContext(testSessionId, testTaskId, 1L, bookId = testBookId),
+            AgentContentPreview(AgentContentPreviewType.CONTENT, "第一章正文草稿", "最初生成的正文草稿", testChapterId)
+        )
+        val chapterBefore = container.database.chapterDao().getById(testChapterId)
+        val previewBefore = readPreviewMessage(validPreviewId)
+        val taskBefore = container.database.agentTaskDao().getTask(testTaskId)
+        val opened = mutableListOf<com.lianwenqi.app.agent.preview.AgentPreviewReaderTarget>()
+        compose.setContent {
+            LianWenQiTheme(darkTheme = false) {
+                if (showScreen.value) AgentChatScreen(onModeChange = {}, onPreviewDraft = { opened += it })
+            }
+        }
+        screenMounted = true
+        val tag = "agent_preview_button_$validPreviewId"
+        waitForTag(tag)
+        compose.onNodeWithTag(tag).performScrollTo().performClick()
+        waitForTag("agent_preview_content")
+        compose.onNodeWithText("正文预览").assertIsDisplayed()
+        compose.onNodeWithTag("agent_preview_content_text").performTextReplacement(draftText)
+        compose.onNodeWithTag("agent_preview_delete_content").performClick()
+        compose.onNodeWithText("删除章节正文").assertIsDisplayed()
+        assertEquals(chapterBefore, container.database.chapterDao().getById(testChapterId))
+        assertEquals(previewBefore, readPreviewMessage(validPreviewId))
+        compose.onNode(hasText("取消") and !hasTestTag("agent_preview_cancel")).performClick()
+        compose.onNodeWithText("删除章节正文").assertDoesNotExist()
+        assertEquals(chapterBefore, container.database.chapterDao().getById(testChapterId))
+        assertEquals(previewBefore, readPreviewMessage(validPreviewId))
+        compose.onNodeWithTag("agent_preview_content_text").assertTextContains(draftText)
+
+        compose.onNodeWithTag("agent_preview_delete_content").performClick()
+        compose.onNodeWithText("删除章节正文").assertIsDisplayed()
+        compose.onNodeWithText("清空正文").performClick()
+        compose.waitUntil(10_000) {
+            runBlocking { container.database.chapterDao().getById(testChapterId)?.content == "" }
+        }
+        assertEquals("", container.database.chapterDao().getById(testChapterId)?.content)
+        assertEquals("最初生成的正文草稿", readPreviewMessage(validPreviewId).text)
+        assertEquals(taskBefore, container.database.agentTaskDao().getTask(testTaskId))
+        assertTrue(opened.isEmpty())
+
+        compose.onNodeWithTag("agent_preview_content_text").assertTextContains(draftText)
+        screenshot("content-preview-after-chapter-clear")
+        compose.onNodeWithTag("agent_preview_open_reader").performClick()
+        compose.waitUntil(10_000) { opened.isNotEmpty() }
+        assertEquals(draftText, opened.single().preview.text)
+        assertEquals("", container.database.chapterDao().getById(testChapterId)?.content)
+
+        compose.onNodeWithTag(tag).performScrollTo().performClick()
+        waitForTag("agent_preview_content")
+        compose.onNodeWithTag("agent_preview_write_chapter").performClick()
+        waitForTagGone("agent_preview_content")
+        assertEquals(draftText, container.database.chapterDao().getById(testChapterId)?.content)
     }
 
     @Test

@@ -67,8 +67,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -825,41 +823,31 @@ internal fun OutlineTab(
                                 pinned = key in pinnedCategories,
                                 updatable = key in updatableCategories,
                                 onClick = { if (!batchBusy) category = key },
-                                onLongClick = { if (!selectionMode && !batchBusy) labelMenu = key }
+                                onLongClick = { if (!selectionMode && !batchBusy) labelMenu = key },
+                                modifier = Modifier.testTag("outline-category-$key")
                             )
-                            DropdownMenu(
+                            OutlineCategoryMenu(
                                 expanded = labelMenu == key,
-                                onDismissRequest = { labelMenu = null }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(if (key in pinnedCategories) "取消常驻化" else "常驻化") },
-                                    onClick = {
-                                        labelMenu = null
-                                        onToggleCategoryPinned(key)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(if (key in updatableCategories) "取消可更新" else "可更新") },
-                                    onClick = {
-                                        labelMenu = null
-                                        onToggleCategoryUpdatable(key)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("编辑名称") },
-                                    onClick = {
-                                        labelMenu = null
-                                        labelToRename = key
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("删除") },
-                                    onClick = {
-                                        labelMenu = null
-                                        labelToDelete = key
-                                    }
-                                )
-                            }
+                                pinned = key in pinnedCategories,
+                                updatable = key in updatableCategories,
+                                onDismiss = { labelMenu = null },
+                                onTogglePinned = {
+                                    labelMenu = null
+                                    onToggleCategoryPinned(key)
+                                },
+                                onToggleUpdatable = {
+                                    labelMenu = null
+                                    onToggleCategoryUpdatable(key)
+                                },
+                                onRename = {
+                                    labelMenu = null
+                                    labelToRename = key
+                                },
+                                onDelete = {
+                                    labelMenu = null
+                                    labelToDelete = key
+                                }
+                            )
                         }
                     }
                 }

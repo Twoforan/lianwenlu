@@ -359,4 +359,6 @@ class BookshelfViewModel(private val container: AppContainer) : ViewModel() {
     suspend fun chaptersOf(bookId: Long): List<Chapter> = bookRepository.getChapters(bookId)
 
     suspend fun volumesOf(bookId: Long) = bookRepository.getVolumes(bookId)
+
+    suspend fun outlinesOf(bookId: Long) = container.outlineRepository.getOutline(bookId)
 }

@@ -54,7 +54,6 @@ class AgentContentPreviewCodecTest {
             text().copy(title = "标题\u0000"),
             text().copy(text = "内容\u0000"),
             text().copy(outlineItems = outline().outlineItems),
-            outline(emptyList()),
             outline().copy(text = "藏在大纲中的文本"),
             outline().copy(chapterId = 11),
             outline(listOf(AgentPreviewOutlineItem(" ", "标题", "内容"))),
@@ -120,6 +119,29 @@ class AgentContentPreviewCodecTest {
             val raw = Json.encodeToString(AgentContentPreview.serializer(), preview)
             assertNull(content, AgentContentPreviewCodec.decode(raw))
         }
+    }
+
+    @Test
+    fun 大纲状态往返且旧草稿默认关闭两种状态() {
+        listOf(false, true).forEach { pinned ->
+            listOf(false, true).forEach { updatable ->
+                val preview = outline(listOf(AgentPreviewOutlineItem(
+                    "CHARACTER", "主角", "药师", pinned = pinned, updatable = updatable
+                )))
+                assertEquals(preview, AgentContentPreviewCodec.decode(AgentContentPreviewCodec.encode(preview)))
+            }
+        }
+        val legacy = AgentContentPreviewCodec.decode(
+            """{"type":"OUTLINE","title":"旧草稿","outlineItems":[{"category":"CHARACTER","title":"主角","content":"药师"}]}"""
+        )
+        assertEquals(AgentPreviewOutlineItem("CHARACTER", "主角", "药师"), legacy?.outlineItems?.single())
+    }
+
+    @Test
+    fun 删除全部后的空草稿可以保存但生成入参仍拒绝空列表() {
+        val empty = outline(emptyList())
+        assertEquals(empty, AgentContentPreviewCodec.decode(AgentContentPreviewCodec.encode(empty)))
+        assertTrue(runCatching { AgentContentPreviewCodec.validateToolInput(empty) }.isFailure)
     }
 
     @Test
