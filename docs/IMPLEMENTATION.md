@@ -1,6 +1,6 @@
 # 当前实现索引
 
-本索引描述仓库源码中已有的功能，便于从需求找到代码和测试；不是待开发清单，也不等于某个历史 APK 的功能清单。当前源码版本为 **v4.9.4 / versionCode 110**，Room 为 **v39**。历史与本次发布变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
+本索引描述仓库源码中已有的功能，便于从需求找到代码和测试；不是待开发清单，也不等于某个历史 APK 的功能清单。当前源码版本为 **v4.9.5 / versionCode 111**，Room 为 **v39**。历史与本次发布变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
 
 以下源码路径除特别标注外，均相对于 `app/src/main/java/com/lianwenqi/app/`。使用方法见 [项目 README](../README.md) 与 [内置说明书](../app/src/main/assets/manual.txt)，目录和构建规范见 [工作区说明](WORKSPACE.md)。
 
@@ -40,7 +40,7 @@ MainActivity / LianWenQiApplication
 | 大纲同步 | `OutlineUpdateUi`：压缩后建议预览、逐字段编辑与冲突检查 | `OutlineDiffService` / `VolumeOutlineUpdateCoordinator`；按目标 ID、版本与指纹校验，删除保留确认 |
 | 自动化 Agent | `agent/ui/`：独立会话、任务/计划历史、执行过程、参考资料、模型与写入确认 | `agent/` 下规划、执行、工具、规则、写入、恢复分层，详见下一节 |
 | 个性化与后台 | `PersonalizationSettings*` / `BackgroundRunningSettings*`：书架/聊天/Agent 独立背景、字体颜色、后台运行开关 | `Prefs` / `ShelfBackgroundStore`；`BackgroundRunningController` 与前台状态服务管理权限及请求保护 |
-| 存储管理 | `StorageManagementScreen` / `StorageManagementUi` / `StorageManagementPresenter`：六类占用、估算、确认与结果反馈 | `StorageManagementService` / `data/storage/StorageRepository`；普通临时文件 7 天、导出及更新残片 30 天，附件 24 小时并复核引用；模型与索引维护互斥 |
+| 存储管理 | `StorageManagementScreen` / `StorageManagementUi` / `StorageManagementPresenter`：六类占用、估算、确认与结果反馈 | `StorageManagementService` / `data/storage/StorageRepository`；`filesDir/updates/` 完整 APK 与残片物理占用统一归临时文件；临时文件、导出/分享副本及更新残片无保留天数，完整 APK 须核对同应用包名/签名及实际 `versionCode <= 已安装版本`（含同版本安装后副本）才可手动清理，兼容早期缓存目录遗留更新包并采用相同核对规则，较新/无法解析/其他包或签名/正在使用的 APK 保留；附件 24 小时并复核引用，模型与索引维护互斥 |
 | 备份、导出、说明书 | `DataBackupDialog`、`BookExportDialog`、书架/编辑器分享、`ManualGuideScreen` | `BackupRepository` / `ExportUtil` / `ExportFileNames` / `FileUtil`；整本 TXT/Word/PDF、大纲 JSON/标签 ZIP；`ManualSeeder` 按版本和内容签名导入 `assets/manual.txt` |
 | 应用更新 | `CheckUpdateScreen`：检查版本、下载状态、权限引导与安装 | `update/`：唯一 WorkManager 任务、文件/ZIP/包名/签名校验，发布提供哈希时校验 SHA-256 |
 

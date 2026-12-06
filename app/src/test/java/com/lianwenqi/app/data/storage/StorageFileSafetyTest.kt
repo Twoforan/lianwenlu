@@ -1,5 +1,11 @@
 package com.lianwenqi.app.data.storage
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,6 +58,32 @@ class StorageFileSafetyTest {
             assertTrue(StorageFileSafety.isProtectedForProcess(file))
         }
         assertFalse(StorageFileSafety.isProtectedForProcess(file))
+    }
+
+    @Test
+    fun suspendedDownloadKeepsItsTargetProtectedUntilSuccessOrCancellation() = runBlocking {
+        val file = java.io.File(root, "update.apk").apply { writeText("ready") }
+        StorageFileSafety.withProtectedFileSuspending(file) {
+            StorageFileSafety.withProtectedFile(file) {
+                assertTrue(StorageFileSafety.isProtectedForProcess(file))
+            }
+            kotlinx.coroutines.yield()
+            assertNull(StorageFileSafety.whileUnprotected(file) { file.delete() })
+        }
+        assertFalse(StorageFileSafety.isProtectedForProcess(file))
+
+        val entered = CompletableDeferred<Unit>()
+        val download = launch(start = CoroutineStart.UNDISPATCHED) {
+            StorageFileSafety.withProtectedFileSuspending(file) {
+                entered.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        entered.await()
+        assertNull(StorageFileSafety.whileUnprotected(file) { file.delete() })
+        download.cancelAndJoin()
+        assertFalse(StorageFileSafety.isProtectedForProcess(file))
+        assertTrue(file.exists())
     }
 
     @Test

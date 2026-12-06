@@ -2,8 +2,10 @@ package com.lianwenqi.app.data.storage
 
 import android.content.Context
 import android.database.sqlite.SQLiteException
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.lianwenqi.app.data.AppDatabase
+import com.lianwenqi.app.update.UpdateChecker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -16,6 +18,24 @@ import java.util.Locale
 /** App-private storage accounting and conservative cleanup. */
 class StorageRepository(context: Context, private val database: AppDatabase) {
     private val appContext = context.applicationContext
+    private val updateChecker by lazy { UpdateChecker(appContext) }
+
+    /** Only installed versions of this signed app are expendable; unreadable APKs stay intact. */
+    @Suppress("DEPRECATION")
+    private fun isInstalledUpdateApk(file: File): Boolean = try {
+        val installedVersion = updateChecker.currentVersionCode()
+        val archive = appContext.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+        if (!StorageFilePolicy.isInstalledUpdateApk(
+                appContext.packageName, installedVersion, archive?.packageName,
+                archive?.let(PackageInfoCompat::getLongVersionCode)
+            )) false
+        else {
+            updateChecker.verifyInstallableApk(file)
+            true
+        }
+    } catch (_: Exception) {
+        false
+    }
 
     suspend fun scan(): StorageSnapshot = withContext(Dispatchers.IO) { scanNow() }
     suspend fun previewTemporaryCleanup(): StorageCleanupResult = withContext(Dispatchers.IO) {
@@ -209,7 +229,6 @@ class StorageRepository(context: Context, private val database: AppDatabase) {
 
     private suspend fun temporaryCleanup(execute: Boolean): StorageCleanupResult {
         val warnings = mutableListOf<String>()
-        val now = System.currentTimeMillis()
         val roots = listOf(
             ScanRoot(appContext.cacheDir, RootKind.CACHE),
             ScanRoot(File(appContext.filesDir, "updates"), RootKind.UPDATES)
@@ -217,28 +236,20 @@ class StorageRepository(context: Context, private val database: AppDatabase) {
         val candidates = mutableListOf<FileCandidate>()
         for (root in roots) {
             val canonical = canonicalOrNull(root.file) ?: continue
+            val scope = if (root.kind == RootKind.UPDATES) StorageFilePolicy.Scope.UPDATES else StorageFilePolicy.Scope.CACHE
             walk(root.file, canonical, root.kind, warnings) { file, _ ->
                 if (StorageFileSafety.isProtectedForProcess(file)) return@walk
-                if (!temporaryAllowlisted(root.kind, root.file, file, now)) return@walk
+                val relative = file.relativeTo(root.file).path
+                val updateApk = StorageFilePolicy.isUpdateApkCandidate(scope, relative)
+                if (updateApk) {
+                    if (!isInstalledUpdateApk(file)) return@walk
+                } else if (!StorageFilePolicy.isTemporaryCandidate(scope, relative)) return@walk
                 val path = canonicalOrNull(file) ?: return@walk
-                candidates += FileCandidate(file, path, file.length(), file.lastModified(), canonical)
+                candidates += FileCandidate(file, path, file.length(), file.lastModified(), canonical,
+                    requiresInstalledApk = updateApk)
             }
         }
-        return cleanCandidates(
-            candidates.distinctBy { it.canonicalPath }, execute, warnings, TEMPORARY_MIN_AGE_MILLIS
-        )
-    }
-
-    private fun temporaryAllowlisted(kind: RootKind, root: File, file: File, now: Long): Boolean {
-        val relative = runCatching {
-            file.canonicalPath.removePrefix(root.canonicalPath).trimStart(File.separatorChar)
-        }.getOrNull() ?: return false
-        val scope = when (kind) {
-            RootKind.CACHE -> StorageFilePolicy.Scope.CACHE
-            RootKind.UPDATES -> StorageFilePolicy.Scope.UPDATES
-            else -> return false
-        }
-        return StorageFilePolicy.isTemporaryCandidate(scope, relative, file.lastModified(), now)
+        return cleanCandidates(candidates.distinctBy { it.canonicalPath }, execute, warnings)
     }
 
     private suspend fun orphanAttachmentCleanup(execute: Boolean): StorageCleanupResult {
@@ -418,7 +429,7 @@ class StorageRepository(context: Context, private val database: AppDatabase) {
         candidates: List<FileCandidate>,
         execute: Boolean,
         warnings: MutableList<String>,
-        minimumAge: Long
+        minimumAge: Long? = null
     ): StorageCleanupResult {
         if (!execute) return StorageCleanupResult(
             isPreview = true,
@@ -442,7 +453,8 @@ class StorageRepository(context: Context, private val database: AppDatabase) {
                     candidate.file.isFile &&
                     candidate.file.length() == candidate.length &&
                     candidate.file.lastModified() == candidate.modifiedAt &&
-                    age >= minimumAge
+                    (minimumAge == null || age >= minimumAge) &&
+                    (!candidate.requiresInstalledApk || isInstalledUpdateApk(candidate.file))
                 if (!valid) DeleteOutcome.Failed
                 else if (candidate.file.delete()) DeleteOutcome.Deleted(candidate.length)
                 else DeleteOutcome.Failed
@@ -499,13 +511,15 @@ class StorageRepository(context: Context, private val database: AppDatabase) {
                     warnings += "部分存储目录无法读取"
                     safe = false
                 } else children.forEach(pending::addLast)
-            } else if (file.isFile) visit(file, categoryFor(file, kind, canonicalRoot))
+            } else if (file.isFile) visit(file, categoryFor(canonical, kind, canonicalRoot))
         }
         return safe
     }
 
-    private fun categoryFor(file: File, kind: RootKind, canonicalRoot: String): StorageCategory {
-        val relative = file.absolutePath.removePrefix(canonicalRoot).trimStart(File.separatorChar)
+    private fun categoryFor(canonicalPath: String, kind: RootKind, canonicalRoot: String): StorageCategory {
+        // Android may spell the same private directory as /data/user/0 or /data/data.
+        // Derive the relative path from the same canonical spelling used by traversal.
+        val relative = canonicalPath.removePrefix(canonicalRoot).trimStart(File.separatorChar)
         val scope = when (kind) {
             RootKind.CACHE, RootKind.UPDATES -> StorageFilePolicy.Scope.CACHE
             RootKind.NO_BACKUP -> StorageFilePolicy.Scope.NO_BACKUP
@@ -555,7 +569,8 @@ class StorageRepository(context: Context, private val database: AppDatabase) {
     private data class ColumnInfo(val name: String, val type: String)
     private data class FileCandidate(
         val file: File, val canonicalPath: String, val length: Long, val modifiedAt: Long,
-        val rootCanonicalPath: String
+        val rootCanonicalPath: String,
+        val requiresInstalledApk: Boolean = false
     )
     private data class ReferenceScan(val safe: Boolean, val referencedPaths: Set<String>)
     private sealed interface DeleteOutcome {
@@ -566,6 +581,5 @@ class StorageRepository(context: Context, private val database: AppDatabase) {
     companion object {
         const val ATTACHMENTS_DIRECTORY = "attachments"
         const val ATTACHMENT_MIN_AGE_MILLIS = 24L * 60 * 60 * 1000
-        const val TEMPORARY_MIN_AGE_MILLIS = 7L * 24 * 60 * 60 * 1000
     }
 }

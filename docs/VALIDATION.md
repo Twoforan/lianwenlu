@@ -1,5 +1,49 @@
 # 验证记录
 
+## v4.9.5 发布范围与核验（2026-12-07，versionCode 111）
+
+本次发布纳入 v4.9.4 后的临时文件取消保留天数、旧完整更新 APK 统计与手动清理，以及下载 / 校验 / 任务交接和文风样本解析期间的文件保护。修复 Android 私有目录路径别名导致更新文件占用归类错误。版本同步为 4.9.5 / 111，Room 保持 v39。
+
+功能完成阶段使用 4.9.4 / 110 源码验证：105 个套件、858 项 JVM 测试中 857 通过、1 项真实供应商探测跳过，AndroidTest 编译通过，Release Lint 为 0 errors、34 warnings、44 information；Android 15 独立包的仓储 / SQLite 和存储页面共 16 项全部通过。完整结果和首轮统计问题的修复记录见下节。设备回归没有安装正式签名 4.9.5 包或清理真实用户文件，不作为正式包覆盖升级已实测的结论。
+
+发布构建从干净提交执行 `:app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintRelease :app:assembleRelease`，使用 JDK 17、Gradle Wrapper 8.9、离线模式、6 GiB 堆、单 worker、关闭并行项目构建。实际执行结果随 Release 的 build-info 和测试说明归档；真实供应商探测保持跳过。
+
+正式交付要求核对包名、4.9.5 / 111 版本、非 debuggable、仅 arm64-v8a、正式签名与 v4.9.4 一致、16 KiB ZIP 对齐、ZIP 完整性、SHA-256，以及 APK VCS revision 与发布提交一致。APK、SHA-256、构建信息、测试说明及[用户更新说明](releases/v4.9.5.md)共五个附件保存到被忽略的 `dist/` 并上传 Release；远端附件大小和哈希与本地逐一比对。
+
+## 旧完整更新安装包统计与清理：功能阶段验证（2026-12-07，4.9.4 / 110）
+
+应用内部更新目录中的完整 APK、下载残片与其他更新文件占用统一计入“临时文件”，总占用按实际文件大小统计且不重复相加。清理仍需用户查看预计数量和大小并确认；完整 APK 须实际包名及签名与当前应用相符，且实际 versionCode 小于或等于已安装版本（包含当前版本安装后留下的副本）。兼容早期缓存导出目录中的更新包；较新版本、无法解析、其他包名/签名以及非更新存放位置的 APK 保留。扫描与删除前均核对，后一次校验位于共用文件删除保护内。
+
+下载层保护完整目标的替换、写入、校验和重命名；Worker 在下载前登记相同目标的挂起保护，覆盖返回后的版本解析及结果生成，成功、异常或取消均释放。较新待安装包不符合旧包条件，既有更新管理器也已将已安装版本排除出安装入口，无需重写 WorkManager 记录。
+
+| 检查 | 本次结果 |
+| --- | --- |
+| JDK / Gradle | JDK 17、Gradle Wrapper 8.9；离线、6 GiB 堆、单 worker、Kotlin 进程内编译 |
+| JVM 全量 | 105 个套件、858 项：857 通过、1 项真实供应商探测跳过、0 失败、0 错误 |
+| 定向 JVM | 临时文件策略 8、文件保护 5、更新下载文件 16，共 29 项全部通过；覆盖低于/等于/高于已安装版本、无有效版本、其他包名、旧缓存位置、长整型版本和挂起取消释放 |
+| AndroidTest / 隔离 APK | Kotlin 编译、独立 Debug 与 AndroidTest APK 构建通过 |
+| Release Lint | 0 errors、34 warnings、44 information；未关闭规则或增加 baseline |
+| Android 15 设备回归 | 独立包 `com.lianwenqi.app.tempcleanuptest`：仓储 / SQLite 8 项、存储页面 8 项，共 16 项全部通过；实际复制当前已安装的签名 APK，验证内部更新目录与历史缓存位置的统计、预览、删除和清理后大小变化；活跃文件、其他包名、损坏文件、非更新位置与符号链接保留 |
+| 设备清理 | 两个独立测试包均已卸载，原 `com.lianwenqi.app` 安装路径前后一致，未覆盖原应用或操作其私有数据 |
+
+首轮设备回归暴露实际分类错误：Android 对同一私有目录同时使用 `/data/user/0` 与 `/data/data` 别名，混用绝对路径和规范路径导致内部更新目录未归入“临时文件”。已统一用规范路径计算相对位置，保留原统计大小和删除断言，重新执行全量 JVM、编译、Lint、隔离包构建及全部 16 项设备用例后通过。
+
+最终设备结果位于 `.local-backups/old-apk-cleanup-device-tests/summary.json`；首轮失败及诊断保存在 `.local-backups/old-apk-cleanup-device-tests-first-attempt/` 与 `.local-backups/old-apk-cleanup-verification-first-attempt.log`。未运行 connected / UTP，未请求真实供应商，未清理用户设备上的实际安装包。
+
+本阶段验证完成时，源码及取消保留天数的改动尚未提交，版本仍为 4.9.4 / 110，未构建正式 Release APK 或重新发布；后续统一纳入 4.9.5 / 111。构建日志与汇总位于 `.local-backups/old-apk-cleanup-verification.log`、`.local-backups/old-apk-cleanup-verification-summary.json`。
+
+## 临时文件取消保留天数：前一阶段验证（2026-12-07）
+
+按本轮要求取消普通临时文件的 7 天保留限制，以及导出/分享副本、更新下载残片的 30 天保留限制。扫描候选和执行前复核两处均不再对临时文件检查年龄；手动预览、确认、目录与文件类型限制、文件身份及进程保护保留。无引用附件的 24 小时与引用校验规则不变；完整更新 APK、书籍正文、聊天和有效资源不纳入临时清理。
+
+补齐活跃文件保护：更新下载预先分配 UUID 路径，在创建文件前进入 `withProtectedFile`，持续保护到写入、校验、重命名及异常清理结束；文风样本副本在创建前登记进程保护，覆盖复制和后续 EPUB/DOCX 解析，保留原有解析结束删除逻辑。导出/分享沿用既有 `exports` 整目录进程保护：本进程调用导出后该目录仍会被跳过，进程重启后可重新扫描，不等同于天数限制。
+
+使用 JDK 17、Gradle Wrapper 8.9，离线、6 GiB 堆、单 worker、Kotlin 进程内编译。JVM 全量已完成：853 项中 852 通过、1 项真实供应商缓存探测跳过、0 失败；临时文件策略 4 项、文件保护 4 项、更新文件 16 项全部通过。新增下载回归验证真实写入/包校验回调期间共用删除门不可执行，以及成功和校验失败后的保护释放；该 JVM 检查不等同于设备上的仓储清理集成。
+
+AndroidTest Kotlin 编译及 `:app:lintRelease` 通过，Lint 为 0 errors、34 warnings、44 information；未关闭规则或增加 baseline。隔离 Debug 与 AndroidTest APK 构建通过。Android 15 独立包 `com.lianwenqi.app.tempcleanuptest` 定向回归 3 组、23 项全部通过：仓储/SQLite 5 项、存储页面 8 项、样本文本解析 10 项。仓储新增用例实际创建并立即预览/删除新的临时文件、导出副本与更新残片（含未来时间戳），核对预估和释放大小、保留进程保护文件与完整 APK，并确认新附件仍受 24 小时限制。
+
+仅安装/卸载本轮独立包，两个测试包均已卸载，原应用安装路径前后一致，未覆盖原应用或清理其数据；未运行 connected / UTP，未请求真实供应商。最终日志与汇总位于 `.local-backups/temp-cleanup-verification.log`、`.local-backups/temp-cleanup-verification-summary.json`、`.local-backups/temp-cleanup-device-build.log` 和 `.local-backups/temp-cleanup-device-tests/summary.json`。工作区版本仍为 4.9.4 / 110，本轮未构建正式 Release APK、提交或发布；已发布的 4.9.4 安装包不包含此后续改动。
+
 ## v4.9.4 发布验证（2026-12-07，versionCode 110）
 
 本次汇总 v4.9.3 后的存储管理、Agent 预览与大纲操作、导出格式、本机反代兼容及完整正文保留改动；发布前补齐正文清空二次确认与按标签 ZIP 文件名唯一分配。版本同步为 4.9.4 / 110，Room 仍为 v39。

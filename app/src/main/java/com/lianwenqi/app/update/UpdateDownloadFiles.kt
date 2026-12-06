@@ -52,56 +52,61 @@ internal object UpdateDownloadFiles {
         if (target.canonicalFile.parentFile != directory.canonicalFile) {
             throw IOException("安装包文件路径无效")
         }
-        // A failed replacement must never leave an older file under this download's final name.
-        if (target.exists() && !target.delete()) throw IOException("无法替换旧安装包")
-        val temporary = File.createTempFile(".update-", ".part", directory)
-        var published = false
-        try {
-            checkActive()
-            if (responseLength == 0L) throw IOException("下载失败：安装包为空")
-            if (responseLength > 0L && expectedLength > 0L && responseLength != expectedLength) {
-                throw IOException("下载失败：安装包大小与发布信息不符")
-            }
-            val total = expectedLength.takeIf { it > 0L } ?: responseLength.coerceAtLeast(0L)
-            val digest = MessageDigest.getInstance("SHA-256")
-            var downloaded = 0L
-            onProgress(0L, total)
-            FileOutputStream(temporary).use { output ->
-                val buffer = ByteArray(32 * 1024)
-                while (true) {
+        return com.lianwenqi.app.data.storage.StorageFileSafety.withProtectedFile(target) {
+            // A failed replacement must never leave an older file under this download's final name.
+            if (target.exists() && !target.delete()) throw IOException("无法替换旧安装包")
+            // Register protection before the .part file appears so cleanup cannot race creation.
+            val temporary = File(directory, ".update-${java.util.UUID.randomUUID()}.part")
+            com.lianwenqi.app.data.storage.StorageFileSafety.withProtectedFile(temporary) {
+                var published = false
+                try {
                     checkActive()
-                    val count = input.read(buffer)
+                    if (responseLength == 0L) throw IOException("下载失败：安装包为空")
+                    if (responseLength > 0L && expectedLength > 0L && responseLength != expectedLength) {
+                        throw IOException("下载失败：安装包大小与发布信息不符")
+                    }
+                    val total = expectedLength.takeIf { it > 0L } ?: responseLength.coerceAtLeast(0L)
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    var downloaded = 0L
+                    onProgress(0L, total)
+                    FileOutputStream(temporary).use { output ->
+                        val buffer = ByteArray(32 * 1024)
+                        while (true) {
+                            checkActive()
+                            val count = input.read(buffer)
+                            checkActive()
+                            if (count < 0) break
+                            if (count == 0) continue
+                            downloaded += count
+                            if ((responseLength > 0L && downloaded > responseLength) ||
+                                (expectedLength > 0L && downloaded > expectedLength)
+                            ) throw IOException("下载失败：安装包大小异常")
+                            output.write(buffer, 0, count)
+                            digest.update(buffer, 0, count)
+                            onProgress(downloaded, total)
+                        }
+                        output.flush()
+                        output.fd.sync()
+                    }
+                    if (downloaded == 0L ||
+                        (responseLength > 0L && downloaded != responseLength) ||
+                        (expectedLength > 0L && downloaded != expectedLength)
+                    ) throw IOException("下载未完成，请重试")
+                    if (checksum != null && digest.digest().toHex() != checksum) {
+                        throw IOException("安装包 SHA-256 校验失败，请重试")
+                    }
+                    verifyZip(temporary, checkActive)
+                    verifyPackage(temporary)
                     checkActive()
-                    if (count < 0) break
-                    if (count == 0) continue
-                    downloaded += count
-                    if ((responseLength > 0L && downloaded > responseLength) ||
-                        (expectedLength > 0L && downloaded > expectedLength)
-                    ) throw IOException("下载失败：安装包大小异常")
-                    output.write(buffer, 0, count)
-                    digest.update(buffer, 0, count)
-                    onProgress(downloaded, total)
+                    if (!temporary.renameTo(target)) throw IOException("无法保存完整安装包")
+                    checkActive()
+                    published = true
+                    target
+                } finally {
+                    temporary.delete()
+                    if (!published) target.delete()
                 }
-                output.flush()
-                output.fd.sync()
             }
-            if (downloaded == 0L ||
-                (responseLength > 0L && downloaded != responseLength) ||
-                (expectedLength > 0L && downloaded != expectedLength)
-            ) throw IOException("下载未完成，请重试")
-            if (checksum != null && digest.digest().toHex() != checksum) {
-                throw IOException("安装包 SHA-256 校验失败，请重试")
-            }
-            verifyZip(temporary, checkActive)
-            verifyPackage(temporary)
-            checkActive()
-            if (!temporary.renameTo(target)) throw IOException("无法保存完整安装包")
-            checkActive()
-            published = true
-            return target
-        } finally {
-            temporary.delete()
-            if (!published) target.delete()
         }
     }
 

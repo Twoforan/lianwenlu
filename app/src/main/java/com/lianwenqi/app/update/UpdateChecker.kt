@@ -75,7 +75,7 @@ private data class GhAsset(
 
 /**
  * 检查更新：请求本仓库 GitHub Releases 的最新发布，与当前安装版本对比。
- * 有新版本时可直接把 apk 附件下载到应用缓存目录，再交给系统安装器安装。
+ * 有新版本时可把 APK 附件下载到应用私有更新目录，再交给系统安装器安装。
  */
 class UpdateChecker(private val context: Context) {
 

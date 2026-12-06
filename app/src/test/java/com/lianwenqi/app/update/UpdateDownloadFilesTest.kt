@@ -52,6 +52,58 @@ class UpdateDownloadFilesTest {
         assertEquals(listOf("update.apk"), temporaryFolder.root.list()!!.toList())
     }
 
+    @Test fun activeDownloadAndVerificationCannotBeDeletedByStorageCleanup() {
+        val temporaryFiles = mutableSetOf<File>()
+        var checkedWhileWriting = false
+        val bytes = apkBytes()
+        val file = write(bytes, progress = { read, _ ->
+            val target = File(temporaryFolder.root, "update.apk")
+            assertTrue(com.lianwenqi.app.data.storage.StorageFileSafety.isProtectedForProcess(target))
+            org.junit.Assert.assertNull(com.lianwenqi.app.data.storage.StorageFileSafety.whileUnprotected(target) { true })
+            if (read > 0L) {
+                val temporary = temporaryFolder.root.listFiles()!!.single { it.name.endsWith(".part") }
+                temporaryFiles += temporary
+                assertTrue(temporary.length() > 0L)
+                assertTrue(com.lianwenqi.app.data.storage.StorageFileSafety.isProtectedForProcess(temporary))
+                org.junit.Assert.assertNull(com.lianwenqi.app.data.storage.StorageFileSafety.whileUnprotected(temporary) {
+                    temporary.delete()
+                })
+                assertTrue(temporary.exists())
+                checkedWhileWriting = true
+            }
+        }) { temporary ->
+            val target = File(temporaryFolder.root, "update.apk")
+            assertTrue(com.lianwenqi.app.data.storage.StorageFileSafety.isProtectedForProcess(target))
+            temporaryFiles += temporary
+            assertTrue(com.lianwenqi.app.data.storage.StorageFileSafety.isProtectedForProcess(temporary))
+            org.junit.Assert.assertNull(com.lianwenqi.app.data.storage.StorageFileSafety.whileUnprotected(temporary) {
+                temporary.delete()
+            })
+        }
+        assertTrue(checkedWhileWriting)
+        assertFalse(com.lianwenqi.app.data.storage.StorageFileSafety.isProtectedForProcess(file))
+        assertTrue(file.readBytes().contentEquals(bytes))
+        temporaryFiles.forEach { temporary ->
+            assertFalse(com.lianwenqi.app.data.storage.StorageFileSafety.isProtectedForProcess(temporary))
+        }
+    }
+
+    @Test fun failedVerificationReleasesTemporaryFileProtection() {
+        var inspected: File? = null
+        failsCleanly {
+            write(apkBytes()) { temporary ->
+                inspected = temporary
+                assertTrue(com.lianwenqi.app.data.storage.StorageFileSafety.isProtectedForProcess(temporary))
+                throw IOException("fixture: verification rejected")
+            }
+        }
+        val temporary = requireNotNull(inspected)
+        assertFalse(temporary.exists())
+        assertFalse(com.lianwenqi.app.data.storage.StorageFileSafety.isProtectedForProcess(temporary))
+        assertFalse(com.lianwenqi.app.data.storage.StorageFileSafety.isProtectedForProcess(
+            File(temporaryFolder.root, "update.apk")))
+    }
+
     @Test fun chunkedDownloadStillVerifiesZipAndPackage() {
         val bytes = apkBytes()
         var verified = false

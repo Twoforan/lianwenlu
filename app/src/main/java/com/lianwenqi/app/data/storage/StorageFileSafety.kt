@@ -37,15 +37,26 @@ object StorageFileSafety {
 
     /** Protect a write interval from a concurrent storage cleanup. Supports nesting. */
     fun <T> withProtectedFile(file: File, block: () -> T): T {
+        val key = registerWriter(file)
+        return try { block() } finally { releaseWriter(key) }
+    }
+
+    /** Same protection across suspensions, including the WorkManager download/result handoff. */
+    suspend fun <T> withProtectedFileSuspending(file: File, block: suspend () -> T): T {
+        val key = registerWriter(file)
+        return try { block() } finally { releaseWriter(key) }
+    }
+
+    private fun registerWriter(file: File): String {
         val key = canonicalKey(file)
         synchronized(monitor) { activeWriters[key] = (activeWriters[key] ?: 0) + 1 }
-        return try {
-            block()
-        } finally {
-            synchronized(monitor) {
-                val count = activeWriters[key] ?: 0
-                if (count <= 1) activeWriters.remove(key) else activeWriters[key] = count - 1
-            }
+        return key
+    }
+
+    private fun releaseWriter(key: String) {
+        synchronized(monitor) {
+            val count = activeWriters[key] ?: 0
+            if (count <= 1) activeWriters.remove(key) else activeWriters[key] = count - 1
         }
     }
 

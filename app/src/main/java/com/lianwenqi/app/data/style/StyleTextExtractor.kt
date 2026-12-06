@@ -379,6 +379,8 @@ class StyleTextExtractor(private val context: Context) {
         val file = File(dir, "sample_${System.nanoTime()}$suffix")
         try {
             input.use { source ->
+                // Keep the copy protected through the later EPUB/DOCX parsing and deletion.
+                com.lianwenqi.app.data.storage.StorageFileSafety.retainForProcess(file)
                 FileOutputStream(file).use { target ->
                     val buffer = ByteArray(64 * 1024)
                     var total = 0L

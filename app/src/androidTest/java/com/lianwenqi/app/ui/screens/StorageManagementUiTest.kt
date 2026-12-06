@@ -61,6 +61,7 @@ class StorageManagementUiTest {
         compose.onNodeWithText("统计应用私有目录中的数据文件，不含应用安装本体；系统设置的数值可能不同。").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("下方内容估算用于了解分类，不与数据文件占用重复相加。").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("创作数据与聊天记录仅展示，不提供删除。").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("确认后即可清理临时文件、导出/分享副本、更新残片和已安装版本的旧安装包，无需等待保留天数。").performScrollTo().assertIsDisplayed()
         compose.runOnIdle { assertTrue(events.isEmpty()) }
         compose.onNodeWithTag("storage_refresh").performScrollTo().performClick()
         compose.onNodeWithContentDescription("返回").performClick()

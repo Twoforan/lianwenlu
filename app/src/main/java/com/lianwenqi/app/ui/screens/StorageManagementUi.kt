@@ -90,7 +90,7 @@ internal fun StorageManagementPage(
         MemorySectionTitle("按需清理", "先查看预计大小并确认；完成后会重新扫描。", palette)
         StorageCleanupCard(
             action = StorageAction.TEMPORARY,
-            description = "仅处理超过 7 天且允许清理的临时文件，不影响书籍正文。",
+            description = "确认后即可清理临时文件、导出/分享副本、更新残片和已安装版本的旧安装包，无需等待保留天数。",
             state = state, palette = palette, onRequestAction = onRequestAction
         )
         StorageCleanupCard(
@@ -130,7 +130,7 @@ private fun StorageCategoryRow(category: StorageCategory, usage: StorageCategory
             StorageCategory.CREATION_DATA -> "书籍、正文、大纲等创作内容，仅展示。"
             StorageCategory.CHAT_AND_EXECUTION_HISTORY -> "聊天与任务记录，仅展示。"
             StorageCategory.ATTACHMENTS_AND_PERSONAL_RESOURCES -> "附件与个性化资源；有效资源会保留。"
-            StorageCategory.TEMPORARY_FILES -> "临时处理与缓存产生的文件。"
+            StorageCategory.TEMPORARY_FILES -> "临时处理、缓存与应用内下载的更新安装包；可清理大小以确认前的预估为准。"
             StorageCategory.LOCAL_MODELS_AND_RETRIEVAL_INDEXES -> "本地模型文件，以及数据库内的检索索引。"
             StorageCategory.OTHER -> "其余应用数据，仅展示。"
         }, palette)
@@ -197,7 +197,7 @@ internal fun StorageConfirmationDialog(
                     )
                 }
                 StorageBody(when (action) {
-                    StorageAction.TEMPORARY -> "仅移除可安全清理的临时文件。书籍与聊天记录会保留。"
+                    StorageAction.TEMPORARY -> "将清理临时文件及当前或更早已安装版本的更新包。尚未安装的新版本和正在使用的文件会保留，不影响已安装应用、书籍与聊天记录。"
                     StorageAction.ATTACHMENTS -> "仅移除已无引用的附件。使用中的附件、背景与字体会保留。"
                     StorageAction.MODELS -> "将关闭本地工具并移除模型。以后再次使用需要重新下载；现在不会自动下载。"
                     StorageAction.INDEX -> "书籍正文不变。数据库文件不一定立即变小；以后重建时，API 模式可能联网并产生费用。"
