@@ -1,6 +1,6 @@
 # 当前实现索引
 
-本索引描述仓库源码中已有的功能，便于从需求找到代码和测试；不是待开发清单，也不等于某个历史 APK 的功能清单。当前源码版本为 **v4.9.5 / versionCode 111**，Room 为 **v39**。历史与本次发布变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
+本索引描述仓库源码中已有的功能，便于从需求找到代码和测试；不是待开发清单，也不等于某个历史 APK 的功能清单。当前源码版本为 **v4.9.6 / versionCode 112**，Room 为 **v39**。历史与本次发布变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
 
 以下源码路径除特别标注外，均相对于 `app/src/main/java/com/lianwenqi/app/`。使用方法见 [项目 README](../README.md) 与 [内置说明书](../app/src/main/assets/manual.txt)，目录和构建规范见 [工作区说明](WORKSPACE.md)。
 
@@ -32,19 +32,20 @@ MainActivity / LianWenQiApplication
 | 阅读器 | `ReaderScreen`、`ReaderChrome`、`Reader*Panel`：五种翻页、跨章、目录、进度、导入字体/背景及独立样式 | `ReaderSettings`；仿真翻页在主包外 `ptq/mpga/ptqbookpageview/widget/` |
 | 普通 AI 对话 | `AiChatScreen` / `AiChatViewModel`：会话换绑、章节分组、回复版本、编辑重发、附件、日志与用量 | `ChatRepository` / `SendChatMessageUseCase`；上下文与会话前缀在 `ContextSnapshot` / `SessionPrefix` |
 | 梗概/正文生成 | 章节编辑器侧边 AI 入口、`AiChatViewModel`；先收集输入，再按设置生成，正文由用户决定是否写入 | `ChapterGenerationService`、`GenerationPlan`、`GenerationPrompt`；普通 AI 与 Agent 工具复用生成服务 |
+| 正文尾部衔接 | 普通 / 侧边 AI 的 `GenerationOptionsMenu` 控制开关并回显段数；`AiToolsScreen` 正文设置仅保留始终可用的左右段数控件；默认关闭、2 段，可选 1～20 | `ChapterTailContext` 按书籍卷章顺序取紧邻上一章末尾完整自然段，仅供了解前情，开篇按本章梗概和用户要求决定，不强制接续；`GenerationPlan` 快照设置；仅本轮正文临时资料与 `PromptLog.tailContext`，不写会话前缀或历史重放，不进入梗概子调用 |
 | AI 导入工具 | `AiToolsScreen`、普通聊天导入预览：原生 `import_outline` / `import_chapters`，兼容旧标记文本 | `AiOutlineTool`、`AiOutlineImporter`、`AiChapterImporter`；同名大纲覆盖字段，同卷同名章节覆盖梗概 |
 | 供应商/模型/提示词 | `SettingsScreen`、`ModelPromptDialogs`、`PromptLibrary`；模型绑定、每 Key 协议、模型参数与系统/快捷提示词 | `ConfigRepository` / `AiClient` / `AiModels` / `Reasoning`；支持 Chat Completions、Responses、Anthropic 协议分支 |
 | 长期记忆 | `MemorySettingsScreen` / `MemoryProgressScreen`：按书籍增量向量化与检索，切换来源后重建 | `MemoryRepository`、`EmbeddingGateway`；远程 API 或本地 llama.cpp，排除当前章、限制每章配额并去重 |
 | 文风档案/样本/标签 | `Style*Screen` / `Style*Ui`：分析/蒸馏模式选择、累计预览与暂停重试、档案编辑、书籍绑定、样本切片、全局/专属标签 | `StyleAnalysisService` 保留 12,000 字符单次抽样；`StyleDistillationPlanner` / `StyleDistillationService` 按约 50,000 字符全量分批并最终整理；`StyleDistillationTaskManager` / `TaskRepository` / `TaskEngine` 与 `background/style/` 的前台 Worker 管理单个持久任务、逐批检查点、暂停续跑和保存对账。临时样本位于私有 `no_backup/style_distillation/`，保存或放弃后清理；通知和文风中心任务卡可返回原任务，恢复失败提供重读或确认放弃。档案只保存校验后的分析和来源元数据，仍标记测试中 |
-| 整卷梗概 | `VolumeCompressionUi` / `VolumeCompressionSettingsScreen`：按梗概/正文压缩、批次进度、取消、继续与候选确认 | `VolumeCompressionCoordinator` / `VolumeCompressionService` / `VolumeSummaryRepository`；候选、当前与归档分开 |
+| 整卷梗概 | `VolumeCompressionUi` / `VolumeCompressionSettingsScreen`：按梗概/正文压缩、批次进度、取消、继续与候选确认；配置和进度使用 `CompressionDialogComponents` 的居中卡片、固定头尾及滚动正文 | `VolumeCompressionCoordinator` / `VolumeCompressionService` / `VolumeSummaryRepository`；候选、当前与归档分开 |
 | 大纲同步 | `OutlineUpdateUi`：压缩后建议预览、逐字段编辑与冲突检查 | `OutlineDiffService` / `VolumeOutlineUpdateCoordinator`；按目标 ID、版本与指纹校验，删除保留确认 |
 | 自动化 Agent | `agent/ui/`：独立会话、任务/计划历史、执行过程、参考资料、模型与写入确认 | `agent/` 下规划、执行、工具、规则、写入、恢复分层，详见下一节 |
 | 个性化与后台 | `PersonalizationSettings*` / `BackgroundRunningSettings*`：书架/聊天/Agent 独立背景、字体颜色、后台运行开关 | `Prefs` / `ShelfBackgroundStore`；`BackgroundRunningController` 与前台状态服务管理权限及请求保护 |
 | 存储管理 | `StorageManagementScreen` / `StorageManagementUi` / `StorageManagementPresenter`：六类占用、估算、确认与结果反馈 | `StorageManagementService` / `data/storage/StorageRepository`；`filesDir/updates/` 完整 APK 与残片物理占用统一归临时文件；临时文件、导出/分享副本及更新残片无保留天数，完整 APK 须核对同应用包名/签名及实际 `versionCode <= 已安装版本`（含同版本安装后副本）才可手动清理，兼容早期缓存目录遗留更新包并采用相同核对规则，较新/无法解析/其他包或签名/正在使用的 APK 保留；附件 24 小时并复核引用，模型与索引维护互斥 |
 | 备份、导出、说明书 | `DataBackupDialog`、`BookExportDialog`、书架/编辑器分享、`ManualGuideScreen` | `BackupRepository` / `ExportUtil` / `ExportFileNames` / `FileUtil`；整本 TXT/Word/PDF、大纲 JSON/标签 ZIP；`ManualSeeder` 按版本和内容签名导入 `assets/manual.txt` |
-| 应用更新 | `CheckUpdateScreen`：检查版本、下载状态、权限引导与安装 | `update/`：唯一 WorkManager 任务、文件/ZIP/包名/签名校验，发布提供哈希时校验 SHA-256 |
+| 应用更新 | `CheckUpdateScreen`：检查版本、下载状态、权限引导与安装；更新内容支持长按选择及一键复制完整说明 | `update/`：唯一 WorkManager 任务、文件/ZIP/包名/签名校验，发布提供哈希时校验 SHA-256 |
 
-4.9.2 的大纲多选入口与操作栏位于 `BookDetailOutlineSelectionUi`，批量事务在 `OutlineRepository`；书架与向量化进度通过 `PersistentGroupFilter` 和 `GroupFilterPreference` 分页保存筛选。`CheckUpdateScreen` 在下载成功入队后关闭，`AuthorQqContactCard` 共用联系信息；`MainActivity`、`UpdateAnnouncementPolicy` / `UpdateAnnouncementStore` 与 `UpdateAnnouncementDialog` 负责升级后的一次性公告，全新安装不显示。
+4.9.2 的大纲多选入口与操作栏位于 `BookDetailOutlineSelectionUi`，批量事务在 `OutlineRepository`；书架与向量化进度通过 `PersistentGroupFilter` 和 `GroupFilterPreference` 分页保存筛选。`CheckUpdateScreen` 在下载成功入队后保留弹窗，后台下载收起后继续，右上角 X 显式取消并关闭，再次进入重新检查；下载时拦截被动关闭。`AuthorQqContactCard` 共用联系信息；`MainActivity`、`UpdateAnnouncementPolicy` / `UpdateAnnouncementStore` 与 `UpdateAnnouncementDialog` 负责升级后的一次性公告，全新安装不显示。
 
 相关目录：[界面](../app/src/main/java/com/lianwenqi/app/ui/screens/)、[业务与存储](../app/src/main/java/com/lianwenqi/app/data/)、[模型服务](../app/src/main/java/com/lianwenqi/app/ai/)、[更新](../app/src/main/java/com/lianwenqi/app/update/)。
 

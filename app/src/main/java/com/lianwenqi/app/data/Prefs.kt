@@ -59,6 +59,11 @@ const val MEMORY_BLOCK_QUOTA_MAX = 20
 const val GEN_SUMMARY_WORDS_MAX = 500
 const val GEN_CONTENT_WORDS_MAX = 6000
 
+/** 正文尾部衔接：按自然段读取上一章末尾，仅用于当轮请求。 */
+const val GEN_CONTENT_TAIL_PARAGRAPHS_DEFAULT = 2
+const val GEN_CONTENT_TAIL_PARAGRAPHS_MIN = 1
+const val GEN_CONTENT_TAIL_PARAGRAPHS_MAX = 20
+
 /** 用户自定义字数的硬上限：只用于防止误输入天文数字，不限制正常写作长度 */
 const val GEN_WORDS_HARD_MAX = 99_999
 
@@ -175,6 +180,8 @@ class Prefs(private val context: Context) {
         val genContentMinWords = intPreferencesKey("gen_content_min_words")
         val genContentMaxWords = intPreferencesKey("gen_content_max_words")
         val genContentWithSummary = booleanPreferencesKey("gen_content_with_summary")
+        val genContentTailEnabled = booleanPreferencesKey("gen_content_tail_enabled")
+        val genContentTailParagraphs = intPreferencesKey("gen_content_tail_paragraphs")
 
         // 「文风样式」勾选框（默认关闭）：勾选后生成梗概自动给句子打标，生成正文时抽样注入
         val genStyleEnabled = booleanPreferencesKey("gen_style_enabled")
@@ -463,6 +470,16 @@ class Prefs(private val context: Context) {
     val genContentWithSummary: Flow<Boolean> =
         context.dataStore.data.map { it[K.genContentWithSummary] ?: false }
 
+    /** 正文生成时是否读取上一章末尾作当轮衔接参考（默认关闭）。 */
+    val genContentTailEnabled: Flow<Boolean> =
+        context.dataStore.data.map { it[K.genContentTailEnabled] ?: false }
+
+    /** 上一章末尾自然段数（默认 2，1～20 段）；旧备份中的越界值读取时规整。 */
+    val genContentTailParagraphs: Flow<Int> = context.dataStore.data.map {
+        (it[K.genContentTailParagraphs] ?: GEN_CONTENT_TAIL_PARAGRAPHS_DEFAULT)
+            .coerceIn(GEN_CONTENT_TAIL_PARAGRAPHS_MIN, GEN_CONTENT_TAIL_PARAGRAPHS_MAX)
+    }
+
     /**
      * 「文风样式」勾选框（默认关闭）：勾选后才对梗概句子自动打标、生成正文时抽样注入参考。
      * 未勾选时只生成梗概 / 正文，不调用标签分析模型。
@@ -725,6 +742,21 @@ class Prefs(private val context: Context) {
         it[K.genContentMaxWords] = r.last
     }
     suspend fun setGenContentWithSummary(v: Boolean) = writePrefs { it[K.genContentWithSummary] = v }
+    suspend fun setGenContentTailEnabled(v: Boolean) = writePrefs { it[K.genContentTailEnabled] = v }
+    suspend fun setGenContentTailParagraphs(v: Int) = writePrefs {
+        it[K.genContentTailParagraphs] = v.coerceIn(
+            GEN_CONTENT_TAIL_PARAGRAPHS_MIN, GEN_CONTENT_TAIL_PARAGRAPHS_MAX
+        )
+    }
+
+    /** 在同一次写入里调整段数，连续点击不会被尚未刷新的 UI 状态覆盖。 */
+    suspend fun adjustGenContentTailParagraphs(delta: Int) = writePrefs {
+        val current = (it[K.genContentTailParagraphs] ?: GEN_CONTENT_TAIL_PARAGRAPHS_DEFAULT)
+            .coerceIn(GEN_CONTENT_TAIL_PARAGRAPHS_MIN, GEN_CONTENT_TAIL_PARAGRAPHS_MAX)
+        it[K.genContentTailParagraphs] = (current.toLong() + delta.toLong())
+            .coerceIn(GEN_CONTENT_TAIL_PARAGRAPHS_MIN.toLong(), GEN_CONTENT_TAIL_PARAGRAPHS_MAX.toLong())
+            .toInt()
+    }
     suspend fun setGenStyleEnabled(v: Boolean) = writePrefs { it[K.genStyleEnabled] = v }
     suspend fun setGenForceEnglishThinking(v: Boolean) =
         writePrefs { it[K.genForceEnglishThinking] = v }

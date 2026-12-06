@@ -13,8 +13,10 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +44,9 @@ class UpdateManager private constructor(context: Context) {
     private val preferences = this.context.getSharedPreferences("app_update_download", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val enqueueMutex = Mutex()
+    private val cancellationLock = Any()
+    private var cancellationGeneration = 0L
+    private var cancellationJob: Job? = null
     private val installationLock = Any()
     private val installationGate = UpdateInstallationGate(SystemClock::elapsedRealtime)
     private val mutableState = MutableStateFlow(UpdateDownloadState())
@@ -50,20 +55,29 @@ class UpdateManager private constructor(context: Context) {
 
     init {
         scope.launch {
-            workManager.getWorkInfosForUniqueWorkFlow(UNIQUE_WORK_NAME).collect { works ->
-                publish(selectCurrent(works))
+            workManager.getWorkInfosForUniqueWorkFlow(UNIQUE_WORK_NAME).collect {
+                enqueueMutex.withLock {
+                    // A flow value may have waited behind cancel/start. Re-read after acquiring
+                    // the same lock rather than reviving a stale DOWNLOADING snapshot.
+                    runCatching { currentWorks() }.onSuccess { publish(selectCurrent(it)) }
+                }
             }
         }
     }
 
     /** Returns after WorkManager has durably enqueued the unique job, never after downloading. */
     suspend fun start(info: UpdateInfo) {
-        // Dismissing a dialog must not cancel the small enqueue/commit operation halfway through.
+        val generation = synchronized(cancellationLock) { cancellationGeneration }
+        // Backgrounding may destroy the UI scope; finish the durable enqueue. An explicit
+        // close invalidates older starts and serializes its WorkManager cancellation below.
         withContext(NonCancellable + Dispatchers.IO) {
+            awaitCancellation()
             enqueueMutex.withLock {
+                if (generation != synchronized(cancellationLock) { cancellationGeneration }) {
+                    throw CancellationException("更新下载已取消")
+                }
                 try {
-                    val existing = workManager.getWorkInfosForUniqueWork(UNIQUE_WORK_NAME)
-                        .get(10, TimeUnit.SECONDS)
+                    val existing = currentWorks()
                     val active = existing.firstOrNull { !it.state.isFinished }
                     if (active != null) {
                         publish(active)
@@ -87,8 +101,7 @@ class UpdateManager private constructor(context: Context) {
                     )
                     workManager.enqueueUniqueWork(UNIQUE_WORK_NAME, ExistingWorkPolicy.KEEP, request)
                         .result.get(10, TimeUnit.SECONDS)
-                    val scheduled = workManager.getWorkInfosForUniqueWork(UNIQUE_WORK_NAME)
-                        .get(10, TimeUnit.SECONDS)
+                    val scheduled = currentWorks()
                     val accepted = scheduled.firstOrNull { !it.state.isFinished }
                         ?: scheduled.firstOrNull { it.id == request.id }
                         ?: throw IOException("更新下载未能入队，请重试")
@@ -105,6 +118,43 @@ class UpdateManager private constructor(context: Context) {
             }
         }
     }
+
+    /**
+     * Explicit close invalidates earlier starts immediately. The application job outlives the
+     * dialog and serializes cancellation with enqueue; no WorkManager wait runs on the UI thread.
+     * Finished work and its verified APK remain available for the existing installation flow.
+     */
+    fun cancelDownload(): Job = synchronized(cancellationLock) {
+        cancellationGeneration++
+        val previousCancellation = cancellationJob
+        scope.launch {
+            previousCancellation?.join()
+            enqueueMutex.withLock {
+                try {
+                    val active = currentWorks().firstOrNull { !it.state.isFinished }
+                    if (active != null) {
+                        preferences.edit().putString(KEY_LAST_WORK, active.id.toString()).commit()
+                    }
+                    workManager.cancelUniqueWork(UNIQUE_WORK_NAME).result.get(10, TimeUnit.SECONDS)
+                    publish(selectCurrent(currentWorks()))
+                } catch (e: Exception) {
+                    mutableState.update { it.copy(error = "无法停止更新下载，请重试：${e.cause?.message ?: e.message.orEmpty()}") }
+                }
+            }
+        }.also { cancellationJob = it }
+    }
+
+    /** A newly opened dialog waits for the previous close before deciding whether to check. */
+    suspend fun awaitCancellation() {
+        while (true) {
+            val pending = synchronized(cancellationLock) { cancellationJob } ?: return
+            pending.join()
+            if (pending === synchronized(cancellationLock) { cancellationJob }) return
+        }
+    }
+
+    private fun currentWorks(): List<WorkInfo> =
+        workManager.getWorkInfosForUniqueWork(UNIQUE_WORK_NAME).get(10, TimeUnit.SECONDS)
 
     /** Explicit user action. Unknown-source permission is handled by the private bridge Activity. */
     fun install(): Boolean = synchronized(installationLock) {
@@ -231,7 +281,7 @@ class UpdateManager private constructor(context: Context) {
     }
 
     private fun stateFor(work: WorkInfo?): UpdateDownloadState {
-        if (work == null || alreadyInstalled(work)) return UpdateDownloadState()
+        if (work == null || work.state == WorkInfo.State.CANCELLED || alreadyInstalled(work)) return UpdateDownloadState()
         val data = if (work.state.isFinished) work.outputData else work.progress
         val version = data.getString(KEY_VERSION)
             ?: work.tags.firstOrNull { it.startsWith(VERSION_TAG_PREFIX) }?.removePrefix(VERSION_TAG_PREFIX)
@@ -247,7 +297,6 @@ class UpdateManager private constructor(context: Context) {
             downloadedBytes = data.getLong(KEY_DOWNLOADED, 0L).coerceAtLeast(0L),
             totalBytes = data.getLong(KEY_TOTAL, 0L).coerceAtLeast(0L),
             error = when {
-                work.state == WorkInfo.State.CANCELLED -> "更新下载已取消，请重试"
                 work.state == WorkInfo.State.SUCCEEDED && phase == UpdateDownloadPhase.FAILED -> "安装包已被清理，请重新下载"
                 else -> data.getString(KEY_ERROR)
             }

@@ -11,6 +11,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -20,13 +24,19 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.lianwenqi.app.LianWenQiApplication
 import com.lianwenqi.app.MainActivity
 import com.lianwenqi.app.data.GroupFilterPage
 import com.lianwenqi.app.data.entity.OutlineItem
 import com.lianwenqi.app.ui.theme.LianWenQiTheme
 import com.lianwenqi.app.update.UpdateCheckResult
+import com.lianwenqi.app.update.UpdateDownloadPhase
+import com.lianwenqi.app.update.UpdateDownloadWorker
 import com.lianwenqi.app.update.UpdateInfo
 import com.lianwenqi.app.update.UpdateManager
 import java.io.File
@@ -182,51 +192,130 @@ class OutlineUpdateDeviceFlowTest {
         fixture.edit().clear().commit()
     }
 
-    @Test fun downloadAndBackgroundCloseOnlyAfterDurableEnqueue() { exerciseDownload(valid = true) }
+    @Test fun downloadStaysOpenUntilBackgroundExitAndCloseCancels() { exerciseDownload(valid = true) }
     @Test fun invalidEnqueueLeavesDialogOpenWithError() { exerciseDownload(valid = false) }
 
     private fun exerciseDownload(valid: Boolean) {
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val permission = Manifest.permission.POST_NOTIFICATIONS
-        val hadPermission = app.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
-        check(hadPermission) { "Grant notification permission from the host before this backed-up device probe" }
+        check(app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            "Grant notification permission from the host before this isolated device probe"
+        }
         val work = WorkManager.getInstance(app)
-        // Refuse to touch a real active update on a device.
-        check(work.getWorkInfosForUniqueWork(UpdateManager.UNIQUE_WORK_NAME).get(10, TimeUnit.SECONDS).none { !it.state.isFinished })
-        val owner = owner()
-        val vm = model(owner) { CheckUpdateViewModel(container) }
+        val updates = UpdateManager.get(app)
+        check(work.getWorkInfosForUniqueWork(UpdateManager.UNIQUE_WORK_NAME)
+            .get(10, TimeUnit.SECONDS).none { !it.state.isFinished })
+        work.pruneWork().result.get(10, TimeUnit.SECONDS)
+        runBlocking { updates.cancelDownload().join(); updates.awaitCancellation() }
+        val info = UpdateInfo("owned-ui-fixture", "Device-only enqueue fixture", "https://example.invalid/",
+            if (valid) "https://example.invalid/fixture.apk" else "http://example.invalid/fixture.apk", "fixture.apk")
+        val checks = AtomicInteger(0)
+        val enqueues = AtomicInteger(0)
         val closed = AtomicInteger(0)
-        var visible by mutableStateOf(false)
-        val info = UpdateInfo("mumu-fixture", "Device-only enqueue fixture", "https://127.0.0.1:9/",
-            if (valid) "https://127.0.0.1:9/fixture.apk" else "http://127.0.0.1:9/fixture.apk", "fixture.apk")
+        class ScreenLifecycleOwner : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this)
+        }
+        val screenLifecycleOwner = runBlocking(Dispatchers.Main) {
+            ScreenLifecycleOwner().also { it.lifecycle.currentState = Lifecycle.State.RESUMED }
+        }
+        val sentinelIds = mutableListOf<java.util.UUID>()
+        var screenOwner by mutableStateOf(owner())
+        fun makeVm(target: ViewModelStoreOwner): CheckUpdateViewModel = runBlocking(Dispatchers.Main) {
+            model(target) {
+                CheckUpdateViewModel(
+                    container,
+                    checkForUpdate = { checks.incrementAndGet(); UpdateCheckResult.Newer(info) },
+                    enqueueDownload = { requested ->
+                        enqueues.incrementAndGet()
+                        if (valid) {
+                            withContext(Dispatchers.IO) {
+                                val sentinel = OneTimeWorkRequestBuilder<UpdateDownloadWorker>()
+                                    .setInitialDelay(1, TimeUnit.DAYS)
+                                    .addTag(UpdateManager.VERSION_TAG_PREFIX + info.versionName).build()
+                                work.enqueueUniqueWork(UpdateManager.UNIQUE_WORK_NAME, ExistingWorkPolicy.KEEP, sentinel)
+                                    .result.get(10, TimeUnit.SECONDS)
+                                sentinelIds += sentinel.id
+                            }
+                        }
+                        updates.start(requested)
+                    }
+                )
+            }
+        }
+        var vm = makeVm(screenOwner)
+        var visible by mutableStateOf(true)
+        fun reopen() {
+            val next = owner()
+            vm = makeVm(next)
+            compose.runOnUiThread { screenOwner = next; visible = true }
+        }
         try {
-            if (!hadPermission) automation.grantRuntimePermission(app.packageName, permission)
-            compose.setContent { CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
-                LianWenQiTheme { if (visible) CheckUpdateScreen { closed.incrementAndGet(); visible = false } }
-            } }
-            for ((index, label) in (if (valid) listOf("下载并安装", "后台更新") else listOf("下载并安装")).withIndex()) {
-                compose.runOnUiThread { vm.result.value = UpdateCheckResult.Newer(info); vm.checking.value = true; visible = true }
-                compose.waitForIdle()
-                compose.runOnUiThread { vm.checking.value = false }
-                val actualLabel = if (label == "下载并安装" && vm.updates.state.value.phase == com.lianwenqi.app.update.UpdateDownloadPhase.FAILED) "重新下载" else label
-                waitForText(actualLabel)
-                compose.onNodeWithText(actualLabel).performClick()
-                if (valid) {
-                    compose.waitUntil(15_000) { closed.get() == index + 1 }
-                    compose.onNodeWithContentDescription("关闭检查更新").assertDoesNotExist()
-                    val queued = work.getWorkInfosForUniqueWork(UpdateManager.UNIQUE_WORK_NAME).get(10, TimeUnit.SECONDS)
-                    assertTrue(queued.any { it.tags.contains(UpdateManager.VERSION_TAG_PREFIX + "mumu-fixture") })
-                    compose.waitUntil(20_000) { work.getWorkInfosForUniqueWork(UpdateManager.UNIQUE_WORK_NAME).get(5, TimeUnit.SECONDS).all { it.state.isFinished } }
-                } else {
-                    waitForText("安装包下载地址无效，必须使用 HTTPS")
-                    assertEquals(0, closed.get())
-                    compose.onNodeWithContentDescription("关闭检查更新").assertIsDisplayed()
-                    shot("enqueue-failure-dialog")
+            compose.setContent {
+                CompositionLocalProvider(LocalViewModelStoreOwner provides screenOwner) {
+                    LianWenQiTheme {
+                        if (visible) Dialog(
+                            onDismissRequest = { error("Platform must not bypass the screen close handler") },
+                            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
+                                dismissOnBackPress = false, dismissOnClickOutside = false)
+                        ) {
+                            CompositionLocalProvider(LocalLifecycleOwner provides screenLifecycleOwner) {
+                                CheckUpdateScreen { closed.incrementAndGet(); visible = false }
+                            }
+                        }
+                    }
                 }
             }
+            waitForText("下载并安装")
+            compose.onNodeWithText("下载并安装").performClick()
+            compose.waitUntil(15_000) { enqueues.get() == 1 && !vm.starting.value }
+            if (valid) {
+                runBlocking { withTimeout(10_000) { updates.state.first { it.phase == UpdateDownloadPhase.QUEUED } } }
+                assertEquals(0, closed.get())
+                compose.onNodeWithContentDescription("关闭检查更新").assertIsDisplayed()
+                compose.onNodeWithText("后台下载").performClick()
+                compose.waitUntil(5_000) { closed.get() == 1 }
+                compose.waitForIdle()
+                assertTrue(work.getWorkInfoById(sentinelIds.single()).get(10, TimeUnit.SECONDS).state.isFinished.not())
+                reopen()
+                waitForText("后台下载")
+                // Simulate this destination being paused by a permission screen. Closing must
+                // cancel immediately, but defer the navigation callback until it is resumed.
+                compose.runOnUiThread { screenLifecycleOwner.lifecycle.currentState = Lifecycle.State.STARTED }
+                compose.onNodeWithContentDescription("关闭检查更新").performClick()
+                compose.waitUntil(5_000) { vm.isClosed }
+                assertEquals(1, closed.get())
+                runBlocking { updates.awaitCancellation() }
+                assertEquals(androidx.work.WorkInfo.State.CANCELLED,
+                    work.getWorkInfoById(sentinelIds.single()).get(10, TimeUnit.SECONDS).state)
+                compose.runOnUiThread { screenLifecycleOwner.lifecycle.currentState = Lifecycle.State.RESUMED }
+                compose.waitUntil(5_000) { closed.get() == 2 }
+                compose.waitForIdle()
+                assertEquals(UpdateDownloadPhase.IDLE, updates.state.value.phase)
+                reopen()
+                waitForText("下载并安装")
+                compose.waitUntil(5_000) { checks.get() == 2 }
+            } else {
+                waitForText("安装包下载地址无效，必须使用 HTTPS")
+                assertEquals(0, closed.get())
+                compose.onNodeWithContentDescription("关闭检查更新").assertIsDisplayed()
+                shot("enqueue-failure-dialog")
+            }
+            compose.onNodeWithContentDescription("关闭检查更新").performClick()
+            compose.waitUntil(5_000) { vm.isClosed }
+            runBlocking { updates.awaitCancellation() }
+            // Simulate a late permission/start callback after this dialog was explicitly closed.
+            val before = enqueues.get()
+            compose.runOnUiThread { vm.result.value = UpdateCheckResult.Newer(info); vm.download() }
+            compose.waitForIdle()
+            assertEquals(before, enqueues.get())
+            assertFalse(work.getWorkInfosForUniqueWork(UpdateManager.UNIQUE_WORK_NAME)
+                .get(10, TimeUnit.SECONDS).any { !it.state.isFinished })
         } finally {
-            work.cancelUniqueWork(UpdateManager.UNIQUE_WORK_NAME).result.get(10, TimeUnit.SECONDS)
-            if (!hadPermission) automation.revokeRuntimePermission(app.packageName, permission)
+            compose.runOnUiThread {
+                vm.close(cancelDownload = true)
+                visible = false
+                screenLifecycleOwner.lifecycle.currentState = Lifecycle.State.DESTROYED
+            }
+            runBlocking { updates.cancelDownload().join(); updates.awaitCancellation() }
+            work.pruneWork().result.get(10, TimeUnit.SECONDS)
         }
     }
 

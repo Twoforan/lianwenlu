@@ -29,7 +29,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -86,6 +88,9 @@ import com.lianwenqi.app.ai.AiRequest
 import com.lianwenqi.app.ai.ChatTurn
 import com.lianwenqi.app.data.AiChapterImporter
 import com.lianwenqi.app.data.AiOutlineImporter
+import com.lianwenqi.app.data.GEN_CONTENT_TAIL_PARAGRAPHS_DEFAULT
+import com.lianwenqi.app.data.GEN_CONTENT_TAIL_PARAGRAPHS_MIN
+import com.lianwenqi.app.data.GEN_CONTENT_TAIL_PARAGRAPHS_MAX
 import com.lianwenqi.app.data.GEN_CONTENT_WORDS_MAX
 import com.lianwenqi.app.data.GEN_SUMMARY_WORDS_MAX
 import com.lianwenqi.app.data.GEN_WORDS_HARD_MAX
@@ -194,6 +199,12 @@ class AiToolsViewModel(private val container: AppContainer) : ViewModel() {
     val genContentWithSummary: StateFlow<Boolean> =
         prefs.genContentWithSummary.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    /** 段数可预先调整；开关统一由聊天页和侧边 AI 的快捷生成菜单控制。 */
+    val genContentTailParagraphs: StateFlow<Int> =
+        prefs.genContentTailParagraphs.stateIn(
+            viewModelScope, SharingStarted.Eagerly, GEN_CONTENT_TAIL_PARAGRAPHS_DEFAULT
+        )
+
     /** 「思考过程强制使用英文」：开启后模型思考用英文，正文输出仍为中文（默认关闭） */
     val genForceEnglishThinking: StateFlow<Boolean> =
         prefs.genForceEnglishThinking.stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -207,6 +218,8 @@ class AiToolsViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { prefs.setGenContentWordRange(min, max) }
 
     fun setGenContentWithSummary(v: Boolean) = viewModelScope.launch { prefs.setGenContentWithSummary(v) }
+    fun adjustGenContentTailParagraphs(delta: Int) =
+        viewModelScope.launch { prefs.adjustGenContentTailParagraphs(delta) }
 
     fun setGenForceEnglishThinking(v: Boolean) =
         viewModelScope.launch { prefs.setGenForceEnglishThinking(v) }
@@ -910,6 +923,7 @@ private fun AiGenerateSettingsScreen(vm: AiToolsViewModel, onBack: () -> Unit) {
     val limitScope by vm.genSummaryLimitScope.collectAsState()
     val contentRange by vm.genContentWordRange.collectAsState()
     val withSummary by vm.genContentWithSummary.collectAsState()
+    val tailParagraphs by vm.genContentTailParagraphs.collectAsState()
     val forceEnglishThinking by vm.genForceEnglishThinking.collectAsState()
     val nightMode by vm.nightMode.collectAsState()
     val palette = aiToolsPalette(nightMode)
@@ -976,6 +990,13 @@ private fun AiGenerateSettingsScreen(vm: AiToolsViewModel, onBack: () -> Unit) {
                     WordRangeFields(contentRange, palette) { min, max ->
                         vm.setGenContentWordRange(min, max)
                     }
+                    GenDivider(palette)
+                    GenerationTailSettings(
+                        paragraphCount = tailParagraphs,
+                        nightMode = nightMode,
+                        onParagraphAdjust = vm::adjustGenContentTailParagraphs
+                    )
+                    Spacer(Modifier.height(12.dp))
                     GenInfoRow(
                         title = "记忆检索",
                         text = "跟随 AI 面板里的“记忆检索”勾选状态。开启时，会按本章梗概检索已写正文并作为参考资料。",
@@ -1012,6 +1033,91 @@ private fun AiGenerateSettingsScreen(vm: AiToolsViewModel, onBack: () -> Unit) {
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
         }
+    }
+}
+
+/** 这里只调整段数；启用状态由普通聊天与侧边 AI 的快捷生成菜单统一控制。 */
+@Composable
+internal fun GenerationTailSettings(
+    paragraphCount: Int,
+    nightMode: Boolean,
+    onParagraphAdjust: (Int) -> Unit
+) {
+    val palette = aiToolsPalette(nightMode)
+    val count = paragraphCount.coerceIn(GEN_CONTENT_TAIL_PARAGRAPHS_MIN, GEN_CONTENT_TAIL_PARAGRAPHS_MAX)
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.accentSoft.copy(alpha = 0.62f))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(palette.accentSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Link, contentDescription = null, tint = palette.accent, modifier = Modifier.size(17.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("尾部衔接", color = palette.title, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "开关在聊天页或侧边 AI 的生成设置中控制，这里仅调整段数。",
+                    color = palette.body, fontSize = 10.sp, lineHeight = 14.sp
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("衔接段数", color = palette.title, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text("上一章末尾的自然段", color = palette.body, fontSize = 10.sp, lineHeight = 14.sp)
+            }
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.page)
+                    .border(1.dp, palette.border, RoundedCornerShape(10.dp)),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = { onParagraphAdjust(-1) },
+                    enabled = count > GEN_CONTENT_TAIL_PARAGRAPHS_MIN,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = "减少衔接段数",
+                        tint = if (count > GEN_CONTENT_TAIL_PARAGRAPHS_MIN) palette.accent else palette.body.copy(alpha = 0.35f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Box(Modifier.widthIn(min = 40.dp), contentAlignment = Alignment.Center) {
+                    Text("$count 段", color = palette.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                IconButton(
+                    onClick = { onParagraphAdjust(1) },
+                    enabled = count < GEN_CONTENT_TAIL_PARAGRAPHS_MAX,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "增加衔接段数",
+                        tint = if (count < GEN_CONTENT_TAIL_PARAGRAPHS_MAX) palette.accent else palette.body.copy(alpha = 0.35f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+        Text(
+            "可选 $GEN_CONTENT_TAIL_PARAGRAPHS_MIN～$GEN_CONTENT_TAIL_PARAGRAPHS_MAX 段；不足时使用已有段落。首章或上一章为空时自动跳过。",
+            color = palette.body,
+            fontSize = 10.sp,
+            lineHeight = 14.sp
+        )
     }
 }
 

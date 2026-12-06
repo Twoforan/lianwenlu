@@ -8,6 +8,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -35,13 +36,13 @@ class UpdateManagerSchedulingTest {
     @Before fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         workManager = WorkManager.getInstance(context)
-        workManager.cancelUniqueWork(UpdateManager.UNIQUE_WORK_NAME).result.get(10, TimeUnit.SECONDS)
-        workManager.pruneWork().result.get(10, TimeUnit.SECONDS)
         manager = UpdateManager.get(context)
+        runBlocking { manager.cancelDownload().join(); manager.awaitCancellation() }
+        workManager.pruneWork().result.get(10, TimeUnit.SECONDS)
     }
 
     @After fun tearDown() {
-        workManager.cancelUniqueWork(UpdateManager.UNIQUE_WORK_NAME).result.get(10, TimeUnit.SECONDS)
+        runBlocking { manager.cancelDownload().join(); manager.awaitCancellation() }
         workManager.pruneWork().result.get(10, TimeUnit.SECONDS)
     }
 
@@ -90,6 +91,56 @@ class UpdateManagerSchedulingTest {
     @Test fun notificationInstallBridgeIsNotExported() {
         val info = context.packageManager.getActivityInfo(ComponentName(context, UpdateInstallActivity::class.java), 0)
         assertFalse(info.exported)
+    }
+
+    @Test fun explicitCloseCancelsQueuedWorkAndResetsObservedState() = runBlocking {
+        val sentinel = enqueueSentinel("999.cancel")
+        manager.start(info("999.cancel"))
+        assertTrue(manager.state.value.isActive)
+        manager.cancelDownload().join()
+        manager.awaitCancellation()
+        assertEquals(androidx.work.WorkInfo.State.CANCELLED,
+            workManager.getWorkInfoById(sentinel).get(10, TimeUnit.SECONDS).state)
+        assertEquals(UpdateDownloadPhase.IDLE, manager.state.value.phase)
+        assertFalse(workManager.getWorkInfosForUniqueWork(UpdateManager.UNIQUE_WORK_NAME)
+            .get(10, TimeUnit.SECONDS).any { !it.state.isFinished })
+    }
+
+    @Test fun closeInvalidatesConcurrentStartsAndNextSessionCanUseAFreshTask() = runBlocking {
+        val old = enqueueSentinel("999.old")
+        coroutineScope {
+            // UNDISPATCHED enters start before close, fixing the generation captured by every call.
+            val starts = (1..12).map { index ->
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    runCatching { manager.start(info("999.$index")) }
+                }
+            }
+            val closes = (1..4).map { manager.cancelDownload() }
+            closes.forEach { it.join() }
+            starts.awaitAll()
+            manager.awaitCancellation()
+        }
+        assertEquals(androidx.work.WorkInfo.State.CANCELLED,
+            workManager.getWorkInfoById(old).get(10, TimeUnit.SECONDS).state)
+        assertFalse(workManager.getWorkInfosForUniqueWork(UpdateManager.UNIQUE_WORK_NAME)
+            .get(10, TimeUnit.SECONDS).any { !it.state.isFinished })
+        assertEquals(UpdateDownloadPhase.IDLE, manager.state.value.phase)
+        val fresh = enqueueSentinel("999.fresh")
+        manager.start(info("999.fresh"))
+        val active = workManager.getWorkInfosForUniqueWork(UpdateManager.UNIQUE_WORK_NAME)
+            .get(10, TimeUnit.SECONDS).filter { !it.state.isFinished }
+        assertEquals(fresh, active.single().id)
+        assertEquals("999.fresh", manager.state.value.versionName)
+    }
+
+    private fun enqueueSentinel(version: String): UUID {
+        val request = OneTimeWorkRequestBuilder<UpdateDownloadWorker>()
+            .setInitialDelay(1, TimeUnit.DAYS)
+            .addTag(UpdateManager.VERSION_TAG_PREFIX + version)
+            .build()
+        workManager.enqueueUniqueWork(UpdateManager.UNIQUE_WORK_NAME, ExistingWorkPolicy.KEEP, request)
+            .result.get(10, TimeUnit.SECONDS)
+        return request.id
     }
 
     private fun info(version: String) = UpdateInfo(

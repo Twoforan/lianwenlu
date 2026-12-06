@@ -1,6 +1,11 @@
 package com.lianwenqi.app.ui.screens
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -13,6 +18,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import java.io.File
 import com.lianwenqi.app.ui.theme.LianWenQiTheme
 import com.lianwenqi.app.update.UpdateCheckResult
@@ -20,6 +29,7 @@ import com.lianwenqi.app.update.UpdateDownloadPhase
 import com.lianwenqi.app.update.UpdateDownloadState
 import com.lianwenqi.app.update.UpdateInfo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,7 +57,7 @@ class CheckUpdateDialogUiTest {
         show()
         compose.onNodeWithText("发现新版本").assertIsDisplayed()
         screenshot("update-dialog-light.png")
-        compose.onNodeWithText("后台更新").performClick()
+        compose.onNodeWithText("后台下载").performClick()
         compose.onNodeWithText("下载并安装").performClick()
         compose.onNodeWithContentDescription("关闭检查更新").performClick()
         compose.runOnIdle {
@@ -68,23 +78,49 @@ class CheckUpdateDialogUiTest {
         }
     }
 
-    @Test fun downloadingCanDismissWithoutStartingAnotherTask() {
+    @Test fun downloadingKeepsProgressUntilExplicitBackgroundOrClose() {
         show(download = UpdateDownloadState(
             versionName = "5.0.0", phase = UpdateDownloadPhase.DOWNLOADING,
             downloadedBytes = 5L * 1024 * 1024, totalBytes = 10L * 1024 * 1024
         ))
         compose.onNodeWithText("50%").assertIsDisplayed()
-        compose.onNodeWithText("后台更新").performClick()
+        compose.onNode(isDialog()).performTouchInput { click(Offset(2f, 2f)) }
+        pressBack()
+        compose.runOnIdle { assertEquals(0, dismissClicks) }
+        compose.onNodeWithText("后台下载").assertIsEnabled().performClick()
         compose.runOnIdle {
+            assertEquals(0, dismissClicks)
+            assertEquals(1, backgroundClicks)
+            assertEquals(0, downloadClicks)
+        }
+        compose.onNodeWithContentDescription("关闭检查更新").performClick()
+        compose.runOnIdle { assertEquals(1, dismissClicks) }
+    }
+
+    @Test fun preparingDownloadAlsoSeparatesBackgroundFromExplicitClose() {
+        show(starting = true)
+        compose.onNodeWithText("后台下载").assertIsEnabled().performClick()
+        compose.onNodeWithContentDescription("关闭检查更新").performClick()
+        compose.runOnIdle {
+            assertEquals(1, backgroundClicks)
             assertEquals(1, dismissClicks)
-            assertEquals(0, backgroundClicks)
             assertEquals(0, downloadClicks)
         }
     }
 
+    @Test fun outsideAndBackCanCloseBeforeDownloading() {
+        show()
+        compose.onNode(isDialog()).performTouchInput { click(Offset(2f, 2f)) }
+        compose.runOnIdle { assertEquals(1, dismissClicks) }
+        pressBack()
+        // Injected key events travel through the Android input queue before Compose callbacks.
+        compose.waitUntil(5_000) { dismissClicks == 2 }
+        compose.runOnIdle { assertEquals(2, dismissClicks) }
+    }
+
     @Test fun longReleaseNotesKeepFooterAndCloseVisibleInDarkTheme() {
         show(info = release.copy(releaseNotes = (1..100).joinToString("\n") { "改进 $it：优化创作功能和应用体验" }), dark = true)
-        compose.onNodeWithText("后台更新").assertIsDisplayed().performClick()
+        compose.onNodeWithText("后台下载").assertIsDisplayed().performClick()
         compose.onNodeWithText("下载并安装").assertIsDisplayed()
         compose.onNodeWithContentDescription("关闭检查更新").assertIsDisplayed()
         screenshot("update-dialog-dark-long.png")
@@ -112,7 +148,7 @@ class CheckUpdateDialogUiTest {
         show(canInstall = false, download = UpdateDownloadState(versionName = "5.0.0", phase = UpdateDownloadPhase.DOWNLOADING))
         compose.onNodeWithText("正在连接下载服务…").assertIsDisplayed()
         compose.onNodeWithText("去授权").performClick()
-        compose.onNodeWithText("后台更新").assertIsDisplayed()
+        compose.onNodeWithText("后台下载").assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, permissionClicks) }
     }
 
@@ -120,6 +156,18 @@ class CheckUpdateDialogUiTest {
         show(info = release.copy(apkUrl = null))
         compose.onNodeWithText("前往发布页").performClick()
         compose.runOnIdle { assertEquals(1, releaseClicks) }
+    }
+
+    private fun pressBack() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val downTime = SystemClock.uptimeMillis()
+        val down = KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK,
+            0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD)
+        val up = KeyEvent(downTime, downTime + 1, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK,
+            0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD)
+        assertTrue("Android rejected Back down", automation.injectInputEvent(down, true))
+        assertTrue("Android rejected Back up", automation.injectInputEvent(up, true))
+        compose.waitForIdle()
     }
 
     private fun screenshot(name: String) {
@@ -137,15 +185,22 @@ class CheckUpdateDialogUiTest {
         result: UpdateCheckResult? = UpdateCheckResult.Newer(info),
         download: UpdateDownloadState = UpdateDownloadState(),
         checking: Boolean = false,
+        starting: Boolean = false,
         canInstall: Boolean = true,
         dark: Boolean = false
     ) {
         compose.setContent {
             LianWenQiTheme(darkTheme = dark) {
-                Dialog(onDismissRequest = { dismissClicks++ }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                Dialog(
+                    onDismissRequest = { dismissClicks++ },
+                    properties = DialogProperties(
+                        usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
+                        dismissOnBackPress = false, dismissOnClickOutside = false
+                    )
+                ) {
                     CheckUpdateDialogContent(
                         currentVersion = "4.8.7", checking = checking, result = result, download = download,
-                        canInstall = canInstall, onCheck = {}, onDownload = { downloadClicks++ },
+                        starting = starting, canInstall = canInstall, onCheck = {}, onDownload = { downloadClicks++ },
                         onBackgroundUpdate = { backgroundClicks++ }, onInstall = { installClicks++ },
                         onAllowInstall = { permissionClicks++ }, onOpenRelease = { releaseClicks++ },
                         onDismiss = { dismissClicks++ }

@@ -48,7 +48,10 @@ internal fun GenerationOptionsMenu(
     nonStreaming: Boolean,
     antiTruncation: Boolean,
     onNonStreamingChange: (Boolean) -> Unit,
-    onAntiTruncationChange: (Boolean) -> Unit
+    onAntiTruncationChange: (Boolean) -> Unit,
+    tailEnabled: Boolean? = null,
+    tailParagraphs: Int = 2,
+    onTailEnabledChange: (Boolean) -> Unit = {}
 ) {
     var expanded by remember { mutableStateOf(false) }
     val colors = agentHistoryPalette()
@@ -56,7 +59,7 @@ internal fun GenerationOptionsMenu(
         ChatToolbarAction(
             iconRes = R.drawable.ic_generation_settings,
             description = "生成设置",
-            selected = expanded || nonStreaming || antiTruncation,
+            selected = expanded || nonStreaming || antiTruncation || tailEnabled == true,
             onClick = { expanded = !expanded }
         )
         // 贴着入口展开；靠近屏幕底部时由菜单自动向上避让，长内容可滚动。
@@ -89,7 +92,7 @@ internal fun GenerationOptionsMenu(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("生成设置", color = colors.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Text("普通 AI、侧栏与 Agent 共用", color = colors.muted, fontSize = 11.sp, lineHeight = 16.sp)
+                    Text("下次生成时生效", color = colors.muted, fontSize = 11.sp, lineHeight = 16.sp)
                 }
             }
             HorizontalDivider(color = colors.line, modifier = Modifier.padding(top = 4.dp))
@@ -109,9 +112,18 @@ internal fun GenerationOptionsMenu(
                     checked = antiTruncation,
                     onCheckedChange = onAntiTruncationChange
                 )
+                if (tailEnabled != null) {
+                    GenerationOptionRow(
+                        title = "尾部衔接",
+                        description = "生成正文时参考上一章末尾 ${tailParagraphs} 个自然段",
+                        checked = tailEnabled,
+                        onCheckedChange = onTailEnabledChange
+                    )
+                }
             }
             Text(
-                "修改后，下次生成生效",
+                if (tailEnabled == null) "修改后，下次生成生效"
+                else "衔接段数：${tailParagraphs} 段 · AI 工具 → 生成设置",
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 color = colors.muted, fontSize = 11.sp, lineHeight = 16.sp
             )

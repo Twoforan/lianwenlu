@@ -294,7 +294,12 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
 
         dialog(
             route = Routes.UPDATE,
-            dialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+            dialogProperties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false
+            )
         ) { entry ->
             val navigation = remember(rootNav, entry) {
                 ScreenNavigation(rootNav, entry)

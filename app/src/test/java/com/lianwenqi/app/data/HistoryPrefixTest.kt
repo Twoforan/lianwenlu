@@ -370,6 +370,38 @@ class HistoryPrefixTest {
         assertTrue(replayedUsers.all { it.promptExtra.isEmpty() })
     }
 
+    @Test
+    fun oldPromptLogWithoutTailContextDecodesWithEmptyDefault() {
+        val oldLog = PromptLog.decode("""{"userPrompt":"旧请求","summary":"旧梗概"}""")!!
+        assertEquals("旧请求", oldLog.userPrompt)
+        assertEquals("旧梗概", oldLog.summary)
+        assertEquals("", oldLog.tailContext)
+    }
+
+    @Test
+    fun contentTailLogRoundTripsWithoutEnteringGenerationHistoryReplay() {
+        val tail = "【尾部衔接·上一章结尾】\n只允许当轮正文参考的段落"
+        val log = PromptLog(summary = "本章梗概快照", tailContext = tail)
+        assertEquals(tail, PromptLog.decode(log.encode())!!.tailContext)
+        val user = ChatMessage(
+            id = 20L, sessionId = 2L, role = ChatRole.USER,
+            content = HistoryReplay.CONTENT_LABEL + "\n本轮原始指令", chapterId = 9L
+        )
+        val reply = ChatMessage(
+            id = 21L, sessionId = 2L, role = ChatRole.ASSISTANT,
+            content = "生成的新正文", replyToId = user.id, chapterId = 9L,
+            promptLog = log.encode()
+        )
+        val messages = listOf(user, reply)
+        val sidebarReplay = HistoryReplay.forChapter(messages)
+        val chatReplay = messages.mapNotNull { HistoryReplay.of(it) }
+
+        assertTrue(sidebarReplay.first().content.contains("本章梗概快照"))
+        assertTrue(sidebarReplay.none { it.content.contains(tail) || it.promptExtra.contains(tail) })
+        assertTrue(chatReplay.none { it.content.contains(tail) })
+        assertEquals("本轮原始指令", chatReplay.first().content)
+    }
+
     // 18. SYSTEM 消息不进入对话历史
     @Test
     fun replay_systemMessageReturnsNull() {

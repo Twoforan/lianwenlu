@@ -4,6 +4,9 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -23,10 +26,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.InstallMobile
@@ -43,19 +48,25 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,13 +84,21 @@ import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.update.UpdateCheckResult
 import com.lianwenqi.app.update.UpdateDownloadPhase
 import com.lianwenqi.app.update.UpdateDownloadState
+import com.lianwenqi.app.update.UpdateInfo
 import com.lianwenqi.app.update.UpdateManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-class CheckUpdateViewModel(container: AppContainer) : ViewModel() {
+class CheckUpdateViewModel(
+    container: AppContainer,
+    private val checkForUpdate: suspend () -> UpdateCheckResult = container.updateChecker::check,
+    private val enqueueDownload: suspend (UpdateInfo) -> Unit =
+        UpdateManager.get(container.context)::start
+) : ViewModel() {
     private val checker = container.updateChecker
     val updates = UpdateManager.get(container.context)
     val currentVersion: String = checker.currentVersionName()
@@ -87,37 +106,62 @@ class CheckUpdateViewModel(container: AppContainer) : ViewModel() {
     val result = MutableStateFlow<UpdateCheckResult?>(null)
     val starting = MutableStateFlow(false)
     val message = MutableStateFlow<String?>(null)
+    private var checkJob: Job? = null
+    private var downloadJob: Job? = null
+    var isClosed: Boolean = false
+        private set
 
     fun check() {
-        if (checking.value || starting.value || updates.state.value.isActive) return
-        viewModelScope.launch {
-            checking.value = true
-            message.value = null
+        if (isClosed || checking.value || starting.value) return
+        checking.value = true
+        message.value = null
+        checkJob = viewModelScope.launch {
             try {
-                result.value = checker.check()
+                updates.awaitCancellation()
+                if (isClosed || updates.state.value.isActive || updates.state.value.phase == UpdateDownloadPhase.READY) {
+                    return@launch
+                }
+                result.value = null
+                val checked = checkForUpdate()
+                if (!isClosed) result.value = checked
             } finally {
                 checking.value = false
             }
         }
     }
 
-    fun download(onStarted: () -> Unit) {
+    fun download(onStarted: () -> Unit = {}) {
         val info = (result.value as? UpdateCheckResult.Newer)?.info ?: return
-        if (starting.value || updates.state.value.isActive) return
+        if (isClosed || starting.value || updates.state.value.isActive) return
         starting.value = true
         message.value = null
-        viewModelScope.launch {
+        downloadJob = viewModelScope.launch {
             try {
-                updates.start(info)
-                onStarted()
+                enqueueDownload(info)
+                if (!isClosed) onStarted()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                message.value = e.message ?: "无法启动更新，请重试"
+                if (!isClosed) message.value = e.message ?: "无法启动更新，请重试"
             } finally {
                 starting.value = false
             }
         }
+    }
+
+    /** Only the explicit close cancels Work; a background exit lets durable enqueue finish. */
+    fun close(cancelDownload: Boolean): Boolean {
+        if (isClosed) return false
+        isClosed = true
+        checkJob?.cancel()
+        if (cancelDownload) {
+            downloadJob?.cancel()
+            updates.cancelDownload()
+        }
+        checking.value = false
+        result.value = null
+        message.value = null
+        return true
     }
 }
 
@@ -138,7 +182,7 @@ fun UpdateInstallationEffect() {
     }
 }
 
-/** 由 Navigation 的 dialog 目的地承载；关闭弹窗不会取消已持久化的下载。 */
+/** Navigation hosts the window; only explicit backgrounding preserves an active download. */
 @Composable
 fun CheckUpdateScreen(onBack: () -> Unit) {
     val vm = appViewModel { CheckUpdateViewModel(it) }
@@ -148,15 +192,14 @@ fun CheckUpdateScreen(onBack: () -> Unit) {
     val download by vm.updates.state.collectAsState()
     val starting by vm.starting.collectAsState()
     val message by vm.message.collectAsState()
-    var backgroundRequested by remember { mutableStateOf(false) }
-    var requestingNotifications by remember { mutableStateOf(false) }
+    var backgroundRequested by rememberSaveable { mutableStateOf(false) }
+    var requestingNotifications by rememberSaveable { mutableStateOf(false) }
+    var closeRequested by rememberSaveable { mutableStateOf(false) }
     var canInstall by remember { mutableStateOf(vm.updates.canInstallPackages()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
     LaunchedEffect(vm) {
-        if (!vm.updates.state.value.isActive && vm.updates.state.value.phase != UpdateDownloadPhase.READY) {
-            vm.check()
-        }
+        vm.check()
     }
     LaunchedEffect(lifecycle, vm) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -164,16 +207,32 @@ fun CheckUpdateScreen(onBack: () -> Unit) {
         }
     }
 
-    fun startDownload(background: Boolean) {
-        vm.download {
-            if (background) {
-                Toast.makeText(context, "已转入后台更新，可继续使用应用", Toast.LENGTH_SHORT).show()
-            }
-            // 任一下载方式成功启动后立即关闭弹窗；关闭入口本身仍不会发起下载。
+    LaunchedEffect(closeRequested, lifecycle) {
+        if (closeRequested) {
+            // Navigation rejects pops while this destination is paused by a permission screen.
+            // Keep the close intent across recreation and perform the pop once it is resumed.
+            lifecycle.currentStateFlow.first { it == Lifecycle.State.RESUMED }
             onBack()
         }
     }
+
+    fun closeDialog(cancelDownload: Boolean) {
+        requestingNotifications = false
+        backgroundRequested = false
+        if (vm.close(cancelDownload)) closeRequested = true
+    }
+    fun backgroundDownload() {
+        Toast.makeText(context, "已转入后台下载，可继续使用应用", Toast.LENGTH_SHORT).show()
+        closeDialog(cancelDownload = false)
+    }
+    fun startDownload(background: Boolean) {
+        if (vm.isClosed) return
+        vm.download {
+            if (background || backgroundRequested) backgroundDownload()
+        }
+    }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!requestingNotifications || vm.isClosed) return@rememberLauncherForActivityResult
         requestingNotifications = false
         if (!granted) {
             Toast.makeText(context, "通知未开启，下载完成后可返回应用安装", Toast.LENGTH_LONG).show()
@@ -181,15 +240,23 @@ fun CheckUpdateScreen(onBack: () -> Unit) {
         startDownload(backgroundRequested)
     }
     fun requestDownload(background: Boolean) {
-        if (requestingNotifications || starting || download.isActive) return
+        if (vm.isClosed || requestingNotifications || starting || download.isActive) return
+        backgroundRequested = background
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            backgroundRequested = background
             requestingNotifications = true
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             startDownload(background)
+        }
+    }
+    fun requestBackgroundDownload() {
+        when {
+            vm.isClosed -> Unit
+            requestingNotifications -> backgroundRequested = true
+            starting || download.isActive -> backgroundDownload()
+            else -> requestDownload(true)
         }
     }
 
@@ -203,13 +270,13 @@ fun CheckUpdateScreen(onBack: () -> Unit) {
         canInstall = canInstall,
         onCheck = vm::check,
         onDownload = { requestDownload(false) },
-        onBackgroundUpdate = { requestDownload(true) },
+        onBackgroundUpdate = ::requestBackgroundDownload,
         onInstall = { vm.updates.install() },
         onAllowInstall = { vm.updates.openUnknownSourceSettings() },
         onOpenRelease = {
             (result as? UpdateCheckResult.Newer)?.info?.htmlUrl?.let(vm.updates::openReleasePage)
         },
-        onDismiss = onBack
+        onDismiss = { closeDialog(cancelDownload = true) }
     )
 }
 
@@ -245,6 +312,8 @@ internal fun CheckUpdateDialogContent(
 ) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val colors = remember(dark) { UpdateDialogColors(dark) }
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val info = (result as? UpdateCheckResult.Newer)?.info
     val active = download.isActive || starting
     val ready = download.phase == UpdateDownloadPhase.READY
@@ -262,7 +331,7 @@ internal fun CheckUpdateDialogContent(
     }
     val statusDescription = when {
         ready -> "${version?.let { "v$it " }.orEmpty()}已下载，可随时继续安装。"
-        active -> "关闭弹窗或切换页面，下载仍会继续。"
+        active -> "可在此查看进度；点“后台下载”继续使用应用，右上角关闭会停止下载。"
         failed -> download.error ?: "请检查网络连接后重试。"
         checking -> "正在获取版本信息，请稍候…"
         result is UpdateCheckResult.Failed -> result.message
@@ -276,8 +345,22 @@ internal fun CheckUpdateDialogContent(
         else -> colors.accent
     }
 
+    val nativeDialogOwner = (LocalView.current.parent as? DialogWindowProvider)
+        ?.window?.callback as? OnBackPressedDispatcherOwner
+    if (nativeDialogOwner != null) {
+        // Bind only Back to the native Dialog lifecycle, keeping its default callback from
+        // registering after ours and swallowing the event. Navigation keeps its own owner.
+        CompositionLocalProvider(
+            LocalOnBackPressedDispatcherOwner provides nativeDialogOwner,
+            LocalLifecycleOwner provides nativeDialogOwner
+        ) {
+            BackHandler { if (!active) onDismiss() }
+        }
+    } else {
+        BackHandler { if (!active) onDismiss() }
+    }
     CenteredDialogLayout(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!active) onDismiss() },
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
     ) {
         Surface(
@@ -369,15 +452,30 @@ internal fun CheckUpdateDialogContent(
                     }
                     if (info?.releaseNotes?.isNotBlank() == true) {
                         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("更新内容", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("更新内容", Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 Text("v${info.versionName}", color = colors.accent, fontSize = 11.sp)
+                                IconButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(info.releaseNotes))
+                                        Toast.makeText(context, "已复制更新内容", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(Icons.Outlined.ContentCopy, "复制更新内容", Modifier.size(18.dp), tint = colors.accent)
+                                }
                             }
-                            Text(
-                                info.releaseNotes,
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.row).padding(12.dp),
-                                color = colors.muted, fontSize = 12.sp, lineHeight = 20.sp
-                            )
+                            SelectionContainer {
+                                Text(
+                                    info.releaseNotes,
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.row).padding(12.dp),
+                                    color = colors.muted, fontSize = 12.sp, lineHeight = 20.sp
+                                )
+                            }
                         }
                     }
                     AuthorQqContactCard(
@@ -412,15 +510,15 @@ internal fun CheckUpdateDialogContent(
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     when {
                         active -> {
-                            UpdatePrimaryButton("后台更新", colors, onDismiss, enabled = !starting)
-                            Text("可关闭此弹窗，继续你的创作", Modifier.align(Alignment.CenterHorizontally), color = colors.muted, fontSize = 11.sp)
+                            UpdatePrimaryButton("后台下载", colors, onBackgroundUpdate)
+                            Text("后台下载会继续任务；右上角关闭会停止下载", Modifier.align(Alignment.CenterHorizontally), color = colors.muted, fontSize = 11.sp)
                         }
                         ready -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             UpdateSecondaryButton("稍后安装", colors, onDismiss, Modifier.weight(1f))
                             UpdatePrimaryButton(if (canInstall) "立即安装" else "授权并安装", colors, onInstall, Modifier.weight(1f))
                         }
                         info?.apkUrl != null && !checking -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            UpdateSecondaryButton("后台更新", colors, onBackgroundUpdate, Modifier.weight(1f))
+                            UpdateSecondaryButton("后台下载", colors, onBackgroundUpdate, Modifier.weight(1f))
                             UpdatePrimaryButton(if (failed) "重新下载" else "下载并安装", colors, onDownload, Modifier.weight(1f))
                         }
                         info != null && !checking -> {

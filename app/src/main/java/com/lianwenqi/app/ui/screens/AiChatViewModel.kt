@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.ai.AiRequest
 import com.lianwenqi.app.ai.ChatTurn
+import com.lianwenqi.app.ai.ChapterTailOptions
+import com.lianwenqi.app.ai.buildChapterTailContext
 import com.lianwenqi.app.ai.FlowState
 import com.lianwenqi.app.ai.GenerationDialog
 import com.lianwenqi.app.ai.GenerationDialogKind
@@ -162,6 +164,15 @@ class AiChatViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     val generationAntiTruncation: StateFlow<Boolean> = prefs.generationAntiTruncation
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    /** 两种 AI 聊天入口共用的正文尾部衔接设置；执行时另取本轮快照。 */
+    val genContentTailEnabled: StateFlow<Boolean> = prefs.genContentTailEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val genContentTailParagraphs: StateFlow<Int> = prefs.genContentTailParagraphs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChapterTailOptions().paragraphs)
+
+    fun setGenContentTailEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefs.setGenContentTailEnabled(enabled)
+    }
 
     fun setGenerationNonStreaming(enabled: Boolean) = viewModelScope.launch {
         prefs.setGenerationNonStreaming(enabled)
@@ -872,6 +883,11 @@ class AiChatViewModel(
         }
         val chapter = bookRepository.getChapter(chapterId)
         val chapterTitle = chapter?.title.orEmpty()
+        // 先快照配置：后续选范围、生成梗概或检索期间改设置，不影响本次正文与日志。
+        val contentTail = ChapterTailOptions(
+            enabled = prefs.genContentTailEnabled.first(),
+            paragraphs = prefs.genContentTailParagraphs.first()
+        )
         val withSummary = prefs.genContentWithSummary.first()
         val limitScope = prefs.genSummaryLimitScope.first()
         val mode = if (withSummary) {
@@ -934,7 +950,8 @@ class AiChatViewModel(
             contentWordRange = prefs.genContentWordRange.first(),
             selectedOutlineIds = picked,
             memoryRetrieval = memory,
-            memoryChapterIds = memoryChapterIds
+            memoryChapterIds = memoryChapterIds,
+            contentTail = contentTail
         )
         _generationPlan.value = plan
         startExecuting()
@@ -1103,6 +1120,20 @@ class AiChatViewModel(
                 " reused=${reusedStyle != null}" +
                 (stylePick?.reason?.takeIf { it.isNotBlank() }?.let { " reason=$it" } ?: "")
         )
+        // 尾部衔接只读当前章同书的实时正文，仅进入下面的正文请求与日志；
+        // 不加入梗概子调用、promptExtra、SessionPrefix 或 ContextSnapshot。
+        val tailContext = if (plan.contentTail.enabled && chapter != null) {
+            withContext(Dispatchers.Default) {
+                buildChapterTailContext(
+                    currentChapterId = chapterId,
+                    chapters = bookRepository.getChapters(chapter.bookId),
+                    volumes = bookRepository.getVolumes(chapter.bookId),
+                    options = plan.contentTail
+                )
+            }
+        } else {
+            ""
+        }
         // 正文专用块：文风约束已冻结在会话前缀首块（见 [prepareSessionPrefix]），这里不再重复注入
         val contentTurns = buildContentTurns(
             summary = summary,
@@ -1113,7 +1144,8 @@ class AiChatViewModel(
             range = plan.contentWordRange,
             chapterTitle = chapterTitle,
             summarySentenceBlock = summarySentenceBlock,
-            styleSamplesBlock = styleSamplesBlock
+            styleSamplesBlock = styleSamplesBlock,
+            tailContext = tailContext
         )
         val turns = assembleGenerationTurns(prefix, ref, history, contentTurns)
         // 先落「用户消息」：输入框提示词 + 「生成正文」标记；本轮新增的参考资料随消息落库成为历史的一部分。
@@ -1178,6 +1210,7 @@ class AiChatViewModel(
                 userPrompt = userPrompt,
                 fullPrompt = userPrompt.trim().ifBlank { CONTENT_FALLBACK_INPUT },
                 styleSamples = styleSamplesBlock,
+                tailContext = tailContext,
                 context = prefix.contextLog
             ).encode()
         )
@@ -2064,6 +2097,8 @@ class AiChatViewModel(
         fullPrompt: String,
         /** 本轮提交给模型的文风样本：只在当轮日志回显，不做前缀冻结 */
         styleSamples: String = "",
+        /** 仅本轮正文请求使用的上一章结尾，不参与后续历史重放。 */
+        tailContext: String = "",
         /** 预设日志回显：当前勾选的章节梗概 / 正文 */
         context: String = "",
         /** 本轮实际注入的历史对话正文（含「【历史对话】」抬头），为空表示未注入 */
@@ -2084,7 +2119,8 @@ class AiChatViewModel(
         userPrompt = userPrompt,
         fullPrompt = fullPrompt,
         genKind = genKind,
-        styleSamples = styleSamples
+        styleSamples = styleSamples,
+        tailContext = tailContext
     )
 
     // ---------------- AI 工具 ----------------

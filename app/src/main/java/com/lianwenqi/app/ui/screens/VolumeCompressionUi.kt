@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Timelapse
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -33,6 +36,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +53,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -694,109 +700,17 @@ private fun CompressionConfigDialog(
         EstimateUi.Loading -> null
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("压缩 ${volume.title}") },
-        text = {
-            Column(
-                Modifier
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                val includedNow = audit?.includedChapterCount ?: 0
-                val missingNow = audit?.missingChapterCount ?: 0
-                val missingIds = audit?.missingChapterIds.orEmpty().toSet()
-                val missingTitles = chapters.filter { it.id in missingIds }
-                    .map { it.title }
-                val coverageText = buildString {
-                    append("共 ").append(chapters.size).append(" 章；有效内容 ")
-                    append(includedNow).append(" 章")
-                    if (missingNow > 0) {
-                        append("，缺失 ").append(missingNow).append(" 章（将跳过）：")
-                        append(
-                            if (missingTitles.isEmpty()) {
-                                missingIds.take(5).joinToString("、") { "id=$it" }
-                            } else {
-                                missingTitles.take(6).joinToString("、") +
-                                    if (missingTitles.size > 6) " 等" else ""
-                            }
-                        )
-                    }
-                }
-                Text(
-                    coverageText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (!sourceFixed) {
-                    Spacer(Modifier.height(12.dp))
-                    Text("本次来源", style = MaterialTheme.typography.titleSmall)
-                    listOf(
-                        VolumeSummarySourceType.SYNOPSIS,
-                        VolumeSummarySourceType.CONTENT
-                    ).forEach { value ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .selectable(selected = source == value, onClick = { source = value })
-                                .padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(selected = source == value, onClick = { source = value })
-                            Text(CompressionSourceMode.label(value))
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(8.dp))
-                Text("预计规模（字符启发式，不是真实计费）", style = MaterialTheme.typography.titleSmall)
-                when (val state = estimateState) {
-                    EstimateUi.Loading -> Text("正在估算…", style = MaterialTheme.typography.bodySmall)
-                    is EstimateUi.NoInput -> Text(
-                        "没有可参与压缩的有效内容，无法开始",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                    is EstimateUi.Failed -> Text(
-                        state.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                    is EstimateUi.Ready -> {
-                        Text(
-                            "预计输入 ${state.estimate.inputTokens} Token · 预计输出 ${state.estimate.outputTokens} Token",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Text(
-                            "最终梗概目标约 ${state.estimate.plan.outputTokenBudget} 字",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Text(
-                            "提取 ${state.estimate.batchCount} 批 · 预计共 ${state.estimate.requestCount} 次请求 · " +
-                                "整合 ${state.estimate.plan.plannedMergeRoundCount} 轮",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (state.estimate.plan.slicedChapterCount > 0) {
-                            Text(
-                                "${state.estimate.plan.slicedChapterCount} 个超长章节会被无损切片，片段数不等于章节数",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                if (error.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        },
-        confirmButton = {
-            Button(
+    val colors = bookDetailColors()
+    CompressionTaskDialog(
+        title = "压缩本卷",
+        subtitle = volume.title,
+        icon = Icons.Outlined.Archive,
+        onDismiss = onDismiss,
+        footer = {
+            CompressionTaskButton(
+                label = if (starting) "正在开始…" else "开始压缩",
+                modifier = Modifier.fillMaxWidth(),
+                primary = true,
                 enabled = ready != null && !starting && modelId > 0,
                 onClick = {
                     starting = true
@@ -813,12 +727,92 @@ private fun CompressionConfigDialog(
                         }
                     }
                 }
-            ) { Text(if (starting) "正在开始…" else "开始压缩") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            )
+            CompressionTaskButton("取消", onDismiss, Modifier.fillMaxWidth())
         }
-    )
+    ) {
+        CompressionTaskSection("参与章节") {
+            Text(volume.title, color = colors.text, fontSize = 14.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
+            val includedNow = audit?.includedChapterCount ?: 0
+            val missingNow = audit?.missingChapterCount ?: 0
+            val missingIds = audit?.missingChapterIds.orEmpty().toSet()
+            val missingTitles = chapters.filter { it.id in missingIds }.map { it.title }
+            CompressionTaskText(
+                buildString {
+                    append("共 ").append(chapters.size).append(" 章；有效内容 ")
+                    append(includedNow).append(" 章")
+                    if (missingNow > 0) {
+                        append("，缺失 ").append(missingNow).append(" 章（将跳过）：")
+                        append(
+                            if (missingTitles.isEmpty()) {
+                                missingIds.take(5).joinToString("、") { "id=$it" }
+                            } else {
+                                missingTitles.take(6).joinToString("、") +
+                                    if (missingTitles.size > 6) " 等" else ""
+                            }
+                        )
+                    }
+                }
+            )
+        }
+        CompressionTaskSection("本次来源") {
+            if (sourceFixed) {
+                Text(CompressionSourceMode.label(source), color = colors.text, fontSize = 14.sp, lineHeight = 22.sp)
+            } else {
+                listOf(VolumeSummarySourceType.SYNOPSIS, VolumeSummarySourceType.CONTENT).forEach { value ->
+                    val selected = source == value
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) colors.accent.copy(alpha = 0.09f) else colors.page,
+                        border = BorderStroke(1.dp, if (selected) colors.accent.copy(alpha = 0.35f) else colors.divider)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .selectable(selected = selected, role = Role.RadioButton, onClick = { source = value })
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            RadioButton(
+                                selected = selected,
+                                onClick = null,
+                                colors = RadioButtonDefaults.colors(selectedColor = colors.accent, unselectedColor = colors.secondary)
+                            )
+                            Text(CompressionSourceMode.label(value), color = colors.text, fontSize = 13.sp, lineHeight = 21.sp)
+                        }
+                    }
+                }
+            }
+        }
+        CompressionTaskSection("预计规模") {
+            CompressionTaskText("字符启发式估算，不是真实计费。")
+            when (val state = estimateState) {
+                EstimateUi.Loading -> {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.accent)
+                    CompressionTaskText("正在估算…")
+                }
+                is EstimateUi.NoInput -> CompressionTaskText("没有可参与压缩的有效内容，无法开始", error = true)
+                is EstimateUi.Failed -> CompressionTaskText(state.message, error = true)
+                is EstimateUi.Ready -> {
+                    Text(
+                        "预计输入 ${state.estimate.inputTokens} Token · 预计输出 ${state.estimate.outputTokens} Token",
+                        color = colors.text, fontSize = 13.sp, lineHeight = 21.sp
+                    )
+                    CompressionTaskText("最终梗概目标约 ${state.estimate.plan.outputTokenBudget} 字")
+                    CompressionTaskText(
+                        "提取 ${state.estimate.batchCount} 批 · 预计共 ${state.estimate.requestCount} 次请求 · " +
+                            "整合 ${state.estimate.plan.plannedMergeRoundCount} 轮"
+                    )
+                    if (state.estimate.plan.slicedChapterCount > 0) {
+                        CompressionTaskText("${state.estimate.plan.slicedChapterCount} 个超长章节会被无损切片，片段数不等于章节数")
+                    }
+                }
+            }
+        }
+        if (error.isNotBlank()) {
+            CompressionTaskSection("未能开始") { CompressionTaskText(error, error = true) }
+        }
+    }
 }
 
 @Composable
@@ -841,110 +835,100 @@ private fun CompressionProgressDialog(
         }
     }
     val current = session
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                when (current?.statusEnumValue) {
-                    VolumeCompressionStatus.PENDING -> "整卷压缩 · 排队中"
-                    VolumeCompressionStatus.RUNNING -> "整卷压缩 · 进行中"
-                    VolumeCompressionStatus.FAILED -> "整卷压缩 · 失败"
-                    VolumeCompressionStatus.CANCELLED -> "整卷压缩 · 已取消"
-                    else -> "整卷压缩"
-                }
-            )
+    val colors = bookDetailColors()
+    val active = current?.statusEnumValue == VolumeCompressionStatus.RUNNING ||
+        current?.statusEnumValue == VolumeCompressionStatus.PENDING
+    CompressionTaskDialog(
+        title = when (current?.statusEnumValue) {
+            VolumeCompressionStatus.PENDING -> "整卷压缩 · 排队中"
+            VolumeCompressionStatus.RUNNING -> "整卷压缩 · 进行中"
+            VolumeCompressionStatus.FAILED -> "整卷压缩 · 失败"
+            VolumeCompressionStatus.CANCELLED -> "整卷压缩 · 已取消"
+            else -> "整卷压缩"
         },
-        text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                if (current == null) {
-                    Text("正在读取任务…")
-                } else {
-                    Text(phaseLabel(current), style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "提取批次 ${current.completedBatchCount}/${current.plannedBatchCount}" +
-                            if (current.queuePosition > 0) " · 队列第 ${current.queuePosition} 位" else "",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        "预计请求 ${current.plannedRequestCount} 次 · 实际请求 ${current.actualRequestCount} 次",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (current.statusEnumValue == VolumeCompressionStatus.RUNNING ||
-                        current.statusEnumValue == VolumeCompressionStatus.PENDING
-                    ) {
-                        Spacer(Modifier.height(8.dp))
-                        if (current.plannedBatchCount > 0) {
-                            val fraction =
-                                (current.completedBatchCount.toFloat() / current.plannedBatchCount)
-                                    .coerceIn(0f, 1f)
-                            LinearProgressIndicator(
-                                progress = { fraction },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        } else {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text("真实用量（来自服务商返回）", style = MaterialTheme.typography.titleSmall)
-                    compressionUsageLines(
-                        promptTokens = current.promptTokens,
-                        completionTokens = current.completionTokens,
-                        cachedTokens = current.cachedTokens,
-                        requestCount = current.actualRequestCount,
-                        requestsWithUsage = current.requestsWithUsage,
-                        unknownCacheRequests = current.unknownCacheRequests,
-                        unknownPromptRequests = current.unknownPromptRequests
-                    ).forEach { line ->
-                        Text(
-                            line,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (line.startsWith("上游 usage 数据异常")) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
-                    Text(
-                        "预计输入 ${current.estimatedInputTokens} · 预计输出 ${current.estimatedOutputTokens}（仅估算）",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (current.errorMessage.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            current.errorMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
+        subtitle = "批次进度与服务商返回用量",
+        icon = Icons.Outlined.Timelapse,
+        onDismiss = onDismiss,
+        footer = {
             when (current?.statusEnumValue) {
                 VolumeCompressionStatus.FAILED,
-                VolumeCompressionStatus.CANCELLED -> TextButton(onClick = onResume) { Text("恢复继续") }
-                VolumeCompressionStatus.AWAITING_CONFIRMATION -> TextButton(onClick = onOpenCandidate) {
-                    Text("查看结果")
-                }
-                else -> TextButton(onDismiss) { Text("后台运行") }
+                VolumeCompressionStatus.CANCELLED -> CompressionTaskButton(
+                    "恢复继续", onResume, Modifier.fillMaxWidth(), primary = true
+                )
+                VolumeCompressionStatus.AWAITING_CONFIRMATION -> CompressionTaskButton(
+                    "查看结果", onOpenCandidate, Modifier.fillMaxWidth(), primary = true
+                )
+                else -> CompressionTaskButton("后台运行", onDismiss, Modifier.fillMaxWidth(), primary = true)
             }
-        },
-        dismissButton = {
-            Row {
-                if (current?.statusEnumValue == VolumeCompressionStatus.RUNNING ||
-                    current?.statusEnumValue == VolumeCompressionStatus.PENDING
-                ) {
-                    TextButton(onClick = onCancel) { Text("取消任务") }
+            if (active) {
+                // 次级操作在窄屏或放大字号下竖排，取消与关闭始终是两个独立入口。
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    if (maxWidth < 300.dp || LocalDensity.current.fontScale > 1.3f) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CompressionTaskButton("取消任务", onCancel, Modifier.fillMaxWidth(), destructive = true)
+                            CompressionTaskButton("关闭", onDismiss, Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CompressionTaskButton("取消任务", onCancel, Modifier.weight(1f), destructive = true)
+                            CompressionTaskButton("关闭", onDismiss, Modifier.weight(1f))
+                        }
+                    }
                 }
-                TextButton(onClick = onDismiss) { Text("关闭") }
+            } else {
+                CompressionTaskButton("关闭", onDismiss, Modifier.fillMaxWidth())
             }
         }
-    )
+    ) {
+        if (current == null) {
+            CompressionTaskSection("执行进度") { CompressionTaskText("正在读取任务…") }
+        } else {
+            CompressionTaskSection("执行进度") {
+                Text(phaseLabel(current), color = colors.text, fontSize = 15.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
+                CompressionTaskText(
+                    "提取批次 ${current.completedBatchCount}/${current.plannedBatchCount}" +
+                        if (current.queuePosition > 0) " · 队列第 ${current.queuePosition} 位" else ""
+                )
+                if (active) {
+                    if (current.plannedBatchCount > 0) {
+                        val fraction = (current.completedBatchCount.toFloat() / current.plannedBatchCount).coerceIn(0f, 1f)
+                        LinearProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = colors.accent,
+                            trackColor = colors.accent.copy(alpha = 0.12f)
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(), color = colors.accent,
+                            trackColor = colors.accent.copy(alpha = 0.12f)
+                        )
+                    }
+                }
+                CompressionTaskText("预计请求 ${current.plannedRequestCount} 次 · 实际请求 ${current.actualRequestCount} 次")
+            }
+            CompressionTaskSection("真实用量") {
+                CompressionTaskText("来自服务商返回")
+                compressionUsageLines(
+                    promptTokens = current.promptTokens,
+                    completionTokens = current.completionTokens,
+                    cachedTokens = current.cachedTokens,
+                    requestCount = current.actualRequestCount,
+                    requestsWithUsage = current.requestsWithUsage,
+                    unknownCacheRequests = current.unknownCacheRequests,
+                    unknownPromptRequests = current.unknownPromptRequests
+                ).forEach { line ->
+                    CompressionTaskText(line, error = line.startsWith("上游 usage 数据异常"))
+                }
+            }
+            CompressionTaskSection("预计规模") {
+                CompressionTaskText("预计输入 ${current.estimatedInputTokens} · 预计输出 ${current.estimatedOutputTokens}（仅估算）")
+            }
+            if (current.errorMessage.isNotBlank()) {
+                CompressionTaskSection("任务提示") { CompressionTaskText(current.errorMessage, error = true) }
+            }
+        }
+    }
 }
 
 @Composable

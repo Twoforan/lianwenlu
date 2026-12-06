@@ -203,7 +203,9 @@ fun buildContentTurns(
     /** 【本章梗概·文风标签句例】块，为空表示本次没有可抽样的句子 */
     summarySentenceBlock: String = "",
     /** 【临时文风样本】+ 使用规则，为空表示本次没有检索到样本 */
-    styleSamplesBlock: String = ""
+    styleSamplesBlock: String = "",
+    /** 上一章末尾的完整自然段，只作本轮正文的临时参考。 */
+    tailContext: String = ""
 ): List<ChatTurn> {
     val max = upperBound(range)
     val lower = if (hasLowerBound(range)) range!!.first else null
@@ -251,6 +253,9 @@ fun buildContentTurns(
         }
         if (memoryBlock.isNotBlank()) {
             append(HEAD_MEMORY).append('\n').append(memoryBlock.trim()).append('\n')
+        }
+        if (tailContext.isNotBlank()) {
+            append(tailContext.trim()).append('\n')
         }
         // 收尾强调必须放在所有参考资料之后、紧贴用户输入，保证「文风样本」是模型最后看到的写作要求
         if (styleSamplesBlock.isNotBlank()) {

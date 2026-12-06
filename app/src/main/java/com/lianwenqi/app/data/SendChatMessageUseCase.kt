@@ -71,6 +71,8 @@ data class PromptLog(
     val autoOutline: String = "",
     /** 本轮提交给模型的文风样本（仅当轮日志回显，不做前缀冻结） */
     val styleSamples: String = "",
+    /** 本轮正文实际使用的上一章末尾参考；仅日志快照，不参与历史重放或前缀。 */
+    val tailContext: String = "",
     /** 本轮用户输入的提示词 */
     val userPrompt: String = "",
     /** 本轮实际发送的完整提示词（按角色顺序拼接） */

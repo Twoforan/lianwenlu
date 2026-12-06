@@ -65,7 +65,9 @@ data class GenerationPlan(
     /** 本次是否启用记忆检索（直接取 AI 面板「记忆检索」的勾选状态） */
     val memoryRetrieval: RetrievalMode = RetrievalMode.OFF,
     /** 用户选定的记忆检索章节范围；null 表示全书章节 */
-    val memoryChapterIds: Set<Long>? = null
+    val memoryChapterIds: Set<Long>? = null,
+    /** 正文专用的尾部衔接配置快照；不会进入梗概子调用或会话前缀。 */
+    val contentTail: ChapterTailOptions = ChapterTailOptions()
 )
 
 /** 记忆检索范围弹窗里的单个章节 */

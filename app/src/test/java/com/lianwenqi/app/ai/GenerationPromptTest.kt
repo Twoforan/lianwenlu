@@ -212,6 +212,42 @@ class GenerationPromptTest {
     }
 
     @Test
+    fun buildContentTurns_tailIsTemporaryReferenceAndLeavesStableInstructionAndUserUnchanged() {
+        val tail = CHAPTER_TAIL_CONTEXT_HEADER + "\n上一章最后的完整自然段。"
+        val before = buildContentTurns("梗概", "大纲", "记忆", "本轮指令", 100..500)
+        val withTail = buildContentTurns("梗概", "大纲", "记忆", "本轮指令", 100..500, tailContext = tail)
+
+        assertEquals(before.first(), withTail.first())
+        assertTrue(withTail.first().cacheBreakpoint)
+        assertEquals(before.last(), withTail.last())
+        assertEquals(before[2], withTail[2])
+        assertEquals(listOf(ChatRole.SYSTEM, ChatRole.SYSTEM, ChatRole.SYSTEM, ChatRole.USER), withTail.map { it.role })
+        assertTrue(withTail[1].content.contains(tail))
+        assertEquals(1, withTail.count { it.content.contains(tail) })
+        assertFalse(withTail[1].cacheBreakpoint)
+    }
+
+    @Test
+    fun buildContentTurns_blankTailKeepsExistingRequestUnchanged() {
+        val before = buildContentTurns("梗概", "大纲", "", "写正文", null)
+        val blankTail = buildContentTurns("梗概", "大纲", "", "写正文", null, tailContext = " \r\n ")
+        assertEquals(before, blankTail)
+    }
+
+    @Test
+    fun contentTailDoesNotAffectSummarySubcallOrSharedPrefix() {
+        val prefix = buildGenerationPrefixTurns("固定前缀", "书籍资料", "固定文风")
+        val summaryTurns = buildSummaryTurns("先生成梗概", 100..200, "选定大纲", "本章")
+        val tail = CHAPTER_TAIL_CONTEXT_HEADER + "\n只属于这次正文的前章结尾"
+        val content = buildContentTurns("本次梗概", "大纲", "", "生成正文", null, tailContext = tail)
+
+        assertTrue(content.any { it.content.contains(tail) })
+        assertTrue((prefix + summaryTurns).none { it.content.contains(tail) })
+        assertEquals(prefix, buildGenerationPrefixTurns("固定前缀", "书籍资料", "固定文风"))
+        assertEquals("生成正文", content.last().content)
+    }
+
+    @Test
     fun enforceWordRange_withinRangeKeepsText() {
         val r = enforceWordRange("一二三。四五六。", 0..10)
         assertEquals("一二三。四五六。", r.text)

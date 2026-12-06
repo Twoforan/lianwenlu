@@ -320,6 +320,8 @@ private fun NormalAiChatScreen(
     val expandedGroups by vm.expandedChatGroups.collectAsState()
     val generationNonStreaming by vm.generationNonStreaming.collectAsState()
     val generationAntiTruncation by vm.generationAntiTruncation.collectAsState()
+    val genContentTailEnabled by vm.genContentTailEnabled.collectAsState()
+    val genContentTailParagraphs by vm.genContentTailParagraphs.collectAsState()
 
     VolumeSummaryDialogs(vm)
 
@@ -685,7 +687,10 @@ private fun NormalAiChatScreen(
                     nonStreaming = generationNonStreaming,
                     antiTruncation = generationAntiTruncation,
                     onNonStreamingChange = vm::setGenerationNonStreaming,
-                    onAntiTruncationChange = vm::setGenerationAntiTruncation
+                    onAntiTruncationChange = vm::setGenerationAntiTruncation,
+                    tailEnabled = genContentTailEnabled,
+                    tailParagraphs = genContentTailParagraphs,
+                    onTailEnabledChange = vm::setGenContentTailEnabled
                 )
                 // 常用提示词：快捷气泡图标，展开/收起提示词面板
                 ChatToolbarAction(
@@ -1241,6 +1246,8 @@ private fun AiAssistantPanel(
     val expandedGroups by vm.expandedChatGroups.collectAsState()
     val generationNonStreaming by vm.generationNonStreaming.collectAsState()
     val generationAntiTruncation by vm.generationAntiTruncation.collectAsState()
+    val genContentTailEnabled by vm.genContentTailEnabled.collectAsState()
+    val genContentTailParagraphs by vm.genContentTailParagraphs.collectAsState()
 
     // 卷梗概的来源询问 / 候选确认 / 提示（导航栏与侧边面板共用同一套状态机）
     VolumeSummaryDialogs(vm)
@@ -1771,7 +1778,10 @@ private fun AiAssistantPanel(
                         nonStreaming = generationNonStreaming,
                         antiTruncation = generationAntiTruncation,
                         onNonStreamingChange = vm::setGenerationNonStreaming,
-                        onAntiTruncationChange = vm::setGenerationAntiTruncation
+                        onAntiTruncationChange = vm::setGenerationAntiTruncation,
+                        tailEnabled = genContentTailEnabled,
+                        tailParagraphs = genContentTailParagraphs,
+                        onTailEnabledChange = vm::setGenContentTailEnabled
                     )
                 }
                 AssistantBarAction(
@@ -3581,6 +3591,7 @@ private fun PromptLogDialog(
             if (log.autoOutline.isNotBlank()) LogTextNode("新增大纲参考资料", log.autoOutline)
             // 文风样本只在当轮请求中使用，这里仅回显本轮实际提交的内容
             if (log.styleSamples.isNotBlank()) LogTextNode("文风样本", log.styleSamples)
+            if (log.tailContext.isNotBlank()) LogTextNode("尾部衔接", log.tailContext)
             LogTextNode("用户提示词部分", log.userPrompt)
 
             // 四、工具与响应日志：排查「工具没触发 / 工具写成正文」一类问题
