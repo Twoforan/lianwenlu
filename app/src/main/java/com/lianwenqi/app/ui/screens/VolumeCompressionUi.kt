@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -520,6 +521,7 @@ fun VolumeCompressionHost(
         }
 
         is CompressionMode.Candidate -> CompressionCandidateDialog(
+            volumeTitle = volume.title,
             session = sessions.firstOrNull { it.id == current.sessionId }
                 ?: seed?.activeSession?.takeIf { it.id == current.sessionId },
             loadSession = { vm.sessionOf(it) },
@@ -932,7 +934,8 @@ private fun CompressionProgressDialog(
 }
 
 @Composable
-private fun CompressionCandidateDialog(
+internal fun CompressionCandidateDialog(
+    volumeTitle: String,
     session: VolumeCompressionSession?,
     loadSession: suspend (Long) -> VolumeCompressionSession?,
     loadSummary: suspend (Long) -> VolumeSummary?,
@@ -945,7 +948,6 @@ private fun CompressionCandidateDialog(
     var candidate by remember { mutableStateOf<VolumeSummary?>(null) }
     var editing by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
-    val sessionId = session?.id
 
     LaunchedEffect(session?.id, session?.candidateSummaryId) {
         val id = session?.id ?: return@LaunchedEffect
@@ -963,121 +965,132 @@ private fun CompressionCandidateDialog(
         onDismiss()
         return
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("压缩完成 · 待确认", modifier = Modifier.weight(1f))
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "关闭")
-                }
-            }
-        },
-        text = {
-            Column {
-                Text(
-                    "只有确认后才会替换当前生效的整卷梗概；放弃不会影响旧版本。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-                if (candidate == null) {
-                    Text("正在读取候选版本…")
-                } else {
-                    Text(
-                        "来源：${CompressionSourceMode.label(candidate!!.sourceType)} · " +
-                            "模型：${candidate!!.modelName.ifBlank { "未知" }}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        "参与 ${candidate!!.processedChapterCount}/${candidate!!.sourceChapterCount} 章 · " +
-                            "生成于 ${formatTime(candidate!!.createdAt)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    val usageLines = compressionUsageLines(
-                        promptTokens = current.promptTokens,
-                        completionTokens = current.completionTokens,
-                        cachedTokens = current.cachedTokens,
-                        requestCount = current.actualRequestCount,
-                        requestsWithUsage = current.requestsWithUsage,
-                        unknownCacheRequests = current.unknownCacheRequests,
-                        unknownPromptRequests = current.unknownPromptRequests
-                    )
-                    if (editing) {
-                        OutlinedTextField(
-                            value = text,
-                            onValueChange = { text = it },
-                            modifier = Modifier.fillMaxWidth().height(220.dp),
-                            label = { Text("确认前可编辑（仅影响生效内容，不改模型原文）") }
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        usageLines.forEach { line ->
-                            Text(
-                                line,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else {
-                        // 固定高度预览，内容在自己的框内滚动，用量附在梗概末尾
-                        Surface(
-                            Modifier.fillMaxWidth().height(220.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant
-                        ) {
-                            Column(
-                                Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(12.dp)
-                            ) {
-                                Text(
-                                    text.ifBlank { candidate!!.effectiveContent },
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                HorizontalDivider()
-                                Spacer(Modifier.height(8.dp))
-                                usageLines.forEach { line ->
-                                    Text(
-                                        line,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
+    val colors = bookDetailColors()
+    val focusManager = LocalFocusManager.current
+    val version = candidate
+    CompressionTaskDialog(
+        title = "压缩完成 · 待确认",
+        subtitle = volumeTitle,
+        icon = Icons.Outlined.Archive,
+        onDismiss = onDismiss,
+        footer = {
             if (editing) {
-                // 编辑态只保留「完成」与「放弃」，确认需退回预览后再操作
-                Button(onClick = { editing = false }) { Text("完成") }
+                // 完成只回到预览；放弃只撤销本次编辑，不丢弃候选版本。
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CompressionTaskButton(
+                        "放弃",
+                        onClick = {
+                            focusManager.clearFocus()
+                            text = candidate?.effectiveContent ?: ""
+                            editing = false
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    CompressionTaskButton(
+                        "完成", onClick = {
+                            focusManager.clearFocus()
+                            editing = false
+                        },
+                        modifier = Modifier.weight(1f), primary = true
+                    )
+                }
             } else {
-                Button(
-                    enabled = candidate != null,
-                    onClick = { onConfirm(current.id, text) }
-                ) { Text("确认") }
-            }
-        },
-        dismissButton = {
-            Row {
-                if (editing) {
-                    TextButton(onClick = {
-                        text = candidate?.effectiveContent ?: ""
-                        editing = false
-                    }) { Text("放弃") }
-                } else {
-                    TextButton(onClick = { onDiscard(current.id) }) { Text("放弃") }
-                    TextButton(onClick = { editing = true }) { Text("编辑") }
-                    TextButton(onClick = { onRecompress(current.id) }) { Text("重试") }
+                CompressionTaskButton(
+                    "确认", onClick = { onConfirm(current.id, text) },
+                    modifier = Modifier.fillMaxWidth(), enabled = version != null, primary = true
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CompressionTaskButton(
+                        "放弃", onClick = { onDiscard(current.id) },
+                        modifier = Modifier.weight(1f), destructive = true
+                    )
+                    CompressionTaskButton(
+                        "编辑", onClick = { editing = true },
+                        modifier = Modifier.weight(1f), enabled = version != null
+                    )
+                    CompressionTaskButton(
+                        "重试", onClick = { onRecompress(current.id) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
-    )
+    ) {
+        CompressionTaskSection("候选版本") {
+            Text(
+                volumeTitle, color = colors.text, fontSize = 14.sp,
+                lineHeight = 22.sp, fontWeight = FontWeight.Medium
+            )
+            CompressionTaskText("只有确认后才会替换当前生效的整卷梗概；放弃不会影响旧版本。")
+            if (version != null) {
+                CompressionTaskText("来源：${CompressionSourceMode.label(version.sourceType)}")
+                CompressionTaskText("模型：${version.modelName.ifBlank { "未知" }}")
+                CompressionTaskText(
+                    "参与 ${version.processedChapterCount}/${version.sourceChapterCount} 章 · " +
+                        "生成于 ${formatTime(version.createdAt)}"
+                )
+            }
+        }
+        if (version == null) {
+            CompressionTaskSection("候选梗概") {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(), color = colors.accent,
+                    trackColor = colors.accent.copy(alpha = 0.12f)
+                )
+                CompressionTaskText("正在读取候选版本…")
+            }
+        } else {
+            CompressionTaskSection(if (editing) "编辑候选梗概" else "候选梗概") {
+                if (editing) {
+                    CompressionTaskText("完成后返回预览，再确认生效；编辑仅影响生效内容，不改模型原文。")
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 320.dp),
+                        minLines = 6,
+                        maxLines = 12,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = colors.text, fontSize = 14.sp, lineHeight = 23.sp
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        label = { Text("编辑梗概") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = colors.accent,
+                            unfocusedBorderColor = colors.divider,
+                            focusedLabelColor = colors.accent,
+                            unfocusedLabelColor = colors.secondary,
+                            cursorColor = colors.accent,
+                            focusedContainerColor = colors.page,
+                            unfocusedContainerColor = colors.page
+                        )
+                    )
+                } else {
+                    // 整段预览随外壳正文滚动，不再挤在固定高度的小框里。
+                    SelectionContainer {
+                        Text(
+                            text.ifBlank { version.effectiveContent },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = colors.text, fontSize = 14.sp, lineHeight = 23.sp
+                        )
+                    }
+                }
+            }
+            CompressionTaskSection("真实用量") {
+                CompressionTaskText("来自服务商返回")
+                compressionUsageLines(
+                    promptTokens = current.promptTokens,
+                    completionTokens = current.completionTokens,
+                    cachedTokens = current.cachedTokens,
+                    requestCount = current.actualRequestCount,
+                    requestsWithUsage = current.requestsWithUsage,
+                    unknownCacheRequests = current.unknownCacheRequests,
+                    unknownPromptRequests = current.unknownPromptRequests
+                ).forEach { line ->
+                    CompressionTaskText(line, error = line.startsWith("上游 usage 数据异常"))
+                }
+            }
+        }
+    }
 }
 
 @Composable

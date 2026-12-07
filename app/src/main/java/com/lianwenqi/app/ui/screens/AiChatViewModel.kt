@@ -1704,7 +1704,14 @@ class AiChatViewModel(
                         it.manual || SummaryTagValidity.isValidAuto(it, hash, tagIds, segments)
                     }
                 }
-                else -> null
+                is SummaryTaggingOutcome.Failed -> {
+                    generationMessage.value = "${outcome.message}；本次跳过自动标注，继续生成正文"
+                    null
+                }
+                is SummaryTaggingOutcome.InvalidResult -> {
+                    generationMessage.value = "梗概标签标注结果无法解析；本次跳过自动标注，继续生成正文"
+                    null
+                }
             }
         } catch (e: CancellationException) {
             throw e

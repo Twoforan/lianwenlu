@@ -52,14 +52,22 @@ class StyleTaggingService(
     private val endpointLoader: suspend (Long) -> ModelEndpoint?,
     private val chat: suspend (ModelEndpoint, List<ChatTurn>) -> AiResult,
     /** 单次请求提交的片段字符预算，避免一次请求过大 */
-    private val budgetChars: Int = DEFAULT_BUDGET_CHARS
+    private val budgetChars: Int = DEFAULT_BUDGET_CHARS,
+    /** 0 跟随本次写作模型；仅用于独立的梗概标签请求，不影响样本分析或正文生成。 */
+    private val summaryModelId: suspend () -> Long = { 0L }
 ) {
 
-    constructor(config: ConfigRepository, aiClient: AiClient, repository: StyleTagRepository) : this(
+    constructor(
+        config: ConfigRepository,
+        aiClient: AiClient,
+        repository: StyleTagRepository,
+        summaryModelId: suspend () -> Long = { 0L }
+    ) : this(
         repository = repository,
         modelLoader = { config.getModel(it) },
         endpointLoader = { config.endpointFor(it) },
-        chat = { endpoint, turns -> aiClient.chat(endpoint, turns) }
+        chat = { endpoint, turns -> aiClient.chat(endpoint, turns) },
+        summaryModelId = summaryModelId
     )
 
     /**
@@ -212,8 +220,17 @@ class StyleTaggingService(
         // 打标粒度是句段：每 3 句合并为一段，模型只对段输出标签
         val segments = SummarySentenceSegmenter.segment(text, sentences)
 
-        val endpoint = endpointLoader(modelId)
-            ?: return SummaryTaggingOutcome.Failed("模型配置不完整，请先检查供应商与模型设置")
+        // 显式选择失效时绝不静默改回写作模型，避免意外消耗原模型的按次额度。
+        val selectedModelId = summaryModelId().coerceAtLeast(0L)
+        val analysisModelId = selectedModelId.takeIf { it > 0L } ?: modelId
+        if (selectedModelId > 0L && modelLoader(selectedModelId) == null) {
+            return SummaryTaggingOutcome.Failed("梗概标签标注模型已删除，请在文风管理 → 标签中重新选择")
+        }
+        val endpoint = endpointLoader(analysisModelId)
+            ?: return SummaryTaggingOutcome.Failed("梗概标签标注模型配置不完整，请在文风管理 → 标签中检查选择")
+        endpoint.blockedReason?.let {
+            return SummaryTaggingOutcome.Failed("梗概标签标注模型不可用：$it")
+        }
         val requestEndpoint = endpoint.copy(
             systemPrompt = SummarySentenceTagPrompt.SYSTEM,
             temperature = ANALYSIS_TEMPERATURE,

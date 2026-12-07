@@ -1,6 +1,6 @@
 # 当前实现索引
 
-本索引描述仓库源码中已有的功能，便于从需求找到代码和测试；不是待开发清单，也不等于某个历史 APK 的功能清单。当前源码版本为 **v4.9.6 / versionCode 112**，Room 为 **v39**。历史与本次发布变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
+本索引描述仓库源码中已有的功能，便于从需求找到代码和测试；不是待开发清单，也不等于某个历史 APK 的功能清单。当前源码版本为 **v4.9.7 / versionCode 113**，Room 为 **v39**。历史与本次发布变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
 
 以下源码路径除特别标注外，均相对于 `app/src/main/java/com/lianwenqi/app/`。使用方法见 [项目 README](../README.md) 与 [内置说明书](../app/src/main/assets/manual.txt)，目录和构建规范见 [工作区说明](WORKSPACE.md)。
 
@@ -37,7 +37,8 @@ MainActivity / LianWenQiApplication
 | 供应商/模型/提示词 | `SettingsScreen`、`ModelPromptDialogs`、`PromptLibrary`；模型绑定、每 Key 协议、模型参数与系统/快捷提示词 | `ConfigRepository` / `AiClient` / `AiModels` / `Reasoning`；支持 Chat Completions、Responses、Anthropic 协议分支 |
 | 长期记忆 | `MemorySettingsScreen` / `MemoryProgressScreen`：按书籍增量向量化与检索，切换来源后重建 | `MemoryRepository`、`EmbeddingGateway`；远程 API 或本地 llama.cpp，排除当前章、限制每章配额并去重 |
 | 文风档案/样本/标签 | `Style*Screen` / `Style*Ui`：分析/蒸馏模式选择、累计预览与暂停重试、档案编辑、书籍绑定、样本切片、全局/专属标签 | `StyleAnalysisService` 保留 12,000 字符单次抽样；`StyleDistillationPlanner` / `StyleDistillationService` 按约 50,000 字符全量分批并最终整理；`StyleDistillationTaskManager` / `TaskRepository` / `TaskEngine` 与 `background/style/` 的前台 Worker 管理单个持久任务、逐批检查点、暂停续跑和保存对账。临时样本位于私有 `no_backup/style_distillation/`，保存或放弃后清理；通知和文风中心任务卡可返回原任务，恢复失败提供重读或确认放弃。档案只保存校验后的分析和来源元数据，仍标记测试中 |
-| 整卷梗概 | `VolumeCompressionUi` / `VolumeCompressionSettingsScreen`：按梗概/正文压缩、批次进度、取消、继续与候选确认；配置和进度使用 `CompressionDialogComponents` 的居中卡片、固定头尾及滚动正文 | `VolumeCompressionCoordinator` / `VolumeCompressionService` / `VolumeSummaryRepository`；候选、当前与归档分开 |
+| 梗概标签标注模型 | `StyleSettingsScreen` 的标签页顶部 `SummaryTaggingModelCard`，按供应商分组选择已配模型或跟随当前写作模型（4.9.7） | `Prefs.summaryTaggingModelId` 为本机偏好，备份导出/导入排除；`StyleTaggingService.analyzeSummary` 独立请求使用该模型，正文和样本分析不受影响；显式模型失效不回退，既有有效标签复用保持 |
+| 整卷梗概 | `VolumeCompressionUi` / `VolumeCompressionSettingsScreen`：按梗概/正文压缩、批次进度、取消、继续与候选确认；配置、进度和候选待确认使用 `CompressionDialogComponents` 的居中卡片、固定头尾及滚动正文（候选待确认样式于 4.9.7 统一） | `VolumeCompressionCoordinator` / `VolumeCompressionService` / `VolumeSummaryRepository`；候选、当前与归档分开 |
 | 大纲同步 | `OutlineUpdateUi`：压缩后建议预览、逐字段编辑与冲突检查 | `OutlineDiffService` / `VolumeOutlineUpdateCoordinator`；按目标 ID、版本与指纹校验，删除保留确认 |
 | 自动化 Agent | `agent/ui/`：独立会话、任务/计划历史、执行过程、参考资料、模型与写入确认 | `agent/` 下规划、执行、工具、规则、写入、恢复分层，详见下一节 |
 | 个性化与后台 | `PersonalizationSettings*` / `BackgroundRunningSettings*`：书架/聊天/Agent 独立背景、字体颜色、后台运行开关 | `Prefs` / `ShelfBackgroundStore`；`BackgroundRunningController` 与前台状态服务管理权限及请求保护 |

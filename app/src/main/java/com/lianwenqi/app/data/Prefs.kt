@@ -185,6 +185,8 @@ class Prefs(private val context: Context) {
 
         // 「文风样式」勾选框（默认关闭）：勾选后生成梗概自动给句子打标，生成正文时抽样注入
         val genStyleEnabled = booleanPreferencesKey("gen_style_enabled")
+        // 梗概标签标注模型：0 跟随当前写作模型，只影响正文前的独立打标请求。
+        val summaryTaggingModelId = longPreferencesKey("summary_tagging_model_id")
 
         // 「思考过程强制使用英文」：开启后模型思考/reasoning 使用英文，正文输出仍为中文（默认关闭）
         val genForceEnglishThinking = booleanPreferencesKey("gen_force_english_thinking")
@@ -487,6 +489,10 @@ class Prefs(private val context: Context) {
     val genStyleEnabled: Flow<Boolean> =
         context.dataStore.data.map { it[K.genStyleEnabled] ?: false }
 
+    /** 梗概标签标注模型；0 表示跟随发起本次生成的写作模型，单独选择不修改当前模型。 */
+    val summaryTaggingModelId: Flow<Long> =
+        context.dataStore.data.map { (it[K.summaryTaggingModelId] ?: 0L).coerceAtLeast(0L) }
+
     /**
      * 「思考过程强制使用英文」（默认关闭）：
      * 开启后所有请求都会追加一条系统要求 —— 模型思考过程使用英文，最终输出正文仍使用中文。
@@ -758,6 +764,8 @@ class Prefs(private val context: Context) {
             .toInt()
     }
     suspend fun setGenStyleEnabled(v: Boolean) = writePrefs { it[K.genStyleEnabled] = v }
+    suspend fun setSummaryTaggingModelId(id: Long) =
+        writePrefs { it[K.summaryTaggingModelId] = id.coerceAtLeast(0L) }
     suspend fun setGenForceEnglishThinking(v: Boolean) =
         writePrefs { it[K.genForceEnglishThinking] = v }
     suspend fun setGenerationNonStreaming(v: Boolean) =
@@ -1150,6 +1158,8 @@ class Prefs(private val context: Context) {
         if (entries.isEmpty()) return
         writePrefs { prefs ->
             entries.forEach { entry ->
+                // 模型配置不随设置备份，跨设备恢复时不能把本机模型 ID 绑定到无关模型。
+                if (entry.key == K.summaryTaggingModelId.name) return@forEach
                 when (entry.type) {
                     "bool" -> entry.value.toBooleanStrictOrNull()
                         ?.let { prefs[booleanPreferencesKey(entry.key)] = it }
@@ -1179,7 +1189,7 @@ class Prefs(private val context: Context) {
             name.startsWith("manual_") ||
             name.startsWith("chat_expanded_") ||
             GroupFilterPage.entries.any { name == it.key.name } ||
-            name in setOf("active_model_id", "last_book_id", "last_chapter_id")
+            name in setOf("active_model_id", "summary_tagging_model_id", "last_book_id", "last_chapter_id")
 
     private suspend fun <T> Flow<T>.firstValue(): T = first()
 }

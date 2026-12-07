@@ -57,6 +57,8 @@ import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.data.StyleProfileStyleStats
 import com.lianwenqi.app.data.StyleSampleStyleStats
+import com.lianwenqi.app.data.entity.AiModel
+import com.lianwenqi.app.data.entity.Provider
 import com.lianwenqi.app.data.entity.StyleProfile
 import com.lianwenqi.app.data.entity.StyleSampleChunk
 import com.lianwenqi.app.data.entity.StyleSampleRecord
@@ -87,6 +89,16 @@ class StyleStylesViewModel(container: AppContainer) : ViewModel() {
     private val styleRepository = container.styleRepository
     private val extractor = StyleTextExtractor(container.context)
     private val emb = container.memoryEmbeddingGateway
+    private val prefs = container.prefs
+
+    val models: StateFlow<List<AiModel>> = container.configRepository.observeModels()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val providers: StateFlow<List<Provider>> = container.configRepository.observeProviders()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val summaryTaggingModelId: StateFlow<Long> = prefs.summaryTaggingModelId
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0L)
+    val activeModelId: StateFlow<Long> = prefs.activeModelId
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0L)
 
     val profiles: StateFlow<List<StyleProfile>> =
         styleRepository.observeProfiles().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -106,6 +118,18 @@ class StyleStylesViewModel(container: AppContainer) : ViewModel() {
     val message: StateFlow<String?> = _message.asStateFlow()
 
     fun dismissMessage() { _message.value = null }
+
+    fun setSummaryTaggingModelId(modelId: Long) {
+        viewModelScope.launch {
+            try {
+                prefs.setSummaryTaggingModelId(modelId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _message.value = "保存梗概标签标注模型失败：${e.message ?: "未知错误"}"
+            }
+        }
+    }
 
     /**
      * 导入样本：默认不绑定文风档案，先切片入库并显示在样本列表里，

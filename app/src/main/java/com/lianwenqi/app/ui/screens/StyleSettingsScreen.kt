@@ -721,6 +721,10 @@ fun StyleSettingsScreen(
     val samples by stylesVm.samples.collectAsState()
     val profileStats by stylesVm.profileStats.collectAsState()
     val sampleStats by stylesVm.sampleStats.collectAsState()
+    val taggingModels by stylesVm.models.collectAsState()
+    val taggingProviders by stylesVm.providers.collectAsState()
+    val summaryTaggingModelId by stylesVm.summaryTaggingModelId.collectAsState()
+    val activeModelId by stylesVm.activeModelId.collectAsState()
     val busy by stylesVm.busy.collectAsState()
     val message by stylesVm.message.collectAsState()
 
@@ -817,6 +821,11 @@ fun StyleSettingsScreen(
                     profiles = profiles,
                     profileStats = profileStats,
                     palette = palette,
+                    taggingModels = taggingModels,
+                    taggingProviders = taggingProviders,
+                    summaryTaggingModelId = summaryTaggingModelId,
+                    activeModelId = activeModelId,
+                    onSelectSummaryTaggingModel = stylesVm::setSummaryTaggingModelId,
                     onOpenGlobalTags = onOpenGlobalTags,
                     onOpenProfileStyle = onOpenProfileStyle,
                     onOpenProfiles = { selectedTab = StyleTab.Profiles.ordinal }
@@ -1298,6 +1307,11 @@ private fun StyleTagsTab(
     profiles: List<StyleProfile>,
     profileStats: Map<Long, StyleProfileStyleStats>,
     palette: StyleSettingsPalette,
+    taggingModels: List<AiModel>,
+    taggingProviders: List<Provider>,
+    summaryTaggingModelId: Long,
+    activeModelId: Long,
+    onSelectSummaryTaggingModel: (Long) -> Unit,
     onOpenGlobalTags: () -> Unit,
     onOpenProfileStyle: (Long) -> Unit,
     onOpenProfiles: () -> Unit
@@ -1317,6 +1331,15 @@ private fun StyleTagsTab(
             lineHeight = 17.sp
         )
     }
+
+    SummaryTaggingModelCard(
+        models = taggingModels,
+        providers = taggingProviders,
+        selectedModelId = summaryTaggingModelId,
+        activeModelId = activeModelId,
+        palette = palette,
+        onSelectModel = onSelectSummaryTaggingModel
+    )
 
     StyleGlobalTagsCard(palette = palette, onClick = onOpenGlobalTags)
 

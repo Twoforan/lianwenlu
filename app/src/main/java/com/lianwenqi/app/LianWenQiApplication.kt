@@ -297,7 +297,8 @@ class AppContainer(val app: Application) {
 
     /** 样本片段标签分析：复用现有模型配置与 AiClient，模型只输出结构化建议 */
     val styleTaggingService: StyleTaggingService =
-        StyleTaggingService(configRepository, aiClient, styleTagRepository)
+        StyleTaggingService(configRepository, aiClient, styleTagRepository,
+            summaryModelId = { prefs.summaryTaggingModelId.first() })
 
     /**
      * 生成请求的文风加载入口：每次按书籍 id 实时读取 styleId 与档案，

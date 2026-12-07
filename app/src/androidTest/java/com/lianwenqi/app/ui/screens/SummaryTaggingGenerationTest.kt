@@ -1,0 +1,193 @@
+package com.lianwenqi.app.ui.screens
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.lianwenqi.app.LianWenQiApplication
+import com.lianwenqi.app.ai.FlowState
+import com.lianwenqi.app.data.entity.AiModel
+import com.lianwenqi.app.data.entity.Provider
+import com.lianwenqi.app.data.entity.ProviderKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.Callable
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** 只允许隔离测试应用运行；真实 VM/偏好/仓储/客户端访问进程内回环服务，不访问用户反代。 */
+@RunWith(AndroidJUnit4::class)
+class SummaryTaggingGenerationTest {
+    @Test
+    fun productionFlowUsesSeparateTaggingModelAndReusesTagsOnTheNextGeneration() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<LianWenQiApplication>()
+        check(app.packageName != "com.lianwenqi.app") { "Run this fixture in a dedicated test application" }
+        val container = app.container
+        val prefs = container.prefs
+        val getter = Class.forName("com.lianwenqi.app.data.PrefsKt")
+            .getDeclaredMethod("getDataStore", Context::class.java).apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val store = getter.invoke(null, app.applicationContext) as DataStore<Preferences>
+        val original = store.data.first()
+        val viewModels = ViewModelStore()
+        val providerIds = mutableListOf<Long>()
+        val received = CopyOnWriteArrayList<Pair<String, JsonObject>>()
+        val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        server.soTimeout = 25_000
+        val executor = Executors.newSingleThreadExecutor()
+        var bookId = 0L
+        var tagId = 0L
+        var vm: AiChatViewModel? = null
+        val summary = "他在雨夜等候。故人迟迟不来。灯火渐渐暗下。"
+        try {
+            prefs.setGenStyleEnabled(true)
+            prefs.setGenerationNonStreaming(true)
+            prefs.setGenerationAntiTruncation(false)
+            prefs.setGenContentWithSummary(false)
+            prefs.setMemoryRetrievalEnabled(false)
+            prefs.setGenContentTailEnabled(false)
+            prefs.setGenContentWordRange(0, 6000)
+            suspend fun model(path: String): Long {
+                val provider = container.configRepository.saveProvider(Provider(
+                    name = "tag-routing-$path", baseUrl = "http://127.0.0.1:${server.localPort}/$path/v1"
+                )).also { providerIds += it }
+                val key = container.configRepository.saveProviderKey(ProviderKey(
+                    providerId = provider, apiKey = "fixture-$path-only-key"
+                ))
+                return container.configRepository.saveModel(AiModel(
+                    providerId = provider, providerKeyId = key, name = "$path-fixture", reasoningEnabled = false
+                ))
+            }
+            val writingId = model("writing")
+            val taggingId = model("tagging")
+            prefs.setActiveModelId(writingId)
+            prefs.setSummaryTaggingModelId(taggingId)
+            bookId = container.bookRepository.createBook(
+                "tag-model-routing-fixture", "", null, 0, "第%n卷", "第%n章", aiModelId = writingId
+            )
+            val chapterId = container.bookRepository.getChapters(bookId).first().id
+            container.bookRepository.updateChapterSynopsis(chapterId, summary)
+            tagId = container.styleTagRepository.addUserTag("fixture-routing", "等待")
+            val serving = executor.submit(Callable {
+                repeat(3) {
+                    server.accept().use { socket ->
+                        socket.soTimeout = 15_000
+                        val input = socket.getInputStream().buffered()
+                        fun line(): String {
+                            val bytes = ArrayList<Byte>()
+                            while (true) {
+                                val value = input.read()
+                                check(value >= 0 && bytes.size < 16_384)
+                                if (value == 10) break
+                                bytes += value.toByte()
+                            }
+                            return bytes.toByteArray().toString(Charsets.US_ASCII).trimEnd('\r')
+                        }
+                        val requestLine = line()
+                        val headers = mutableMapOf<String, String>()
+                        while (true) {
+                            val header = line()
+                            if (header.isEmpty()) break
+                            headers[header.substringBefore(':').lowercase()] = header.substringAfter(':').trim()
+                        }
+                        val length = headers.getValue("content-length").toInt()
+                        check(length in 1..1_048_576)
+                        val bytes = ByteArray(length)
+                        var offset = 0
+                        while (offset < length) {
+                            val count = input.read(bytes, offset, length - offset)
+                            check(count > 0)
+                            offset += count
+                        }
+                        val request = Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)) as JsonObject
+                        received += requestLine to request
+                        val isTagging = requestLine.contains("/tagging/")
+                        assertEquals("Bearer fixture-${if (isTagging) "tagging" else "writing"}-only-key", headers["authorization"])
+                        val reply = if (isTagging) {
+                            """{"sentences":[{"text":"$summary","tags":[{"id":$tagId}]}]}"""
+                        } else "雨落在灯下，他又等了一会儿。"
+                        val response = buildJsonObject {
+                            put("id", "fixture")
+                            putJsonArray("choices") {
+                                add(buildJsonObject {
+                                    put("index", 0)
+                                    putJsonObject("message") { put("role", "assistant"); put("content", reply) }
+                                    put("finish_reason", "stop")
+                                })
+                            }
+                        }.toString().toByteArray(Charsets.UTF_8)
+                        val head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" +
+                            "Content-Length: ${response.size}\r\nConnection: close\r\n\r\n"
+                        socket.getOutputStream().apply {
+                            write(head.toByteArray(Charsets.US_ASCII)); write(response); flush()
+                        }
+                    }
+                }
+                true
+            })
+            val active = withContext(Dispatchers.Main) {
+                val owner = object : ViewModelStoreOwner {
+                    override val viewModelStore: ViewModelStore = viewModels
+                }
+                ViewModelProvider(owner, object : ViewModelProvider.Factory {
+                    @Suppress("UNCHECKED_CAST")
+                    override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                        AiChatViewModel(container, defaultBookId = bookId, fixedChapterId = chapterId,
+                            enableAiTools = false) as T
+                })[AiChatViewModel::class.java]
+            }
+            vm = active
+            withTimeout(15_000) { active.activeModelId.first { it == writingId } }
+            withTimeout(15_000) { active.sessionId.first { it != null } }
+            repeat(2) {
+                withContext(Dispatchers.Main) { active.startGenerateContent { error("Summary generation must remain off") } }
+                val state = withTimeout(25_000) {
+                    active.generationState.first { it == FlowState.Done || it == FlowState.Failed }
+                }
+                assertEquals("Generation failed: ${active.generationMessage.value}", FlowState.Done, state)
+                assertEquals(writingId, active.activeModelId.value)
+                assertEquals(writingId, prefs.activeModelId.first())
+            }
+            assertTrue(serving.get(5, TimeUnit.SECONDS))
+            assertEquals(listOf("tagging-fixture", "writing-fixture", "writing-fixture"),
+                received.map { it.second.getValue("model").jsonPrimitive.content })
+            assertTrue(received.first().first.contains("/tagging/v1/"))
+            assertTrue(received.drop(1).all { it.first.contains("/writing/v1/") })
+            assertTrue(container.styleTagRepository.summaryTags(chapterId).any { it.tagId == tagId })
+            assertEquals(summary, container.bookRepository.getChapter(chapterId)!!.summary)
+            assertFalse(container.bookRepository.getChapter(chapterId)!!.content.isNotBlank())
+        } finally {
+            withContext(Dispatchers.Main) { viewModels.clear() }
+            server.close()
+            executor.shutdownNow()
+            vm?.sessionId?.value?.let { container.chatRepository.deleteSession(it) }
+            if (bookId > 0L) container.bookRepository.deleteBook(bookId)
+            if (tagId > 0L) container.styleTagRepository.deleteUserTag(tagId)
+            providerIds.forEach { container.configRepository.deleteProvider(it) }
+            store.updateData { original }
+        }
+    }
+}
