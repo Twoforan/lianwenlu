@@ -1222,8 +1222,6 @@ fun AgentChatScreen(
             onDismiss = vm::dismissNovelExtraction,
             onChangeBook = { showBookPicker = true },
             attachments = offer.attachments,
-            ruleFilePaths = offer.ruleFilePaths,
-            onRuleFilesChange = vm::setNovelExtractionRuleFiles,
             errorMessage = planError,
             busy = sendingTask || planning
         )

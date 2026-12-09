@@ -4,7 +4,9 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -35,6 +37,9 @@ import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -640,6 +645,28 @@ class StyleLibraryViewModel(container: AppContainer) : ViewModel() {
     private val styleRepository = container.styleRepository
     val distillationTaskState: StateFlow<StyleDistillationTaskState> = container.styleDistillationTasks.state
     private val libraryRetry = MutableStateFlow(0)
+    private val _deleting = MutableStateFlow(false)
+    val deleting: StateFlow<Boolean> = _deleting.asStateFlow()
+    private val _deleteError = MutableStateFlow<String?>(null)
+    val deleteError: StateFlow<String?> = _deleteError.asStateFlow()
+
+    fun dismissDeleteError() { _deleteError.value = null }
+
+    fun deleteProfiles(ids: Set<Long>) {
+        if (_deleting.value || ids.isEmpty()) return
+        _deleting.value = true
+        viewModelScope.launch {
+            try {
+                styleRepository.deleteProfiles(ids)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _deleteError.value = "删除文风档案失败：${e.message ?: "未知错误"}"
+            } finally {
+                _deleting.value = false
+            }
+        }
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val library: StateFlow<StyleLibraryState> = libraryRetry
@@ -720,7 +747,7 @@ fun StyleSettingsScreen(
     onBack: () -> Unit,
     onCreateProfile: () -> Unit,
     onOpenProfile: (Long) -> Unit,
-    onOpenProfileStyle: (Long) -> Unit,
+    onOpenProfileTags: (Long) -> Unit,
     onOpenSampleStyle: (Long) -> Unit,
     onOpenGlobalTags: () -> Unit,
     onOpenSamples: (Long) -> Unit
@@ -729,6 +756,8 @@ fun StyleSettingsScreen(
     val libraryVm = appViewModel { StyleLibraryViewModel(it) }
     val stylesVm = appViewModel { StyleStylesViewModel(it) }
     val library by libraryVm.library.collectAsState()
+    val deleting by libraryVm.deleting.collectAsState()
+    val deleteError by libraryVm.deleteError.collectAsState()
     val distillationTaskState by libraryVm.distillationTaskState.collectAsState()
     val profiles by stylesVm.profiles.collectAsState()
     val samples by stylesVm.samples.collectAsState()
@@ -815,7 +844,9 @@ fun StyleSettingsScreen(
                         onCreate = onCreateProfile,
                         onRetry = libraryVm::retry,
                         onOpenProfile = onOpenProfile,
-                        onOpenProfileStyle = onOpenProfileStyle
+                        onOpenProfileTags = onOpenProfileTags,
+                        deleting = deleting,
+                        onDeleteProfiles = libraryVm::deleteProfiles
                     )
                 }
 
@@ -840,11 +871,22 @@ fun StyleSettingsScreen(
                     activeModelId = activeModelId,
                     onSelectSummaryTaggingModel = stylesVm::setSummaryTaggingModelId,
                     onOpenGlobalTags = onOpenGlobalTags,
-                    onOpenProfileStyle = onOpenProfileStyle,
+                    onOpenProfileTags = onOpenProfileTags,
                     onOpenProfiles = { selectedTab = StyleTab.Profiles.ordinal }
                 )
             }
         }
+    }
+
+    deleteError?.let {
+        AlertDialog(
+            onDismissRequest = libraryVm::dismissDeleteError,
+            title = { Text("删除失败") },
+            text = { Text(it) },
+            confirmButton = {
+                TextButton(onClick = libraryVm::dismissDeleteError) { Text("知道了") }
+            }
+        )
     }
 
     if (showImport) {
@@ -892,7 +934,7 @@ fun StyleSettingsScreen(
 }
 
 @Composable
-private fun StyleManagementTabBar(
+internal fun StyleManagementTabBar(
     selectedTab: Int,
     palette: StyleSettingsPalette,
     profileCount: Int,
@@ -1177,42 +1219,96 @@ private fun StyleSampleInput.toUiSample(taskId: String): StyleSample = StyleSamp
 )
 
 
-/** 档案页签：创建入口 + 真实档案列表（主体进详情，样式概览进样式页） */
+/** 档案页签：创建、排序与长按多选管理。 */
 @Composable
-private fun StyleProfilesTab(
+internal fun StyleProfilesTab(
     library: StyleLibraryState,
     palette: StyleSettingsPalette,
     onCreate: () -> Unit,
     onRetry: () -> Unit,
     onOpenProfile: (Long) -> Unit,
-    onOpenProfileStyle: (Long) -> Unit
+    onOpenProfileTags: (Long) -> Unit,
+    deleting: Boolean = false,
+    onDeleteProfiles: (Set<Long>) -> Unit = {}
 ) {
+    var sortMode by rememberSaveable { mutableStateOf("TIME") }
+    var sortAsc by rememberSaveable { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    var selecting by rememberSaveable { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
+    var pendingDelete by remember { mutableStateOf<Set<Long>?>(null) }
+    val liveIds = library.rows.map { it.profile.id }.toSet()
+    val selected = selectedIds.intersect(liveIds)
+    val rows = remember(library.rows, sortMode, sortAsc) {
+        val comparator = if (sortMode == "NAME") {
+            compareBy<StyleProfileRow> { it.profile.name.lowercase(java.util.Locale.ROOT) }
+                .thenBy { it.profile.id }
+        } else {
+            compareBy<StyleProfileRow> { it.profile.updatedAt }.thenBy { it.profile.id }
+        }
+        library.rows.sortedWith(if (sortAsc) comparator else comparator.reversed())
+    }
+    fun exitSelection() {
+        selecting = false
+        selectedIds = emptySet()
+        pendingDelete = null
+    }
+    fun toggle(id: Long) {
+        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+    }
+    BackHandler(enabled = selecting && !deleting) { exitSelection() }
+    LaunchedEffect(liveIds) {
+        val remaining = selectedIds.intersect(liveIds)
+        if (selecting && selectedIds.isNotEmpty() && remaining.isEmpty()) exitSelection()
+        else selectedIds = remaining
+        if (!library.loading && library.error == null && liveIds.isEmpty()) exitSelection()
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (selecting) {
                 Text(
-                    "我的文风档案",
-                    color = palette.title,
-                    fontSize = 18.sp,
-                    lineHeight = 25.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    "沉淀常用写作语感，在创作时快速复用。",
+                    "已选 ${selected.size} 个档案",
                     color = palette.secondary,
                     fontSize = 12.sp,
-                    lineHeight = 17.sp
+                    modifier = Modifier.weight(1f).testTag("style-profile-selection-count")
+                )
+                TextButton(onClick = { exitSelection() }, enabled = !deleting) { Text("取消") }
+                IconButton(
+                    onClick = { pendingDelete = selected.toSet() },
+                    enabled = selected.isNotEmpty() && !deleting,
+                    modifier = Modifier.testTag("style-profile-delete")
+                ) {
+                    if (deleting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Icon(
+                        Icons.Filled.DeleteOutline,
+                        contentDescription = "删除选中文风档案",
+                        tint = if (selected.isEmpty()) palette.secondary.copy(alpha = 0.4f)
+                            else MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            } else {
+                StyleCountBadge(count = library.rows.size, label = "个档案", palette = palette)
+                Spacer(Modifier.weight(1f))
+                StyleProfileSortMenu(
+                    sortMode = sortMode,
+                    sortAsc = sortAsc,
+                    expanded = showSortMenu,
+                    palette = palette,
+                    onExpand = { showSortMenu = true },
+                    onDismiss = { showSortMenu = false },
+                    onSort = { mode, asc -> sortMode = mode; sortAsc = asc; showSortMenu = false }
                 )
             }
-            StyleCountBadge(count = library.rows.size, label = "个档案", palette = palette)
         }
 
-        StyleCreateProfileCard(palette = palette, onClick = onCreate)
+        if (!selecting) StyleCreateProfileCard(palette = palette, onClick = onCreate)
 
         when {
             library.loading -> StyleLoadingRow("正在读取文风档案…")
-
             library.error != null -> {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -1231,16 +1327,110 @@ private fun StyleProfilesTab(
                     }
                 }
             }
-
             library.rows.isEmpty() -> StyleLibraryEmptyState(palette = palette)
+            else -> rows.forEach { row ->
+                androidx.compose.runtime.key(row.profile.id) {
+                    StyleProfileCard(
+                        row = row,
+                        palette = palette,
+                        selecting = selecting,
+                        selected = row.profile.id in selected,
+                        enabled = !deleting,
+                        onClick = {
+                            if (selecting) toggle(row.profile.id) else onOpenProfile(row.profile.id)
+                        },
+                        onLongClick = {
+                            if (!selecting) {
+                                selecting = true
+                                selectedIds = setOf(row.profile.id)
+                                showSortMenu = false
+                            }
+                        },
+                        onOpenStyle = { onOpenProfileTags(row.profile.id) }
+                    )
+                }
+            }
+        }
+    }
+    pendingDelete?.let { ids ->
+        com.lianwenqi.app.ui.components.DeleteConfirmDialog(
+            type = "文风档案",
+            name = "选中的 ${ids.size} 个文风档案",
+            note = "专属标签将一并删除，书籍和样本将解除绑定。书籍内容与样本原文保留。",
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                pendingDelete = null
+                onDeleteProfiles(ids)
+            },
+            confirmEnabled = !deleting
+        )
+    }
+}
 
-            else -> library.rows.forEach { row ->
-                StyleProfileCard(
-                    row = row,
-                    palette = palette,
-                    onClick = { onOpenProfile(row.profile.id) },
-                    onOpenStyle = { onOpenProfileStyle(row.profile.id) }
+/** 尺寸、描边、菜单行和分隔线沿用书架排序菜单。 */
+@Composable
+private fun StyleProfileSortMenu(
+    sortMode: String,
+    sortAsc: Boolean,
+    expanded: Boolean,
+    palette: StyleSettingsPalette,
+    onExpand: () -> Unit,
+    onDismiss: () -> Unit,
+    onSort: (String, Boolean) -> Unit
+) {
+    val iconRes = when {
+        sortMode == "TIME" && sortAsc -> com.lianwenqi.app.R.drawable.ic_sort_time_asc
+        sortMode == "TIME" -> com.lianwenqi.app.R.drawable.ic_sort_time_desc
+        sortAsc -> com.lianwenqi.app.R.drawable.ic_sort_name_asc
+        else -> com.lianwenqi.app.R.drawable.ic_sort_name_desc
+    }
+    Box {
+        Surface(
+            modifier = Modifier.size(31.dp).testTag("style-profile-sort"),
+            shape = RoundedCornerShape(10.dp),
+            color = palette.card,
+            border = BorderStroke(1.dp, palette.border)
+        ) {
+            Box(
+                Modifier.fillMaxSize().clickable(role = Role.Button, onClick = onExpand),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    androidx.compose.ui.res.painterResource(iconRes),
+                    contentDescription = "排序方式",
+                    tint = palette.secondary,
+                    modifier = Modifier.size(18.dp)
                 )
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = onDismiss,
+            modifier = Modifier.width(131.dp).testTag("style-profile-sort-menu"),
+            offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp),
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, palette.border),
+            containerColor = palette.card,
+            tonalElevation = 0.dp,
+            shadowElevation = 8.dp
+        ) {
+            listOf("按时间", "按名称", "正序", "倒序").forEachIndexed { index, label ->
+                if (index > 0) HorizontalDivider(color = palette.border, thickness = 1.dp)
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(34.dp)
+                        .clickable {
+                            when (index) {
+                                0 -> onSort("TIME", sortAsc)
+                                1 -> onSort("NAME", sortAsc)
+                                2 -> onSort(sortMode, true)
+                                else -> onSort(sortMode, false)
+                            }
+                        }
+                        .padding(horizontal = 15.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(label, color = palette.title, fontSize = 12.sp, maxLines = 1)
+                }
             }
         }
     }
@@ -1328,7 +1518,7 @@ private fun StyleTagsTab(
     activeModelId: Long,
     onSelectSummaryTaggingModel: (Long) -> Unit,
     onOpenGlobalTags: () -> Unit,
-    onOpenProfileStyle: (Long) -> Unit,
+    onOpenProfileTags: (Long) -> Unit,
     onOpenProfiles: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1389,7 +1579,7 @@ private fun StyleTagsTab(
                 profile = profile,
                 stats = profileStats[profile.id],
                 palette = palette,
-                onClick = { onOpenProfileStyle(profile.id) }
+                onClick = { onOpenProfileTags(profile.id) }
             )
         }
     }
@@ -1603,12 +1793,17 @@ private fun StyleLoadingRow(text: String) {
     }
 }
 
-/** 单个档案条目：名称、概述、来源与更新时间；无法识别的分析结果只显示「暂无概述」 */
+/** 单个档案条目：普通点击查看，长按进入多选；多选时隐藏导航入口。 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun StyleProfileCard(
     row: StyleProfileRow,
     palette: StyleSettingsPalette,
+    selecting: Boolean,
+    selected: Boolean,
+    enabled: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onOpenStyle: () -> Unit
 ) {
     val summary = row.summary
@@ -1617,28 +1812,42 @@ private fun StyleProfileCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .testTag("style-profile-${profile.id}")
             .shadow(2.dp, shape)
             .clip(shape)
-            .border(1.dp, palette.border, shape)
-            .clickable(onClick = onClick),
+            .border(1.dp, if (selected) palette.accent else palette.border, shape)
+            .combinedClickable(
+                enabled = enabled,
+                role = if (selecting) Role.Checkbox else Role.Button,
+                onClick = onClick,
+                onLongClickLabel = "多选文风档案",
+                onLongClick = onLongClick
+            ),
         shape = shape,
-        color = palette.card
+        color = if (selected) palette.selectedTab else palette.card
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(palette.tile),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.MenuBook,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(21.dp)
+                if (selecting) {
+                    Checkbox(
+                        checked = selected,
+                        onCheckedChange = null,
+                        enabled = enabled,
+                        modifier = Modifier.size(40.dp)
                     )
+                } else {
+                    Box(
+                        modifier = Modifier.size(40.dp)
+                            .clip(RoundedCornerShape(10.dp)).background(palette.tile),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
                 }
                 Spacer(Modifier.width(11.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1661,13 +1870,12 @@ private fun StyleProfileCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Icon(
+                if (!selecting) Icon(
                     Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = "查看档案详情",
                     tint = palette.secondary
                 )
             }
-
             Spacer(Modifier.height(12.dp))
             Text(
                 summary.overview ?: "暂无概述",
@@ -1684,7 +1892,6 @@ private fun StyleProfileCard(
                     color = MaterialTheme.colorScheme.error
                 )
             }
-
             Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = palette.border)
             Row(
@@ -1699,14 +1906,15 @@ private fun StyleProfileCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                TextButton(
+                if (!selecting) TextButton(
                     onClick = onOpenStyle,
+                    modifier = Modifier.testTag("style-profile-tags-${profile.id}"),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
                         horizontal = 8.dp, vertical = 0.dp
                     )
                 ) {
                     Text(
-                        "样式概览",
+                        "查看标签库",
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.accent
                     )

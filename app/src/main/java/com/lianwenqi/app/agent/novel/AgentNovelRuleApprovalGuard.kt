@@ -9,8 +9,6 @@ import com.lianwenqi.app.agent.planning.AgentPlanParser
 import com.lianwenqi.app.agent.rules.AgentPreferenceRule
 import com.lianwenqi.app.data.AttachmentStore
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -31,16 +29,21 @@ internal class AgentNovelRuleApprovalGuard(
             require(task.sessionId == operation.sessionId) { "拆书操作不属于当前会话" }
             val spec = plan.novelExtraction ?: return false
             require(spec.bookId == operation.bookId) { "拆书目标书籍不一致" }
-            // Existing plans predate frozen rule profiles; retain their established behavior.
-            if (spec.rulesVersion == 0) return true
-            require(spec.rulesVersion == 1) { "未知的拆书规则版本" }
+            require(spec.request.isBlank() && spec.ruleSources.isEmpty()) { "旧版拆书规则来源已停用" }
+            val customRequirements = AgentNovelExtractionPlans.normalizeCustomRequirements(spec.customRequirements)
+            // Only historical tasks without custom requirements may retain unfrozen write semantics.
+            if (spec.rulesVersion == 0) {
+                require(customRequirements.isEmpty()) { "本次拆书要求缺少冻结规则，不能审批写入" }
+                return true
+            }
+            require(spec.rulesVersion in 1..AgentNovelExtractionPlans.GLOBAL_RULES_VERSION) { "未知的拆书规则版本" }
 
             val authorizedPaths = attachments.decode(tasks.lastUserMessage(operation.taskId)?.attachments.orEmpty())
                 .filter { it.type == "file" }
                 .map { it.path }
                 .toSet()
-            require((spec.sources + spec.ruleSources).all { it.path in authorizedPaths }) {
-                "拆书来源或规则文件未附加到任务"
+            require(spec.sources.all { it.path in authorizedPaths }) {
+                "拆书原文未附加到任务"
             }
 
             val operationNode = operation.nodeId?.let { nodes.getNode(it) } ?: return false
@@ -56,8 +59,7 @@ internal class AgentNovelRuleApprovalGuard(
 
             val session = AgentNovelRuleSession(
                 spec = spec,
-                globalRules = preferenceRules,
-                fileText = { path -> withContext(Dispatchers.IO) { attachments.fullTextContent(path) } }
+                globalRules = preferenceRules
             )
             session.prepare(
                 saved = savedRules,

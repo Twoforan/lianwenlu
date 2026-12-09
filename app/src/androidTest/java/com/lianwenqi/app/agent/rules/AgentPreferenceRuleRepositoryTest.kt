@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.lianwenqi.app.data.AgentMigrationFixture
 import com.lianwenqi.app.data.AppDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -163,15 +164,16 @@ class AgentPreferenceRuleRepositoryTest {
         }
         val raw = SQLiteDatabase.openDatabase(context.getDatabasePath(migrationDbName).path, null, SQLiteDatabase.OPEN_READWRITE)
         try {
+            AgentMigrationFixture.removeModelRequestResponseColumns(raw)
             raw.execSQL("DROP TABLE agent_preference_rule")
             raw.version = 38
         } finally {
             raw.close()
         }
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, migrationDbName)
-            .addMigrations(AppDatabase.MIGRATION_38_39).build()
+            .addMigrations(AppDatabase.MIGRATION_38_39, AppDatabase.MIGRATION_39_40).build()
         try {
-            assertEquals(39, migrated.openHelper.writableDatabase.version)
+            assertEquals(40, migrated.openHelper.writableDatabase.version)
             migrated.openHelper.writableDatabase.query("SELECT content FROM migration_probe").use {
                 assertTrue(it.moveToFirst())
                 assertEquals("keep-existing-data", it.getString(0))

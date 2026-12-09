@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.ai.AiRequest
 import com.lianwenqi.app.ai.ChatTurn
+import com.lianwenqi.app.ai.ChapterCompletion
 import com.lianwenqi.app.ai.ChapterTailOptions
 import com.lianwenqi.app.ai.buildChapterTailContext
 import com.lianwenqi.app.ai.FlowState
@@ -41,6 +42,8 @@ import com.lianwenqi.app.data.AttachmentStore
 import com.lianwenqi.app.data.ChatAttachment
 import com.lianwenqi.app.data.ChatEvent
 import com.lianwenqi.app.data.GEN_KIND_SUMMARY
+import com.lianwenqi.app.data.GenerationDraft
+import com.lianwenqi.app.data.GenerationDraftWriter
 import com.lianwenqi.app.data.HistoryChapters
 import com.lianwenqi.app.data.HistoryContentTurn
 import com.lianwenqi.app.data.HistoryPrefix
@@ -109,10 +112,14 @@ import com.lianwenqi.app.util.parseAiChapterBlocks
 import com.lianwenqi.app.util.parseAiOutlineBlocks
 import com.lianwenqi.app.util.shortHash
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -711,6 +718,15 @@ class AiChatViewModel(
     /** 正在流式回显的生成轮次（用户消息 id）；0 表示当前没有回显中的生成 */
     private var generationStreamUserId = 0L
 
+    /** 每条生成链持有独立写入器；恢复列表由应用级仓库实时同步。 */
+    private var chapterDraft: GenerationDraftWriter? = null
+    private var chatDraft: GenerationDraftWriter? = null
+    val interruptedDrafts: StateFlow<List<GenerationDraft>> = combine(
+        container.generationDraftStore.drafts, _sessionId
+    ) { drafts, sid ->
+        drafts.filter { it.sessionId == sid && it.recoverable && it.hasContent }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /** 梗概子调用结果 */
     private sealed interface SummaryCall {
         /** 成功产出：[promptTokens] 等随回答落库，供界面展示 token 消耗与缓存命中率 */
@@ -721,10 +737,15 @@ class AiChatViewModel(
             /** null 表示服务端未提供缓存统计 */
             val cachedTokens: Int? = null,
             /** 本次同时生成并已落库的章节标签（未开启 / 未解析出来时为空） */
-            val tags: List<ChapterSummaryTag> = emptyList()
+            val tags: List<ChapterSummaryTag> = emptyList(),
+            val reasoning: String = ""
         ) : SummaryCall
 
-        data class Failed(val message: String) : SummaryCall
+        data class Failed(
+            val message: String,
+            /** 失败仍保留服务已收到的原始输出；不进入梗概校正、标签解析或写回流程。 */
+            val completion: ChapterCompletion = ChapterCompletion(errorMessage = message)
+        ) : SummaryCall
     }
 
     /**
@@ -814,12 +835,14 @@ class AiChatViewModel(
         )
         // 生成过程中的逐步输出实时回显在本轮对话的回答位置（显示「正在生成」）
         beginGenerationStreaming(round.userId)
+        beginGenerationDraft("chapter-summary:$sid:${round.userId}:${generationSeq}", sid, round.userId, chapterId, "SUMMARY")
         when (val r = runSummaryCall(plan, turns, stream = true, withTags = withTags, chapterId = chapterId, profileTags = tagProfileTags)) {
             is SummaryCall.Ok -> {
                 persistGenerationAnswer(
                     sid = sid,
                     round = round,
                     text = r.text,
+                    reasoning = r.reasoning,
                     promptTokens = r.promptTokens,
                     completionTokens = r.completionTokens,
                     cachedTokens = r.cachedTokens,
@@ -838,9 +861,28 @@ class AiChatViewModel(
                     ).encode()
                 )
                 _generationState.value = FlowState.Done
+                finishChapterDraft(null)
             }
             is SummaryCall.Failed -> {
-                generationMessage.value = r.message
+                val saved = persistInterruptedGenerationAnswer(
+                    sid = sid,
+                    completion = r.completion,
+                    chapterId = chapterId,
+                    promptLog = buildGenerationLog(
+                        modelId = modelId,
+                        prefix = prefix,
+                        rounds = history.rounds,
+                        historyDialogue = history.text,
+                        genKind = GEN_KIND_SUMMARY,
+                        summary = "",
+                        memory = "",
+                        autoOutline = ref.autoOutlineLog,
+                        userPrompt = userPrompt,
+                        fullPrompt = userPrompt.trim().ifBlank { SUMMARY_FALLBACK_INPUT }
+                    ).encode()
+                )
+                generationMessage.value = if (saved) "${r.message}，已保留未完成内容" else r.message
+                finishChapterDraft(if (saved) null else GenerationDraft.STATUS_INTERRUPTED, r.message)
                 _generationState.value = FlowState.Failed
             }
         }
@@ -1169,14 +1211,33 @@ class AiChatViewModel(
         // 「同时生成梗概」时梗概子调用保持静默，只把正文输出实时回显到对话中
         generationStage.value = "生成文本中"
         beginGenerationStreaming(round.userId)
-        val completion = chapterGenerationService.complete(
-            modelId = modelId,
-            turns = turns,
-            onDelta = generationDeltaHandler()
-        )
+        beginGenerationDraft("chapter-content:$sid:${round.userId}:${generationSeq}", sid, round.userId, chapterId, "CONTENT")
+        val completion = completeGeneration(modelId = modelId, turns = turns, stream = true)
         if (generationCancelled) return
         if (!completion.success) {
-            generationMessage.value = completion.errorMessage.ifBlank { "生成失败" }
+            val saved = persistInterruptedGenerationAnswer(
+                sid = sid,
+                completion = completion,
+                chapterId = chapterId,
+                promptLog = buildGenerationLog(
+                    modelId = modelId,
+                    prefix = prefix,
+                    rounds = history.rounds,
+                    historyDialogue = history.text,
+                    genKind = "",
+                    summary = summary,
+                    memory = memoryRef.text,
+                    autoOutline = listOf(ref.autoOutlineLog, adaptive).filter { it.isNotBlank() }.joinToString("\n\n"),
+                    userPrompt = userPrompt,
+                    fullPrompt = userPrompt.trim().ifBlank { CONTENT_FALLBACK_INPUT },
+                    styleSamples = styleSamplesBlock,
+                    tailContext = tailContext,
+                    context = prefix.contextLog
+                ).encode()
+            )
+            val failure = completion.errorMessage.ifBlank { "生成失败" }
+            generationMessage.value = if (saved) "$failure，已保留未完成内容" else failure
+            finishChapterDraft(if (saved) null else GenerationDraft.STATUS_INTERRUPTED, failure)
             _generationState.value = FlowState.Failed
             return
         }
@@ -1194,6 +1255,7 @@ class AiChatViewModel(
             sid = sid,
             round = round,
             text = enforced.text,
+            reasoning = completion.reasoning,
             promptTokens = completion.promptTokens,
             completionTokens = completion.completionTokens,
             cachedTokens = completion.cachedTokens,
@@ -1214,6 +1276,7 @@ class AiChatViewModel(
                 context = prefix.contextLog
             ).encode()
         )
+        finishChapterDraft(null)
         _generationState.value = FlowState.Done
     }
 
@@ -1247,6 +1310,8 @@ class AiChatViewModel(
             generationJob?.isActive != true
         ) return
         generationCancelled = true
+        generationSeq++
+        stopChapterDraft()
         generationOutlinePick?.complete(null)
         generationOutlinePick = null
         generationMemoryScopeAsk?.complete(null)
@@ -1269,6 +1334,10 @@ class AiChatViewModel(
      * 被停止 / 被新任务接管的旧任务不会覆盖新任务的生成态，从根本上避免「一直正在生成中」。
      */
     private fun launchGeneration(block: suspend (Long) -> Unit) {
+        if (generateJob?.isActive == true || sending.value) {
+            generationMessage.value = "当前正在生成中，请先点击「停止」后再重新发起"
+            return
+        }
         // 判据必须是「任务是否真的还在跑」，而不是只看状态值：状态可能因为弹窗流程 / 旧任务收尾
         // 停在 Executing，此时若直接把点击拦下，界面就会一直停在「生成中」，再点「重新生成」也没反应。
         if (generationJob?.isActive == true) {
@@ -1312,16 +1381,20 @@ class AiChatViewModel(
                 generationMessage.value = e.message ?: "生成失败"
             } finally {
                 if (token == generationSeq) {
-                    // 任务异常结束（含被取消）却仍停在收集 / 执行阶段时，补一个终态，
-                    // 界面不会永久显示「生成中」，也不会留下永远等不到结果的弹窗
-                    when (_generationState.value) {
-                        FlowState.CollectingConfig, FlowState.Executing ->
-                            _generationState.value = FlowState.Cancelled
-                        else -> Unit
+                    // 页面销毁和异常也完成最后一笔检查点；收尾期间的新任务不受影响。
+                    withContext(NonCancellable) {
+                        finishChapterDraft(GenerationDraft.STATUS_INTERRUPTED, "生成已中断，已保留已接收内容")
                     }
-                    _generationDialog.value = null
-                    endGenerationStreaming()
-                    generationJob = null
+                    if (token == generationSeq) {
+                        when (_generationState.value) {
+                            FlowState.CollectingConfig, FlowState.Executing ->
+                                _generationState.value = FlowState.Cancelled
+                            else -> Unit
+                        }
+                        _generationDialog.value = null
+                        endGenerationStreaming()
+                        generationJob = null
+                    }
                 }
             }
         }
@@ -1370,20 +1443,140 @@ class AiChatViewModel(
         }
     }
 
-    /** 生成请求的流式回调：正文 / 思考增量累积到「正在生成」状态，用于实时回显 */
-    private fun generationDeltaHandler(): (String, String) -> Unit {
+    private fun beginGenerationDraft(
+        id: String,
+        sessionId: Long,
+        userMessageId: Long,
+        chapterId: Long,
+        kind: String
+    ): GenerationDraftWriter {
+        val writer = GenerationDraftWriter(
+            store = container.generationDraftStore,
+            scope = container.appScope,
+            initial = GenerationDraft(
+                id = "$id:${java.util.UUID.randomUUID()}",
+                sessionId = sessionId,
+                userMessageId = userMessageId,
+                chapterId = chapterId,
+                kind = kind
+            ),
+            onError = { error ->
+                Log.w(TAG, "生成草稿保存失败", error)
+                errorMessage.value = "生成草稿保存失败，请及时复制已收到的内容"
+            }
+        )
+        if (kind == "CHAT") chatDraft = writer else chapterDraft = writer
+        return writer
+    }
+
+    private suspend fun finishChapterDraft(status: String? = null, error: String = "") {
+        val draft = chapterDraft ?: return
+        chapterDraft = null
+        draft.finish(status, error).await()
+    }
+
+    private fun stopChapterDraft() {
+        val draft = chapterDraft
+        chapterDraft = null
+        draft?.finish(GenerationDraft.STATUS_STOPPED, "生成已停止，已保留已接收内容")
+    }
+
+    private suspend fun recoverGenerationDrafts() {
+        try {
+            container.generationDraftStore.recoverGenerating()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "生成草稿恢复失败", e)
+            errorMessage.value = "生成草稿读取失败，原文件已保留"
+        }
+    }
+
+    /** 恢复只保存未完成回答，不调用模型，不触发梗概写回或工具导入。 */
+    fun restoreGenerationDraft(id: String, content: String) = container.appScope.launch {
+        try {
+            check(content.length <= MAX_CHAT_MESSAGE_CHARS) { MSG_TOO_LONG }
+            container.generationDraftStore.consume(id) { draft ->
+                check(chatRepository.getSession(draft.sessionId) != null) { "原会话已删除，请复制草稿内容" }
+                val existing = chatRepository.getMessages(draft.sessionId)
+                if (existing.any { PromptLog.decode(it.promptLog)?.recoveredDraftId == draft.id }) return@consume
+                val user = chatRepository.getMessage(draft.userMessageId)
+                    ?.takeIf { it.sessionId == draft.sessionId && it.role == ChatRole.USER }
+                val hasActiveReply = user != null && existing.any {
+                    it.role == ChatRole.ASSISTANT && it.replyToId == user.id && it.active
+                }
+                chatRepository.addMessage(
+                    draft.sessionId, ChatRole.ASSISTANT,
+                    buildString {
+                        append("【生成中断】").append(draft.error.ifBlank { "已恢复未完成内容" })
+                        if (content.isNotEmpty()) append("\n\n").append(content)
+                    },
+                    replyToId = if (hasActiveReply) 0L else user?.id ?: 0L,
+                    reasoning = draft.reasoning,
+                    chapterId = draft.chapterId,
+                    promptTokens = com.lianwenqi.app.ai.PROMPT_TOKENS_UNKNOWN,
+                    promptLog = (PromptLog.decode(draft.promptLog) ?: PromptLog())
+                        .copy(recoveredDraftId = draft.id).encode()
+                )
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            errorMessage.value = e.message ?: "恢复草稿失败，原稿已保留"
+        }
+    }
+
+    fun deleteGenerationDraft(id: String) = container.appScope.launch {
+        try {
+            container.generationDraftStore.remove(id)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            errorMessage.value = "删除草稿失败，原稿已保留"
+        }
+    }
+
+    /**
+     * 每次调用持有自己的缓冲，finally 清理界面状态不会影响稍后落库的内容。
+     */
+    private suspend fun completeGeneration(
+        modelId: Long,
+        turns: List<ChatTurn>,
+        stream: Boolean
+    ): ChapterCompletion {
         val contentBuf = StringBuilder()
         val reasoningBuf = StringBuilder()
-        return { content, reasoning ->
-            if (content.isNotEmpty()) {
+        val requestSeq = generationSeq
+        val streamUserId = if (stream) generationStreamUserId else 0L
+        val draft = chapterDraft
+        val onDelta: ((String, String) -> Unit)? = if (stream) {
+            { content, reasoning ->
                 contentBuf.append(content)
-                streamingContent.value = contentBuf.toString()
-            }
-            if (reasoning.isNotEmpty()) {
                 reasoningBuf.append(reasoning)
-                streamingReasoning.value = reasoningBuf.toString()
+                draft?.record(contentBuf.toString(), reasoningBuf.toString())
+                if (streamUserId > 0L && requestSeq == generationSeq && streamUserId == generationStreamUserId && !generationCancelled) {
+                    if (content.isNotEmpty()) streamingContent.value = contentBuf.toString()
+                    if (reasoning.isNotEmpty()) streamingReasoning.value = reasoningBuf.toString()
+                }
             }
+        } else {
+            null
         }
+        val completion = try {
+            chapterGenerationService.complete(modelId = modelId, turns = turns, onDelta = onDelta)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            ChapterCompletion(errorMessage = e.message ?: "生成失败")
+        }
+        currentCoroutineContext().ensureActive()
+        val preserved = if (completion.success) completion else completion.copy(
+            text = completion.text.ifEmpty { contentBuf.toString() },
+            reasoning = completion.reasoning.ifEmpty { reasoningBuf.toString() }
+        )
+        draft?.record(preserved.text, preserved.reasoning)
+        if (streamUserId > 0L && requestSeq == generationSeq && streamUserId == generationStreamUserId && !generationCancelled) {
+            streamingContent.value = preserved.text
+            streamingReasoning.value = preserved.reasoning
+        }
+        return preserved
     }
 
     private fun startExecuting() {
@@ -1486,13 +1679,9 @@ class AiChatViewModel(
     ): SummaryCall {
         val modelId = activeModelId.value
         if (modelId <= 0L) return SummaryCall.Failed("请先在设置中配置并选择一个模型")
-        val completion = chapterGenerationService.complete(
-            modelId = modelId,
-            turns = turns,
-            onDelta = if (stream) generationDeltaHandler() else null
-        )
+        val completion = completeGeneration(modelId = modelId, turns = turns, stream = stream)
         if (!completion.success) {
-            return SummaryCall.Failed(completion.errorMessage.ifBlank { "生成梗概失败" })
+            return SummaryCall.Failed(completion.errorMessage.ifBlank { "生成梗概失败" }, completion)
         }
         val raw = completion.text
         // 标签解析失败时绝不能丢梗概：解析不出来就把原始文本当梗概
@@ -1531,7 +1720,8 @@ class AiChatViewModel(
             promptTokens = completion.promptTokens,
             completionTokens = completion.completionTokens,
             cachedTokens = completion.cachedTokens,
-            tags = tags
+            tags = tags,
+            reasoning = completion.reasoning
         )
     }
 
@@ -1549,6 +1739,8 @@ class AiChatViewModel(
         profileTags: List<StyleTag> = emptyList()
     ): String? {
         while (true) {
+            val sid = _sessionId.value ?: return null
+            beginGenerationDraft("summary-child:$sid:$chapterId", sid, 0L, chapterId, "SUMMARY")
             when (val r = runSummaryCall(
                 plan, turns, stream = false, withTags = withTags,
                 chapterId = chapterId, profileTags = profileTags
@@ -1556,9 +1748,11 @@ class AiChatViewModel(
                 is SummaryCall.Ok -> {
                     // 生成的梗概静默写回本章梗概（经编辑器本地缓冲，避免被下次整章保存覆盖）
                     onSummary(r.text)
+                    finishChapterDraft(null)
                     return r.text
                 }
                 is SummaryCall.Failed -> {
+                    finishChapterDraft(GenerationDraft.STATUS_INTERRUPTED, r.message)
                     while (true) {
                         val existing = bookRepository.getChapter(chapterId)?.summary.orEmpty()
                         when (askSummaryFailure(hasExisting = existing.isNotBlank())) {
@@ -1886,20 +2080,58 @@ class AiChatViewModel(
         completionTokens: Int,
         cachedTokens: Int?,
         chapterId: Long,
-        promptLog: String
+        promptLog: String,
+        reasoning: String = ""
     ) {
         if (round.variantIndex > 0) chatRepository.deactivateVariants(round.userId)
         chatRepository.addMessage(
             sid, ChatRole.ASSISTANT, text,
             replyToId = round.userId,
             variantIndex = round.variantIndex,
+            reasoning = reasoning,
             promptTokens = promptTokens,
             completionTokens = completionTokens,
             cachedTokens = cachedTokens,
             chapterId = chapterId,
-            promptLog = promptLog
+            promptLog = (PromptLog.decode(promptLog) ?: PromptLog())
+                .copy(recoveredDraftId = chapterDraft?.id.orEmpty()).encode()
         )
         if (round.staleIds.isNotEmpty()) chatRepository.deleteMessagesByIds(round.staleIds)
+    }
+
+    /**
+     * 中断产出单独插入，既不切换旧成功版本，也不删除编辑轮次的后续消息。
+     * 保存原始片段与思考，明确标记未完成；不能复用成功回答的版本提交逻辑。
+     */
+    private suspend fun persistInterruptedGenerationAnswer(
+        sid: Long,
+        completion: ChapterCompletion,
+        chapterId: Long,
+        promptLog: String
+    ): Boolean {
+        if (completion.text.isBlank() && completion.reasoning.isBlank()) return false
+        val failure = completion.errorMessage.ifBlank { "生成失败" }
+        val content = buildString {
+            append("（生成中断：").append(failure).append("；已保留以下未完成内容）")
+            if (completion.text.isNotEmpty()) append("\n\n").append(completion.text)
+        }
+        val savedId = chatRepository.addMessage(
+            sid, ChatRole.ASSISTANT, content,
+            // 独立消息保留中断稿；原轮次的成功回答继续作为当前生效版本。
+            replyToId = 0L,
+            reasoning = completion.reasoning,
+            promptTokens = completion.promptTokens,
+            completionTokens = completion.completionTokens,
+            cachedTokens = completion.cachedTokens,
+            chapterId = chapterId,
+            promptLog = (PromptLog.decode(promptLog) ?: PromptLog())
+                .copy(recoveredDraftId = chapterDraft?.id.orEmpty()).encode()
+        )
+        // Room 列表接到已保存回答后再结束流式卡片，避免断流时内容短暂消失。
+        if (_sessionId.value == sid) withTimeoutOrNull(2_000) {
+            messages.first { rows -> rows.any { it.id == savedId } }
+        }
+        return true
     }
 
     /**
@@ -2361,6 +2593,7 @@ class AiChatViewModel(
     private var generationToken = 0
 
     init {
+        viewModelScope.launch { recoverGenerationDrafts() }
         if (defaultBookId != null) selectedBookIds.value = setOf(defaultBookId)
         // 侧边助手切章会重建 ViewModel：先用进程内缓存填上本书会话，首帧就是原会话，不再闪一下空会话
         sidePanelBookId()?.let { bid -> lastSessionByBook[bid]?.let { _sessionId.value = it } }
@@ -2396,6 +2629,10 @@ class AiChatViewModel(
      * 不会留下仍在网络上等待的流式请求，也不会因旧实例残留状态导致界面「正在生成中」。
      */
     override fun onCleared() {
+        stopChapterDraft()
+        val draft = chatDraft
+        chatDraft = null
+        draft?.finish(GenerationDraft.STATUS_STOPPED, "页面已关闭，已保留已接收内容")
         generationJob?.cancel()
         generationJob = null
         generateJob?.cancel()
@@ -3227,11 +3464,17 @@ class AiChatViewModel(
     }
 
     fun deleteSession(id: Long) {
-        if (_sessionId.value == id) abortInFlightWork()
+        val current = _sessionId.value == id
+        val chatSave = if (current) chatDraft?.finish(GenerationDraft.STATUS_STOPPED, "会话已删除") else null
+        val chapterSave = if (current) chapterDraft?.finish(GenerationDraft.STATUS_STOPPED, "会话已删除") else null
+        if (current) abortInFlightWork()
         // 被删除的会话不能继续留在「书 → 最近会话」缓存里，否则下次切章会先恢复到一条已删除的会话
         lastSessionByBook.entries.removeIf { it.value == id }
         viewModelScope.launch {
+            chatSave?.await()
+            chapterSave?.await()
             chatRepository.deleteSession(id)
+            container.generationDraftStore.removeSession(id)
             if (_sessionId.value == id) _sessionId.value = null
         }
     }
@@ -3339,6 +3582,10 @@ class AiChatViewModel(
      * 被停止 / 被新任务接管的旧任务不会覆盖新任务的生成态，从根本上避免「一直正在生成中」。
      */
     private fun launchGenerating(block: suspend CoroutineScope.() -> Unit) {
+        if (generationJob?.isActive == true) {
+            errorMessage.value = "当前正在生成中，请先点击「停止」后再重新发起"
+            return
+        }
         // 兜底：若已无在途任务但 sending 仍为 true（历史遗留的卡死态），先强制复位再继续
         if (generateJob?.isActive != true && sending.value) resetGeneratingState()
         // 已有生成在途时忽略新请求，避免两个任务互相覆盖生成态
@@ -3348,7 +3595,14 @@ class AiChatViewModel(
             try {
                 block()
             } finally {
-                if (token == generationToken) resetGeneratingState()
+                if (token == generationToken) {
+                    val draft = chatDraft
+                    chatDraft = null
+                    withContext(NonCancellable) {
+                        draft?.finish(GenerationDraft.STATUS_INTERRUPTED, "生成已中断，已保留已接收内容")?.await()
+                    }
+                    if (token == generationToken) resetGeneratingState()
+                }
             }
         }
     }
@@ -3366,6 +3620,9 @@ class AiChatViewModel(
     fun stopGenerating() {
         val job = generateJob
         generateJob = null
+        val draft = chatDraft
+        chatDraft = null
+        draft?.finish(GenerationDraft.STATUS_STOPPED, "生成已停止，已保留已接收内容")
         // 递增令牌：使被取消任务的收尾不会误清新状态（这里已手动复位）
         generationToken++
         job?.cancel()
@@ -3793,6 +4050,13 @@ class AiChatViewModel(
         // 导航栏重新生成则读取已冻结的会话前缀（不做任何写入）。
         // 历史章节块的排除章节取本轮消息所在章节（取不到时按普通聊天的「当前章节」回落）。
         val roundChapterId = chatRepository.getMessage(replyToUserId)?.chapterId?.takeIf { it > 0L }
+        val draft = beginGenerationDraft(
+            id = "chat:$sid:$replyToUserId:${System.currentTimeMillis()}",
+            sessionId = sid,
+            userMessageId = replyToUserId,
+            chapterId = roundChapterId ?: 0L,
+            kind = "CHAT"
+        )
         val p = prefix ?: if (fixedChapterId != null) {
             prepareChatPrefix(sid)
         } else {
@@ -3848,17 +4112,23 @@ class AiChatViewModel(
             chapterId = roundChapterId ?: 0L,
             logContext = logContext.copy(rounds = history.rounds),
             // 普通发送只附带本轮启用的检索资料，重新生成时也不恢复旧消息的隐藏梗概。
-            promptExtraOverride = if (fixedChapterId != null) logContext.memory else null
+            promptExtraOverride = if (fixedChapterId != null) logContext.memory else null,
+            generationDraftId = draft.id
         )
+        val requestToken = generationToken
         sendChatMessage(request).collect { event ->
+            currentCoroutineContext().ensureActive()
+            if (requestToken != generationToken) return@collect
             when (event) {
                 is ChatEvent.Chunk -> {
                     contentBuf.append(event.text)
+                    draft.record(contentBuf.toString(), reasoningBuf.toString())
                     streamingContent.value = contentBuf.toString()
                 }
 
                 is ChatEvent.ReasoningChunk -> {
                     reasoningBuf.append(event.text)
+                    draft.record(contentBuf.toString(), reasoningBuf.toString())
                     streamingReasoning.value = reasoningBuf.toString()
                 }
 
@@ -3869,11 +4139,30 @@ class AiChatViewModel(
                 is ChatEvent.ChapterBlocksReady ->
                     pendingImports.value = pendingImports.value + PendingImport.Chapters(event.blocks)
 
-                is ChatEvent.Error -> errorMessage.value = event.message
+                is ChatEvent.Error -> {
+                    event.savedMessageId?.let { savedId ->
+                        // 已入库后先安排应用级清理，等待 Room 刷新期间取消也不会留下重复检查点。
+                        val cleanup = draft.finish()
+                        if (chatDraft === draft) chatDraft = null
+                        // 等消息列表接到已保存的中断稿，再让 finally 清除临时流式卡片。
+                        // 否则 Room 的异步通知尚未到达时，已显示内容会先短暂消失。
+                        if (_sessionId.value == sid) {
+                            withTimeoutOrNull(2_000) {
+                                messages.first { rows -> rows.any { it.id == savedId } }
+                            }
+                        }
+                        cleanup.await()
+                    }
+                    errorMessage.value = event.message
+                }
 
                 is ChatEvent.ToolFallback -> importToast.value = event.message
 
-                ChatEvent.Done -> ok = true
+                ChatEvent.Done -> {
+                    ok = true
+                    draft.finish().await()
+                    if (chatDraft === draft) chatDraft = null
+                }
             }
         }
         return ok

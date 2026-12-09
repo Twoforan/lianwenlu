@@ -68,6 +68,7 @@ import com.lianwenqi.app.data.BackupRepository
 import com.lianwenqi.app.data.BookRepository
 import com.lianwenqi.app.data.ChatRepository
 import com.lianwenqi.app.data.ConfigRepository
+import com.lianwenqi.app.data.GenerationDraftStore
 import com.lianwenqi.app.data.EmbeddingConfig
 import com.lianwenqi.app.data.MemoryRepository
 import com.lianwenqi.app.data.ManualSeeder
@@ -134,6 +135,10 @@ class AppContainer(val app: Application) {
 
     val backupRepository: BackupRepository = BackupRepository(database, app, prefs)
     val chatRepository: ChatRepository = ChatRepository(database)
+    val generationDraftStore: GenerationDraftStore = GenerationDraftStore(
+        context,
+        ownerId = java.util.UUID.randomUUID().toString()
+    )
     /** Agent 独立会话体系：只读写 agent_* 表，不依赖普通聊天仓库 */
     val agentSessionRepository: AgentSessionRepository = AgentSessionRepository(database)
     val agentReferenceRepository: AgentReferenceRepository = AgentReferenceRepository(database)

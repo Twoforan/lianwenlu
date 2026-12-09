@@ -133,6 +133,43 @@ internal object AgentMigrationFixture {
         }
     }
 
+    /** 把当前 Room 建库的请求表还原为 v39，供跨版本迁移测试保留真实旧行与索引。 */
+    fun removeModelRequestResponseColumns(db: SQLiteDatabase) {
+        val currentSql = db.rawQuery(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'agent_model_request'", null
+        ).use { cursor ->
+            check(cursor.moveToFirst())
+            cursor.getString(0)
+        }
+        val legacySql = currentSql.replace("`agent_model_request`", "`agent_model_request_v39`")
+            .replace(", `partialContent` TEXT NOT NULL DEFAULT ''", "")
+            .replace(", `reasoning` TEXT NOT NULL DEFAULT ''", "")
+        check(legacySql.contains("`agent_model_request_v39`"))
+        check(!legacySql.contains("partialContent") && !legacySql.contains("reasoning"))
+        val columns = db.rawQuery("PRAGMA table_info(`agent_model_request`)", null).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(cursor.getColumnIndexOrThrow("name"))
+                    if (name != "partialContent" && name != "reasoning") add("`$name`")
+                }
+            }.joinToString(", ")
+        }
+        val indices = db.rawQuery(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'agent_model_request' AND sql IS NOT NULL", null
+        ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+        db.beginTransaction()
+        try {
+            db.execSQL(legacySql)
+            db.execSQL("INSERT INTO `agent_model_request_v39` ($columns) SELECT $columns FROM `agent_model_request`")
+            db.execSQL("DROP TABLE `agent_model_request`")
+            db.execSQL("ALTER TABLE `agent_model_request_v39` RENAME TO `agent_model_request`")
+            indices.forEach { db.execSQL(it) }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     private fun createV19Database(context: Context, dbName: String) {
         val file = context.getDatabasePath(dbName)
         file.parentFile?.mkdirs()

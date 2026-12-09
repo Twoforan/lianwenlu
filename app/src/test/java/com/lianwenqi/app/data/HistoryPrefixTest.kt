@@ -130,6 +130,32 @@ class HistoryPrefixTest {
         assertTrue(picked.none { it.content == "本轮输入" })
     }
 
+    @Test
+    fun pick_excludesInterruptedDraftsAndKeepsTheCompleteReplyOnce() {
+        for (prefix in listOf("【生成中断】", "（生成中断：")) {
+            val user = message(1, ChatRole.USER, "原问题", chapterId = 9L)
+            val complete = message(2, ChatRole.ASSISTANT, "完整旧回答", chapterId = 9L)
+                .copy(replyToId = user.id)
+            val interrupted = message(3, ChatRole.ASSISTANT, "${prefix}连接关闭\n\n半截工具与正文", chapterId = 9L)
+                .copy(replyToId = user.id)
+            val nextUser = message(4, ChatRole.USER, "下一问", chapterId = 9L)
+            val picked = HistoryPrefix.pick(
+                listOf(user, complete, interrupted, nextUser),
+                cutoffExclusive = 5L, aiOn = true, userOn = true, chapterId = 9L
+            )
+
+            assertEquals(listOf(user, complete, nextUser), picked)
+            assertEquals(
+                listOf(PromptLogRound("原问题", "完整旧回答"), PromptLogRound("下一问", "")),
+                HistoryPrefix.rounds(picked)
+            )
+            val rendered = HistoryPrefix.render(picked)
+            assertFalse(rendered.contains(prefix))
+            assertFalse(rendered.contains("半截工具与正文"))
+            assertEquals(1, picked.count { it.id == complete.id })
+        }
+    }
+
     // 7. 编辑重发、重新生成遵守历史截止位置：不含被替换分支及其之后的消息
     @Test
     fun pick_respectsCutoff_forEditAndRegenerate() {
@@ -281,6 +307,20 @@ class HistoryPrefixTest {
         assertEquals("正文结尾\n\n", HistoryReplay.of(msg)!!.content)
     }
 
+    @Test
+    fun replay_skipsInterruptedAssistantButKeepsUserTextAndQuotedMarkers() {
+        for (prefix in listOf("【生成中断】", "（生成中断：")) {
+            val interrupted = message(5, ChatRole.ASSISTANT, "  ${prefix}连接关闭\n\n半截工具")
+            assertNull(HistoryReplay.of(interrupted))
+            assertNull(HistoryReplay.of(interrupted, includePromptExtra = false))
+
+            val user = interrupted.copy(role = ChatRole.USER)
+            assertEquals(user.content, HistoryReplay.of(user)!!.content)
+            val quotedMarker = interrupted.copy(content = "完整回答中引用 $prefix 的含义")
+            assertEquals(quotedMarker.content, HistoryReplay.of(quotedMarker)!!.content)
+        }
+    }
+
     // 16. 生成正文历史采用当前生效回答日志里的梗概快照
     @Test
     fun forChapter_generatedPromptUsesSnapshotFromActiveReplyVersion() {
@@ -320,6 +360,33 @@ class HistoryPrefixTest {
         assertEquals("【本章梗概】\n当时保存的梗概\n\n原始生成提示词", replayed.first().content)
         assertEquals("", replayed.first().promptExtra)
         assertEquals("当前生效回答", replayed.last().content)
+    }
+
+    @Test
+    fun forChapter_interruptedRepliesCannotSupplySnapshotsOrReplaceCompleteReplies() {
+        for (prefix in listOf("【生成中断】", "（生成中断：")) {
+            val user = message(10, ChatRole.USER, "生成正文\n原始生成提示词", chapterId = 9L)
+                .copy(promptExtra = "不应重放的隐藏资料")
+            val complete = message(11, ChatRole.ASSISTANT, "完整旧正文", chapterId = 9L).copy(
+                replyToId = user.id,
+                promptLog = PromptLog(summary = "旧成功回答的梗概快照").encode()
+            )
+            val interrupted = message(12, ChatRole.ASSISTANT, "${prefix}连接关闭\n\n半截工具与正文", chapterId = 9L).copy(
+                replyToId = user.id,
+                promptLog = PromptLog(summary = "失败回答的梗概快照").encode()
+            )
+
+            val withoutComplete = HistoryReplay.forChapter(listOf(user, interrupted))
+            assertEquals(listOf(user.id), withoutComplete.map { it.id })
+            assertEquals("原始生成提示词", withoutComplete.single().content)
+            assertEquals("", withoutComplete.single().promptExtra)
+
+            val withComplete = HistoryReplay.forChapter(listOf(user, complete, interrupted))
+            assertEquals(listOf(user.id, complete.id), withComplete.map { it.id })
+            assertEquals("【本章梗概】\n旧成功回答的梗概快照\n\n原始生成提示词", withComplete.first().content)
+            assertEquals("完整旧正文", withComplete.last().content)
+            assertFalse(withComplete.any { it.content.contains("失败回答的梗概快照") || it.content.contains("半截工具") })
+        }
     }
 
     // 17. 空 / 损坏 / 缺失的生成快照只回放原始提示词

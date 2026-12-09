@@ -122,6 +122,36 @@ class StyleRepositoryTest {
     }
 
     @Test
+    fun batchDeleteOnlySelectedProfilesAndUnbindTheirBooks() = runBlocking {
+        val first = styleRepo.createProfile(profile("待删除一"))
+        val second = styleRepo.createProfile(profile("待删除二"))
+        val retained = styleRepo.createProfile(profile("保留档案"))
+        val books = listOf(first, second, retained).mapIndexed { index, id ->
+            bookRepo.createBook("书$index", "", null, 0, "第%n卷", "第%n章", styleId = id)
+        }
+        styleRepo.deleteProfiles(listOf(first, second, first, 0L, -1L))
+        assertEquals(listOf(retained), styleRepo.allProfiles().map { it.id })
+        assertEquals(listOf(0L, 0L, retained), books.map { db.bookDao().getById(it)!!.styleId })
+        assertEquals(3, db.bookDao().getAll().size)
+    }
+
+    @Test
+    fun batchDeleteFailureRollsBackEveryProfileAndBinding() = runBlocking {
+        val first = styleRepo.createProfile(profile("回滚一"))
+        val second = styleRepo.createProfile(profile("回滚二"))
+        val books = listOf(first, second).mapIndexed { index, id ->
+            bookRepo.createBook("事务书$index", "", null, 0, "第%n卷", "第%n章", styleId = id)
+        }
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER reject_selected_profile BEFORE DELETE ON style_profile " +
+                "WHEN OLD.id = $second BEGIN SELECT RAISE(ABORT, 'test deletion failure'); END"
+        )
+        assertTrue(runCatching { styleRepo.deleteProfiles(listOf(first, second)) }.isFailure)
+        assertEquals(setOf(first, second), styleRepo.allProfiles().map { it.id }.toSet())
+        assertEquals(listOf(first, second), books.map { db.bookDao().getById(it)!!.styleId })
+    }
+
+    @Test
     fun 绑定不存在的档案被拒绝且不写入无效引用() = runBlocking {
         val bookId = bookRepo.createBook("书A", "", null, 0, "第%n卷", "第%n章")
         val failed = runCatching { styleRepo.bindBook(bookId, 9999L) }.isFailure

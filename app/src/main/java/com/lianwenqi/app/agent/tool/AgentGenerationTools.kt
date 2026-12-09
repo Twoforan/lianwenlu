@@ -48,13 +48,17 @@ class AgentGenerationTools(
     private val generationService: ChapterGenerationService,
     private val preferenceRulesProvider: suspend () -> List<AgentPreferenceRule> = { emptyList() },
     /** 可选：把请求快照实时合并到当前工具执行记录；不改变 schema。 */
-    private val toolExecutions: AgentToolExecutionRepository? = null,
+    toolExecutions: AgentToolExecutionRepository? = null,
     /** 仅持久化正文草稿和章节基线，返回 CONTENT_PREVIEW 消息 ID；不得修改章节。 */
     private val saveGeneratedContentPreview: (suspend (
         context: AgentExecutionContext,
         chapter: Chapter,
         generatedText: String
-    ) -> Long)? = null
+    ) -> Long)? = null,
+    /** 保存执行详情中的请求 / 产出，不改变工具状态；默认复用现有仓库。 */
+    private val updateToolExecutionResult: suspend (Long, String) -> Unit = { executionId, resultJson ->
+        toolExecutions?.updateResult(executionId, resultJson)
+    }
 ) {
 
     /**
@@ -111,12 +115,21 @@ class AgentGenerationTools(
             }
         )
         if (!result.success) {
-            return@AgentTool AgentToolResult.fail(result.errorMessage.ifBlank { "梗概生成失败" })
+            return@AgentTool interruptedGenerationResult(
+                context = context,
+                generationType = "SYNOPSIS",
+                chapter = chapter,
+                text = result.text,
+                reasoning = result.reasoning,
+                message = result.errorMessage.ifBlank { "梗概生成失败" },
+                generationRequestJson = generationRequestJson
+            )
         }
         generationOk(
             generationType = "SYNOPSIS",
             chapter = chapter,
             text = result.text,
+            reasoning = result.reasoning,
             over = result.over,
             under = result.under,
             generationRequestJson = generationRequestJson
@@ -186,29 +199,29 @@ class AgentGenerationTools(
             }
         )
         if (!result.success) {
-            return@AgentTool AgentToolResult.fail(result.errorMessage.ifBlank { "正文生成失败" })
+            return@AgentTool interruptedGenerationResult(
+                context = context,
+                generationType = "CONTENT",
+                chapter = chapter,
+                text = result.text,
+                reasoning = result.reasoning,
+                message = result.errorMessage.ifBlank { "正文生成失败" },
+                generationRequestJson = generationRequestJson
+            )
         }
 
         fun unsavedResult(message: String): AgentToolResult = generationOk(
             generationType = "CONTENT", chapter = chapter, text = result.text,
+            reasoning = result.reasoning,
             over = result.over, under = result.under, generationRequestJson = generationRequestJson
         ).copy(success = false, errorMessage = message, summary = message)
         // 先留存完整产出，再响应暂停；取消工具状态时不会清除 resultJson。
         // 不改变章节，也不把尚未保存的预览标成成功。
-        context.toolExecutionId?.let { executionId ->
-            toolExecutions?.let { repository ->
-                withContext(NonCancellable) {
-                    try {
-                        repository.updateResult(executionId, generationOk(
-                            generationType = "CONTENT", chapter = chapter, text = result.text,
-                            over = result.over, under = result.under, generationRequestJson = generationRequestJson
-                        ).contentJson)
-                    } catch (_: Exception) {
-                        // 草稿回调与最终工具结果仍会保存产出；临时 trace 写入失败不重发模型请求。
-                    }
-                }
-            }
-        }
+        persistGenerationOutput(context, generationOk(
+            generationType = "CONTENT", chapter = chapter, text = result.text,
+            reasoning = result.reasoning,
+            over = result.over, under = result.under, generationRequestJson = generationRequestJson
+        ).contentJson)
         val previewMessageId = if (saveGeneratedContentPreview != null) {
             currentCoroutineContext().ensureActive()
             try {
@@ -225,6 +238,7 @@ class AgentGenerationTools(
             generationType = "CONTENT",
             chapter = chapter,
             text = result.text,
+            reasoning = result.reasoning,
             over = result.over,
             under = result.under,
             generationRequestJson = generationRequestJson,
@@ -242,6 +256,7 @@ class AgentGenerationTools(
         generationType: String,
         chapter: Chapter,
         text: String,
+        reasoning: String,
         over: Boolean,
         under: Boolean,
         generationRequestJson: String = "{}",
@@ -260,6 +275,7 @@ class AgentGenerationTools(
                 put("chapterTitle", chapter.title)
                 put("wordCount", text.length)
                 put("text", text)
+                put("reasoning", reasoning)
                 put("wordRangeExceeded", over)
                 put("wordRangeUnder", under)
                 put("truncated", false)
@@ -274,12 +290,59 @@ class AgentGenerationTools(
         )
     }
 
+    /** 中断片段只进工具详情；不进入成功预览或章节写回流程。 */
+    private suspend fun interruptedGenerationResult(
+        context: AgentExecutionContext,
+        generationType: String,
+        chapter: Chapter,
+        text: String,
+        reasoning: String,
+        message: String,
+        generationRequestJson: String
+    ): AgentToolResult {
+        if (text.isBlank() && reasoning.isBlank()) return AgentToolResult.fail(message)
+        val label = if (generationType == "SYNOPSIS") "梗概" else "正文"
+        val result = AgentToolResult(
+            success = false,
+            contentJson = jsonPayload {
+                put("generationType", generationType)
+                put("chapterId", chapter.id)
+                put("chapterTitle", chapter.title)
+                put("wordCount", text.length)
+                put("text", text)
+                put("reasoning", reasoning)
+                put("interrupted", true)
+                put("truncated", true)
+                put("written", false)
+                put("previewSaved", false)
+                put("errorMessage", message)
+                put("generationRequest", Json.parseToJsonElement(generationRequestJson))
+                put("note", "生成中断，仅保留已收到的部分产出，尚未保存预览或写入章节")
+            },
+            summary = "$message；已保留《${chapter.title}》${label}的部分产出（未写入章节）",
+            errorMessage = message
+        )
+        persistGenerationOutput(context, result.contentJson)
+        return result
+    }
+
+    /** 先保存产出再响应取消；更新详情不会把失败 / 中断的工具标为成功。 */
+    private suspend fun persistGenerationOutput(context: AgentExecutionContext, resultJson: String) {
+        val executionId = context.toolExecutionId ?: return
+        withContext(NonCancellable) {
+            try {
+                updateToolExecutionResult(executionId, resultJson)
+            } catch (_: Exception) {
+                // 最终工具结果仍携带产出；临时详情更新失败不重发模型请求。
+            }
+        }
+    }
+
     /** 请求开始后立即更新 PENDING/RUNNING 工具记录；最终结果仍会再次携带同一快照。 */
     private suspend fun persistGenerationRequest(context: AgentExecutionContext, requestJson: String) {
         val executionId = context.toolExecutionId ?: return
-        val repository = toolExecutions ?: return
         try {
-            repository.updateResult(
+            updateToolExecutionResult(
                 executionId,
                 jsonPayload {
                     put("generationRequest", Json.parseToJsonElement(requestJson))

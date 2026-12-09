@@ -3,6 +3,7 @@ package com.lianwenqi.app.data
 import com.lianwenqi.app.ai.AiError
 import com.lianwenqi.app.ai.AiRequest
 import com.lianwenqi.app.ai.AiResult
+import com.lianwenqi.app.ai.AiToolCall
 import com.lianwenqi.app.ai.ChatTurn
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.ChatMessage
@@ -10,6 +11,9 @@ import com.lianwenqi.app.data.entity.ChatRole
 import com.lianwenqi.app.data.entity.ContextSnapshot
 import com.lianwenqi.app.util.AI_OUTLINE_BEGIN
 import com.lianwenqi.app.util.AI_OUTLINE_END
+import com.lianwenqi.app.util.AI_TOOL_IMPORT_CHAPTER_NAME
+import com.lianwenqi.app.util.AI_TOOL_IMPORT_OUTLINE_NAME
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -97,7 +101,9 @@ class SendChatMessageUseCaseTest {
         var model: AiModel? = null,
         var chunks: List<String> = emptyList(),
         var result: AiResult = AiResult.fail("未设置结果"),
-        var throwOnSend: Throwable? = null
+        var throwOnSend: Throwable? = null,
+        var reasoningChunks: List<String> = emptyList(),
+        var throwAfterChunks: Throwable? = null
     ) : ModelGateway {
         var lastRequest: AiRequest? = null
 
@@ -111,6 +117,8 @@ class SendChatMessageUseCaseTest {
             lastRequest = request
             throwOnSend?.let { throw it }
             chunks.forEach { onDelta?.invoke(it, "") }
+            reasoningChunks.forEach { onDelta?.invoke("", it) }
+            throwAfterChunks?.let { throw it }
             return result
         }
     }
@@ -232,6 +240,29 @@ class SendChatMessageUseCaseTest {
         assertTrue(events.none { it is ChatEvent.Done })
         // Then：AI 正文本身仍然落库（工具解析失败不影响正文保存）
         assertEquals(brokenText, chat.savedMessages.single().content)
+        assertEquals(1L, error.savedMessageId)
+    }
+
+    @Test
+    fun malformedNativeToolArguments_reportsSavedAnswerIdForBothImportTools() = runTest {
+        for (toolName in listOf(AI_TOOL_IMPORT_OUTLINE_NAME, AI_TOOL_IMPORT_CHAPTER_NAME)) {
+            val chat = FakeChatGateway(messages = listOf(userMessage()))
+            val model = FakeModelGateway(result = AiResult.ok(
+                "已保存的助手回答",
+                toolCalls = listOf(AiToolCall(id = "call_1", name = toolName, arguments = "{ malformed"))
+            ))
+
+            val events = SendChatMessageUseCase(chat, model)(
+                request(writeOutlineTool = true, chapterImportTool = true, replyToUserId = 1L)
+            ).toList()
+
+            assertEquals("已保存的助手回答", chat.savedMessages.single().content)
+            val error = events.filterIsInstance<ChatEvent.Error>().single()
+            assertTrue(error.message.isNotBlank())
+            assertEquals(1L, error.savedMessageId)
+            assertEquals(error, events.last())
+            assertTrue(events.none { it is ChatEvent.Done || it is ChatEvent.OutlineBlocksReady || it is ChatEvent.ChapterBlocksReady })
+        }
     }
 
     // ---------------- 场景 4：AI 请求失败 ----------------
@@ -251,7 +282,162 @@ class SendChatMessageUseCaseTest {
         assertEquals("网络连接失败", error.message)
         // Then：失败时不落库、不发 Done
         assertTrue(chat.savedMessages.isEmpty())
+        assertTrue(chat.deactivatedReplyToIds.isEmpty())
+        assertEquals(null, error.savedMessageId)
         assertTrue(events.none { it is ChatEvent.Done })
+    }
+
+    @Test
+    fun partialFailure_savesStreamedBodyAndReasoning_beforeEmittingError() = runTest {
+        val chat = FakeChatGateway(messages = listOf(userMessage()))
+        val model = FakeModelGateway(
+            chunks = listOf("已有", "正文"),
+            reasoningChunks = listOf("已有", "思考"),
+            result = AiResult.fail(AiError.Network(RuntimeException("连接断开")))
+        )
+
+        val events = SendChatMessageUseCase(chat, model)(
+            request(replyToUserId = 1L).copy(chapterId = 9L, variantIndex = 3, generationDraftId = "request-checkpoint")
+        ).toList()
+
+        val saved = chat.savedMessages.single()
+        assertEquals(ChatRole.ASSISTANT, saved.role)
+        assertTrue(saved.content.startsWith("【生成中断】网络连接失败"))
+        assertTrue(saved.content.endsWith("\n\n已有正文"))
+        assertEquals("已有思考", saved.reasoning)
+        assertEquals(1L, saved.replyToId)
+        assertEquals(3, saved.variantIndex)
+        assertEquals(9L, saved.chapterId)
+        assertEquals("已有正文", PromptLog.decode(saved.promptLog)?.rawResponse)
+        assertEquals("request-checkpoint", PromptLog.decode(saved.promptLog)?.recoveredDraftId)
+        val error = events.last() as ChatEvent.Error
+        assertEquals("网络连接失败", error.message)
+        assertEquals(1L, error.savedMessageId)
+        assertTrue(chat.deactivatedReplyToIds.isEmpty())
+        assertTrue(events.none { it is ChatEvent.Done || it is ChatEvent.OutlineBlocksReady || it is ChatEvent.ChapterBlocksReady })
+    }
+
+    @Test
+    fun partialFailure_prefersFinalBodyAndReasoningOverNonEmptyDeltaCache() = runTest {
+        val text = "  初稿与续写正文\n"
+        val reasoning = "  初稿与续写思考\n"
+        for (finalUsesContent in listOf(false, true)) {
+            val chat = FakeChatGateway(messages = listOf(userMessage()))
+            val partial = AiResult.failPartial(
+                AiError.Network(RuntimeException("续写断开")),
+                partialContent = if (finalUsesContent) "不应选择的 partialContent" else text,
+                reasoning = reasoning
+            )
+            val model = FakeModelGateway(
+                chunks = listOf("只有续写尾段"),
+                reasoningChunks = listOf("只有续写思考尾段"),
+                result = if (finalUsesContent) partial.copy(content = text) else partial
+            )
+
+            val events = SendChatMessageUseCase(chat, model)(request(replyToUserId = 1L)).toList()
+
+            val saved = chat.savedMessages.single()
+            assertTrue(saved.content.endsWith("\n\n$text"))
+            assertEquals(reasoning, saved.reasoning)
+            assertEquals(text, PromptLog.decode(saved.promptLog)?.rawResponse)
+            assertEquals(1L, (events.last() as ChatEvent.Error).savedMessageId)
+            assertTrue(events.none { it is ChatEvent.Done })
+        }
+    }
+
+    @Test
+    fun reasoningOnlyFailure_savesReasoningWithInterruptedPlaceholder() = runTest {
+        val chat = FakeChatGateway(messages = listOf(userMessage()))
+        val model = FakeModelGateway(
+            reasoningChunks = listOf("尚未输出正文的思考"),
+            result = AiResult.fail(AiError.Network(RuntimeException("连接断开")))
+        )
+
+        val events = SendChatMessageUseCase(chat, model)(request(replyToUserId = 1L)).toList()
+
+        val saved = chat.savedMessages.single()
+        assertTrue(saved.content.startsWith("【生成中断】"))
+        assertEquals("尚未输出正文的思考", saved.reasoning)
+        assertTrue((events.last() as ChatEvent.Error).savedMessageId != null)
+        assertTrue(chat.deactivatedReplyToIds.isEmpty())
+    }
+
+    @Test
+    fun exceptionAfterChunks_savesReceivedContentAndStillEmitsError() = runTest {
+        val chat = FakeChatGateway(messages = listOf(userMessage()))
+        val model = FakeModelGateway(
+            chunks = listOf("异常前收到的正文"),
+            reasoningChunks = listOf("异常前收到的思考"),
+            throwAfterChunks = java.net.SocketTimeoutException("读取超时")
+        )
+
+        val events = SendChatMessageUseCase(chat, model)(request(replyToUserId = 1L)).toList()
+
+        val saved = chat.savedMessages.single()
+        assertTrue(saved.content.endsWith("异常前收到的正文"))
+        assertEquals("异常前收到的思考", saved.reasoning)
+        assertEquals("请求超时", (events.last() as ChatEvent.Error).message)
+        assertTrue(chat.deactivatedReplyToIds.isEmpty())
+        assertTrue(events.none { it is ChatEvent.Done })
+    }
+
+    @Test
+    fun partialFailure_withOldActiveReply_keepsOldVersionAndSavesVisibleStandaloneReply() = runTest {
+        val oldReply = assistantMessage(id = 2L, content = "之前完整的成功回答")
+        val chat = FakeChatGateway(messages = listOf(userMessage(), oldReply))
+        val model = FakeModelGateway(
+            chunks = listOf("重新生成中断前的文字"),
+            result = AiResult.fail(AiError.Network(RuntimeException("连接断开")))
+        )
+
+        val events = SendChatMessageUseCase(chat, model)(
+            request(replyToUserId = 1L).copy(variantIndex = 1)
+        ).toList()
+
+        assertTrue(chat.deactivatedReplyToIds.isEmpty())
+        assertEquals(oldReply, chat.messages.single { it.id == oldReply.id })
+        assertTrue(chat.messages.single { it.id == oldReply.id }.active)
+        val saved = chat.savedMessages.single()
+        assertEquals(0L, saved.replyToId)
+        assertTrue(saved.content.endsWith("重新生成中断前的文字"))
+        assertTrue((events.last() as ChatEvent.Error).savedMessageId != null)
+    }
+
+    @Test
+    fun cancellationAfterChunks_propagatesAndDoesNotSavePartialReply() = runTest {
+        val chat = FakeChatGateway(messages = listOf(userMessage()))
+        val model = FakeModelGateway(
+            chunks = listOf("主动停止前的正文"),
+            reasoningChunks = listOf("主动停止前的思考"),
+            throwAfterChunks = CancellationException("用户停止响应")
+        )
+
+        val failure = runCatching {
+            SendChatMessageUseCase(chat, model)(request(replyToUserId = 1L)).toList()
+        }.exceptionOrNull()
+
+        assertTrue(failure is CancellationException)
+        assertTrue(chat.savedMessages.isEmpty())
+        assertTrue(chat.deactivatedReplyToIds.isEmpty())
+    }
+
+    @Test
+    fun partialFailure_withoutDeltas_usesPartialResultWithoutDuplicatingText() = runTest {
+        val chat = FakeChatGateway(messages = listOf(userMessage()))
+        val model = FakeModelGateway(
+            result = AiResult.failPartial(
+                AiError.Network(RuntimeException("连接断开")),
+                partialContent = "结果中保留的正文",
+                reasoning = "结果中保留的思考"
+            )
+        )
+
+        val events = SendChatMessageUseCase(chat, model)(request(replyToUserId = 1L)).toList()
+
+        val saved = chat.savedMessages.single()
+        assertTrue(saved.content.endsWith("\n\n结果中保留的正文"))
+        assertEquals("结果中保留的思考", saved.reasoning)
+        assertTrue((events.last() as ChatEvent.Error).savedMessageId != null)
     }
 
     // ---------------- 场景 4 补充：模型侧真正抛异常（验证兜底 + 类型映射） ----------------
@@ -271,6 +457,8 @@ class SendChatMessageUseCaseTest {
         assertEquals("请求超时", error.message)
         // Then：失败时不落库、不发 Done
         assertTrue(chat.savedMessages.isEmpty())
+        assertTrue(chat.deactivatedReplyToIds.isEmpty())
+        assertEquals(null, error.savedMessageId)
         assertTrue(events.none { it is ChatEvent.Done })
     }
 

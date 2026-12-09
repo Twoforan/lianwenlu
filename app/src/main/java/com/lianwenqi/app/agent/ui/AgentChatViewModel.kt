@@ -29,7 +29,6 @@ import com.lianwenqi.app.agent.data.entity.AgentWriteRiskLevel
 import com.lianwenqi.app.agent.data.entity.AgentWorkMode
 import com.lianwenqi.app.agent.novel.AgentNovelExtractionPlans
 import com.lianwenqi.app.agent.novel.AgentNovelInput
-import com.lianwenqi.app.agent.novel.AgentNovelSource
 import com.lianwenqi.app.agent.novel.AgentNovelTarget
 import com.lianwenqi.app.agent.model.AgentPlan
 import com.lianwenqi.app.agent.model.AgentPlanParseResult
@@ -90,21 +89,10 @@ data class AgentNovelExtractionOffer(
     val charCount: Long,
     val inputSnapshot: String,
     val attachments: List<ChatAttachment>,
-    val sessionId: Long?,
-    val ruleFilePaths: Set<String> = emptySet(),
-    /** Counts are frozen with the file snapshot so changing a role never rereads or sends a file. */
-    val fileCharCounts: Map<String, Long> = emptyMap()
+    val sessionId: Long?
 ) {
-    internal fun withRuleFiles(paths: Set<String>): AgentNovelExtractionOffer {
-        val filePaths = attachments.filter { it.type == "file" && it.path.isNotBlank() }.map { it.path }.toSet()
-        val selected = paths.intersect(filePaths)
-        val previousRuleChars = ruleFilePaths.sumOf { fileCharCounts[it] ?: 0L }
-        val nextRuleChars = selected.sumOf { fileCharCounts[it] ?: 0L }
-        return copy(ruleFilePaths = selected, charCount = charCount + previousRuleChars - nextRuleChars)
-    }
-
     internal fun hasNovelSource(): Boolean =
-        attachments.any { it.type == "file" && it.path !in ruleFilePaths } ||
+        attachments.any { it.type == "file" && it.path.isNotBlank() } ||
             (inputSnapshot.length > AgentChatViewModel.MAX_AGENT_TASK_GOAL_CHARS && inputSnapshot.isNotBlank())
 }
 
@@ -1398,21 +1386,21 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         val attachments = _pendingAttachments.value
         val sessionId = _currentSessionId.value
         val files = attachments.filter { it.type == "file" }
-        val fileCharCounts = withContext(Dispatchers.IO) {
-            files.associate { attachment ->
-                attachment.path to AgentNovelExtractionPlans.plainCharCount(attachmentStore.fullTextContent(attachment.path))
+        val fileChars = withContext(Dispatchers.IO) {
+            files.distinctBy { it.path }.sumOf { attachment ->
+                AgentNovelExtractionPlans.plainCharCount(attachmentStore.fullTextContent(attachment.path))
             }
         }
         val pastedSourceChars = if (typed.length > MAX_AGENT_TASK_GOAL_CHARS) {
             AgentNovelExtractionPlans.plainCharCount(typed)
         } else 0L
-        val count = pastedSourceChars + fileCharCounts.values.sum()
+        val count = pastedSourceChars + fileChars
         val hasText = files.isNotEmpty() || typed.length > MAX_AGENT_TASK_GOAL_CHARS
         val shouldOffer = if (includeIntent) AgentNovelExtractionPlans.shouldOffer(count, typed, hasText)
             else count > AgentNovelExtractionPlans.OFFER_THRESHOLD
         if (!shouldOffer || sessionId != _currentSessionId.value || typed != input.value || attachments != _pendingAttachments.value) return false
         _novelExtractionOffer.value = AgentNovelExtractionOffer(
-            count, typed, attachments, sessionId, fileCharCounts = fileCharCounts
+            count, typed, attachments, sessionId
         )
         return true
     }
@@ -1422,24 +1410,15 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         _novelExtractionOffer.value = null
     }
 
-    /** Only an explicit role choice on the current confirmation snapshot can promote a file to rules. */
-    fun setNovelExtractionRuleFiles(paths: Set<String>) {
-        if (_sendingTask.value || _planning.value) return
-        val offer = _novelExtractionOffer.value ?: return
-        if (offer.sessionId != _currentSessionId.value || offer.inputSnapshot != input.value ||
-            offer.attachments != _pendingAttachments.value) {
-            _novelExtractionOffer.value = null
-            _planError.value = "输入或附件已变化，请重新发送以确认拆书范围"
-            return
-        }
-        _novelExtractionOffer.value = offer.withRuleFiles(paths)
-        _planError.value = null
-    }
-
-    fun startNovelExtraction(targets: Set<String>) {
+    fun startNovelExtraction(targets: Set<String>, customRequirements: String = "") {
         if (_sendingTask.value || _planning.value) return
         val offer = _novelExtractionOffer.value ?: return
         if (targets.isEmpty() || targets.any { it !in AgentNovelTarget.all }) return
+        val requirements = customRequirements.trim()
+        if (requirements.length > AgentNovelExtractionPlans.MAX_CUSTOM_REQUIREMENTS_CHARS) {
+            _planError.value = "拆书要求过长（上限 ${AgentNovelExtractionPlans.MAX_CUSTOM_REQUIREMENTS_CHARS} 字）"
+            return
+        }
         if (offer.sessionId != _currentSessionId.value || offer.inputSnapshot != input.value ||
             offer.attachments != _pendingAttachments.value) {
             _novelExtractionOffer.value = null
@@ -1450,7 +1429,7 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
             _planError.value = "请至少保留一份小说原文，或粘贴完整小说原文后再开始拆书"
             return
         }
-        launchSendTask(novelTargets = targets.toSet(), novelOffer = offer)
+        launchSendTask(novelTargets = targets.toSet(), novelOffer = offer, novelRequirements = requirements)
     }
 
     fun sendNovelAsNormalAttachment() {
@@ -1514,7 +1493,8 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         novelTargets: Set<String>? = null,
         sendNormally: Boolean = false,
         resumePausedTaskIfRequested: Boolean = false,
-        novelOffer: AgentNovelExtractionOffer? = null
+        novelOffer: AgentNovelExtractionOffer? = null,
+        novelRequirements: String = ""
     ) {
         if (_planning.value || _sendingTask.value) return
         if (attachmentImportsInFlight > 0) {
@@ -1526,7 +1506,7 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
             _sendingTask.value = true
             try {
                 if (resumePausedTaskIfRequested && resumePausedTaskFromSend()) return@launch
-                createAndExecuteTask(novelTargets, sendNormally, novelOffer)
+                createAndExecuteTask(novelTargets, sendNormally, novelOffer, novelRequirements)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -1586,7 +1566,8 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun createAndExecuteTask(
         novelTargets: Set<String>?,
         sendNormally: Boolean,
-        novelOffer: AgentNovelExtractionOffer?
+        novelOffer: AgentNovelExtractionOffer?,
+        novelRequirements: String
     ) {
         val inputSnapshot = input.value
         val sessionSnapshot = _currentSessionId.value
@@ -1595,20 +1576,11 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
             expectedSessionId == _currentSessionId.value && inputSnapshot == input.value &&
                 attachmentsSnapshot == _pendingAttachments.value
         val typedGoal = inputSnapshot.trim()
-        val ruleFilePaths = if (novelTargets == null) emptySet() else {
-            val confirmed = requireNotNull(novelOffer) { "请重新确认拆书文件用途" }
+        if (novelTargets != null) {
+            val confirmed = requireNotNull(novelOffer) { "请重新确认拆书范围" }
             check(confirmed.sessionId == sessionSnapshot && confirmed.inputSnapshot == inputSnapshot &&
                 confirmed.attachments == attachmentsSnapshot) { "输入或附件已变化，请重新发送以确认拆书范围" }
-            require(confirmed.hasNovelSource()) { "请至少保留一份小说原文，或粘贴完整小说原文后再开始拆书" }
-            require(confirmed.ruleFilePaths.all { path ->
-                attachmentsSnapshot.any { it.type == "file" && it.path == path }
-            }) { "规则文件已变化，请重新确认文件用途" }
-            confirmed.ruleFilePaths
-        }
-        val novelRequest = if (inputSnapshot.length <= MAX_AGENT_TASK_GOAL_CHARS) typedGoal else ""
-        if (novelTargets != null && novelRequest.length > MAX_NOVEL_REQUEST_CHARS) {
-            _planError.value = "拆书要求过长（上限 $MAX_NOVEL_REQUEST_CHARS 字），请缩短要求或另存为规则文件"
-            return
+            require(confirmed.hasNovelSource()) { "请添加小说原文后再开始拆书" }
         }
         var attachments = attachmentsSnapshot
         if (novelTargets == null && !sendNormally && offerNovelExtraction()) return
@@ -1647,25 +1619,15 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
             if (inputSnapshot.length > MAX_AGENT_TASK_GOAL_CHARS) {
                 attachments = attachments + attachmentStore.saveAgentText(inputSnapshot, "粘贴的小说原文.txt")
             }
-            val fileInputs = attachments.filter { it.type == "file" }.map {
+            // Every imported text file is novel source, regardless of its filename or contents.
+            val sources = attachments.filter { it.type == "file" }.distinctBy { it.path }.map {
                 AgentNovelInput(it.path, it.name, attachmentStore.fullTextContent(it.path))
-            }
-            val sources = fileInputs.filter { it.path !in ruleFilePaths }
-            val ruleInputs = fileInputs.filter { it.path in ruleFilePaths }
-            require(ruleInputs.all { it.text.isNotBlank() && it.text.length <= MAX_NOVEL_RULE_FILE_CHARS } &&
-                ruleInputs.sumOf { it.text.length.toLong() } <= MAX_NOVEL_RULE_FILE_CHARS) {
-                "规则文件不能为空，全部规则文件合计最多 $MAX_NOVEL_RULE_FILE_CHARS 字，请精简后重试"
-            }
-            val ruleSources = ruleInputs.map {
-                AgentNovelSource(it.path, it.name, it.text.length, AgentNovelExtractionPlans.fingerprint(it.text))
             }
             AgentNovelExtractionPlans.build(
                 bookId = boundBookId,
                 targets = novelTargets,
                 inputs = sources,
-                request = novelRequest,
-                ruleSources = ruleSources,
-                rulesVersion = 1
+                customRequirements = novelRequirements
             )
         }
         check(draftStillCurrent(sessionSnapshot)) { "输入或附件已变化，请重新发送" }
@@ -1673,9 +1635,13 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
             val validation = planValidator.validate(novelPlan)
             require(validation.isValid) { validation.errors.take(3).joinToString("；") }
             require(planParser.encode(novelPlan).length <= AgentNovelExtractionPlans.MAX_PLAN_CHARS) { "拆书计划过大，请分次上传" }
-            goal = novelPlan.goalSummary + if (novelRequest.isNotBlank()) {
-                "\n用户要求：$novelRequest"
-            } else ""
+            goal = buildString {
+                append(novelPlan.goalSummary)
+                novelPlan.novelExtraction?.customRequirements?.takeIf { it.isNotBlank() }?.let {
+                    append("\n\n本次拆书要求（优先）：\n")
+                    append(it)
+                }
+            }
         }
         var sessionId = _currentSessionId.value
         if (sessionId == null) {
@@ -2893,8 +2859,6 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
     companion object {
         /** Agent 任务目标上限；完整输入在此范围内原样落库 */
         const val MAX_AGENT_TASK_GOAL_CHARS = 20_000
-        private const val MAX_NOVEL_REQUEST_CHARS = 12_000
-        private const val MAX_NOVEL_RULE_FILE_CHARS = 64_000
 
         /** 只添加附件、没有输入文字时使用的兜底任务目标 */
         private const val ATTACHMENT_ONLY_GOAL = "请根据附件内容分析并生成执行计划"

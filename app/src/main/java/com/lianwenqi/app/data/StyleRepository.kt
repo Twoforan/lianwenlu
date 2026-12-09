@@ -93,11 +93,16 @@ class StyleRepository(private val db: AppDatabase) {
      * 删除档案：同一事务内先把引用该档案的书籍全部解绑（styleId = 0），再删除档案。
      * 中途失败整体回滚，不会出现只解绑一部分书籍的状态；不级联删除书籍。
      */
-    suspend fun deleteProfile(id: Long) = db.withTransaction {
-        bookDao.clearStyle(id)
-        // 删除档案专属标签与分类，并解除片段关联；样本只解绑，不删除原文 / 向量
-        styleTagRepository.detachProfile(id)
-        styleDao.deleteById(id)
+    suspend fun deleteProfile(id: Long) = deleteProfiles(listOf(id))
+
+    /** 批量删除与全部解绑在同一事务内完成；失败时整体回滚。 */
+    suspend fun deleteProfiles(ids: Collection<Long>) = db.withTransaction {
+        ids.filter { it > 0L }.distinct().forEach { id ->
+            bookDao.clearStyle(id)
+            // 删除档案专属标签与分类，并解除片段关联；样本只解绑，不删除原文 / 向量
+            styleTagRepository.detachProfile(id)
+            styleDao.deleteById(id)
+        }
     }
 
     /** 绑定该档案的书籍数量（基于真实数据库数据） */

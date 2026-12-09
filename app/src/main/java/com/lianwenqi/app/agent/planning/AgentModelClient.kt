@@ -33,7 +33,9 @@ data class AgentModelResponse(
     /** 供应商拒绝 tools 字段并已自动降级（F4 执行时视为不可用） */
     val toolsUnsupported: Boolean = false,
     /** F7：结构化失败原因；引擎据此做失败分类，不能只按文本猜测 */
-    val error: AiError? = null
+    val error: AiError? = null,
+    /** 已收到的思考内容；失败时仅供请求详情保存，不作为可执行结果。 */
+    val reasoning: String = ""
 )
 
 /**
@@ -110,11 +112,17 @@ class AgentModelClient(
             )
         }
         val started = System.nanoTime()
+        val streamedContent = StringBuilder()
+        val streamedReasoning = StringBuilder()
         val result = try {
             if (tools == null) {
                 invoke(endpoint, turns)
             } else if (onDelta != null && invokeWithToolsStreaming != null) {
-                invokeWithToolsStreaming.invoke(endpoint, turns, tools, onDelta)
+                invokeWithToolsStreaming.invoke(endpoint, turns, tools) { content, reasoning ->
+                    streamedContent.append(content)
+                    streamedReasoning.append(reasoning)
+                    onDelta(content, reasoning)
+                }
             } else {
                 invokeWithTools!!.invoke(endpoint, turns, tools)
             }
@@ -129,12 +137,16 @@ class AgentModelClient(
             completionTokens = result.completionTokens,
             cachedTokens = result.cachedTokens ?: -1
         )
-        val calls = result.toolCalls.map {
-            AgentToolCallInfo(id = it.id, name = it.name, arguments = it.arguments)
+        // 失败片段只供持久化展示；不能把不完整工具调用交给执行引擎。
+        val content = if (result.success) result.content else {
+            result.content.ifEmpty { result.partialContent.ifEmpty { streamedContent.toString() } }
         }
+        val calls = if (result.success && !result.truncated) result.toolCalls.map {
+            AgentToolCallInfo(id = it.id, name = it.name, arguments = it.arguments)
+        } else emptyList()
         val baseInfo = AgentModelResponse(
             success = result.success,
-            content = result.content,
+            content = content,
             errorMessage = result.error?.userMessage ?: "",
             usage = usage,
             modelId = modelId,
@@ -145,11 +157,14 @@ class AgentModelClient(
             latencyMs = latency,
             toolCalls = calls,
             toolsUnsupported = result.toolsUnsupported,
-            error = result.error
+            error = result.error,
+            reasoning = result.reasoning.ifEmpty { streamedReasoning.toString() }
         )
         return when {
             !result.success -> baseInfo
-            result.content.isBlank() && calls.isEmpty() ->
+            result.truncated ->
+                baseInfo.copy(success = false, errorMessage = "模型响应不完整，请重试")
+            content.isBlank() && calls.isEmpty() ->
                 baseInfo.copy(success = false, errorMessage = "模型返回为空")
             else -> baseInfo
         }

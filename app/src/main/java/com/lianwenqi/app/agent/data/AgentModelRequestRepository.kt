@@ -83,16 +83,20 @@ class AgentModelRequestRepository(private val db: AppDatabase) {
         id: Long,
         failureKind: String,
         errorMessage: String,
-        latencyMs: Long? = null
+        latencyMs: Long? = null,
+        partialContent: String = "",
+        reasoning: String = ""
     ): AgentModelRequest = finish(
         id = id,
         status = AgentModelRequestStatus.FAILED,
         latencyMs = latencyMs,
-        responseChars = 0,
+        responseChars = partialContent.length,
         toolCallCount = 0,
         failureKind = failureKind,
         errorMessage = errorMessage,
-        eventType = AgentEventType.MODEL_REQUEST_FAILED
+        eventType = AgentEventType.MODEL_REQUEST_FAILED,
+        partialContent = partialContent,
+        reasoning = reasoning
     )
 
     /** 标记响应已被消费：工具结果已落库，或最终文本已写入节点 */
@@ -112,7 +116,7 @@ class AgentModelRequestRepository(private val db: AppDatabase) {
 
     /**
      * 恢复时把「响应已返回但未消费」的请求标记为 UNKNOWN，并记录重复请求风险。
-     * 不保存响应正文，因此无法复用上一次响应。
+     * 成功响应正文不保存在请求记录中，因此无法复用上一次成功响应。
      */
     suspend fun markUnappliedSucceededUnknown(taskId: Long): Int = db.withTransaction {
         val affected = dao.markUnappliedSucceededRequestsUnknown(
@@ -192,7 +196,9 @@ class AgentModelRequestRepository(private val db: AppDatabase) {
         toolCallCount: Int,
         failureKind: String,
         errorMessage: String,
-        eventType: String
+        eventType: String,
+        partialContent: String? = null,
+        reasoning: String? = null
     ): AgentModelRequest = db.withTransaction {
         val request = dao.getModelRequest(id)
             ?: throw IllegalArgumentException("模型请求记录不存在：$id")
@@ -205,6 +211,8 @@ class AgentModelRequestRepository(private val db: AppDatabase) {
             toolCallCount = toolCallCount,
             failureKind = failureKind,
             errorMessage = errorMessage.take(1_000),
+            partialContent = partialContent ?: request.partialContent,
+            reasoning = reasoning ?: request.reasoning,
             updatedAt = now
         )
         dao.updateModelRequest(next)

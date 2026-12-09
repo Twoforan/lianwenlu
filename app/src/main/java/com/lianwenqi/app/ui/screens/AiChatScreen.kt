@@ -656,6 +656,7 @@ private fun NormalAiChatScreen(
                 )
             }
 
+            GenerationDraftRecovery(vm)
             errorMsg?.takeIf { modelSelected }?.let {
                 Text(it, color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(horizontal = 12.dp))
@@ -1571,6 +1572,7 @@ private fun AiAssistantPanel(
                 }
             }
 
+            GenerationDraftRecovery(vm)
             errorMsg?.let {
                 Text(
                     it,

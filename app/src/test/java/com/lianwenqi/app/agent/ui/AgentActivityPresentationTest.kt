@@ -18,6 +18,44 @@ import org.junit.Test
 
 class AgentActivityPresentationTest {
     @Test
+    fun failedModelRequestDetailsKeepAllReceivedTextAfterRetry() {
+        val task = task(status = AgentTaskStatus.COMPLETED)
+        val partial = "失败请求的正文".repeat(600)
+        val reasoning = "失败请求的思考".repeat(600)
+        val failed = request(
+            id = 1, taskId = task.id, nodeId = 10, runId = "run-a",
+            status = AgentModelRequestStatus.FAILED
+        ).copy(partialContent = partial, reasoning = reasoning, toolCallCount = 0)
+        val retry = request(
+            id = 2, taskId = task.id, nodeId = 10, runId = "run-a",
+            status = AgentModelRequestStatus.SUCCEEDED, startedAt = 200
+        )
+
+        val presentation = buildAgentActivityPresentation(task = task, modelRequests = listOf(failed, retry))
+        val item = presentation.items.single { it.id == "model:1" }
+        assertEquals(AgentActivityState.FAILED, item.state)
+        assertEquals("分析失败", item.title)
+        assertEquals(partial, item.details.single { it.first == "已接收正文" }.second)
+        assertEquals(reasoning, item.details.single { it.first == "已接收思考" }.second)
+        assertTrue(item.details.single { it.first == "响应状态" }.second.contains("请求未完成"))
+        assertTrue(presentation.items.single { it.id == "model:2" }.details.isEmpty())
+    }
+
+    @Test
+    fun reasoningOnlyFailureHasAccessibleRequestDetails() {
+        val task = task(status = AgentTaskStatus.FAILED)
+        val failed = request(
+            id = 1, taskId = task.id, nodeId = 10, runId = "run-a",
+            status = AgentModelRequestStatus.FAILED
+        ).copy(reasoning = "还没有正文的思考", toolCallCount = 0)
+
+        val item = buildAgentActivityPresentation(task = task, modelRequests = listOf(failed)).items.single()
+        assertEquals(AgentActivityState.FAILED, item.state)
+        assertTrue(item.details.none { it.first == "已接收正文" })
+        assertEquals("还没有正文的思考", item.details.single { it.first == "已接收思考" }.second)
+    }
+
+    @Test
     fun newModelThinkingAppearsAfterSeveralToolsInTimestampOrder() {
         val task = task(status = AgentTaskStatus.RUNNING, currentNodeId = 10, runId = "run-a")
         val node = node(id = 10, taskId = task.id, nodeKey = "run-a:step", status = AgentNodeStatus.RUNNING, startedAt = 100)

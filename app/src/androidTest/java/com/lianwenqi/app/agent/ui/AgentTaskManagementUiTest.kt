@@ -2,7 +2,9 @@ package com.lianwenqi.app.agent.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.lianwenqi.app.agent.data.entity.AgentExecutionNode
@@ -154,6 +156,37 @@ class AgentTaskManagementUiTest {
         ).assertExists()
         composeRule.onNodeWithText("暂停").performClick()
         assertTrue(paused)
+    }
+
+    @Test
+    fun 早于最近五次的失败请求仍可展开正文和思考片段() {
+        val failed = AgentModelRequest(
+            id = 1, taskId = 7, requestKey = "failed", status = AgentModelRequestStatus.FAILED,
+            partialContent = "断流前收到的正文", reasoning = "断流前收到的思考"
+        )
+        val later = (2L..7L).map { id ->
+            AgentModelRequest(
+                id = id, taskId = 7, requestKey = "retry-$id", status = AgentModelRequestStatus.SUCCEEDED
+            )
+        }
+        composeRule.setContent {
+            AgentTaskDetailDialog(
+                task = task(status = AgentTaskStatus.COMPLETED),
+                session = session,
+                bookTitle = "测试书",
+                nodes = emptyList(),
+                writes = emptyList(),
+                recoveryLogs = emptyList(),
+                modelRequests = listOf(failed) + later,
+                onPause = {}, onResume = {}, onCancel = {}, onDelete = {}, onOpenInChat = {}, onDismiss = {}
+            )
+        }
+
+        composeRule.onNodeWithTag("agent_model_request_details_1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("agent_model_request_fragments_1").performScrollTo()
+        composeRule.onNodeWithText("断流前收到的正文").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("断流前收到的思考").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("请求未完成；以下为已接收片段，未作为成功结果或工具调用执行").assertExists()
     }
 
     @Test

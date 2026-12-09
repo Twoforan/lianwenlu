@@ -32,11 +32,13 @@ data class AgentNovelExtractionSpec(
     val bookId: Long,
     val targets: List<String>,
     val sources: List<AgentNovelSource>,
-    /** 本次用户明确输入的短要求；小说正文和应用生成的摘要不放在这里。 */
+    /** 仅用于识别旧计划；旧 request 不是当前自定义要求入口，仍禁止恢复。 */
     val request: String = "",
-    /** 用户在确认页明确标记的规则文件，与原文来源分开校验和读取。 */
+    /** 仅反序列化旧计划以阻止旧来源混用；新任务始终为空，不读取附件作为规则。 */
     val ruleSources: List<AgentNovelSource> = emptyList(),
-    val rulesVersion: Int = 0
+    val rulesVersion: Int = 0,
+    /** 仅本次任务的领域要求；优先于全局规则，不携带文件、书籍或写入授权。 */
+    val customRequirements: String = ""
 )
 
 /** 原文中的正文写入段；多个短章可归入同一模型批次，但仍逐章建章。 */
@@ -61,11 +63,25 @@ data class AgentNovelBatch(
 data class AgentNovelInput(val path: String, val name: String, val text: String)
 
 object AgentNovelExtractionPlans {
+    const val GLOBAL_RULES_VERSION = 2
     const val CAPABILITY = "EXTRACT_NOVEL_BATCH"
     const val OFFER_THRESHOLD = 100_000L
     const val BATCH_CHARS = 50_000
     const val MAX_BATCHES = 2_000
     const val MAX_PLAN_CHARS = 2 * 1024 * 1024
+    /** 与输入框共享的 UTF-16 字符上限；去除首尾空白后计数。 */
+    const val MAX_CUSTOM_REQUIREMENTS_CHARS = 8_000
+
+    internal fun normalizeCustomRequirements(value: String): String {
+        val normalized = value.trim()
+        require(normalized.length <= MAX_CUSTOM_REQUIREMENTS_CHARS) {
+            "本次拆书要求最多 $MAX_CUSTOM_REQUIREMENTS_CHARS 字"
+        }
+        require(value.none { Character.isISOControl(it) && it !in "\n\r\t" }) {
+            "本次拆书要求包含无效控制字符"
+        }
+        return normalized
+    }
 
     /** 按提取后的文字计数，不计空白、文件名、JSON 或图片字节。 */
     fun plainCharCount(text: String): Long {
@@ -90,9 +106,8 @@ object AgentNovelExtractionPlans {
         bookId: Long,
         targets: Set<String>,
         inputs: List<AgentNovelInput>,
-        request: String = "",
-        ruleSources: List<AgentNovelSource> = emptyList(),
-        rulesVersion: Int = 0
+        rulesVersion: Int = GLOBAL_RULES_VERSION,
+        customRequirements: String = ""
     ): AgentPlan {
         require(bookId > 0) { "请先绑定书籍" }
         require(targets.isNotEmpty() && targets.all { it in AgentNovelTarget.all }) { "请选择有效的拆书范围" }
@@ -103,23 +118,23 @@ object AgentNovelExtractionPlans {
             bookId = bookId,
             targets = AgentNovelTarget.all.filter { it in targets },
             sources = inputs.map { AgentNovelSource(it.path, it.name, it.text.length, fingerprint(it.text)) },
-            request = request,
-            ruleSources = ruleSources,
-            rulesVersion = rulesVersion
+            rulesVersion = rulesVersion,
+            customRequirements = normalizeCustomRequirements(customRequirements)
         )
-        require(request.length <= 12_000 && rulesVersion in 0..1) { "拆书要求过长或版本无效" }
-        require(ruleSources.map { it.path }.distinct().size == ruleSources.size &&
-            ruleSources.none { rule -> inputs.any { it.path == rule.path } } &&
-            ruleSources.all { it.path.isNotBlank() && it.length in 1..64_000 && Regex("[a-f0-9]{64}").matches(it.fingerprint) } &&
-            ruleSources.sumOf { it.length.toLong() } <= 64_000
-        ) { "规则文件无效、过大或与小说原文重复" }
+        require(rulesVersion in 0..GLOBAL_RULES_VERSION) { "拆书规则版本无效" }
+        require(rulesVersion != 0 || spec.customRequirements.isEmpty()) { "本次拆书要求需要冻结规则，请重新创建拆书任务" }
+        require(inputs.map { it.path }.distinct().size == inputs.size) { "拆书原文来源重复" }
         val batches = inputs.flatMapIndexed { sourceIndex, input -> split(sourceIndex, input) }
         require(batches.size <= MAX_BATCHES) { "原文需要 ${batches.size} 批，超过 $MAX_BATCHES 批，请分次上传" }
         val scope = spec.targets.joinToString("、", transform = AgentNovelTarget::label)
         return AgentPlan(
             taskTitle = "拆书：$scope",
             goalSummary = "将 ${inputs.size} 份原文分 ${batches.size} 批拆解为$scope，并逐批保存到绑定书籍",
-            thinkingSummary = "以约五万字为一批读取原文；按原章节保留正文，结合已保存设定整合更新并去重",
+            thinkingSummary = if (spec.customRequirements.isEmpty()) {
+                "检测完整原文并按章节、段落分批；优先应用 Agent 设置中已启用的全局规则，未规定的内容使用默认规则"
+            } else {
+                "检测完整原文并按章节、段落分批；优先应用本次自定义拆书要求，其次为 Agent 已启用全局规则，最后使用默认规则"
+            },
             novelExtraction = spec,
             steps = batches.mapIndexed { index, batch ->
                 AgentPlanStep(
@@ -148,11 +163,16 @@ object AgentNovelExtractionPlans {
         if (spec.sources.isEmpty() || spec.sources.map { it.path }.distinct().size != spec.sources.size) add("拆书来源为空或重复")
         if (spec.sources.any { it.path.isBlank() || it.length <= 0 || !Regex("[a-f0-9]{64}").matches(it.fingerprint) }) add("拆书来源清单无效")
         if (plan.steps.isEmpty() || plan.steps.size > MAX_BATCHES) add("拆书批次数量无效")
-        if (spec.rulesVersion !in 0..1 || spec.request.length > 12_000) add("拆书规则版本或要求无效")
-        if (spec.ruleSources.map { it.path }.distinct().size != spec.ruleSources.size ||
-            spec.ruleSources.any { rule -> spec.sources.any { it.path == rule.path } } ||
-            spec.ruleSources.any { it.path.isBlank() || it.length !in 1..64_000 || !Regex("[a-f0-9]{64}").matches(it.fingerprint) } ||
-            spec.ruleSources.sumOf { it.length.toLong() } > 64_000) add("拆书规则文件无效或与原文混用")
+        if (spec.rulesVersion !in 0..GLOBAL_RULES_VERSION) add("拆书规则版本无效")
+        if (spec.request.isNotBlank() || spec.ruleSources.isNotEmpty()) {
+            add("旧版拆书任务包含已停用的规则来源，请重新导入小说原文，按 Agent 全局规则开始拆书；已保存内容保留")
+        }
+        runCatching { normalizeCustomRequirements(spec.customRequirements) }.exceptionOrNull()?.let {
+            add(it.message ?: "本次拆书要求无效")
+        }
+        if (spec.rulesVersion == 0 && spec.customRequirements.isNotBlank()) {
+            add("本次拆书要求需要冻结规则，请重新创建拆书任务")
+        }
         val ends = IntArray(spec.sources.size)
         var previousSource = 0
         plan.steps.forEachIndexed { index, step ->
@@ -203,8 +223,10 @@ object AgentNovelExtractionPlans {
                     val hardEnd = minOf(cursor + BATCH_CHARS, end)
                     var cut = hardEnd
                     if (hardEnd < end) {
+                        val paragraphEnd = input.text.lastIndexOf("\n\n", hardEnd - 2)
                         val lineEnd = input.text.lastIndexOf('\n', hardEnd - 1)
-                        if (lineEnd >= cursor + BATCH_CHARS / 2) cut = lineEnd + 1
+                        if (paragraphEnd >= cursor + BATCH_CHARS / 2) cut = paragraphEnd + 2
+                        else if (lineEnd >= cursor + BATCH_CHARS / 2) cut = lineEnd + 1
                         if (cut > cursor && Character.isHighSurrogate(input.text[cut - 1]) &&
                             cut < input.text.length && Character.isLowSurrogate(input.text[cut])) cut--
                     }

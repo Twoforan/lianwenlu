@@ -121,6 +121,60 @@ class AgentModelClientTest {
     }
 
     @Test
+    fun 失败结果保留正文片段与思考且仍然失败() = runBlocking {
+        val error = AiError.Network(IOException("disconnected"))
+        val client = AgentModelClient(
+            endpointFor = { endpoint },
+            invoke = { _, _ ->
+                AiResult.failPartial(error, partialContent = "已收到正文", reasoning = "已收到思考")
+            }
+        )
+
+        val response = client.complete(1L, emptyList())
+        assertFalse(response.success)
+        assertEquals("已收到正文", response.content)
+        assertEquals("已收到思考", response.reasoning)
+        assertEquals(error, response.error)
+        assertTrue(response.toolCalls.isEmpty())
+    }
+
+    @Test
+    fun 失败时累积正文优先于本段片段以保留续写结果() = runBlocking {
+        val client = AgentModelClient(
+            endpointFor = { endpoint },
+            invoke = { _, _ ->
+                AiResult(
+                    success = false,
+                    content = "此前成功正文加上本段片段",
+                    partialContent = "本段片段",
+                    reasoning = "累积思考",
+                    error = AiError.Timeout()
+                )
+            }
+        )
+
+        val response = client.complete(1L, emptyList())
+        assertFalse(response.success)
+        assertEquals("此前成功正文加上本段片段", response.content)
+        assertEquals("累积思考", response.reasoning)
+    }
+
+    @Test
+    fun 只有思考的失败结果也保留() = runBlocking {
+        val client = AgentModelClient(
+            endpointFor = { endpoint },
+            invoke = { _, _ ->
+                AiResult.failPartial(AiError.Timeout(), reasoning = "尚未输出正文的思考")
+            }
+        )
+
+        val response = client.complete(1L, emptyList())
+        assertFalse(response.success)
+        assertEquals("", response.content)
+        assertEquals("尚未输出正文的思考", response.reasoning)
+    }
+
+    @Test
     fun 空响应视为失败() = runBlocking {
         val client = AgentModelClient(
             endpointFor = { endpoint },

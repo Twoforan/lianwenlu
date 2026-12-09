@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -16,8 +17,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -156,8 +162,12 @@ fun AgentTaskDetailDialog(
 
                 if (modelRequests.isNotEmpty()) {
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    Text("最近模型请求", style = MaterialTheme.typography.titleSmall)
-                    modelRequests.takeLast(5).reversed().forEach { request ->
+                    Text("模型请求", style = MaterialTheme.typography.titleSmall)
+                    // 最近请求之外，保留所有含失败片段的入口，避免后续重试把它们挤出详情。
+                    modelRequests.filterIndexed { index, request ->
+                        index >= modelRequests.size - 5 ||
+                            request.partialContent.isNotEmpty() || request.reasoning.isNotEmpty()
+                    }.asReversed().forEach { request ->
                         ModelRequestRow(request)
                     }
                     if (modelRequests.any { it.status == AgentModelRequestStatus.UNKNOWN }) {
@@ -231,6 +241,8 @@ private fun RecoveryLogRow(log: AgentRecoveryLog) {
 
 @Composable
 private fun ModelRequestRow(request: AgentModelRequest) {
+    var expanded by remember(request.id, request.requestKey) { mutableStateOf(false) }
+    val details = remember(request) { agentModelRequestResponseDetails(request) }
     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Text(
             "第 ${request.round + 1} 轮 · 尝试 ${request.attempt} · ${request.status}",
@@ -242,6 +254,25 @@ private fun ModelRequestRow(request: AgentModelRequest) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.error
             )
+        }
+        if (details.isNotEmpty()) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier.testTag("agent_model_request_details_${request.id}")
+            ) { Text(if (expanded) "收起已接收片段" else "查看已接收片段") }
+            if (expanded) {
+                SelectionContainer {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState())
+                        .testTag("agent_model_request_fragments_${request.id}")) {
+                        details.forEach { (label, value) ->
+                            Text(label, style = MaterialTheme.typography.labelSmall)
+                            remember(value) { agentActivityDetailChunks(value) }.forEach { chunk ->
+                                Text(chunk, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

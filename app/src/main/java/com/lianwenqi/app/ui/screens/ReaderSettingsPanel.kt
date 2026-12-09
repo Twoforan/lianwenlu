@@ -63,9 +63,11 @@ fun ReaderSettingsPanel(
     format: FormatSettings,
     reader: ReaderSettings,
     immersive: Boolean,
+    hideMenuBar: Boolean = false,
     onStyle: ((StyleSettings) -> StyleSettings) -> Unit,
     onFormat: ((FormatSettings) -> FormatSettings) -> Unit,
     onImmersive: (Boolean) -> Unit,
+    onHideMenuBar: (Boolean) -> Unit = {},
     onReader: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -193,6 +195,12 @@ fun ReaderSettingsPanel(
                     subtitle = "隐藏手机状态栏",
                     checked = immersive,
                     onChange = onImmersive
+                )
+                SettingsToggle(
+                    title = "隐藏菜单栏",
+                    subtitle = "进入阅读时默认隐藏菜单栏",
+                    checked = hideMenuBar,
+                    onChange = onHideMenuBar
                 )
                 SettingsToggle(
                     title = "音量键翻页",

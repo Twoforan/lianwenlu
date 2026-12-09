@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.data.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -68,7 +69,11 @@ data class AgentModelRequest(
      */
     val applied: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    /** 失败请求已收到的正文，仅供详情展示，不能作为成功结果恢复或执行。 */
+    @ColumnInfo(defaultValue = "''") val partialContent: String = "",
+    /** 失败请求已收到的思考内容，不进入后续模型上下文。 */
+    @ColumnInfo(defaultValue = "''") val reasoning: String = ""
 )
 
 /** 恢复结果 */

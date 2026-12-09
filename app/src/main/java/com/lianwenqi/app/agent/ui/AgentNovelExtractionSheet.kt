@@ -2,6 +2,7 @@ package com.lianwenqi.app.agent.ui
 
 import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,9 +16,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,60 +40,70 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
+import com.lianwenqi.app.agent.novel.AgentNovelExtractionPlans
 import com.lianwenqi.app.agent.novel.AgentNovelTarget
 import com.lianwenqi.app.data.ChatAttachment
 
 /**
- * 长文本拆书确认入口；仅显式点击开始才回传本次选择。
- * 关闭仅调用 [onDismiss]，输入内容由调用方保留，不会触发拆书或普通附件发送。
+ * 长文本拆书确认入口；仅显式点击开始才回传本次选择和拆书要求。
+ * 关闭仅调用 [onDismiss]，聊天输入由调用方保留，不会触发拆书或普通附件发送。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun AgentNovelExtractionSheet(
     charCount: Long,
     bookTitle: String?,
-    onStart: (Set<String>) -> Unit,
+    onStart: (Set<String>, String) -> Unit,
     onSendNormally: () -> Unit,
     onDismiss: () -> Unit,
     onChangeBook: () -> Unit = {},
     attachments: List<ChatAttachment> = emptyList(),
-    ruleFilePaths: Set<String> = emptySet(),
-    onRuleFilesChange: (Set<String>) -> Unit = {},
     errorMessage: String? = null,
     busy: Boolean = false
 ) {
     val colors = agentHistoryPalette()
-    // File roles change the count, but must not clear the user's selected extraction targets.
+    // Retain the scope and draft while book binding, file count or busy state refreshes.
     var selectedTargets by remember(attachments) { mutableStateOf(emptySet<String>()) }
+    var customRequirements by rememberSaveable { mutableStateOf("") }
+    var requirementsFocused by remember { mutableStateOf(false) }
+    val requirementsRequester = remember { BringIntoViewRequester() }
+    val focusManager = LocalFocusManager.current
     val files = attachments.filter { it.type == "file" }.distinctBy { it.path }
-    val selectedRulePaths = ruleFilePaths.intersect(files.map { it.path }.toSet())
     val hasBook = !bookTitle.isNullOrBlank()
-    val canStart = !busy && hasBook && selectedTargets.isNotEmpty()
+    val requirementsLength = customRequirements.trim().length
+    val requirementsTooLong = requirementsLength > AgentNovelExtractionPlans.MAX_CUSTOM_REQUIREMENTS_CHARS
+    val canStart = !busy && hasBook && selectedTargets.isNotEmpty() && !requirementsTooLong
     val currentBusy by rememberUpdatedState(busy)
     val accentContent = if (colors.surface.luminance() < 0.5f) Color(0xFF171722) else Color.White
 
@@ -107,6 +121,11 @@ internal fun AgentNovelExtractionSheet(
         dragHandle = null
     ) {
         val sheetView = LocalView.current
+        val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+        // Re-scroll after IME insets change; the sheet itself consumes keyboard padding once.
+        LaunchedEffect(requirementsFocused, imeBottom) {
+            if (requirementsFocused) requirementsRequester.bringIntoView()
+        }
         DisposableEffect(sheetView) {
             val window = (sheetView.parent as? DialogWindowProvider)?.window
             val originalMode = window?.attributes?.softInputMode
@@ -210,32 +229,17 @@ internal fun AgentNovelExtractionSheet(
                         )
                     }
                 }
+                Text(
+                    "优先按本次填写的拆书要求处理；未填写的部分依次使用已启用的全局规则和应用默认规则。",
+                    modifier = Modifier.testTag("agent_novel_rule_source"),
+                    color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp
+                )
                 if (files.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("文件用途", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "文件默认作为小说原文。请选择哪些文件包含本次拆书规则；规则文件不会导入正文，也不计入原文字数。",
-                            color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp
-                        )
-                        files.forEachIndexed { index, attachment ->
-                            AgentNovelFileRoleOption(
-                                attachment = attachment,
-                                index = index,
-                                isRule = attachment.path in selectedRulePaths,
-                                enabled = !busy,
-                                onRuleChange = { isRule ->
-                                    onRuleFilesChange(
-                                        if (isRule) selectedRulePaths + attachment.path
-                                        else selectedRulePaths - attachment.path
-                                    )
-                                }
-                            )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("小说原文（${files.size} 份）", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        files.forEach { attachment ->
+                            Text(attachment.name, color = colors.muted, fontSize = 13.sp, lineHeight = 20.sp)
                         }
-                        Text(
-                            "已选 ${files.size - selectedRulePaths.size} 份小说原文、${selectedRulePaths.size} 份规则文件。",
-                            modifier = Modifier.testTag("agent_novel_file_roles_summary"),
-                            color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp
-                        )
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -271,8 +275,52 @@ internal fun AgentNovelExtractionSheet(
                         onSelectionChange = { selectedTargets = it }
                     )
                 }
+                OutlinedTextField(
+                    value = customRequirements,
+                    onValueChange = { customRequirements = it },
+                    enabled = !busy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewRequester(requirementsRequester)
+                        .onFocusChanged { requirementsFocused = it.isFocused }
+                        .testTag("agent_novel_requirements"),
+                    label = { Text("拆书要求（可选）", fontSize = 13.sp) },
+                    placeholder = { Text("例如：重点提取人物关系；世界观按地理、功法分类。", fontSize = 14.sp) },
+                    minLines = 2,
+                    maxLines = 4,
+                    textStyle = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
+                    shape = RoundedCornerShape(12.dp),
+                    isError = requirementsTooLong,
+                    supportingText = {
+                        Text(
+                            if (requirementsTooLong) "要求过长，请缩减至 ${AgentNovelExtractionPlans.MAX_CUSTOM_REQUIREMENTS_CHARS} 字以内（当前 $requirementsLength 字）"
+                            else "$requirementsLength/${AgentNovelExtractionPlans.MAX_CUSTOM_REQUIREMENTS_CHARS} 字 · 留空使用现有规则",
+                            modifier = Modifier.testTag("agent_novel_requirements_count"),
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp
+                        )
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = colors.ink,
+                        unfocusedTextColor = colors.ink,
+                        disabledTextColor = colors.muted,
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.line,
+                        disabledBorderColor = colors.line,
+                        focusedLabelColor = colors.accent,
+                        unfocusedLabelColor = colors.muted,
+                        focusedPlaceholderColor = colors.muted,
+                        unfocusedPlaceholderColor = colors.muted,
+                        focusedSupportingTextColor = colors.muted,
+                        unfocusedSupportingTextColor = colors.muted,
+                        focusedContainerColor = colors.surface,
+                        unfocusedContainerColor = colors.surface,
+                        disabledContainerColor = colors.surface,
+                        cursorColor = colors.accent
+                    )
+                )
                 Text(
-                    "选择“作为普通附件”将不执行拆书，仅按普通附件预算提交前 20,000 字。关闭面板仅取消本次询问，输入将保留。",
+                    "选择“作为普通附件”将不执行拆书，仅按普通附件预算提交前 20,000 字。关闭面板仅取消本次询问，聊天输入将保留。",
                     color = colors.muted,
                     fontSize = 12.sp,
                     lineHeight = 18.sp
@@ -304,7 +352,12 @@ internal fun AgentNovelExtractionSheet(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
                 ) { Text("作为普通附件", fontSize = 14.sp) }
                 Button(
-                    onClick = { if (canStart) onStart(selectedTargets.toSet()) },
+                    onClick = {
+                        if (canStart) {
+                            focusManager.clearFocus()
+                            onStart(selectedTargets.toSet(), customRequirements.trim())
+                        }
+                    },
                     enabled = canStart,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("agent_novel_start"),
                     shape = RoundedCornerShape(12.dp),
@@ -316,50 +369,6 @@ internal fun AgentNovelExtractionSheet(
                     ),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
                 ) { Text("开始拆书", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AgentNovelFileRoleOption(
-    attachment: ChatAttachment,
-    index: Int,
-    isRule: Boolean,
-    enabled: Boolean,
-    onRuleChange: (Boolean) -> Unit
-) {
-    val colors = agentHistoryPalette()
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.line)
-    ) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(attachment.name, color = colors.ink, fontSize = 13.sp, lineHeight = 20.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(false to "小说原文", true to "规则文件").forEach { (rule, label) ->
-                    val selected = isRule == rule
-                    Row(
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) colors.soft else colors.surface)
-                            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton) { onRuleChange(rule) }
-                            .testTag("agent_novel_file_${index}_${if (rule) "rule" else "source"}")
-                            .heightIn(min = 48.dp)
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = selected,
-                            onClick = null,
-                            enabled = enabled,
-                            colors = RadioButtonDefaults.colors(selectedColor = colors.accent, unselectedColor = colors.muted)
-                        )
-                        Text(label, color = colors.ink, fontSize = 13.sp)
-                    }
-                }
             }
         }
     }

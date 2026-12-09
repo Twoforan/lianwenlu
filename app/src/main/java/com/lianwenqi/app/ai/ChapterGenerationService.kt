@@ -15,7 +15,9 @@ data class ChapterCompletion(
     val completionTokens: Int = 0,
     /** null 表示服务端未提供缓存统计 */
     val cachedTokens: Int? = null,
-    val errorMessage: String = ""
+    val errorMessage: String = "",
+    /** 已收到的思考内容；请求失败时仍保留，供调用方保存中断草稿。 */
+    val reasoning: String = ""
 ) {
     val success: Boolean get() = errorMessage.isBlank() && text.isNotBlank()
 }
@@ -28,7 +30,9 @@ data class ChapterGenerationResult(
     val promptTokens: Int = PROMPT_TOKENS_UNKNOWN,
     val completionTokens: Int = 0,
     val cachedTokens: Int? = null,
-    val errorMessage: String = ""
+    val errorMessage: String = "",
+    /** 已收到的思考内容；请求失败时仍保留，供调用方保存中断草稿。 */
+    val reasoning: String = ""
 ) {
     val success: Boolean get() = errorMessage.isBlank() && text.isNotBlank()
 }
@@ -59,29 +63,58 @@ class ChapterGenerationService(
         if (modelId <= 0L) {
             return ChapterCompletion(errorMessage = "请先在设置中配置并选择一个模型")
         }
+        val content = StringBuilder()
+        val reasoning = StringBuilder()
+        // 只有调用方请求流式时才包装回调，保持 null 对应非流式的原有语义。
+        val collectingDelta = onDelta?.let { callback ->
+            { text: String, thought: String ->
+                content.append(text)
+                reasoning.append(thought)
+                callback(text, thought)
+            }
+        }
         val result = try {
             val request = prepareRequest(modelId, AiRequest(turns = turns, model = "", temperature = 0f, maxTokens = 0))
             onRequestPrepared?.invoke(ChapterGenerationRequestSnapshot(modelId, request))
             sendToModel(
                 modelId,
                 request,
-                onDelta
+                collectingDelta
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            return ChapterCompletion(errorMessage = e.message ?: "生成失败")
+            return ChapterCompletion(
+                text = content.toString(),
+                errorMessage = e.message?.takeIf { it.isNotBlank() } ?: "生成失败",
+                reasoning = reasoning.toString()
+            )
         }
         if (!result.success) {
-            return ChapterCompletion(errorMessage = result.error?.userMessage ?: "生成失败")
+            // 抗截断续写可能将部分正文放在 content；普通断流放在 partialContent。
+            // 使用最终结果，只有结果未携带片段时才回退到本次请求累积的增量，避免重复拼接。
+            return ChapterCompletion(
+                text = result.content.ifEmpty { result.partialContent }.ifEmpty { content.toString() },
+                promptTokens = result.storedPromptTokens,
+                completionTokens = result.completionTokens,
+                cachedTokens = result.cachedTokens,
+                errorMessage = result.error?.userMessage?.takeIf { it.isNotBlank() } ?: "生成失败",
+                reasoning = result.reasoning.ifEmpty { reasoning.toString() }
+            )
         }
         val text = result.content.trim()
-        if (text.isBlank()) return ChapterCompletion(errorMessage = "模型返回空内容")
+        if (text.isBlank()) {
+            return ChapterCompletion(
+                errorMessage = "模型返回空内容",
+                reasoning = result.reasoning.ifEmpty { reasoning.toString() }
+            )
+        }
         return ChapterCompletion(
             text = text,
             promptTokens = result.storedPromptTokens,
             completionTokens = result.completionTokens,
-            cachedTokens = result.cachedTokens
+            cachedTokens = result.cachedTokens,
+            reasoning = result.reasoning.ifEmpty { reasoning.toString() }
         )
     }
 
@@ -115,7 +148,14 @@ class ChapterGenerationService(
             onRequestPrepared = onRequestPrepared
         )
         if (!completion.success) {
-            return ChapterGenerationResult(errorMessage = completion.errorMessage)
+            return ChapterGenerationResult(
+                text = completion.text,
+                promptTokens = completion.promptTokens,
+                completionTokens = completion.completionTokens,
+                cachedTokens = completion.cachedTokens,
+                errorMessage = completion.errorMessage,
+                reasoning = completion.reasoning
+            )
         }
         val enforced = enforceWordRange(completion.text, range)
         return ChapterGenerationResult(
@@ -124,7 +164,8 @@ class ChapterGenerationService(
             under = enforced.under,
             promptTokens = completion.promptTokens,
             completionTokens = completion.completionTokens,
-            cachedTokens = completion.cachedTokens
+            cachedTokens = completion.cachedTokens,
+            reasoning = completion.reasoning
         )
     }
 
@@ -162,7 +203,14 @@ class ChapterGenerationService(
             onRequestPrepared = onRequestPrepared
         )
         if (!completion.success) {
-            return ChapterGenerationResult(errorMessage = completion.errorMessage)
+            return ChapterGenerationResult(
+                text = completion.text,
+                promptTokens = completion.promptTokens,
+                completionTokens = completion.completionTokens,
+                cachedTokens = completion.cachedTokens,
+                errorMessage = completion.errorMessage,
+                reasoning = completion.reasoning
+            )
         }
         val enforced = enforceWordRange(completion.text, range, truncateOverLimit = false)
         return ChapterGenerationResult(
@@ -171,7 +219,8 @@ class ChapterGenerationService(
             under = enforced.under,
             promptTokens = completion.promptTokens,
             completionTokens = completion.completionTokens,
-            cachedTokens = completion.cachedTokens
+            cachedTokens = completion.cachedTokens,
+            reasoning = completion.reasoning
         )
     }
 }

@@ -23,6 +23,8 @@ import com.lianwenqi.app.util.parseAiChapterBlocksResult
 import com.lianwenqi.app.util.parseAiOutlineBlocksJson
 import com.lianwenqi.app.util.parseAiOutlineBlocksResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
@@ -85,7 +87,9 @@ data class PromptLog(
      * 本轮产出的类型标记：空表示普通对话；[GEN_KIND_SUMMARY] 表示单独「生成梗概」产出的回答，
      * 操作栏据此显示「写入梗概」图标（回答只有点该图标才写回本章，不再自动写回）。
      */
-    val genKind: String = ""
+    val genKind: String = "",
+    /** 本地草稿关联标识；入库后检查点清理前退出时，用于避免重复恢复。 */
+    val recoveredDraftId: String = ""
 ) {
     fun encode(): String = promptLogJson.encodeToString(serializer(), this)
 
@@ -172,7 +176,9 @@ data class SendChatRequest(
     /** 本轮日志素材（本章梗概 / 检索片段 / 新增大纲资料 / 预设大纲清单） */
     val logContext: PromptLogContext = PromptLogContext(),
     /** 非 null 时替代消息中保存的隐藏附加内容；纯净发送用空串排除旧轮次的自动梗概。 */
-    val promptExtraOverride: String? = null
+    val promptExtraOverride: String? = null,
+    /** 关联本次本地检查点，消息保存与检查点清理之间退出也不会重复恢复。 */
+    val generationDraftId: String = ""
 )
 
 /** 流式生成过程中对外吐出的事件 */
@@ -195,8 +201,8 @@ sealed class ChatEvent {
     /** 当前模型不支持工具调用（已自动重试无 tools 请求），提示用户改用回答上的「导入」 */
     data class ToolFallback(val message: String) : ChatEvent()
 
-    /** 生成出错 */
-    data class Error(val message: String) : ChatEvent()
+    /** 生成出错；部分回答已保存时携带消息 id，UI 等待落库记录后再结束流式回显。 */
+    data class Error(val message: String, val savedMessageId: Long? = null) : ChatEvent()
 }
 
 /**
@@ -249,6 +255,10 @@ interface ModelGateway {
     ): AiResult
 }
 
+/** 已保存的中断稿仅供查看或恢复，不作为后续对话的完整回答重放。 */
+internal fun ChatMessage.isInterruptedAssistantReply(): Boolean = role == ChatRole.ASSISTANT &&
+    content.trimStart().let { it.startsWith("【生成中断】") || it.startsWith("（生成中断：") }
+
 /**
  * 「历史对话前缀」的纯逻辑：从本会话消息里按角色开关与截止位置挑出要注入的消息，
  * 渲染成「用户：… / AI：…」文本，并生成日志轮次。
@@ -268,7 +278,7 @@ object HistoryPrefix {
         .filter { m ->
             when (m.role) {
                 ChatRole.USER -> userOn
-                ChatRole.ASSISTANT -> aiOn && m.active
+                ChatRole.ASSISTANT -> aiOn && m.active && !m.isInterruptedAssistantReply()
                 ChatRole.SYSTEM -> false
             }
         }
@@ -325,6 +335,7 @@ object HistoryReplay {
         content.removePrefix(label).trimStart('\n')
 
     fun of(message: ChatMessage, includePromptExtra: Boolean = true): ChatTurn? {
+        if (message.isInterruptedAssistantReply()) return null
         val historyContent = when (message.role) {
             ChatRole.USER -> {
                 val kind = kindOf(message.content)
@@ -350,7 +361,7 @@ object HistoryReplay {
      */
     fun forChapter(messages: List<ChatMessage>): List<ChatMessage> {
         val replies = messages
-            .filter { it.role == ChatRole.ASSISTANT && it.active }
+            .filter { it.role == ChatRole.ASSISTANT && it.active && !it.isInterruptedAssistantReply() }
             .associateBy { Triple(it.sessionId, it.chapterId, it.replyToId) }
         return messages.mapNotNull { message ->
             if (message.role == ChatRole.ASSISTANT && !message.active) return@mapNotNull null
@@ -511,6 +522,9 @@ class SendChatMessageUseCase(
             if (request.writeOutlineTool) add(AI_IMPORT_OUTLINE_TOOL_SPEC)
             if (request.chapterImportTool) add(AI_IMPORT_CHAPTER_TOOL_SPEC)
         }
+        // UI 回显之外保留一份本轮增量，失败结果或异常不能丢掉已经收到的内容。
+        val receivedContent = StringBuilder()
+        val receivedReasoning = StringBuilder()
         // 模型请求可能抛出异常（如连接/解析异常）：统一兜底成失败结果，
         // 保证任何情况下都只会向 UI 吐 ChatEvent.Error，而不是让异常冲出 Flow 导致崩溃。
         val result = try {
@@ -526,8 +540,14 @@ class SendChatMessageUseCase(
                     webSearch = request.webSearch
                 )
             ) { dc, dr ->
-                if (dc.isNotEmpty()) trySend(ChatEvent.Chunk(dc))
-                if (dr.isNotEmpty()) trySend(ChatEvent.ReasoningChunk(dr))
+                if (dc.isNotEmpty()) {
+                    receivedContent.append(dc)
+                    trySend(ChatEvent.Chunk(dc))
+                }
+                if (dr.isNotEmpty()) {
+                    receivedReasoning.append(dr)
+                    trySend(ChatEvent.ReasoningChunk(dr))
+                }
             }
         } catch (e: CancellationException) {
             // 「停止响应」触发的取消需要原样抛出，不能当成请求失败
@@ -535,6 +555,8 @@ class SendChatMessageUseCase(
         } catch (e: Throwable) {
             AiResult.fail(AiError.fromThrowable(e))
         }
+        // 主动停止可能发生在最后一个回调之后；取消不能被当作中断稿落库。
+        currentCoroutineContext().ensureActive()
         if (result.success) {
             // 新版本插入前先清除旧版本的展示标记
             if (request.replyToUserId != 0L) chatRepository.deactivateVariants(request.replyToUserId)
@@ -550,7 +572,7 @@ class SendChatMessageUseCase(
                     append(result.toolCalls.joinToString("；") { "${it.name}：${it.arguments.take(120)}" })
                 }
             }
-            chatRepository.addMessage(
+            val savedMessageId = chatRepository.addMessage(
                 request.sessionId, ChatRole.ASSISTANT, storedContent,
                 replyToId = request.replyToUserId,
                 variantIndex = request.variantIndex,
@@ -613,10 +635,43 @@ class SendChatMessageUseCase(
                     }
                 }
             }
-            if (toolError != null) send(ChatEvent.Error(toolError)) else send(ChatEvent.Done)
+            if (toolError != null) send(ChatEvent.Error(toolError, savedMessageId)) else send(ChatEvent.Done)
         } else {
-            // 按 AiError 类型给出对应提示（鉴权 / 超时 / 网络 / 服务器错误…）
-            send(ChatEvent.Error(result.error?.userMessage ?: "请求失败"))
+            val errorMessage = result.error?.userMessage ?: "请求失败"
+            // 最终结果可能包含非流式降级或续写产出；仅在结果缺失时回退本轮增量。
+            val partialContent = result.content.ifEmpty { result.partialContent }
+                .ifEmpty { receivedContent.toString() }
+            val partialReasoning = result.reasoning.ifEmpty { receivedReasoning.toString() }
+            val savedMessageId = if (partialContent.isNotBlank() || partialReasoning.isNotBlank()) {
+                val interruptedContent = buildString {
+                    append("【生成中断】").append(errorMessage)
+                    append("；已保存已接收内容，回答尚未完成。")
+                    if (partialContent.isNotEmpty()) append("\n\n").append(partialContent)
+                }
+                // 已有成功版本继续生效，中断稿单独展示，避免被旧版本遮住或替代旧版本。
+                val hasActiveReply = request.replyToUserId != 0L && allMessages.any {
+                    it.role == ChatRole.ASSISTANT && it.replyToId == request.replyToUserId && it.active
+                }
+                chatRepository.addMessage(
+                    request.sessionId, ChatRole.ASSISTANT, interruptedContent,
+                    replyToId = if (hasActiveReply) 0L else request.replyToUserId,
+                    variantIndex = request.variantIndex,
+                    reasoning = partialReasoning,
+                    promptTokens = result.storedPromptTokens,
+                    completionTokens = result.completionTokens,
+                    cachedTokens = result.cachedTokens,
+                    chapterId = request.chapterId,
+                    promptLog = buildPromptLog(
+                        request, turns, allMessages, effectiveSystemPrompt,
+                        toolNames = tools.map { it.name },
+                        rawResponse = partialContent.take(500)
+                    ).encode()
+                )
+            } else {
+                null
+            }
+            // 请求仍然失败，部分内容不会进入工具导入或成功完成流程。
+            send(ChatEvent.Error(errorMessage, savedMessageId))
         }
     }.buffer(Channel.UNLIMITED)
 
@@ -650,7 +705,8 @@ class SendChatMessageUseCase(
             // 即请求里最后一条用户发言；预设提示词、自定义前缀与历史轮次属于命中缓存的前缀，不在此重复展示
             fullPrompt = turns.lastOrNull { it.role == ChatRole.USER }?.content.orEmpty(),
             tools = toolNames,
-            rawResponse = rawResponse
+            rawResponse = rawResponse,
+            recoveredDraftId = request.generationDraftId
         )
     }
 }

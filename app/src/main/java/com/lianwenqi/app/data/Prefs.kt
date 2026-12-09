@@ -131,6 +131,7 @@ class Prefs(private val context: Context) {
 
         val readerPageMode = intPreferencesKey("reader_page_mode")
         val readerImmersive = booleanPreferencesKey("reader_immersive")
+        val readerHideMenuBar = booleanPreferencesKey("reader_hide_menu_bar")
 
         // 首轮全选设置：章节梗概 / 章节正文 / 大纲，仅把对应内容写进首轮前缀，后续轮次复用不再改写
         val aiOutlineFirstRound = booleanPreferencesKey("ai_outline_first_round")
@@ -392,6 +393,9 @@ class Prefs(private val context: Context) {
 
     /** 阅读器全屏（隐藏系统状态栏与导航栏） */
     val readerImmersive: Flow<Boolean> = context.dataStore.data.map { it[K.readerImmersive] ?: true }
+
+    /** 进入阅读时默认隐藏菜单栏；与全屏阅读互相独立 */
+    val readerHideMenuBar: Flow<Boolean> = context.dataStore.data.map { it[K.readerHideMenuBar] ?: false }
 
     /** 首轮全选大纲：仅首轮把大纲写进前缀（默认关闭） */
     val aiOutlineFirstRound: Flow<Boolean> = context.dataStore.data.map { it[K.aiOutlineFirstRound] ?: false }
@@ -710,6 +714,7 @@ class Prefs(private val context: Context) {
     }
     suspend fun setActiveModelId(v: Long) = writePrefs { it[K.activeModelId] = v }
     suspend fun setReaderImmersive(v: Boolean) = writePrefs { it[K.readerImmersive] = v }
+    suspend fun setReaderHideMenuBar(v: Boolean) = writePrefs { it[K.readerHideMenuBar] = v }
     suspend fun setAiOutlineFirstRound(v: Boolean) = writePrefs { it[K.aiOutlineFirstRound] = v }
     suspend fun setAiChapterSummaryFirstRound(v: Boolean) =
         writePrefs { it[K.aiChapterSummaryFirstRound] = v }

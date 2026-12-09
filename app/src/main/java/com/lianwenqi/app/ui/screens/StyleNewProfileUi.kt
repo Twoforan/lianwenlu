@@ -139,6 +139,9 @@ internal fun StyleNewProfilePage(
     val retryPendingSave = backgroundTask?.pendingSave != null && !backgroundTask.saveError.isNullOrBlank()
     val saveBusy = taskCommandBusy || (backgroundTask?.pendingSave != null && !retryPendingSave)
     val taskMutationBusy = taskCommandBusy || backgroundTask?.pendingSave != null
+    // 只有真正在保存或已保存时才锁定名称；暂停、跳过、重命名等命令进行中仍可继续输入。
+    val nameLocked = (backgroundTask?.pendingSave != null && !retryPendingSave) ||
+        (backgroundTask?.savedProfileId ?: 0L) > 0L
     LaunchedEffect(saveBusy, backgroundTask?.saveReceipt, backgroundTask?.lastSavedProfileId,
         backgroundTask?.saveError, taskCommandError, snapshotSubmitted) {
         if (snapshotSubmitted && saveBusy) snapshotSawBusy = true
@@ -505,7 +508,8 @@ internal fun StyleNewProfilePage(
                 }
                 hasResult -> NewStyleResultCard(
                     draft = requireNotNull(draft), profileName = profileName,
-                    saving = saving || saveBusy || (backgroundTask?.savedProfileId ?: 0L) > 0L,
+                    // 每次输入都会触发后台重命名命令，命令进行中不能让输入框失焦，否则输入法会被关闭。
+                    saving = saving || nameLocked,
                     error = (phase as? StyleAnalysisPhase.SaveFailed)?.message,
                     distillationBatchCount = if (mode == StyleAnalysisMode.DISTILLATION) distillationTotalBatches else 0,
                     palette = palette, onNameChange = onProfileNameChange, onShowDetail = onShowDetail,

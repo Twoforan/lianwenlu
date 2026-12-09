@@ -44,8 +44,7 @@ class AgentNovelRuleRuntimeTest {
         val spec = fixture().spec
         val disabled = activeRule().copy(enabled = false)
         val saved = mutableListOf<String>()
-        val session = AgentNovelRuleSession(spec, globalRules = { listOf(disabled) },
-            fileText = { error("没有规则文件时不得读取原文作为规则") })
+        val session = AgentNovelRuleSession(spec, globalRules = { listOf(disabled) })
 
         val profile = runBlocking {
             session.prepare(saved = "", allowCompile = true,
@@ -62,8 +61,7 @@ class AgentNovelRuleRuntimeTest {
         val requests = mutableListOf<String>()
         val saved = mutableListOf<String>()
         val expected = customProfile.copy(statePolicy = AgentNovelRules.INITIAL_PUBLIC)
-        val session = AgentNovelRuleSession(spec, globalRules = { listOf(activeRule()) },
-            fileText = { error("没有规则文件时不得读取文件") })
+        val session = AgentNovelRuleSession(spec, globalRules = { listOf(activeRule()) })
 
         runBlocking {
             val profile = session.prepare(saved = "", allowCompile = true,
@@ -87,10 +85,9 @@ class AgentNovelRuleRuntimeTest {
     @Test fun savedSessionRestoresFrozenProfileWithoutRecompilingOrSaving() {
         val spec = fixture().spec
         val rules = listOf(activeRule())
-        val sourceFingerprint = AgentNovelRules.fingerprint(spec.targets, spec.request, rules, emptyList())
+        val sourceFingerprint = AgentNovelRules.fingerprint(spec.targets, rules)
         val encoded = AgentNovelRuleRuntime.encode(sourceFingerprint, customProfile)
-        val session = AgentNovelRuleSession(spec, globalRules = { rules },
-            fileText = { error("未选择规则文件") })
+        val session = AgentNovelRuleSession(spec, globalRules = { rules })
 
         val restored = runBlocking {
             session.prepare(encoded, allowCompile = false,
@@ -106,8 +103,7 @@ class AgentNovelRuleRuntimeTest {
         var current = listOf(activeRule())
         var compiled = 0
         var saved = 0
-        val session = AgentNovelRuleSession(fixture().spec, globalRules = { current },
-            fileText = { error("未选择规则文件") })
+        val session = AgentNovelRuleSession(fixture().spec, globalRules = { current })
 
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking {
@@ -124,44 +120,42 @@ class AgentNovelRuleRuntimeTest {
         assertEquals(0, saved)
     }
 
-    @Test fun ruleFileChangesDuringCompilationPreventCheckpointSaveEvenAtSameLength() {
-        var ruleText = "只拆地理"
-        val source = AgentNovelSource("rules.txt", "规则.txt", ruleText.length,
-            AgentNovelExtractionPlans.fingerprint(ruleText))
-        val spec = fixture().spec.copy(ruleSources = listOf(source))
-        var compiled = 0
-        var saved = 0
-        val session = AgentNovelRuleSession(spec, globalRules = { emptyList() }, fileText = { path ->
-            assertEquals(source.path, path)
-            ruleText
-        })
-
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking {
-                session.prepare(saved = "", allowCompile = true,
-                    request = { prompt ->
-                        compiled++
-                        assertTrue(prompt.contains(source.name))
-                        assertTrue(prompt.contains(ruleText))
-                        ruleText = "只拆功法"
-                        assertEquals(source.length, ruleText.length)
-                        Json.encodeToString(AgentNovelRuleProfile.serializer(), customProfile)
-                    }, save = { saved++ })
+    @Test fun obsoleteTaskRuleSourcesCannotBeCompiledOrSilentlyMixedWithGlobalRules() {
+        val source = AgentNovelSource("old-rules.txt", "旧来源.txt", 4,
+            AgentNovelExtractionPlans.fingerprint("只拆地理"))
+        val oldSpecs = listOf(
+            fixture().spec.copy(ruleSources = listOf(source), rulesVersion = 1),
+            fixture().spec.copy(request = "只拆功法", rulesVersion = 1)
+        )
+        for (spec in oldSpecs) {
+            val session = AgentNovelRuleSession(spec, globalRules = { listOf(activeRule()) })
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking {
+                    session.prepare(saved = "", allowCompile = true,
+                        request = { error("已停用的来源不得调用编译模型") },
+                        save = { error("已停用的来源不得冻结配置") })
+                }
             }
         }
+    }
 
-        assertEquals(1, compiled)
-        assertEquals(0, saved)
+    @Test fun globalRuleReadFailureStopsBeforeDefaultingOrCallingTheModel() {
+        val session = AgentNovelRuleSession(fixture().spec, globalRules = { error("规则库读取失败") })
+        assertThrows(com.lianwenqi.app.agent.rules.AgentPreferenceRuleLoadException::class.java) {
+            runBlocking {
+                session.prepare(saved = "", allowCompile = true,
+                    request = { error("读取失败不能调用模型") }, save = { error("读取失败不能兜底保存") })
+            }
+        }
     }
 
     @Test fun changedSourcesRejectSavedSessionBeforeAnyCompilationOrSave() {
         val spec = fixture().spec
         val oldRules = listOf(activeRule())
-        val sourceFingerprint = AgentNovelRules.fingerprint(spec.targets, spec.request, oldRules, emptyList())
+        val sourceFingerprint = AgentNovelRules.fingerprint(spec.targets, oldRules)
         val encoded = AgentNovelRuleRuntime.encode(sourceFingerprint, customProfile)
         val changed = oldRules.map { it.copy(content = "只保留世界观", updatedAt = 2L) }
-        val session = AgentNovelRuleSession(spec, globalRules = { changed },
-            fileText = { error("未选择规则文件") })
+        val session = AgentNovelRuleSession(spec, globalRules = { changed })
 
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking {
@@ -175,9 +169,8 @@ class AgentNovelRuleRuntimeTest {
     @Test fun restoredSessionChecksLiveRulesBeforeFurtherProcessing() {
         val spec = fixture().spec
         var current = listOf(activeRule())
-        val sourceFingerprint = AgentNovelRules.fingerprint(spec.targets, spec.request, current, emptyList())
-        val session = AgentNovelRuleSession(spec, globalRules = { current },
-            fileText = { error("未选择规则文件") })
+        val sourceFingerprint = AgentNovelRules.fingerprint(spec.targets, current)
+        val session = AgentNovelRuleSession(spec, globalRules = { current })
         runBlocking {
             session.prepare(AgentNovelRuleRuntime.encode(sourceFingerprint, customProfile), allowCompile = false,
                 request = { error("恢复不得重新编译") }, save = { error("恢复不得重复保存") })
@@ -195,8 +188,7 @@ class AgentNovelRuleRuntimeTest {
     }
 
     @Test fun recoveryWithoutFrozenProfileCannotSilentlyCompileANewOne() {
-        val session = AgentNovelRuleSession(fixture().spec, globalRules = { listOf(activeRule()) },
-            fileText = { error("未选择规则文件") })
+        val session = AgentNovelRuleSession(fixture().spec, globalRules = { listOf(activeRule()) })
 
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking {

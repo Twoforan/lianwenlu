@@ -236,6 +236,19 @@ class StyleDistillationBackgroundUiTest {
     }
 
     @Test
+    fun renameCommandInFlightKeepsTheNameFieldEditable() {
+        val fixture = PageFixture(backgroundTask(id = "ready-rename", status = StyleDistillationTaskStatus.READY_TO_SAVE), "")
+        fixture.commandBusy = true
+        showPage(fixture)
+
+        // 每次输入都会触发后台重命名命令；命令进行中输入框不得失焦，否则输入法会被关闭。
+        compose.onNodeWithTag("style-profile-name").performScrollTo().assertIsEnabled()
+        setProfileName("雨巷")
+        compose.onNodeWithTag("style-profile-name").assertTextContains("雨巷")
+        compose.runOnIdle { assertEquals(listOf("雨巷"), fixture.nameChanges) }
+    }
+
+    @Test
     fun recoveryFailureRetriesAndRequiresConfirmationBeforeDiscarding() {
         var busy by mutableStateOf(false)
         var retryCount = 0

@@ -75,6 +75,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
@@ -231,6 +232,9 @@ class ReaderViewModel(container: AppContainer, private val bookId: Long) : ViewM
     // null 表示尚未读到持久化设置，避免用默认值决定菜单初始状态。
     val immersive: StateFlow<Boolean?> =
         prefs.readerImmersive.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    // 菜单栏初始状态同样等持久化设置，避免先显示再隐藏。
+    val hideMenuBar: StateFlow<Boolean?> =
+        prefs.readerHideMenuBar.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     suspend fun agentPreviewTarget(sessionId: Long, messageId: Long): AgentPreviewReaderTarget {
         val target = agentPreviews.readerTarget(sessionId, messageId)
@@ -259,6 +263,8 @@ class ReaderViewModel(container: AppContainer, private val bookId: Long) : ViewM
     fun removeImportedImage(spec: String) = viewModelScope.launch { prefs.removeImportedImage(spec) }
 
     fun setImmersive(on: Boolean) = viewModelScope.launch { prefs.setReaderImmersive(on) }
+
+    fun setHideMenuBar(on: Boolean) = viewModelScope.launch { prefs.setReaderHideMenuBar(on) }
 
     /** 记住读到哪一章，便于下次继续 */
     fun rememberProgress(chapterId: Long) = viewModelScope.launch {
@@ -292,6 +298,7 @@ fun ReaderScreen(
     val format by vm.format.collectAsState()
     val settings by vm.settings.collectAsState()
     val savedImmersive by vm.immersive.collectAsState()
+    val savedHideMenuBar by vm.hideMenuBar.collectAsState()
     val isAgentDraftPreview = agentPreviewSessionId != null || agentPreviewMessageId != null
     var agentPreviewTarget by remember(agentPreviewSessionId, agentPreviewMessageId) {
         mutableStateOf<AgentPreviewReaderTarget?>(null)
@@ -323,6 +330,7 @@ fun ReaderScreen(
     }
     // 设置加载完成后才创建阅读界面，首次进入也按已保存的全屏选项初始化。
     val immersive = savedImmersive ?: return
+    val hideMenuBar = savedHideMenuBar ?: return
     if (isAgentDraftPreview && agentPreviewLoading) {
         Column(Modifier.fillMaxSize().background(Color.White).padding(24.dp),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -364,7 +372,11 @@ fun ReaderScreen(
 
     var currentId by remember { mutableStateOf(chapterId) }
     var chapterPageCount by remember { mutableIntStateOf(1) }
-    var menuVisible by remember { mutableStateOf(!immersive) }
+    // 菜单栏初始状态只跟随「隐藏菜单栏」；全屏阅读只决定系统栏。
+    var menuVisible by remember { mutableStateOf(!hideMenuBar) }
+    // 进入阅读页之前就按下的点击会在加载卡顿后穿透到正文区域，这里按事件时间识别并忽略。
+    val enteredAtUptime = remember { android.os.SystemClock.uptimeMillis() }
+    val lastDownUptime = remember { longArrayOf(0L) }
     var panel by remember { mutableStateOf<String?>(null) }
     ReaderSystemBars(menuVisible = menuVisible, readingBackground = Color(style.backgroundColor))
     // 目录：右上角入口，从右侧滑出的抽屉
@@ -546,6 +558,8 @@ fun ReaderScreen(
 
     // 点击正文空白处：收起菜单（连同已展开的面板）
     fun toggleMenu() {
+        val downUptime = lastDownUptime[0]
+        if (downUptime in 1 until enteredAtUptime) return
         if (menuVisible) {
             menuVisible = false
             panel = null
@@ -617,7 +631,19 @@ fun ReaderScreen(
         ReaderBackgroundLayer(style, settings)
 
         // 菜单 / 面板只覆盖书页，不改变正文视口，避免开合时重新分页或改变阅读位置。
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            event.changes.firstOrNull { it.changedToDown() }
+                                ?.let { lastDownUptime[0] = it.uptimeMillis }
+                        }
+                    }
+                }
+        ) {
             when (settings.pageStyle) {
                 ReaderPageStyle.SCROLL -> ScrollReader(
                     chapters = chapters,
@@ -753,9 +779,11 @@ fun ReaderScreen(
                         format = format,
                         reader = settings,
                         immersive = immersive,
+                        hideMenuBar = hideMenuBar,
                         onStyle = { vm.updateStyle(it) },
                         onFormat = { vm.updateFormat(it) },
                         onImmersive = { vm.setImmersive(it) },
+                        onHideMenuBar = { vm.setHideMenuBar(it) },
                         onReader = { vm.updateSettings(it) },
                         onDismiss = { panel = null }
                     )

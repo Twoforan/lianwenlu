@@ -130,6 +130,7 @@ class BookAiModelBindingTest {
         val file = context.getDatabasePath(migrationDbName)
         val raw = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
         try {
+            AgentMigrationFixture.removeModelRequestResponseColumns(raw)
             val currentBookSql = raw.rawQuery(
                 "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'book'", null
             ).use { cursor ->
@@ -162,11 +163,11 @@ class BookAiModelBindingTest {
         }
 
         current = Room.databaseBuilder(context, AppDatabase::class.java, migrationDbName)
-            .addMigrations(AppDatabase.MIGRATION_37_38, AppDatabase.MIGRATION_38_39)
+            .addMigrations(AppDatabase.MIGRATION_37_38, AppDatabase.MIGRATION_38_39, AppDatabase.MIGRATION_39_40)
             .allowMainThreadQueries()
             .build()
         try {
-            assertEquals(39, current.openHelper.writableDatabase.version)
+            assertEquals(40, current.openHelper.writableDatabase.version)
             val migrated = current.bookDao().getById(bookId)
             assertNotNull(migrated)
             assertEquals("legacy-book", migrated!!.title)

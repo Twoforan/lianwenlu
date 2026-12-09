@@ -235,8 +235,8 @@ class AgentExecutionEngine(
             }
             val authorizedPaths = attachmentStore!!.decode(tasks.lastUserMessage(taskId)?.attachments.orEmpty())
                 .filter { it.type == "file" }.map { it.path }.toSet()
-            if ((novelSpec.sources + novelSpec.ruleSources).any { it.path !in authorizedPaths }) {
-                return AgentExecutionResult.Blocked(taskId, "拆书原文或规则文件未附加到本任务，请重新上传")
+            if (novelSpec.sources.any { it.path !in authorizedPaths }) {
+                return AgentExecutionResult.Blocked(taskId, "拆书原文未附加到本任务，请重新上传")
             }
         }
         val modelId = task.modelId ?: session?.modelId ?: 0L
@@ -377,11 +377,8 @@ class AgentExecutionEngine(
         var cachedNovelSourceIndex = -1
         var cachedNovelText = ""
         var cachedNovelAnalysisEnd = -1
-        val novelRuleSession = novelSpec?.takeIf { it.rulesVersion == 1 }?.let { spec ->
-            AgentNovelRuleSession(spec, preferenceRulesProvider) { path ->
-                withContext(Dispatchers.IO) { checkNotNull(attachmentStore).fullTextContent(path) }
-            }
-        }
+        val novelRuleSession = novelSpec?.takeIf { it.rulesVersion in 1..AgentNovelExtractionPlans.GLOBAL_RULES_VERSION }
+            ?.let { spec -> AgentNovelRuleSession(spec, preferenceRulesProvider) }
 
         try {
             val referenceContext = if (novelSpec == null) {
@@ -426,7 +423,7 @@ class AgentExecutionEngine(
                     suspend fun requestNovel(requestedTurns: List<ChatTurn>): String {
                         val novelTurns = requestedTurns.toMutableList()
                         novelTurns.add(0, ChatTurn(ChatRole.SYSTEM, if (novelRuleSession == null)
-                            AgentExecutionPrompt.systemPromptAuto() else AgentNovelRuleRuntime.MODEL_SYSTEM_PROMPT))
+                            AgentExecutionPrompt.systemPromptAuto() else AgentNovelRuleRuntime.modelSystemPrompt(novelSpec.customRequirements)))
                         if (novelRuleSession == null) {
                             novelTurns.add(1, ChatTurn(ChatRole.USER, "本次拆书要求：${task.userGoal}。仍以本批给出的 JSON 格式与所选范围为准。"))
                         }
@@ -437,7 +434,7 @@ class AgentExecutionEngine(
                                 prepareSystemPrompt = novelRuleSession?.let { session -> suspend {
                                     check(sessions.getSession(sessionId)?.bookId == novelSpec.bookId) { "绑定书籍已变化，拆书停止" }
                                     session.checkCurrent()
-                                    AgentNovelRuleRuntime.MODEL_SYSTEM_PROMPT
+                                    AgentNovelRuleRuntime.modelSystemPrompt(novelSpec.customRequirements)
                                 } }
                             )
                         } ?: throw ExecutionFailure(AgentFailureKind.BACKGROUND_LIMIT, "本批拆书请求超时，可重试本批")
@@ -1315,7 +1312,9 @@ class AgentExecutionEngine(
                     id = it.id,
                     failureKind = kind,
                     errorMessage = message,
-                    latencyMs = latency
+                    latencyMs = latency,
+                    partialContent = response.content,
+                    reasoning = response.reasoning
                 )
             }
             val decision = AgentRetryPolicy.modelDecision(

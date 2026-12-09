@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ai
 
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -108,12 +110,14 @@ class ChapterGenerationServiceTest {
     }
 
     @Test
-    fun 传入流式回调时透传给模型请求() = runBlocking {
-        var received: ((String, String) -> Unit)? = null
+    fun 传入流式回调时逐片透传且成功正文不重复拼接() = runBlocking {
+        val deltas = mutableListOf<Pair<String, String>>()
         val streaming = ChapterGenerationService { _, _, onDelta ->
-            received = onDelta
+            onDelta?.invoke("", "思考")
             onDelta?.invoke("增量", "")
-            AiResult.ok("增量文本")
+            onDelta?.invoke("", "过程")
+            onDelta?.invoke("文本", "")
+            AiResult.ok("  增量文本\n", reasoning = "思考过程")
         }
         val result = streaming.generateContent(
             modelId = 1L,
@@ -123,10 +127,191 @@ class ChapterGenerationServiceTest {
             outlineBlock = "",
             memoryBlock = "",
             range = null,
-            onDelta = { _, _ -> }
+            onDelta = { text, reasoning -> deltas += text to reasoning }
         )
 
         assertTrue(result.success)
-        assertTrue("onDelta 应透传到模型请求", received != null)
+        assertEquals("增量文本", result.text)
+        assertEquals("思考过程", result.reasoning)
+        assertEquals(
+            listOf("" to "思考", "增量" to "", "" to "过程", "文本" to ""),
+            deltas
+        )
+    }
+
+    @Test
+    fun 未传流式回调时仍使用非流式请求() = runBlocking {
+        var callbackWasNull = false
+        val nonStreaming = ChapterGenerationService { _, _, onDelta ->
+            callbackWasNull = onDelta == null
+            AiResult.ok(" 正文 ", reasoning = "思考")
+        }
+
+        val result = nonStreaming.complete(modelId = 1L, turns = emptyList())
+
+        assertTrue(callbackWasNull)
+        assertTrue(result.success)
+        assertEquals("正文", result.text)
+        assertEquals("思考", result.reasoning)
+    }
+
+    @Test
+    fun 失败结果携带的部分正文和思考原样保留() = runBlocking {
+        val partialText = "  未完成正文\n"
+        val partialReasoning = "  尚未完成的思考\n"
+        val failing = ChapterGenerationService { _, _, _ ->
+            AiResult.failPartial(
+                AiError.Network(IOException("连接关闭")),
+                partialContent = partialText,
+                reasoning = partialReasoning,
+                truncated = true
+            )
+        }
+
+        val result = failing.complete(modelId = 1L, turns = emptyList())
+
+        assertFalse(result.success)
+        assertEquals(partialText, result.text)
+        assertEquals(partialReasoning, result.reasoning)
+        assertEquals("网络连接失败", result.errorMessage)
+    }
+
+    @Test
+    fun 输出后抛异常仍保留累积正文思考并透传所有片段() = runBlocking {
+        val deltas = mutableListOf<Pair<String, String>>()
+        val failing = ChapterGenerationService { _, _, onDelta ->
+            onDelta?.invoke(" 第一段", "先想")
+            onDelta?.invoke("\n第二段", "后想")
+            throw IOException("连接中断")
+        }
+
+        val result = failing.complete(
+            modelId = 1L,
+            turns = emptyList(),
+            onDelta = { text, reasoning -> deltas += text to reasoning }
+        )
+
+        assertFalse(result.success)
+        assertEquals(" 第一段\n第二段", result.text)
+        assertEquals("先想后想", result.reasoning)
+        assertEquals("连接中断", result.errorMessage)
+        assertEquals(listOf(" 第一段" to "先想", "\n第二段" to "后想"), deltas)
+    }
+
+    @Test
+    fun 失败结果未携带片段时使用服务累积的正文和思考() = runBlocking {
+        val failing = ChapterGenerationService { _, _, onDelta ->
+            onDelta?.invoke("已收到的正文", "已收到的思考")
+            AiResult.fail(AiError.Network(IOException("网络断开")))
+        }
+
+        val result = failing.complete(modelId = 1L, turns = emptyList(), onDelta = { _, _ -> })
+
+        assertFalse(result.success)
+        assertEquals("已收到的正文", result.text)
+        assertEquals("已收到的思考", result.reasoning)
+        assertEquals("网络连接失败", result.errorMessage)
+    }
+
+    @Test
+    fun 失败时优先使用模型最终部分结果且不与流式缓存重复拼接() = runBlocking {
+        val failing = ChapterGenerationService { _, _, onDelta ->
+            onDelta?.invoke("原正文", "原思考")
+            AiResult.failPartial(
+                AiError.Network(IOException("续写失败")),
+                reasoning = "原思考与续写思考",
+                truncated = true
+            ).copy(content = "原正文与续写片段")
+        }
+
+        val result = failing.complete(modelId = 1L, turns = emptyList(), onDelta = { _, _ -> })
+
+        assertFalse(result.success)
+        assertEquals("原正文与续写片段", result.text)
+        assertEquals("原思考与续写思考", result.reasoning)
+        assertEquals("网络连接失败", result.errorMessage)
+    }
+
+    @Test
+    fun 仅有思考时异常也保留且空异常信息不被误判为成功() = runBlocking {
+        val failing = ChapterGenerationService { _, _, onDelta ->
+            onDelta?.invoke("", "只收到思考")
+            throw IOException("")
+        }
+
+        val result = failing.complete(modelId = 1L, turns = emptyList(), onDelta = { _, _ -> })
+
+        assertFalse(result.success)
+        assertEquals("", result.text)
+        assertEquals("只收到思考", result.reasoning)
+        assertEquals("生成失败", result.errorMessage)
+    }
+
+    @Test
+    fun 协程取消继续向调用方抛出() = runBlocking {
+        val cancelling = ChapterGenerationService { _, _, onDelta ->
+            onDelta?.invoke("部分正文", "部分思考")
+            throw CancellationException("主动停止")
+        }
+
+        try {
+            cancelling.complete(modelId = 1L, turns = emptyList(), onDelta = { _, _ -> })
+            org.junit.Assert.fail("取消不能转换为普通失败结果")
+        } catch (cancelled: CancellationException) {
+            assertEquals("主动停止", cancelled.message)
+        }
+    }
+
+    @Test
+    fun 梗概失败时保留部分结果且不执行字数截断() = runBlocking {
+        val partialText = "第一句。第二句。第三句。"
+        val failing = ChapterGenerationService { _, _, _ ->
+            AiResult.failPartial(
+                AiError.Network(IOException("连接关闭")),
+                partialContent = partialText,
+                reasoning = "梗概思考",
+                truncated = true
+            )
+        }
+
+        val result = failing.generateSynopsis(
+            modelId = 1L,
+            chapterTitle = "第一章",
+            instruction = "",
+            range = 1..2
+        )
+
+        assertFalse(result.success)
+        assertEquals(partialText, result.text)
+        assertEquals("梗概思考", result.reasoning)
+        assertEquals("网络连接失败", result.errorMessage)
+        assertFalse(result.over)
+        assertFalse(result.under)
+    }
+
+    @Test
+    fun 正文生成异常时向调用方传递部分结果() = runBlocking {
+        val failing = ChapterGenerationService { _, _, onDelta ->
+            onDelta?.invoke("未完成的正文", "正文思考")
+            throw IOException("请求中断")
+        }
+
+        val result = failing.generateContent(
+            modelId = 1L,
+            chapterTitle = "第一章",
+            instruction = "",
+            summary = "本章梗概",
+            outlineBlock = "",
+            memoryBlock = "",
+            range = 1..2,
+            onDelta = { _, _ -> }
+        )
+
+        assertFalse(result.success)
+        assertEquals("未完成的正文", result.text)
+        assertEquals("正文思考", result.reasoning)
+        assertEquals("请求中断", result.errorMessage)
+        assertFalse(result.over)
+        assertFalse(result.under)
     }
 }

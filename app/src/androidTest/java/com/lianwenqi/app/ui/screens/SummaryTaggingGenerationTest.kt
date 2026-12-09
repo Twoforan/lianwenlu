@@ -11,7 +11,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.lianwenqi.app.LianWenQiApplication
 import com.lianwenqi.app.ai.FlowState
+import com.lianwenqi.app.data.GEN_KIND_SUMMARY
+import com.lianwenqi.app.data.PromptLog
 import com.lianwenqi.app.data.entity.AiModel
+import com.lianwenqi.app.data.entity.ChatRole
 import com.lianwenqi.app.data.entity.Provider
 import com.lianwenqi.app.data.entity.ProviderKey
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +33,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.Callable
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
@@ -41,6 +45,268 @@ import org.junit.runner.RunWith
 /** 只允许隔离测试应用运行；真实 VM/偏好/仓储/客户端访问进程内回环服务，不访问用户反代。 */
 @RunWith(AndroidJUnit4::class)
 class SummaryTaggingGenerationTest {
+    @Test
+    fun interruptedSynopsisKeepsRawOutputAndReasoningWithoutWritingChapterOrTags() = runBlocking {
+        interruptedGenerationFixture(summaryOnly = true)
+    }
+
+    @Test
+    fun interruptedContentRegenerationKeepsOldActiveAnswerAndThePartialOutput() = runBlocking {
+        interruptedGenerationFixture(summaryOnly = false, regenerate = true)
+    }
+
+    @Test
+    fun interruptedSynopsisKeepsReasoningWhenNoBodyHasArrived() = runBlocking {
+        interruptedGenerationFixture(summaryOnly = true, reasoningOnly = true)
+    }
+
+    @Test
+    fun stoppingContentKeepsDraftThatCanBeRestoredWithoutAnotherModelRequest() = runBlocking {
+        interruptedGenerationFixture(summaryOnly = false, stop = true)
+    }
+
+    @Test
+    fun successfulContentSaveDoesNotLeaveAnInterruptedDraft() = runBlocking {
+        interruptedGenerationFixture(summaryOnly = false, completeNormally = true)
+    }
+
+    /** 真实 VM 接收 SSE 片段后断开响应体；不访问外部模型。 */
+    private suspend fun interruptedGenerationFixture(
+        summaryOnly: Boolean,
+        regenerate: Boolean = false,
+        reasoningOnly: Boolean = false,
+        stop: Boolean = false,
+        completeNormally: Boolean = false
+    ) {
+        val app = ApplicationProvider.getApplicationContext<LianWenQiApplication>()
+        check(app.packageName != "com.lianwenqi.app") { "Run this fixture in a dedicated test application" }
+        val container = app.container
+        val prefs = container.prefs
+        val getter = Class.forName("com.lianwenqi.app.data.PrefsKt")
+            .getDeclaredMethod("getDataStore", Context::class.java).apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val store = getter.invoke(null, app.applicationContext) as DataStore<Preferences>
+        val original = store.data.first()
+        val viewModels = ViewModelStore()
+        val closeResponse = CountDownLatch(1)
+        val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        server.soTimeout = 15_000
+        val executor = Executors.newSingleThreadExecutor()
+        var providerId = 0L
+        var bookId = 0L
+        var tagId = 0L
+        var vm: AiChatViewModel? = null
+        val existingSummary = "此前保存的完整章节梗概。"
+        val existingContent = "此前保存的完整章节正文。"
+        val thought = "已收到的思考片段。"
+        try {
+            prefs.setGenerationNonStreaming(false)
+            prefs.setGenerationAntiTruncation(false)
+            prefs.setGenStyleEnabled(summaryOnly)
+            prefs.setGenSummaryLimitScope(false)
+            prefs.setGenSummaryWordRange(0, 6000)
+            prefs.setGenContentWordRange(0, 6000)
+            prefs.setGenContentWithSummary(false)
+            prefs.setMemoryRetrievalEnabled(false)
+            prefs.setGenContentTailEnabled(false)
+            prefs.setPrefixAdaptiveFilterEnabled(false)
+            providerId = container.configRepository.saveProvider(Provider(
+                name = "interrupted-generation-fixture", baseUrl = "http://127.0.0.1:${server.localPort}/v1"
+            ))
+            val keyId = container.configRepository.saveProviderKey(ProviderKey(
+                providerId = providerId, apiKey = "fixture-interruption-only-key"
+            ))
+            val modelId = container.configRepository.saveModel(AiModel(
+                providerId = providerId, providerKeyId = keyId, name = "interruption-fixture", reasoningEnabled = false
+            ))
+            prefs.setActiveModelId(modelId)
+            bookId = container.bookRepository.createBook(
+                "interrupted-generation-fixture", "", null, 0, "第%n卷", "第%n章", aiModelId = modelId
+            )
+            val chapterId = container.bookRepository.getChapters(bookId).first().id
+            container.bookRepository.updateChapterSynopsis(chapterId, existingSummary)
+            container.bookRepository.updateChapterContent(chapterId, existingContent)
+            tagId = container.styleTagRepository.addUserTag("fixture-interruption", "等待")
+            val partial = when {
+                reasoningOnly -> ""
+                summaryOnly -> buildJsonObject {
+                    put("synopsis", "他在雨夜等待。故人迟迟不来。灯火渐渐暗下。")
+                    putJsonArray("sentences") {
+                        add(buildJsonObject {
+                            put("text", "他在雨夜等待。故人迟迟不来。灯火渐渐暗下。")
+                            putJsonArray("tags") { add(buildJsonObject { put("id", tagId) }) }
+                        })
+                    }
+                }.toString()
+                else -> "雨落在灯下，他又等了一会儿。随后他抬起手，"
+            }
+            val serving = executor.submit(Callable {
+                server.accept().use { socket ->
+                    socket.soTimeout = 15_000
+                    val input = socket.getInputStream().buffered()
+                    fun line(): String {
+                        val bytes = ArrayList<Byte>()
+                        while (true) {
+                            val value = input.read()
+                            check(value >= 0 && bytes.size < 16_384)
+                            if (value == 10) break
+                            bytes += value.toByte()
+                        }
+                        return bytes.toByteArray().toString(Charsets.US_ASCII).trimEnd('\r')
+                    }
+                    line()
+                    val headers = mutableMapOf<String, String>()
+                    while (true) {
+                        val header = line()
+                        if (header.isEmpty()) break
+                        headers[header.substringBefore(':').lowercase()] = header.substringAfter(':').trim()
+                    }
+                    val length = headers.getValue("content-length").toInt()
+                    check(length in 1..1_048_576)
+                    val body = ByteArray(length)
+                    var offset = 0
+                    while (offset < length) {
+                        val count = input.read(body, offset, length - offset)
+                        check(count > 0)
+                        offset += count
+                    }
+                    val request = Json.parseToJsonElement(body.toString(Charsets.UTF_8)) as JsonObject
+                    assertEquals("true", request.getValue("stream").jsonPrimitive.content)
+                    fun event(text: String = "", reasoning: String = "") = "data: " + buildJsonObject {
+                        putJsonArray("choices") {
+                            add(buildJsonObject {
+                                put("index", 0)
+                                putJsonObject("delta") {
+                                    if (text.isNotEmpty()) put("content", text)
+                                    if (reasoning.isNotEmpty()) put("reasoning_content", reasoning)
+                                }
+                            })
+                        }
+                    } + "\n\n"
+                    val chunks = buildString {
+                        append(event(reasoning = thought))
+                        if (partial.isNotEmpty()) {
+                            val middle = partial.length / 2
+                            append(event(text = partial.take(middle)))
+                            append(event(text = partial.drop(middle)))
+                        }
+                    }.toByteArray(Charsets.UTF_8)
+                    val ending = if (completeNormally) "data: [DONE]\n\n".toByteArray(Charsets.UTF_8) else byteArrayOf()
+                    // 失败时故意少于 Content-Length，触发已收到片段后的读取异常。
+                    val responseLength = chunks.size + ending.size + if (completeNormally) 0 else 256
+                    val head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n" +
+                        "Content-Length: $responseLength\r\nConnection: close\r\n\r\n"
+                    socket.getOutputStream().apply {
+                        write(head.toByteArray(Charsets.US_ASCII)); write(chunks); flush()
+                    }
+                    check(closeResponse.await(15, TimeUnit.SECONDS))
+                    if (completeNormally) socket.getOutputStream().apply { write(ending); flush() }
+                }
+                true
+            })
+            val active = withContext(Dispatchers.Main) {
+                val owner = object : ViewModelStoreOwner {
+                    override val viewModelStore: ViewModelStore = viewModels
+                }
+                ViewModelProvider(owner, object : ViewModelProvider.Factory {
+                    @Suppress("UNCHECKED_CAST")
+                    override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                        AiChatViewModel(container, defaultBookId = bookId, fixedChapterId = chapterId,
+                            enableAiTools = false) as T
+                })[AiChatViewModel::class.java]
+            }
+            vm = active
+            withTimeout(15_000) { active.activeModelId.first { it == modelId } }
+            val sid = withTimeout(15_000) { active.sessionId.first { it != null } }!!
+            var oldAnswerId = 0L
+            val userId = if (regenerate) {
+                val id = container.chatRepository.addMessage(
+                    sid, ChatRole.USER, "生成正文\n继续写", chapterId = chapterId
+                )
+                oldAnswerId = container.chatRepository.addMessage(
+                    sid, ChatRole.ASSISTANT, "此前完整的助手回答。", replyToId = id, chapterId = chapterId
+                )
+                id
+            } else 0L
+            withContext(Dispatchers.Main) {
+                when {
+                    regenerate -> active.regenerate(userId) { error("Must not write a synopsis") }
+                    summaryOnly -> active.startGenerateSummary()
+                    else -> active.startGenerateContent { error("Must not write a synopsis") }
+                }
+            }
+            withTimeout(15_000) { active.streamingReasoning.first { it == thought } }
+            if (partial.isNotEmpty()) withTimeout(15_000) { active.streamingContent.first { it == partial } }
+            if (stop) withContext(Dispatchers.Main) { active.stopCurrentWork() }
+            closeResponse.countDown()
+            val expectedState = when {
+                stop -> FlowState.Cancelled
+                completeNormally -> FlowState.Done
+                else -> FlowState.Failed
+            }
+            assertEquals(expectedState, withTimeout(15_000) {
+                active.generationState.first { it == expectedState }
+            })
+            withTimeout(15_000) { active.pendingReplyToId.first { it == 0L } }
+            assertTrue(serving.get(5, TimeUnit.SECONDS))
+            if (stop) {
+                val draft = withTimeout(15_000) {
+                    container.generationDraftStore.drafts.first { rows -> rows.any { it.sessionId == sid && it.recoverable } }
+                }.single { it.sessionId == sid }
+                assertEquals(com.lianwenqi.app.data.GenerationDraft.STATUS_STOPPED, draft.status)
+                assertEquals(partial, draft.content)
+                assertEquals(thought, draft.reasoning)
+                active.restoreGenerationDraft(draft.id, partial + "手动补充。").join()
+                active.restoreGenerationDraft(draft.id, "重复点击不应再插入").join()
+                // 模拟消息已保存、检查点删除提交前进程退出，旧检查点在重启后再现。
+                container.generationDraftStore.upsert(draft)
+                active.restoreGenerationDraft(draft.id, "旧检查点重现也不能重复保存").join()
+            }
+            val saved = container.chatRepository.getMessages(sid)
+                .filter { it.role == ChatRole.ASSISTANT && it.id != oldAnswerId }.single()
+            when {
+                stop -> {
+                    assertTrue(saved.content.startsWith("【生成中断】"))
+                    assertTrue(saved.content.endsWith(partial + "手动补充。"))
+                }
+                completeNormally -> assertEquals(partial, saved.content)
+                else -> {
+                    assertTrue(saved.content.startsWith("（生成中断："))
+                    if (partial.isNotEmpty()) assertTrue(saved.content.endsWith("\n\n$partial"))
+                    assertEquals(0L, saved.replyToId)
+                    assertTrue(active.generationMessage.value.orEmpty().contains("已保留未完成内容"))
+                }
+            }
+            assertTrue(container.generationDraftStore.all().none { it.sessionId == sid })
+            assertEquals(thought, saved.reasoning)
+            assertEquals(chapterId, saved.chapterId)
+            if (!stop) assertEquals(if (summaryOnly) GEN_KIND_SUMMARY else "", PromptLog.decode(saved.promptLog)!!.genKind)
+            assertEquals("", active.streamingContent.value)
+            assertEquals("", active.streamingReasoning.value)
+            assertEquals(existingSummary, container.bookRepository.getChapter(chapterId)!!.summary)
+            assertEquals(existingContent, container.bookRepository.getChapter(chapterId)!!.content)
+            assertTrue(container.styleTagRepository.summaryTags(chapterId).isEmpty())
+            if (oldAnswerId > 0L) {
+                val oldAnswer = container.chatRepository.getMessage(oldAnswerId)!!
+                assertTrue(oldAnswer.active)
+                assertEquals("此前完整的助手回答。", oldAnswer.content)
+            }
+        } finally {
+            closeResponse.countDown()
+            withContext(Dispatchers.Main) { viewModels.clear() }
+            server.close()
+            executor.shutdownNow()
+            vm?.sessionId?.value?.let {
+                container.chatRepository.deleteSession(it)
+                container.generationDraftStore.removeSession(it)
+            }
+            if (bookId > 0L) container.bookRepository.deleteBook(bookId)
+            if (tagId > 0L) container.styleTagRepository.deleteUserTag(tagId)
+            if (providerId > 0L) container.configRepository.deleteProvider(providerId)
+            store.updateData { original }
+        }
+    }
+
     @Test
     fun productionFlowUsesSeparateTaggingModelAndReusesTagsOnTheNextGeneration() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<LianWenQiApplication>()
@@ -183,7 +449,10 @@ class SummaryTaggingGenerationTest {
             withContext(Dispatchers.Main) { viewModels.clear() }
             server.close()
             executor.shutdownNow()
-            vm?.sessionId?.value?.let { container.chatRepository.deleteSession(it) }
+            vm?.sessionId?.value?.let {
+                container.chatRepository.deleteSession(it)
+                container.generationDraftStore.removeSession(it)
+            }
             if (bookId > 0L) container.bookRepository.deleteBook(bookId)
             if (tagId > 0L) container.styleTagRepository.deleteUserTag(tagId)
             providerIds.forEach { container.configRepository.deleteProvider(it) }

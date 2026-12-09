@@ -69,7 +69,6 @@ import com.lianwenqi.app.ui.screens.SettingsScreen
 import com.lianwenqi.app.ui.screens.StorageManagementScreen
 import com.lianwenqi.app.ui.screens.StyleNewProfileScreen
 import com.lianwenqi.app.ui.screens.StyleProfileDetailScreen
-import com.lianwenqi.app.ui.screens.StyleProfileStyleScreen
 import com.lianwenqi.app.ui.screens.StyleSampleManageScreen
 import com.lianwenqi.app.ui.screens.StyleSampleStyleScreen
 import com.lianwenqi.app.ui.screens.StyleSettingsScreen
@@ -99,8 +98,6 @@ object Routes {
     const val STYLE_SAMPLES = "stylesamples/{profileId}"
     /** 进入样本管理并直接打开导入弹窗 */
     const val STYLE_SAMPLES_IMPORT = "stylesamples/{profileId}/import"
-    /** 文风档案样式详情 */
-    const val STYLE_PROFILE_STYLE = "stylearchive/{profileId}"
     /** 文风样本样式详情 */
     const val STYLE_SAMPLE_STYLE = "stylesample/{sampleId}"
     const val UPDATE = "update"
@@ -137,7 +134,6 @@ object Routes {
     fun styleProfileTags(profileId: Long) = "styletags/$profileId"
     fun styleSamples(profileId: Long) = "stylesamples/$profileId"
     fun styleSamplesImport(profileId: Long) = "stylesamples/$profileId/import"
-    fun styleProfileStyle(profileId: Long) = "stylearchive/$profileId"
     fun styleSampleStyle(sampleId: Long) = "stylesample/$sampleId"
 }
 
@@ -197,8 +193,8 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
                 onBack = { navigation.popBackStack() },
                 onCreateProfile = { navigation.navigate(Routes.STYLE_NEW) },
                 onOpenProfile = { profileId -> navigation.navigate(Routes.styleProfile(profileId)) },
-                onOpenProfileStyle = { profileId ->
-                    navigation.navigate(Routes.styleProfileStyle(profileId))
+                onOpenProfileTags = { profileId ->
+                    navigation.navigate(Routes.styleProfileTags(profileId))
                 },
                 onOpenSampleStyle = { sampleId ->
                     navigation.navigate(Routes.styleSampleStyle(sampleId))
@@ -212,18 +208,6 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
             StyleNewProfileScreen(
                 onBack = { navigation.popBackStack() },
                 onDone = { navigation.popBackStack() }
-            )
-        }
-
-        guardedComposable(
-            rootNav,
-            Routes.STYLE_PROFILE_STYLE,
-            arguments = listOf(navArgument("profileId") { type = NavType.LongType })
-        ) { entry, navigation ->
-            StyleProfileStyleScreen(
-                profileId = entry.arguments?.getLong("profileId") ?: 0L,
-                onBack = { navigation.popBackStack() },
-                onOpenTags = { profileId -> navigation.navigate(Routes.styleProfileTags(profileId)) }
             )
         }
 

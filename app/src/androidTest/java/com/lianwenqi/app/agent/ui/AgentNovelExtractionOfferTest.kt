@@ -267,6 +267,24 @@ class AgentNovelExtractionOfferTest {
     }
 
     @Test
+    fun overlongCustomRequirementsRejectStartAndKeepTheOfferInputAndAttachments() = runBlocking {
+        val attachment = attachText("文".repeat(100_001))
+        val offer = requireOffer(100_001L)
+        onMain {
+            viewModel.startNovelExtraction(
+                setOf(AgentNovelTarget.WORLD),
+                "规".repeat(com.lianwenqi.app.agent.novel.AgentNovelExtractionPlans.MAX_CUSTOM_REQUIREMENTS_CHARS + 1)
+            )
+        }
+
+        assertSame(offer, viewModel.novelExtractionOffer.value)
+        assertEquals("", viewModel.input.value)
+        assertEquals(listOf(attachment), viewModel.pendingAttachments.value)
+        assertTrue(viewModel.planError.value.orEmpty().contains("拆书要求过长"))
+        assertNoTaskOrMessageCreated()
+    }
+
+    @Test
     fun removingAttachmentRevokesOfferAndKeepsOtherPendingFile() = runBlocking {
         val first = attachText("甲".repeat(60_000))
         val second = attachText("乙".repeat(60_000))

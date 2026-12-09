@@ -395,8 +395,17 @@ private fun modelRequestItem(
         subtitle = extras.joinToString(" · "),
         state = state,
         timestamp = request.startedAt,
-        durationMs = timing
+        durationMs = timing,
+        details = agentModelRequestResponseDetails(request)
     )
+}
+
+internal fun agentModelRequestResponseDetails(request: AgentModelRequest): List<Pair<String, String>> = buildList {
+    if (request.partialContent.isNotEmpty() || request.reasoning.isNotEmpty()) {
+        add("响应状态" to "请求未完成；以下为已接收片段，未作为成功结果或工具调用执行")
+    }
+    if (request.partialContent.isNotEmpty()) add("已接收正文" to request.partialContent)
+    if (request.reasoning.isNotEmpty()) add("已接收思考" to request.reasoning)
 }
 
 private fun toolItem(tool: AgentToolExecution, task: AgentTask?, recovering: Boolean): AgentActivityItem {

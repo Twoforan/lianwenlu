@@ -67,6 +67,42 @@ class AgentNovelExtractionPlansTest {
         assertFalse(AgentNovelExtractionPlans.validate(plan.copy(novelExtraction = plan.novelExtraction!!.copy(targets = listOf("other")))).isEmpty())
     }
 
+    @Test fun newPlansKeepEveryImportedFileAsSourceAndUseSettingsGlobalRules() {
+        val inputs = listOf(input("第一章 原文\n人物来到古城。"), AgentNovelInput("rules-name.txt", "规则.txt", "第二章 原文\n故事中的法则。"))
+        val plan = AgentNovelExtractionPlans.build(1, setOf(AgentNovelTarget.WORLD), inputs)
+        val spec = plan.novelExtraction!!
+        assertEquals(AgentNovelExtractionPlans.GLOBAL_RULES_VERSION, spec.rulesVersion)
+        assertEquals(inputs.map { it.path }, spec.sources.map { it.path })
+        assertTrue(spec.request.isEmpty())
+        assertTrue(spec.ruleSources.isEmpty())
+        assertTrue(AgentNovelExtractionPlans.validate(plan).isEmpty())
+    }
+
+    @Test fun legacyGlobalOnlyPlansRemainValidButObsoleteRuleSourcesCannotResume() {
+        val plan = AgentNovelExtractionPlans.build(1, setOf(AgentNovelTarget.WORLD), listOf(input("完整原文")))
+        val spec = plan.novelExtraction!!
+        for (version in 0..1) {
+            assertTrue(AgentNovelExtractionPlans.validate(plan.copy(novelExtraction = spec.copy(rulesVersion = version))).isEmpty())
+        }
+        val obsolete = listOf(
+            spec.copy(rulesVersion = 1, request = "旧任务的要求"),
+            spec.copy(rulesVersion = 1, ruleSources = listOf(spec.sources.single().copy(path = "old-rules.txt")))
+        )
+        obsolete.forEach { saved ->
+            assertTrue(AgentNovelExtractionPlans.validate(plan.copy(novelExtraction = saved)).any { it.contains("旧版拆书") })
+        }
+    }
+
+    @Test fun longChaptersPreferParagraphBoundariesAndRetainAllText() {
+        val firstParagraph = "甲".repeat(30_000) + "\n\n"
+        val text = firstParagraph + "乙".repeat(22_000) + "\n" + "丙".repeat(3_000)
+        val plan = AgentNovelExtractionPlans.build(1, setOf(AgentNovelTarget.CONTENT), listOf(input(text)))
+        val batches = plan.steps.map { it.novelBatch!! }
+        assertEquals(firstParagraph.length, batches.first().end)
+        assertEquals(text, batches.joinToString("") { text.substring(it.start, it.end) })
+        assertTrue(AgentNovelExtractionPlans.validate(plan).isEmpty())
+    }
+
     @Test fun sourceFingerprintDetectsSameLengthModification() {
         assertNotEquals(AgentNovelExtractionPlans.fingerprint("原始原文"), AgentNovelExtractionPlans.fingerprint("修改原文"))
         assertEquals(64, AgentNovelExtractionPlans.fingerprint("原文").length)

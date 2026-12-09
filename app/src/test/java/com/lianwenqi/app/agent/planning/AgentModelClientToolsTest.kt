@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.planning
 
+import com.lianwenqi.app.ai.AiError
 import com.lianwenqi.app.ai.AiResult
 import com.lianwenqi.app.ai.AiToolCall
 import com.lianwenqi.app.ai.AiToolSpec
@@ -114,6 +115,78 @@ class AgentModelClientToolsTest {
         val response = client.completeWithTools(1L, emptyList(), specs)
         assertFalse(response.success)
         assertTrue(response.errorMessage.contains("工具调用入口未配置"))
+    }
+
+    @Test
+    fun 流式片段后直接抛网络异常仍保留正文与思考() = runBlocking {
+        val received = mutableListOf<Pair<String, String>>()
+        val client = AgentModelClient(
+            endpointFor = { endpoint },
+            invoke = { _, _ -> AiResult.ok("unused") },
+            invokeWithToolsStreaming = { _, _, _, delta ->
+                delta("前半", "思考一")
+                delta("后半", "思考二")
+                throw java.io.IOException("stream disconnected")
+            }
+        )
+
+        val response = client.completeWithTools(1L, emptyList(), specs) { content, reasoning ->
+            received += content to reasoning
+        }
+        assertFalse(response.success)
+        assertEquals("前半后半", response.content)
+        assertEquals("思考一思考二", response.reasoning)
+        assertTrue(response.error is AiError.Network)
+        assertEquals(listOf("前半" to "思考一", "后半" to "思考二"), received)
+    }
+
+    @Test
+    fun 流式失败优先采用完整结果快照且不重复拼接() = runBlocking {
+        val client = AgentModelClient(
+            endpointFor = { endpoint },
+            invoke = { _, _ -> AiResult.ok("unused") },
+            invokeWithToolsStreaming = { _, _, _, delta ->
+                delta("片段", "思考")
+                AiResult.failPartial(
+                    AiError.Timeout(),
+                    partialContent = "片段完整快照",
+                    reasoning = "思考完整快照"
+                )
+            }
+        )
+
+        val response = client.completeWithTools(1L, emptyList(), specs) { _, _ -> }
+        assertFalse(response.success)
+        assertEquals("片段完整快照", response.content)
+        assertEquals("思考完整快照", response.reasoning)
+    }
+
+    @Test
+    fun 失败或截断响应不能携带可执行工具调用() = runBlocking {
+        val incomplete = AiResult(
+            success = false,
+            partialContent = "未完成的回复",
+            reasoning = "未完成的思考",
+            error = AiError.Timeout(),
+            toolCalls = listOf(AiToolCall("partial", "get_outline", "{\"category\":"))
+        )
+        var next = incomplete
+        val client = AgentModelClient(
+            endpointFor = { endpoint },
+            invoke = { _, _ -> AiResult.ok("unused") },
+            invokeWithTools = { _, _, _ -> next }
+        )
+
+        val failed = client.completeWithTools(1L, emptyList(), specs)
+        assertFalse(failed.success)
+        assertEquals("未完成的回复", failed.content)
+        assertTrue(failed.toolCalls.isEmpty())
+
+        next = incomplete.copy(success = true, content = "输出达到上限", error = null, truncated = true)
+        val truncated = client.completeWithTools(1L, emptyList(), specs)
+        assertFalse(truncated.success)
+        assertEquals("输出达到上限", truncated.content)
+        assertTrue(truncated.toolCalls.isEmpty())
     }
 
     @Test

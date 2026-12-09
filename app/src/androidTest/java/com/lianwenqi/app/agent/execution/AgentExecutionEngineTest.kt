@@ -6,11 +6,13 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.lianwenqi.app.agent.data.AgentEventRepository
 import com.lianwenqi.app.agent.data.AgentExecutionNodeRepository
+import com.lianwenqi.app.agent.data.AgentModelRequestRepository
 import com.lianwenqi.app.agent.data.AgentPlanSaveRequest
 import com.lianwenqi.app.agent.data.AgentSessionRepository
 import com.lianwenqi.app.agent.data.AgentTaskRepository
 import com.lianwenqi.app.agent.data.AgentToolExecutionRepository
 import com.lianwenqi.app.agent.data.entity.AgentMessageKind
+import com.lianwenqi.app.agent.data.entity.AgentModelRequestStatus
 import com.lianwenqi.app.agent.data.entity.AgentNodeStatus
 import com.lianwenqi.app.agent.data.entity.AgentTaskStatus
 import com.lianwenqi.app.agent.data.entity.AgentToolStatus
@@ -23,6 +25,7 @@ import com.lianwenqi.app.agent.tool.AgentToolExecutor
 import com.lianwenqi.app.agent.tool.AgentToolRegistry
 import com.lianwenqi.app.agent.tool.AgentToolResult
 import com.lianwenqi.app.agent.tool.AgentToolValidator
+import com.lianwenqi.app.ai.AiError
 import com.lianwenqi.app.ai.AiResult
 import com.lianwenqi.app.ai.AiToolCall
 import com.lianwenqi.app.ai.CacheUsage
@@ -37,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -144,7 +148,9 @@ class AgentExecutionEngineTest {
     private fun engine(
         registry: AgentToolRegistry,
         script: MutableList<AiResult>,
-        limits: AgentExecutionLimits = AgentExecutionLimits()
+        limits: AgentExecutionLimits = AgentExecutionLimits(),
+        onStream: (suspend ((String, String) -> Unit) -> AiResult)? = null,
+        live: AgentLiveResponseStore? = null
     ): AgentExecutionEngine {
         val modelClient = AgentModelClient(
             endpointFor = { endpoint },
@@ -159,7 +165,8 @@ class AgentExecutionEngineTest {
                         cacheUsage = CacheUsage()
                     )
                 }
-            }
+            },
+            invokeWithToolsStreaming = if (onStream == null) null else { _, _, _, delta -> onStream(delta) }
         )
         val registryInstance = registry
         val executor = AgentToolExecutor(
@@ -179,7 +186,9 @@ class AgentExecutionEngineTest {
             toolExecutor = executor,
             planParser = AgentPlanParser(),
             planValidator = AgentPlanValidator(),
-            limits = limits
+            limits = limits,
+            modelRequests = AgentModelRequestRepository(db),
+            liveResponses = live
         )
     }
 
@@ -196,6 +205,120 @@ class AgentExecutionEngineTest {
         content = text,
         cacheUsage = CacheUsage()
     )
+
+    @Test
+    fun 失败片段先落库再重试且清空实时正文后仍可读取() = runBlocking {
+        val (sessionId, taskId) = createConfirmedTask(legacyPlan = false)
+        val counter = AtomicInteger(0)
+        val registry = registryWithTool({ AgentToolResult.ok("{}") }, counter)
+        val requests = AgentModelRequestRepository(db)
+        val live = AgentLiveResponseStore()
+        val partial = "不能丢失的失败正文".repeat(3_000)
+        val reasoning = "不能丢失的失败思考".repeat(3_000)
+        var attempts = 0
+        val result = engine(
+            registry = registry,
+            script = mutableListOf(),
+            live = live,
+            onStream = { delta ->
+                attempts++
+                if (attempts == 1) {
+                    delta(partial, reasoning)
+                    AiResult(
+                        success = false,
+                        error = AiError.Server(503, null),
+                        toolCalls = listOf(AiToolCall("partial", "get_outline", "{\"category\":"))
+                    )
+                } else {
+                    // 下一次 begin 已清空实时内容，但上次请求的完整片段必须已经落库。
+                    val saved = requests.requestsOfTask(taskId).first()
+                    assertEquals(AgentModelRequestStatus.FAILED, saved.status)
+                    assertEquals(partial, saved.partialContent)
+                    assertEquals(reasoning, saved.reasoning)
+                    assertEquals("", live.responses.value[taskId])
+                    delta("重试成功", "")
+                    AiResult.ok("重试成功")
+                }
+            }
+        ).execute(taskId, sessionId)
+
+        assertTrue(result is AgentExecutionResult.Completed)
+        assertEquals(2, attempts)
+        assertEquals(0, counter.get())
+        assertTrue(tools.executionsOfTask(taskId).isEmpty())
+        assertFalse(live.responses.value.containsKey(taskId))
+        val saved = AgentModelRequestRepository(db).requestsOfTask(taskId)
+        assertEquals(listOf(AgentModelRequestStatus.FAILED, AgentModelRequestStatus.SUCCEEDED), saved.map { it.status })
+        assertEquals(partial.length, saved.first().responseChars)
+        assertEquals(partial, saved.first().partialContent)
+        assertEquals(reasoning, saved.first().reasoning)
+        assertFalse(saved.first().applied)
+        assertEquals(0, saved.first().toolCallCount)
+    }
+
+    @Test
+    fun 只有思考的错误结果持久化且任务不能成功或执行工具() = runBlocking {
+        val (sessionId, taskId) = createConfirmedTask(legacyPlan = false)
+        val counter = AtomicInteger(0)
+        val registry = registryWithTool({ AgentToolResult.ok("{}") }, counter)
+        val live = AgentLiveResponseStore()
+        val result = engine(
+            registry = registry,
+            script = mutableListOf(),
+            live = live,
+            onStream = { delta ->
+                delta("", "仅收到的思考")
+                AiResult.fail(AiError.Parse(IllegalStateException("error frame")))
+            }
+        ).execute(taskId, sessionId)
+
+        assertTrue(result is AgentExecutionResult.Failed)
+        assertEquals(AgentTaskStatus.FAILED, tasks.getTask(taskId)!!.status)
+        assertFalse(live.responses.value.containsKey(taskId))
+        val saved = AgentModelRequestRepository(db).requestsOfTask(taskId).single()
+        assertEquals(AgentModelRequestStatus.FAILED, saved.status)
+        assertEquals("", saved.partialContent)
+        assertEquals("仅收到的思考", saved.reasoning)
+        assertEquals(AgentFailureKind.MODEL_PARSE, saved.failureKind)
+        assertFalse(saved.applied)
+        assertEquals(0, counter.get())
+        assertTrue(tools.executionsOfTask(taskId).isEmpty())
+        assertTrue(sessions.getMessages(sessionId).none { it.kind == AgentMessageKind.FINAL_ANSWER })
+    }
+
+    @Test
+    fun 网络异常重试耗尽仍保留每次请求片段且任务失败() = runBlocking {
+        val (sessionId, taskId) = createConfirmedTask(legacyPlan = false)
+        val registry = registryWithTool({ AgentToolResult.ok("{}") })
+        val live = AgentLiveResponseStore()
+        var attempts = 0
+        val result = engine(
+            registry = registry,
+            script = mutableListOf(),
+            live = live,
+            onStream = { delta ->
+                attempts++
+                delta("正文-$attempts", "思考-$attempts")
+                throw java.io.IOException("stream disconnected")
+            }
+        ).execute(taskId, sessionId)
+
+        assertTrue(result is AgentExecutionResult.Failed)
+        assertEquals(AgentTaskStatus.FAILED, tasks.getTask(taskId)!!.status)
+        assertEquals(AgentRetryPolicy.MAX_MODEL_REQUEST_ATTEMPTS, attempts)
+        val saved = AgentModelRequestRepository(db).requestsOfTask(taskId)
+        assertEquals(attempts, saved.size)
+        saved.forEachIndexed { index, request ->
+            assertEquals(AgentModelRequestStatus.FAILED, request.status)
+            assertEquals(AgentFailureKind.NETWORK, request.failureKind)
+            assertEquals("正文-${index + 1}", request.partialContent)
+            assertEquals("思考-${index + 1}", request.reasoning)
+            assertFalse(request.applied)
+        }
+        assertFalse(live.responses.value.containsKey(taskId))
+        assertTrue(tools.executionsOfTask(taskId).isEmpty())
+        assertTrue(sessions.getMessages(sessionId).none { it.kind == AgentMessageKind.FINAL_ANSWER })
+    }
 
     @Test
     fun 只读执行成功并持久化节点工具与事件() = runBlocking {

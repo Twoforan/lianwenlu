@@ -126,7 +126,9 @@ fun BookFormDialog(
     /** 现场新建分组，返回新分组 id（创建后自动选中） */
     onCreateGroup: suspend (String) -> Long,
     onConfirm: (BookFormResult) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** 仅新建时使用的默认分组；编辑模式始终保留原书分组（含未分组）。 */
+    defaultGroupId: Long? = null
 ) {
     var title by remember { mutableStateOf(initial?.title ?: "") }
     var intro by remember { mutableStateOf(initial?.intro ?: "") }
@@ -134,7 +136,9 @@ fun BookFormDialog(
     var color by remember { mutableStateOf(initial?.coverColor ?: CoverColors[3]) }
     var volumePrefix by remember { mutableStateOf(initial?.volumePrefix ?: "第%n卷") }
     var chapterPrefix by remember { mutableStateOf(initial?.chapterPrefix ?: "第%n章") }
-    var groupId by remember { mutableStateOf(initial?.groupId) }
+    var groupId by remember {
+        mutableStateOf(if (initial != null) initial.groupId else defaultGroupId?.takeIf { id -> groups.any { it.id == id } })
+    }
     var styleId by remember { mutableStateOf(initial?.styleId ?: 0L) }
     var aiModelId by remember { mutableStateOf(initial?.aiModelId ?: 0L) }
     var coverGlyph by remember {

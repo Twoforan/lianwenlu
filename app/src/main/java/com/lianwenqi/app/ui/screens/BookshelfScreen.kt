@@ -590,6 +590,7 @@ fun BookshelfScreen(
         BookFormDialog(
             dialogTitle = "添加书籍",
             initial = null,
+            defaultGroupId = groupFilter,
             groups = groups,
             styleLibrary = styleLibrary,
             aiModels = aiModels,

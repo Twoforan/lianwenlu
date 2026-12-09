@@ -241,11 +241,7 @@ class AiClient(
                     // so the live stream and the stored final response remain identical.
                     val next = attempt(continuationTurns, withTools = false, emitDeltas = false)
                     val nextText = next.content.ifBlank { next.partialContent }
-                    if (nextText.isBlank() && !next.success) return combined.copy(
-                        error = next.error,
-                        success = false,
-                        truncated = true
-                    )
+                    val failedWithoutText = nextText.isBlank() && !next.success
                     val addition = continuationAddition(combined.content, nextText)
                     if (addition.isNotEmpty() || next.reasoning.isNotBlank()) {
                         effectiveOnDelta?.invoke(addition, next.reasoning)
@@ -257,11 +253,13 @@ class AiClient(
                             .filter { it.isNotBlank() }.joinToString("\\n"),
                         promptTokens = combined.promptTokens + next.promptTokens,
                         completionTokens = combined.completionTokens + next.completionTokens,
-                        cacheUsage = next.cacheUsage,
+                        cacheUsage = if (failedWithoutText) combined.cacheUsage else next.cacheUsage,
                         error = next.error,
-                        truncated = next.truncated,
+                        truncated = next.truncated || failedWithoutText,
                         partialContent = ""
                     )
+                    // 正文为空的失败续写也可能已收到思考；先合并和回调，再保留原有停止语义。
+                    if (failedWithoutText) return combined
                     continuationTurns = turns + listOf(
                         ChatTurn(ChatRole.ASSISTANT, combined.content),
                         ChatTurn(ChatRole.USER, "请继续输出尚未完成的内容，不要重复前文。")
@@ -736,7 +734,13 @@ class AiClient(
                     toolAcc.chatDelta(c.index, c.id, c.function?.name, c.function?.arguments)
                 }
             }
-            errorMessage?.let { return AiResult.fail(it) }
+            // 错误帧保持失败与原有续写策略，同时保留该次请求已收到的正文和思考。
+            errorMessage?.let {
+                return AiResult.fail(it).copy(
+                    partialContent = content.toString(),
+                    reasoning = reasoning.toString()
+                )
+            }
             // 中途断流：连接关闭但没收到结束标志 → 保留部分正文，抗截断模式可继续请求
             if (streamEnded && !terminated) {
                 return AiResult.failPartial(
@@ -934,7 +938,13 @@ class AiClient(
                     }
                 }
             }
-            errorMessage?.let { return AiResult.fail(it) }
+            // 错误帧保持失败与原有续写策略，同时保留该次请求已收到的正文和思考。
+            errorMessage?.let {
+                return AiResult.fail(it).copy(
+                    partialContent = content.toString(),
+                    reasoning = reasoning.toString()
+                )
+            }
             // 中途断流：连接关闭但没收到 response.completed → 保留部分正文，抗截断模式可继续请求
             if (streamEnded && !terminated) {
                 return AiResult.failPartial(
@@ -1214,7 +1224,13 @@ class AiClient(
                     }
                 }
             }
-            errorMessage?.let { return AiResult.fail(it) }
+            // 错误帧保持失败与原有续写策略，同时保留该次请求已收到的正文和思考。
+            errorMessage?.let {
+                return AiResult.fail(it).copy(
+                    partialContent = content.toString(),
+                    reasoning = reasoning.toString()
+                )
+            }
             // 中途断流：连接关闭但没收到 message_stop → 保留部分正文，抗截断模式可继续请求
             if (streamEnded && !terminated) {
                 return AiResult.failPartial(
