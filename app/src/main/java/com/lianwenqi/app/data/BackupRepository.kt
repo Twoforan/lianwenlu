@@ -22,6 +22,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -29,6 +30,7 @@ import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -39,6 +41,12 @@ data class BackupBook(
     val title: String,
     val intro: String = "",
     val coverColor: Int = 0,
+    /** 内置封面绘制参数；不保存生成后的图片 */
+    val coverGlyph: String? = null,
+    val coverEnglish: String = "LIANWENLU",
+    val coverTitleMode: Int = 0,
+    /** 导入封面图片在 ZIP 中的相对条目名；旧备份缺省为空 */
+    val coverImageEntry: String? = null,
     val volumePrefix: String = "第%n卷",
     val chapterPrefix: String = "第%n章",
     /** 所属书籍分组名；恢复时按名称匹配，不存在则新建 */
@@ -141,13 +149,25 @@ data class BackupOutline(
     val pinned: Boolean = false
 )
 
-/** 备份可勾选的分区：书籍内容 / 提示词库 / 系统设置 */
+/** 备份可勾选的分区：书籍内容 / 提示词库 / 系统设置 / 文风方案 */
 object BackupSections {
     const val BOOKS = "books"
     const val PROMPTS = "prompts"
     const val SETTINGS = "settings"
 
-    val all: List<String> = listOf(BOOKS, PROMPTS, SETTINGS)
+    const val STYLES = "styles"
+
+    val all: List<String> = listOf(BOOKS, PROMPTS, SETTINGS, STYLES)
+}
+
+/** 书籍备份中的可选内容；书名、卷章结构与封面配置始终随书籍记录导出。 */
+object BackupBookContentSections {
+    const val OUTLINES = "outlines"
+    const val CHAPTER_SUMMARIES = "chapterSummaries"
+    const val CHAPTER_CONTENT = "chapterContent"
+    const val VOLUME_SUMMARIES = "volumeSummaries"
+
+    val all: Set<String> = setOf(OUTLINES, CHAPTER_SUMMARIES, CHAPTER_CONTENT, VOLUME_SUMMARIES)
 }
 
 /** 备份文件里的一条提示词 */
@@ -186,7 +206,15 @@ data class BackupPayload(
     /** 提示词库；旧备份没有该字段，按空列表处理 */
     val prompts: List<BackupPrompt> = emptyList(),
     /** 系统设置；旧备份没有该字段，按空列表处理 */
-    val settings: List<BackupPreference> = emptyList()
+    val settings: List<BackupPreference> = emptyList(),
+    /**
+     * 本备份选中的书籍内容分区。null 表示旧版完整备份；空集合表示只含书籍基础信息。
+     * 书籍列表的章节骨架仍保留，以便恢复卷章关系；未勾选的梗概或正文内容为空。
+     */
+    val bookContentSections: List<String>? = null,
+    /** 只在读取备份时暂存 ZIP 封面附件的安全缓存路径；不会序列化进清单。 */
+    @kotlinx.serialization.Transient
+    val coverAssetPaths: Map<String, String> = emptyMap()
 )
 
 /** 恢复结果：新建 / 覆盖 / 跳过的书籍数量，以及提示词与系统设置的恢复情况 */
@@ -195,7 +223,8 @@ data class RestoreResult(
     val replaced: Int,
     val skipped: Int,
     val prompts: Int = 0,
-    val settingsRestored: Int = 0
+    val settingsRestored: Int = 0,
+    val styleProfiles: Int = 0
 )
 
 /**
@@ -228,9 +257,14 @@ class BackupRepository(
         return "炼文炉备份_$stamp.zip"
     }
 
-    /** 导出勾选的分区到缓存目录下的 zip，供「分享」使用 */
-    suspend fun createBackupZip(sections: Set<String> = BackupSections.all.toSet()): File {
-        val payload = exportPayload(sections)
+    /** 导出勾选的分区、书籍与书籍内容到缓存目录下的 zip，供「分享」使用 */
+    suspend fun createBackupZip(
+        sections: Set<String> = BackupSections.all.toSet(),
+        selectedBookIds: Set<Long>? = null,
+        bookContentSections: Set<String>? = null,
+        selectedStyleProfileIds: Set<Long>? = null
+    ): File {
+        val payload = exportPayload(sections, selectedBookIds, bookContentSections, selectedStyleProfileIds)
         // 与 FileProvider 的 cache-path「exports/」保持一致，分享时才能取到可读 Uri
         val dir = File(context.cacheDir, "exports").apply {
             com.lianwenqi.app.data.storage.StorageFileSafety.retainDirectoryForProcess(this)
@@ -241,99 +275,169 @@ class BackupRepository(
         return file
     }
 
-    /** 导出勾选的分区并直接写入用户选择的保存位置（SAF） */
-    suspend fun writeBackupTo(uri: Uri, sections: Set<String> = BackupSections.all.toSet()): Int {
-        val payload = exportPayload(sections)
+    /** 导出勾选的分区、书籍与书籍内容并直接写入用户选择的保存位置（SAF） */
+    suspend fun writeBackupTo(
+        uri: Uri,
+        sections: Set<String> = BackupSections.all.toSet(),
+        selectedBookIds: Set<Long>? = null,
+        bookContentSections: Set<String>? = null,
+        selectedStyleProfileIds: Set<Long>? = null
+    ): Int {
+        val payload = exportPayload(sections, selectedBookIds, bookContentSections, selectedStyleProfileIds)
         val out = context.contentResolver.openOutputStream(uri)
             ?: throw IOException("无法写入所选位置")
         BufferedOutputStream(out).use { writeZip(payload, it) }
         return payload.books.size
     }
 
-    /** 读取并校验备份文件；不符合规则时抛出 [IllegalArgumentException] */
+    /** 读取并校验备份文件；封面附件只解压到随机缓存目录，不采用 ZIP 内路径作为本地路径。 */
     suspend fun readBackup(uri: Uri): BackupPayload {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
-            readManifest(input)
-        } ?: throw IllegalArgumentException("无法读取所选文件")
-        val payload = runCatching { json.decodeFromString<BackupPayload>(bytes.decodeToString()) }
-            .getOrElse { throw IllegalArgumentException("备份文件内容已损坏，无法解析") }
-        if (payload.app != APP_ID || payload.format < 1) {
-            throw IllegalArgumentException("不是有效的炼文炉备份文件")
+        val input = context.contentResolver.openInputStream(uri)
+            ?: throw IllegalArgumentException("无法读取所选文件")
+        val tempDir = File(context.cacheDir, "backup-cover-import-${UUID.randomUUID()}")
+        val extracted = mutableMapOf<String, String>()
+        try {
+            tempDir.mkdirs()
+            var manifestBytes: ByteArray? = null
+            var totalCoverBytes = 0L
+            ZipInputStream(BufferedInputStream(input)).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    when {
+                        entry.isDirectory && entry.name == "covers/" -> Unit
+                        (entry.name.equals(ENTRY_NAME, ignoreCase = true) ||
+                            entry.name.endsWith(".json", ignoreCase = true)) && manifestBytes == null -> {
+                            manifestBytes = readEntryLimited(zip, MAX_MANIFEST_BYTES)
+                        }
+                        COVER_ENTRY_REGEX.matches(entry.name) -> {
+                            require(entry.name !in extracted) { "备份 ZIP 中存在重复的封面附件" }
+                            val bytes = readEntryLimited(zip, MAX_COVER_BYTES)
+                            totalCoverBytes += bytes.size
+                            if (totalCoverBytes > MAX_TOTAL_COVER_BYTES) {
+                                throw IllegalArgumentException("备份中的封面附件总量过大")
+                            }
+                            val target = File(tempDir, "cover_${extracted.size}.img")
+                            target.writeBytes(bytes)
+                            extracted[entry.name] = target.absolutePath
+                        }
+                        else -> throw IllegalArgumentException("备份 ZIP 中含有不支持的文件条目")
+                    }
+                    zip.closeEntry()
+                }
+            }
+            val bytes = manifestBytes ?: throw IllegalArgumentException("备份 ZIP 中找不到数据清单")
+            val parsed = runCatching { json.decodeFromString<BackupPayload>(bytes.decodeToString()) }
+                .getOrElse { throw IllegalArgumentException("备份文件内容已损坏，无法解析") }
+            if (parsed.app != APP_ID || parsed.format < 1) {
+                throw IllegalArgumentException("不是有效的炼文炉备份文件")
+            }
+            if (parsed.books.isEmpty() && parsed.styleProfiles.isEmpty() &&
+                parsed.prompts.isEmpty() && parsed.settings.isEmpty()
+            ) {
+                throw IllegalArgumentException("备份文件里没有可恢复的数据")
+            }
+            val referencedCoverEntries = parsed.books.mapNotNull { it.coverImageEntry }.toSet()
+            if (referencedCoverEntries.any { !COVER_ENTRY_REGEX.matches(it) || it !in extracted }) {
+                throw IllegalArgumentException("备份中的导入封面附件缺失或路径无效")
+            }
+            val usedAssets = extracted.filterKeys { it in referencedCoverEntries }
+            extracted.filterKeys { it !in referencedCoverEntries }.values.forEach { File(it).delete() }
+            if (usedAssets.isEmpty()) tempDir.deleteRecursively()
+            return parsed.copy(coverAssetPaths = usedAssets)
+        } catch (error: Throwable) {
+            tempDir.deleteRecursively()
+            throw error
         }
-        if (payload.books.isEmpty() && payload.styleProfiles.isEmpty() &&
-            payload.prompts.isEmpty() && payload.settings.isEmpty()
-        ) {
-            throw IllegalArgumentException("备份文件里没有可恢复的数据")
-        }
-        return payload
+    }
+
+    /** 清理读取备份时暂存的封面文件（取消恢复、恢复完成或失败后调用）。 */
+    fun cleanupImportedCoverFiles(payload: BackupPayload) {
+        val paths = payload.coverAssetPaths.values.map(::File)
+        paths.forEach { it.delete() }
+        paths.mapNotNull { it.parentFile }.distinct().forEach { it.delete() }
     }
 
     /** 备份实际包含的分区；旧备份没有 sections 字段时按内容推断 */
-    fun availableSections(payload: BackupPayload): Set<String> {
-        val declared = payload.sections.filter { it in BackupSections.all }.toSet()
-        if (declared.isNotEmpty()) return declared
-        return buildSet {
-            if (payload.books.isNotEmpty() || payload.styleProfiles.isNotEmpty()) add(BackupSections.BOOKS)
-            if (payload.prompts.isNotEmpty()) add(BackupSections.PROMPTS)
-            if (payload.settings.isNotEmpty()) add(BackupSections.SETTINGS)
-        }
-    }
+    fun availableSections(payload: BackupPayload): Set<String> = BackupStyleSelection.availableSections(payload)
 
     /** 与现有书籍重名的书名（恢复前用于询问是否覆盖） */
-    suspend fun conflictTitles(payload: BackupPayload): List<String> =
+    suspend fun conflictTitles(payload: BackupPayload, bookTitles: Set<String>? = null): List<String> =
         payload.books.map { it.title.trim() }
-            .filter { it.isNotBlank() }
+            .filter { it.isNotBlank() && (bookTitles == null || it in bookTitles) }
             .distinct()
             .filter { title -> bookDao.findByTitle(title) != null }
 
     /**
-     * 恢复：只恢复 [sections] 里勾选的分区。
-     * 书籍重名时按 [overwrite] 覆盖（整本替换）或跳过，其余按新书加入书架；
-     * 提示词同标题覆盖内容、否则新增；系统设置按备份里的键值写回。
-     * 书籍导入整段在同一事务内完成，中途失败不会留下半本书。
+     * 恢复：只恢复 [sections] 和 [bookTitles] 中勾选的内容。
+     * 同名书籍可整体覆盖或跳过；封面文件先写入应用私有目录，数据库事务失败时清理新文件。
      */
     suspend fun restore(
         payload: BackupPayload,
         overwrite: Boolean,
-        sections: Set<String> = availableSections(payload)
+        sections: Set<String> = availableSections(payload),
+        bookTitles: Set<String>? = null,
+        selectedStyleProfileIndexes: Set<Int>? = null
     ): RestoreResult {
         val restoreSettings = BackupSections.SETTINGS in sections && payload.settings.isNotEmpty()
         if (restoreSettings) prefs.importSettings(payload.settings)
-        val restoredPrompts =
-            if (BackupSections.PROMPTS in sections && payload.prompts.isNotEmpty()) {
-                restorePrompts(payload.prompts)
-            } else {
-                0
-            }
-        val books = if (BackupSections.BOOKS in sections &&
-            (payload.books.isNotEmpty() || payload.styleProfiles.isNotEmpty())
-        ) {
-            db.withTransaction {
-                val groups = groupDao.getAll().toMutableList()
-                val styleMap = restoreStyleProfiles(payload.styleProfiles)
-                var created = 0
-                var replaced = 0
-                var skipped = 0
-                payload.books.forEach { raw ->
-                    val title = raw.title.trim()
-                    if (title.isBlank()) return@forEach
-                    val existing = bookDao.findByTitle(title)
-                    if (existing != null) {
-                        if (!overwrite) {
-                            skipped++
-                            return@forEach
+        val restoredPrompts = if (BackupSections.PROMPTS in sections && payload.prompts.isNotEmpty()) {
+            restorePrompts(payload.prompts)
+        } else 0
+        val selectedBooks = if (BackupSections.BOOKS !in sections) emptyList() else payload.books.filter { raw ->
+            bookTitles == null || raw.title.trim() in bookTitles
+        }
+        val profileIndexes = BackupStyleSelection.restoreIndexes(payload, sections, bookTitles, selectedStyleProfileIndexes)
+        val selectedProfiles = payload.styleProfiles.filterIndexed { index, _ -> index in profileIndexes }
+        val createdCoverFiles = mutableListOf<File>()
+        val replacedCoverPaths = mutableListOf<String>()
+        val books = if (selectedBooks.isNotEmpty() || selectedProfiles.isNotEmpty()) {
+            try {
+                db.withTransaction {
+                    val groups = groupDao.getAll().toMutableList()
+                    val restoredStyles = restoreStyleProfiles(selectedProfiles)
+                    val styleMap = restoredStyles.idMap
+                    var created = 0
+                    var replaced = 0
+                    var skipped = 0
+                    selectedBooks.forEach { raw ->
+                        val title = raw.title.trim()
+                        if (title.isBlank()) return@forEach
+                        val existing = bookDao.findByTitle(title)
+                        if (existing != null) {
+                            if (!overwrite) {
+                                skipped++
+                                return@forEach
+                            }
+                            existing.coverPath?.let(replacedCoverPaths::add)
+                            deleteBookRows(existing.id)
+                            replaced++
+                        } else {
+                            created++
                         }
-                        deleteBookRows(existing.id)
-                        replaced++
-                    } else {
-                        created++
+                        insertBook(raw.copy(title = title), groups, styleMap, payload.coverAssetPaths, createdCoverFiles)
                     }
-                    insertBook(raw.copy(title = title), groups, styleMap)
+                    RestoreResult(
+                        created = created,
+                        replaced = replaced,
+                        skipped = skipped,
+                        styleProfiles = restoredStyles.count
+                    )
                 }
-                RestoreResult(created = created, replaced = replaced, skipped = skipped)
+            } catch (error: Throwable) {
+                createdCoverFiles.forEach { it.delete() }
+                throw error
             }
         } else {
             RestoreResult(created = 0, replaced = 0, skipped = 0)
+        }
+        // 复制书籍可能共用同一封面路径；覆盖一本书后仍被引用的图片必须保留。
+        val referencedCovers = bookDao.getAll().mapNotNull { book ->
+            book.coverPath?.let { runCatching { File(it).canonicalPath }.getOrNull() }
+        }.toSet()
+        replacedCoverPaths.distinct().forEach { path ->
+            if (runCatching { File(path).canonicalPath }.getOrNull() !in referencedCovers) {
+                deleteImportedCoverFile(path)
+            }
         }
         return books.copy(
             prompts = restoredPrompts,
@@ -371,14 +475,18 @@ class BackupRepository(
      * 恢复文风档案：同一份备份里同名档案只建一份，本机已有的同名档案直接复用（不覆盖已有分析结果）；
      * 新档案一律由数据库分配新 id，不用备份里的 id，避免与本机档案冲突。
      */
-    private suspend fun restoreStyleProfiles(profiles: List<BackupStyleProfile>): Map<Long, Long> {
+    private data class RestoredStyles(val idMap: Map<Long, Long>, val count: Int)
+
+    private suspend fun restoreStyleProfiles(profiles: List<BackupStyleProfile>): RestoredStyles {
         val idMap = mutableMapOf<Long, Long>()
+        val restoredIds = mutableSetOf<Long>()
         profiles.forEach { raw ->
             val name = raw.name.trim()
             if (name.isBlank()) return@forEach
             val existing = styleDao.findByName(name)
             if (existing != null) {
                 if (raw.id != 0L) idMap[raw.id] = existing.id
+                restoredIds += existing.id
                 return@forEach
             }
             val now = System.currentTimeMillis()
@@ -395,45 +503,84 @@ class BackupRepository(
                 )
             )
             if (raw.id != 0L) idMap[raw.id] = newId
+            restoredIds += newId
         }
-        return idMap
+        return RestoredStyles(idMap, restoredIds.size)
     }
 
-    private suspend fun exportPayload(sections: Set<String>): BackupPayload {
+    private suspend fun exportPayload(
+        sections: Set<String>,
+        selectedBookIds: Set<Long>?,
+        requestedBookContentSections: Set<String>?,
+        selectedStyleProfileIds: Set<Long>?
+    ): BackupPayload {
         val includeBooks = BackupSections.BOOKS in sections
         val includePrompts = BackupSections.PROMPTS in sections
         val includeSettings = BackupSections.SETTINGS in sections
+        val includeStyles = BackupSections.STYLES in sections
+        val contentSections = (requestedBookContentSections ?: BackupBookContentSections.all)
+            .intersect(BackupBookContentSections.all)
         val groupNames = groupDao.getAll().associate { it.id to it.name }
-        val books = if (!includeBooks) emptyList() else bookDao.getAll().map { book ->
+        val selectedBooks = if (!includeBooks) emptyList() else bookDao.getAll()
+            .filter { selectedBookIds == null || it.id in selectedBookIds }
+        val coverAssets = mutableMapOf<String, String>()
+        var totalCoverBytes = 0L
+        val books = selectedBooks.mapIndexed { bookIndex, book ->
             val volumes = volumeDao.getByBook(book.id).sortedBy { it.sortOrder }
             val volumeIndex = volumes.mapIndexed { index, volume -> volume.id to index }.toMap()
-            val outlines = outlineDao.getByBook(book.id)
+            val includeOutlines = BackupBookContentSections.OUTLINES in contentSections
+            val outlines = if (includeOutlines) outlineDao.getByBook(book.id) else emptyList()
             // 分类标签 / 字段模板 / 常驻化标记按书籍 id 存在 DataStore，不随数据库行迁移，需一并导出
-            val categories = (prefs.outlineCategories(book.id) ?: defaultOutlineKeys) +
-                outlines.map { it.category }
+            val categories = if (includeOutlines) {
+                (prefs.outlineCategories(book.id) ?: defaultOutlineKeys) + outlines.map { it.category }
+            } else emptyList()
             val distinctCategories = categories.distinct()
-            val fields = distinctCategories.mapNotNull { category ->
+            val fields = if (!includeOutlines) emptyMap() else distinctCategories.mapNotNull { category ->
                 prefs.outlineFields(book.id, category)?.let { category to it }
             }.toMap()
+            val pinnedCategories = if (includeOutlines) prefs.pinnedOutlineCategories(book.id) else emptySet()
             // 只导出有效章节：旧版本删分卷留下的孤儿章节不能被带进备份、在恢复后复活
             val validChapters = chapterDao.getValidByBook(book.id).sortedBy { it.sortOrder }
             val chapterIndex = validChapters.mapIndexed { index, chapter -> chapter.id to index }.toMap()
+            val coverEntry = book.coverPath?.takeIf { it.isNotBlank() }?.let { path ->
+                val coverRoot = File(context.filesDir, "covers").canonicalFile.path + File.separator
+                val coverFile = File(path).canonicalFile
+                if (!coverFile.isFile || !coverFile.path.startsWith(coverRoot)) {
+                    throw IOException("《${book.title}》的导入封面文件不存在或不在应用封面目录中，无法完整备份")
+                }
+                val coverSize = coverFile.length()
+                totalCoverBytes += coverSize
+                if (coverSize > MAX_COVER_BYTES || totalCoverBytes > MAX_TOTAL_COVER_BYTES) {
+                    throw IOException("所选书籍的封面附件过大，请减少所选书籍或更换较小的封面")
+                }
+                val entry = "covers/cover_${bookIndex}.img"
+                coverAssets[entry] = coverFile.path
+                entry
+            }
             BackupBook(
                 title = book.title,
                 intro = book.intro,
                 coverColor = book.coverColor,
+                coverGlyph = book.coverGlyph,
+                coverEnglish = book.coverEnglish,
+                coverTitleMode = book.coverTitleMode,
+                coverImageEntry = coverEntry,
                 volumePrefix = book.volumePrefix,
                 chapterPrefix = book.chapterPrefix,
                 groupName = book.groupId?.let { groupNames[it] }.orEmpty(),
                 createdAt = book.createdAt,
                 updatedAt = book.updatedAt,
                 volumes = volumes.map { BackupVolume(it.title, it.sortOrder) },
-                // 只导出有效章节：旧版本删分卷留下的孤儿章节不能被带进备份、在恢复后复活
+                // 卷章标题和顺序保留为关系骨架，正文与梗概按选项独立省略
                 chapters = validChapters.map { chapter ->
                     BackupChapter(
                         title = chapter.title,
-                        summary = chapter.summary,
-                        content = chapter.content,
+                        summary = chapter.summary.takeIf {
+                            BackupBookContentSections.CHAPTER_SUMMARIES in contentSections
+                        }.orEmpty(),
+                        content = chapter.content.takeIf {
+                            BackupBookContentSections.CHAPTER_CONTENT in contentSections
+                        }.orEmpty(),
                         volumeIndex = chapter.volumeId?.let { volumeIndex[it] },
                         sortOrder = chapter.sortOrder,
                         createdAt = chapter.createdAt,
@@ -452,29 +599,41 @@ class BackupRepository(
                     )
                 },
                 outlineCategories = distinctCategories,
+                pinnedOutlineCategories = pinnedCategories.toList(),
                 outlineFields = fields,
                 styleId = book.styleId,
-                volumeSummaries = exportVolumeSummaries(volumes, volumeIndex, validChapters, chapterIndex)
+                volumeSummaries = if (BackupBookContentSections.VOLUME_SUMMARIES in contentSections) {
+                    exportVolumeSummaries(volumes, volumeIndex, validChapters, chapterIndex)
+                } else emptyList()
             )
         }
+        val requiredStyleIds = books.map { it.styleId }.filter { it > 0L }.toSet()
+        val profiles = styleDao.getAll().filter { profile ->
+            profile.id in requiredStyleIds ||
+                (includeStyles && (selectedStyleProfileIds == null || profile.id in selectedStyleProfileIds) &&
+                    BackupStyleSelection.isAnalyzed(profile)) ||
+                (includeBooks && !includeStyles && selectedBookIds == null && selectedStyleProfileIds == null)
+        }
+        val exportedSections = sections.filter { it in BackupSections.all }.toMutableSet()
+        if (profiles.isNotEmpty()) exportedSections += BackupSections.STYLES
         return BackupPayload(
             exportedAt = System.currentTimeMillis(),
             appVersion = appVersionName(),
-            sections = sections.filter { it in BackupSections.all },
+            sections = exportedSections.toList(),
             books = books,
-            styleProfiles = if (!includeBooks) emptyList() else styleDao.getAll().map { profile ->
-                BackupStyleProfile(
-                    id = profile.id,
-                    name = profile.name,
-                    sourceType = profile.sourceType,
-                    sourceMeta = profile.sourceMeta,
-                    analysisJson = profile.analysisJson,
-                    analysisVersion = profile.analysisVersion,
-                    modelName = profile.modelName,
-                    createdAt = profile.createdAt,
-                    updatedAt = profile.updatedAt
-                )
-            },
+            styleProfiles = profiles.map { profile ->
+                    BackupStyleProfile(
+                        id = profile.id,
+                        name = profile.name,
+                        sourceType = profile.sourceType,
+                        sourceMeta = profile.sourceMeta,
+                        analysisJson = profile.analysisJson,
+                        analysisVersion = profile.analysisVersion,
+                        modelName = profile.modelName,
+                        createdAt = profile.createdAt,
+                        updatedAt = profile.updatedAt
+                    )
+                },
             prompts = if (!includePrompts) emptyList() else promptDao.getAll().map { prompt ->
                 BackupPrompt(
                     title = prompt.title,
@@ -483,7 +642,9 @@ class BackupRepository(
                     createdAt = prompt.createdAt
                 )
             },
-            settings = if (!includeSettings) emptyList() else prefs.exportSettings()
+            settings = if (!includeSettings) emptyList() else prefs.exportSettings(),
+            bookContentSections = contentSections.toList(),
+            coverAssetPaths = coverAssets
         )
     }
 
@@ -539,10 +700,37 @@ class BackupRepository(
         bookDao.deleteById(bookId)
     }
 
+    private fun restoreCoverFile(
+        entryName: String?,
+        coverAssetPaths: Map<String, String>,
+        createdCoverFiles: MutableList<File>
+    ): String? {
+        if (entryName == null) return null
+        require(COVER_ENTRY_REGEX.matches(entryName)) { "备份中的封面附件路径无效" }
+        val source = File(coverAssetPaths[entryName] ?: throw IOException("备份中的封面附件缺失"))
+        if (!source.isFile) throw IOException("备份中的封面附件不可读取")
+        val coverDir = File(context.filesDir, "covers").apply { mkdirs() }
+        val target = File(coverDir, "cover_restore_${UUID.randomUUID()}.jpg")
+        source.copyTo(target, overwrite = false)
+        createdCoverFiles += target
+        return target.absolutePath
+    }
+
+    /** 仅删除由本应用 covers 目录管理的导入封面，避免触碰任意外部路径。 */
+    private fun deleteImportedCoverFile(path: String) {
+        runCatching {
+            val coverRoot = File(context.filesDir, "covers").canonicalFile.path + File.separator
+            val file = File(path).canonicalFile
+            if (file.path.startsWith(coverRoot)) file.delete()
+        }
+    }
+
     private suspend fun insertBook(
         book: BackupBook,
         groups: MutableList<BookGroup>,
-        styleMap: Map<Long, Long>
+        styleMap: Map<Long, Long>,
+        coverAssetPaths: Map<String, String>,
+        createdCoverFiles: MutableList<File>
     ): Long {
         val groupId = book.groupName.trim().takeIf { it.isNotBlank() }?.let { name ->
             groups.firstOrNull { it.name == name }?.id ?: run {
@@ -558,8 +746,11 @@ class BackupRepository(
             Book(
                 title = book.title,
                 intro = book.intro,
-                coverPath = null,
+                coverPath = restoreCoverFile(book.coverImageEntry, coverAssetPaths, createdCoverFiles),
                 coverColor = book.coverColor,
+                coverGlyph = book.coverGlyph,
+                coverEnglish = book.coverEnglish,
+                coverTitleMode = book.coverTitleMode,
                 volumePrefix = volumePrefix,
                 chapterPrefix = chapterPrefix,
                 pinned = false,
@@ -699,30 +890,37 @@ class BackupRepository(
 
     private fun writeZip(payload: BackupPayload, out: OutputStream) {
         val bytes = json.encodeToString(BackupPayload.serializer(), payload).toByteArray(Charsets.UTF_8)
+        require(bytes.size <= MAX_MANIFEST_BYTES) { "备份内容过大，请分批选择书籍备份" }
         ZipOutputStream(out).use { zos ->
             zos.putNextEntry(ZipEntry(ENTRY_NAME))
             zos.write(bytes)
             zos.closeEntry()
+            payload.coverAssetPaths.forEach { (entryName, rawPath) ->
+                if (!COVER_ENTRY_REGEX.matches(entryName)) {
+                    throw IOException("封面附件路径无效")
+                }
+                val cover = File(rawPath)
+                if (!cover.isFile) throw IOException("导入封面文件已不存在")
+                zos.putNextEntry(ZipEntry(entryName))
+                cover.inputStream().use { input -> input.copyTo(zos) }
+                zos.closeEntry()
+            }
         }
     }
 
-    /** 从 zip 中读出清单 JSON 的字节；找不到清单或不是 zip 时抛出 [IllegalArgumentException] */
-    private fun readManifest(input: InputStream): ByteArray {
-        val zis = runCatching { ZipInputStream(BufferedInputStream(input)) }
-            .getOrElse { throw IllegalArgumentException("不是有效的炼文炉备份文件") }
-        zis.use { zip ->
-            val entry = runCatching {
-                var e = zip.nextEntry
-                while (e != null && !e.name.equals(ENTRY_NAME, ignoreCase = true) &&
-                    !e.name.endsWith(".json", ignoreCase = true)
-                ) {
-                    e = zip.nextEntry
-                }
-                e
-            }.getOrElse { throw IllegalArgumentException("不是有效的炼文炉备份文件") }
-            if (entry == null) throw IllegalArgumentException("不是有效的炼文炉备份文件")
-            return zip.readBytes()
+    /** 限制单个 ZIP 条目实际解压字节数，避免只信任不可靠的 ZipEntry.size。 */
+    private fun readEntryLimited(input: InputStream, maxBytes: Int): ByteArray {
+        val output = ByteArrayOutputStream(minOf(maxBytes, 16 * 1024))
+        val buffer = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > maxBytes) throw IllegalArgumentException("备份文件中的条目过大")
+            output.write(buffer, 0, count)
         }
+        return output.toByteArray()
     }
 
     private fun appVersionName(): String = runCatching {
@@ -731,7 +929,11 @@ class BackupRepository(
 
     companion object {
         const val APP_ID = "lianwenlu"
-        const val FORMAT_VERSION = 1
+        const val FORMAT_VERSION = 2
         const val ENTRY_NAME = "lianwenlu-backup.json"
+        private const val MAX_MANIFEST_BYTES = 256 * 1024 * 1024
+        private const val MAX_COVER_BYTES = 25 * 1024 * 1024
+        private const val MAX_TOTAL_COVER_BYTES = 100L * 1024 * 1024
+        private val COVER_ENTRY_REGEX = Regex("covers/cover_[0-9]+\\.img")
     }
 }

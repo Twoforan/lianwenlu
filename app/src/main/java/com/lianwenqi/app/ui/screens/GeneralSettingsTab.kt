@@ -63,8 +63,8 @@ internal fun GeneralSettingsTab(
     val items = listOf(
         GeneralSettingItem("使用说明", "查看内置使用说明书，并可把它交给 AI，提问本应用的用法", R.drawable.ic_general_manual, onOpenManual),
         GeneralSettingItem("前缀词管理", "上下文前缀化、大纲前缀化与自定义前缀", R.drawable.ic_general_prefix, onOpenPrefix),
-        GeneralSettingItem("数据备份", "可选择备份提示词库、系统设置与全部书籍的大纲、正文、梗概和卷梗概", R.drawable.ic_general_backup, onOpenBackup),
-        GeneralSettingItem("数据恢复", "导入本应用生成的备份 zip，按备份里的分区勾选要恢复的内容", R.drawable.ic_general_restore, onOpenRestore),
+        GeneralSettingItem("数据备份", "多选书籍与已分析文风方案，按需备份提示词、设置、大纲、梗概与正文", R.drawable.ic_general_backup, onOpenBackup),
+        GeneralSettingItem("数据恢复", "导入备份 ZIP，预览并勾选要恢复的书籍、文风方案与其他分区", R.drawable.ic_general_restore, onOpenRestore),
         GeneralSettingItem("AI工具", "写入大纲等 AI 辅助工具", R.drawable.ic_general_ai, onOpenAiTools),
         GeneralSettingItem("分卷压缩", "整卷梗概的默认来源、完成后是否更新大纲，以及大纲更新范围", R.drawable.ic_general_compression, onOpenCompression),
         GeneralSettingItem("长期记忆（书本向量化）", "书籍正文向量化后，发送时按本章梗概与提示词语义检索相关片段，作为参考资料写入本轮对话", R.drawable.ic_general_memory, onOpenMemory),

@@ -56,7 +56,7 @@ class AgentTaskResumeUiTest {
     }
 
     @Test
-    fun pausedBranchUserMessageAndSnapshotStayVisibleWhenAnotherBranchIsCurrent() {
+    fun pausedBranchSnapshotIsPreservedButOnlyShownWhenThatVersionIsSelected() {
         val root = task(id = 1, status = AgentTaskStatus.COMPLETED)
         val current = task(
             id = 2,
@@ -108,9 +108,11 @@ class AgentTaskResumeUiTest {
         val withSelectedBranch = continuousMessages(messages, tasks, current)
         val withNoSelectedTask = continuousMessages(messages, tasks, null)
 
-        assertTrue(withSelectedBranch.any { it.id == pausedUserMessage.id })
-        assertTrue(withNoSelectedTask.any { it.id == pausedUserMessage.id })
-        val visiblePausedMessage = withSelectedBranch.single { it.id == pausedUserMessage.id }
+        assertFalse(withSelectedBranch.any { it.id == pausedUserMessage.id })
+        assertEquals(listOf(messages[1]), withSelectedBranch)
+        assertEquals(listOf(pausedUserMessage), withNoSelectedTask)
+        val visiblePausedMessage = continuousMessages(messages, tasks, paused).single()
+        assertEquals(pausedUserMessage, visiblePausedMessage)
         assertEquals(paused.userGoal, visiblePausedMessage.content)
         assertEquals("persisted-attachments-json", visiblePausedMessage.attachments)
         assertEquals("persisted body snapshot", visiblePausedMessage.contextSnapshot)

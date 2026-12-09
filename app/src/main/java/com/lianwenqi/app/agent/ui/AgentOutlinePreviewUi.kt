@@ -80,7 +80,7 @@ internal fun AgentOutlinePreviewDialog(
     preview: AgentContentPreview,
     saving: Boolean,
     error: String?,
-    onSave: (AgentContentPreview) -> Unit,
+    onConfirmWrite: (AgentContentPreview) -> Unit,
     onDismiss: () -> Unit
 ) {
     // 本地 key 不随删除后的列表下标变化，避免把展开状态转移给下一张卡片。
@@ -111,7 +111,7 @@ internal fun AgentOutlinePreviewDialog(
         draftItems.filter { category == null || it.second.category == category }
     }
     val dismiss = { if (!saving) onDismiss() }
-    val canSave = !saving
+    val canWrite = !saving && draftItems.isNotEmpty()
     val onAccent = if (dark) colors.page else Color.White
     val buttonShape = RoundedCornerShape(13.dp)
 
@@ -193,7 +193,7 @@ internal fun AgentOutlinePreviewDialog(
                             item(key = "empty") {
                                 Box(Modifier.fillMaxWidth().padding(vertical = 36.dp)
                                     .testTag("agent_preview_outline_empty"), contentAlignment = Alignment.Center) {
-                                    Text(if (draftItems.isEmpty()) "暂无大纲条目，可保存本次删除或取消修改" else "该标签下暂无大纲条目",
+                                    Text(if (draftItems.isEmpty()) "暂无大纲条目，可取消预览" else "该标签下暂无大纲条目",
                                         color = colors.secondary, fontSize = 12.sp)
                                 }
                             }
@@ -248,16 +248,16 @@ internal fun AgentOutlinePreviewDialog(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
                             ) { Text("取消", fontSize = 12.sp, lineHeight = 18.sp) }
                             Button(
-                                onClick = { onSave(preview.copy(outlineItems = draftItems.map { it.second })) }, enabled = canSave,
+                                onClick = { onConfirmWrite(preview.copy(outlineItems = draftItems.map { it.second })) }, enabled = canWrite,
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                                    .shadow(if (canSave) 7.dp else 0.dp, buttonShape,
+                                    .shadow(if (canWrite) 7.dp else 0.dp, buttonShape,
                                         ambientColor = colors.accent.copy(alpha = 0.23f),
                                         spotColor = colors.accent.copy(alpha = 0.23f))
                                     .clip(buttonShape)
                                     .background(
                                         Brush.linearGradient(listOf(colors.accent,
                                             if (dark) Color(0xFFB3A9FF) else Color(0xFF8376F1))),
-                                        alpha = if (canSave) 1f else 0.45f
+                                        alpha = if (canWrite) 1f else 0.45f
                                     ).testTag("agent_preview_save"),
                                 shape = buttonShape,
                                 colors = ButtonDefaults.buttonColors(
@@ -267,7 +267,7 @@ internal fun AgentOutlinePreviewDialog(
                                 ),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
                             ) {
-                                Text(if (saving) "保存中" else "保存修改", fontSize = 12.sp, lineHeight = 18.sp)
+                                Text(if (saving) "写入中" else "确认写入", fontSize = 12.sp, lineHeight = 18.sp)
                                 Spacer(Modifier.width(6.dp))
                                 if (saving) CircularProgressIndicator(Modifier.size(14.dp), color = onAccent, strokeWidth = 2.dp)
                                 else Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(15.dp))
@@ -316,7 +316,7 @@ internal fun AgentOutlinePreviewDialog(
                     }
                 }
             ) {
-                Text("从本次草稿中删除「${item.title}」？点击“保存修改”后生效，取消预览可放弃本次删除。",
+                Text("从本次草稿中删除「${item.title}」？确认写入时仅写入剩余条目，取消预览可放弃本次删除。",
                     Modifier.fillMaxWidth().weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()).padding(20.dp), color = colors.secondary)
             }

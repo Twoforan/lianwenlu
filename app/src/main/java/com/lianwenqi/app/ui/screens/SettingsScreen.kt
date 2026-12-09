@@ -317,7 +317,9 @@ fun SettingsScreen(
     onOpenCompression: () -> Unit = {},
     onOpenPersonalization: () -> Unit = {},
     onOpenBackgroundRunning: () -> Unit = {},
-    onOpenStorage: () -> Unit = {}
+    onOpenStorage: () -> Unit = {},
+    onOpenBackup: () -> Unit = {},
+    onOpenRestore: () -> Unit = {}
 ) {
     val vm = appViewModel { SettingsViewModel(it) }
     val providers by vm.providers.collectAsState()
@@ -480,16 +482,8 @@ fun SettingsScreen(
                             nightMode = nightMode,
                             onOpenManual = onOpenManual,
                             onOpenPrefix = onOpenPrefix,
-                            onOpenBackup = { showBackupMenu = true },
-                            onOpenRestore = {
-                                backupOpenLauncher.launch(
-                                    arrayOf(
-                                        "application/zip",
-                                        "application/x-zip-compressed",
-                                        "application/octet-stream"
-                                    )
-                                )
-                            },
+                            onOpenBackup = onOpenBackup,
+                            onOpenRestore = onOpenRestore,
                             onOpenAiTools = onOpenAiTools,
                             onOpenCompression = onOpenCompression,
                             onOpenMemory = onOpenMemory,

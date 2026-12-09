@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 
 /**
@@ -25,7 +26,11 @@ data class StyleProfileSummary(
     val sampleNames: List<String>,
     val analyzedSamples: Int?,
     val includedChars: Int?,
-    val strategyLabel: String?
+    val strategyLabel: String?,
+    val successfulBatches: Int? = null,
+    val totalBatches: Int? = null,
+    val skippedBatches: Int? = null,
+    val finalized: Boolean? = null
 )
 
 /** 列表中的一行：档案实体 + 从它派生出的只读摘要 */
@@ -90,7 +95,16 @@ object StyleProfileSummaryReader {
         val sampling = sourceMeta?.get("sampling") as? JsonObject
         val metaModel = sourceMeta?.get("model") as? JsonObject
         val isDistillation = sourceMeta?.string("mode") == StyleAnalysisMode.DISTILLATION.name
-        val batchCount = if (isDistillation) sourceMeta?.int("batchCount") else null
+        val batchCount = if (isDistillation) sourceMeta?.int("successfulBatches") ?: sourceMeta?.int("batchCount") else null
+        val totalBatches = if (isDistillation) sourceMeta?.int("totalBatches") ?: batchCount else null
+        val skippedBatches = if (isDistillation) sourceMeta?.int("skippedBatches") ?: 0 else null
+        val finalized = if (isDistillation) (sourceMeta?.get("finalized") as? JsonPrimitive)?.booleanOrNull ?: true else null
+        val partial = isDistillation && (sourceMeta?.string("coverage") == "PARTIAL" || finalized == false)
+        val analyzedSamples = if (!isDistillation) sampling?.int("analyzedSamples") else {
+            sourceMeta?.int("analyzedSamples") ?: if (sourceMeta?.string("coverage") == "PARTIAL") {
+                (sourceMeta?.get("samples") as? JsonArray)?.size?.plus(sourceMeta?.int("omittedSampleMetadata") ?: 0)
+            } else sourceMeta?.int("totalSamples")
+        }
 
         return StyleProfileSummary(
             overview = overview,
@@ -112,16 +126,23 @@ object StyleProfileSummaryReader {
                 ?.mapNotNull { (it as? JsonObject)?.string("name") }
                 ?.take(MAX_SAMPLE_NAMES)
                 .orEmpty(),
-            analyzedSamples = if (isDistillation) sourceMeta?.int("totalSamples") else sampling?.int("analyzedSamples"),
+            analyzedSamples = analyzedSamples,
             includedChars = if (isDistillation) sourceMeta?.int("includedChars") else sampling?.int("includedChars"),
             strategyLabel = if (isDistillation) {
-                "全量分批蒸馏" + batchCount?.let { "（${it}批）" }.orEmpty()
+                if (partial) {
+                    "阶段蒸馏（成功${batchCount ?: 0}/总${totalBatches ?: 0}，跳过${skippedBatches ?: 0}）" +
+                        if (finalized == false) " · 未最终整理" else ""
+                } else "全量分批蒸馏" + batchCount?.let { "（${it}批）" }.orEmpty()
             } else {
                 (sampling?.get("strategy") as? JsonPrimitive)
                     ?.takeIf { it.isString }
                     ?.content
                     ?.let { key -> StyleSamplingStrategy.entries.firstOrNull { it.name == key }?.label }
-            }
+            },
+            successfulBatches = batchCount,
+            totalBatches = totalBatches,
+            skippedBatches = skippedBatches,
+            finalized = finalized
         )
     }
 

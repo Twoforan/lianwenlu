@@ -118,9 +118,9 @@ class StyleBackupRestoreTest {
 
         assertTrue(payload.books.isEmpty())
         assertEquals(1, payload.styleProfiles.size)
-        // sections 缺失的旧备份仍应从 styleProfiles 推断出 BOOKS。
+        // sections 缺失且只有文风档案的旧备份，现在识别为独立文风分区。
         assertEquals(
-            setOf(BackupSections.BOOKS),
+            setOf(BackupSections.STYLES),
             backup.availableSections(payload.copy(sections = emptyList()))
         )
 

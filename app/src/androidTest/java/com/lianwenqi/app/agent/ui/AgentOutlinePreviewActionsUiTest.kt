@@ -7,7 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
@@ -67,6 +68,7 @@ class AgentOutlinePreviewActionsUiTest {
                     }, onDismiss = { opened = false })
             }
         }
+        compose.onNodeWithTag("agent_preview_save").assertTextEquals("确认写入")
         screenshot("outline-restored-all")
         compose.onNodeWithTag("agent_preview_category_CHARACTER").performClick()
         compose.onNodeWithContentDescription("移动到其他分类").assertIsDisplayed()
@@ -100,7 +102,7 @@ class AgentOutlinePreviewActionsUiTest {
     }
 
     @Test
-    fun deleteConfirmationKeepsOtherCardsEditableAndCanSaveEmptyDraft() {
+    fun deleteConfirmationKeepsOtherCardsEditableAndPreventsEmptyWrite() {
         var saved: AgentContentPreview? = null
         compose.setContent {
             MaterialTheme(typography = AppTypography) {
@@ -128,11 +130,10 @@ class AgentOutlinePreviewActionsUiTest {
         compose.onNodeWithContentDescription("删除大纲条目").performClick()
         compose.onNodeWithTag("agent_preview_outline_delete_confirm").performClick()
         compose.onNodeWithTag("agent_preview_outline_empty").assertIsDisplayed()
-        compose.onNodeWithTag("agent_preview_save").assertIsEnabled().performClick()
+        compose.onNodeWithTag("agent_preview_save").assertIsNotEnabled()
         compose.runOnIdle {
-            val empty = requireNotNull(saved)
-            assertTrue(empty.outlineItems.isEmpty())
-            assertEquals(empty, AgentContentPreviewCodec.decode(AgentContentPreviewCodec.encode(empty)))
+            assertEquals(1, saved?.outlineItems?.size)
+            assertEquals("删除邻居后仍可修改正确的条目", saved?.outlineItems?.single()?.content)
         }
     }
 

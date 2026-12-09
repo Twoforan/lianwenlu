@@ -56,6 +56,8 @@ import com.lianwenqi.app.ui.screens.BookSearchScreen
 import com.lianwenqi.app.ui.screens.BookshelfScreen
 import com.lianwenqi.app.ui.screens.ChapterEditorScreen
 import com.lianwenqi.app.ui.screens.CheckUpdateScreen
+import com.lianwenqi.app.ui.screens.DataBackupScreen
+import com.lianwenqi.app.ui.screens.DataRecoveryScreen
 import com.lianwenqi.app.ui.screens.ManualGuideScreen
 import com.lianwenqi.app.ui.screens.MemoryProgressScreen
 import com.lianwenqi.app.ui.screens.MemorySettingsScreen
@@ -111,6 +113,10 @@ object Routes {
     const val BACKGROUND_RUNNING = "background-running"
     /** 本机存储占用与按需清理 */
     const val STORAGE_MANAGEMENT = "storage-management"
+    /** 独立数据备份页 */
+    const val DATA_BACKUP = "data-backup"
+    /** 独立数据恢复页 */
+    const val DATA_RECOVERY = "data-recovery"
 
     fun book(id: Long) = "book/$id"
     fun editor(bookId: Long, chapterId: Long) = "editor/$bookId/$chapterId"
@@ -327,6 +333,14 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
             StorageManagementScreen(onBack = { navigation.popBackStack() })
         }
 
+        guardedComposable(rootNav, Routes.DATA_BACKUP) { _, navigation ->
+            DataBackupScreen(onBack = { navigation.popBackStack() })
+        }
+
+        guardedComposable(rootNav, Routes.DATA_RECOVERY) { _, navigation ->
+            DataRecoveryScreen(onBack = { navigation.popBackStack() })
+        }
+
         guardedComposable(
             rootNav,
             Routes.BOOK,
@@ -473,7 +487,9 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
                     onOpenCompression = { navigation.navigateInParent(Routes.COMPRESSION_SETTINGS) },
                     onOpenPersonalization = { navigation.navigateInParent(Routes.PERSONALIZATION) },
                     onOpenBackgroundRunning = { navigation.navigateInParent(Routes.BACKGROUND_RUNNING) },
-                    onOpenStorage = { navigation.navigateInParent(Routes.STORAGE_MANAGEMENT) }
+                    onOpenStorage = { navigation.navigateInParent(Routes.STORAGE_MANAGEMENT) },
+                    onOpenBackup = { navigation.navigateInParent(Routes.DATA_BACKUP) },
+                    onOpenRestore = { navigation.navigateInParent(Routes.DATA_RECOVERY) }
                 )
             }
         }

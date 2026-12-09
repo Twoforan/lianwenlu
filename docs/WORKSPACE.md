@@ -1,6 +1,6 @@
 # 开发工作区说明
 
-本项目是纯本地存储的 Android 写作应用「炼文炉」，使用 Kotlin、Jetpack Compose、Room、DataStore、OkHttp 和 WorkManager。当前版本为 **v4.9.7（versionName 4.9.7 / versionCode 113）**，Room 数据库版本为 **39**。
+本项目是纯本地存储的 Android 写作应用「炼文炉」，使用 Kotlin、Jetpack Compose、Room、DataStore、OkHttp 和 WorkManager。当前版本为 **v4.9.8（versionName 4.9.8 / versionCode 114）**，Room 数据库版本为 **39**。
 
 功能与源码对应见 [实现索引](IMPLEMENTATION.md)，文档入口见 [文档目录](README.md)，历史构建结果与当前工作区验证分别记录在 [验证记录](VALIDATION.md)。
 
@@ -55,8 +55,8 @@ git submodule update --init --recursive
 # 调试包：包含 arm64-v8a 与 x86_64 原生库
 ./gradlew :app:assembleDebug
 
-# 发布包：arm64-v8a；本机 release 签名配置见项目 README
-./gradlew :app:assembleRelease
+# 发布包：arm64-v8a；本机使用 JDK 17、6 GiB 堆与最多两个 worker，签名配置见项目 README
+./gradlew --offline --no-daemon --max-workers=2 --no-parallel -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8' :app:assembleRelease
 
 # 仅在可清理的专用测试设备运行；本机 UTP 测试结束会卸载被测应用
 ./gradlew :app:connectedDebugAndroidTest
@@ -69,7 +69,7 @@ Windows CMD / PowerShell 将 `./gradlew` 换成 `gradlew.bat` / `.\gradlew.bat`�
 
 JVM 测试不能替代设备上的 Room 迁移、Compose 交互、PackageManager、通知权限及真实安装验证。新增集成测试应记录自己创建的会话、书籍、模型和供应商 ID，在 `@After` 中回收，并恢复修改过的全局偏好。跨进程恢复用例单独运行和清理，避免操作真实书籍。
 
-文风蒸馏的后台任务由 `data/style/StyleDistillationTaskManager` 管理，`background/style/` 通过 WorkManager 前台 Worker 执行。临时源文本与检查点仅存应用 `noBackupFilesDir/style_distillation/`，不进入 Room、系统备份或用户 ZIP 备份；成功保存 / 放弃后清理临时源文本。任务以 id 与 generation 隔离旧响应，逐批先提交检查点再请求下一批；新进程遇到中断任务先暂停，用户继续时只重试未完成步骤。普通文风分析仍由页面 ViewModel 管理。新增设备测试使用独立临时仓储和内存 Room，不应把真实供应商任务带入夹具。
+文风蒸馏的后台任务由 `data/style/StyleDistillationTaskManager` 管理，`background/style/` 通过 WorkManager 前台 Worker 执行。临时源文本与检查点仅存应用 `noBackupFilesDir/style_distillation/`，不进入 Room、系统备份或用户 ZIP 备份；最终档案保存 / 放弃后清理临时源文本，阶段保存保留样本用于继续蒸馏。任务以 id 与 generation 隔离旧响应，逐批先提交检查点再请求下一批；新进程遇到中断任务先暂停，用户继续时只重试未完成步骤。普通文风分析仍由页面 ViewModel 管理。新增设备测试使用独立临时仓储和内存 Room，不应把真实供应商任务带入夹具。
 
 需要保留现有应用数据时，不直接在该设备运行 `connectedDebugAndroidTest`：先备份所需数据和系统权限状态，编译 APK，以 `adb install -r` 覆盖安装，再用 `adb shell am instrument -w -r -e class <测试类> com.lianwenqi.app.test/androidx.test.runner.AndroidJUnitRunner` 执行限定用例。结束后核对临时数据清理及原数据/偏好；启动阶段的内置说明书刷新和后台服务恢复也可能更改状态。仅备份 `databases` 与 `files/datastore` 不覆盖附件、背景图、字体或系统权限。
 

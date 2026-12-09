@@ -36,6 +36,7 @@ import com.lianwenqi.app.agent.data.entity.AgentWorkMode
 import com.lianwenqi.app.agent.preview.AgentContentPreview
 import com.lianwenqi.app.agent.preview.AgentContentPreviewCodec
 import com.lianwenqi.app.agent.preview.AgentContentPreviewType
+import com.lianwenqi.app.agent.preview.AgentPreviewOutlineItem
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.agent.tool.AgentExecutionContext
@@ -177,7 +178,10 @@ class AgentContentPreviewScreenTest {
                 try {
                     if (testSessionId > 0L) container.agentSessionRepository.deleteSession(testSessionId)
                     if (testChapterId > 0L) container.database.chapterDao().deleteById(testChapterId)
-                    if (testBookId > 0L) container.database.bookDao().deleteById(testBookId)
+                    if (testBookId > 0L) {
+                        container.database.outlineDao().deleteByBook(testBookId)
+                        container.database.bookDao().deleteById(testBookId)
+                    }
                 } finally {
                     originalLastSessionId?.let { container.prefs.setAgentLastSessionId(it) }
                 }
@@ -229,16 +233,22 @@ class AgentContentPreviewScreenTest {
         compose.onNodeWithTag("agent_preview_outline_edit_apply").performClick()
         compose.onNodeWithText(EDITED_IDENTITY).assertIsDisplayed()
         screenshot("integration-real-outline-preview")
-        compose.onNodeWithTag("agent_preview_save").performClick()
+        runBlocking { assertTrue(container.database.outlineDao().getByBook(testBookId).isEmpty()) }
+        compose.onNodeWithText("确认写入").performClick()
         waitForTagGone("agent_preview_outline")
         val stored = readPreview(AgentContentPreviewType.OUTLINE)
         assertEquals(EDITED_IDENTITY, decodeOutlineFields(stored.outlineItems.first().content)[1].second)
         assertEquals(2, stored.outlineItems.size)
+        val written = runBlocking { container.database.outlineDao().getByBook(testBookId) }
+        assertEquals(stored.outlineItems, written.map {
+            AgentPreviewOutlineItem(it.category, it.title, it.content, it.pinned, it.updatable)
+        })
         openPreview(AgentContentPreviewType.OUTLINE)
         compose.onNodeWithTag("agent_preview_category_CHARACTER").performClick()
         compose.onNodeWithText(EDITED_IDENTITY).assertIsDisplayed()
-        compose.onNodeWithTag("agent_preview_cancel").performClick()
+        compose.onNodeWithText("确认写入").performClick()
         waitForTagGone("agent_preview_outline")
+        assertEquals(written, runBlocking { container.database.outlineDao().getByBook(testBookId) })
 
         // 历史正文校验提示也可用系统返回关闭，仍停留在 AgentChatScreen。
         openPreview(AgentContentPreviewType.CONTENT)

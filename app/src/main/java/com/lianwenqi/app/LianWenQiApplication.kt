@@ -22,6 +22,7 @@ import com.lianwenqi.app.agent.data.AgentTaskRepository
 import com.lianwenqi.app.agent.data.AgentToolExecutionRepository
 import com.lianwenqi.app.agent.data.AgentWriteOperationRepository
 import com.lianwenqi.app.agent.novel.AgentNovelExtractionProcessor
+import com.lianwenqi.app.agent.novel.AgentNovelRuleApprovalGuard
 import com.lianwenqi.app.agent.execution.AgentExecutionEngine
 import com.lianwenqi.app.agent.execution.AgentLiveResponseStore
 import com.lianwenqi.app.agent.execution.AgentTaskRunner
@@ -286,7 +287,10 @@ class AppContainer(val app: Application) {
             distill = styleDistillationService::distillBatch,
             finalize = styleDistillationService::finalize,
             saveProfile = styleProfileSaver::save,
-            findProfile = styleRepository::findByName
+            findProfile = styleRepository::findByName,
+            getProfileById = styleRepository::getProfile,
+            updateProfile = styleProfileSaver::updateSnapshot,
+            findSavedOperation = styleRepository::findDistillationSave
         )
     }
     /** 文风档案编辑：复用同一 Repository，保存前查重与结构校验 */
@@ -378,7 +382,14 @@ class AppContainer(val app: Application) {
                 prefs.setOutlineCategories(bookId, current - category)
             }
         },
-        preferenceRules = agentPreferenceRuleRepository
+        preferenceRules = agentPreferenceRuleRepository,
+        validateNovelRules = AgentNovelRuleApprovalGuard(
+            tasks = agentTaskRepository,
+            nodes = agentExecutionNodeRepository,
+            planParser = agentPlanParser,
+            preferenceRules = { agentPreferenceRuleRepository.enabled() },
+            attachments = AttachmentStore(context)
+        )::allows
     )
     /** F7：写入中断恢复核对；只读业务数据，不自动确认或重放写入 */
     val agentWriteRecoveryService: AgentWriteRecoveryService = AgentWriteRecoveryService(

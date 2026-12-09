@@ -16,6 +16,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -26,6 +28,7 @@ import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lianwenqi.app.agent.novel.AgentNovelTarget
+import com.lianwenqi.app.data.ChatAttachment
 import com.lianwenqi.app.ui.theme.LianWenQiTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -203,6 +206,105 @@ class AgentNovelExtractionSheetUiTest {
         compose.onNodeWithTag("agent_novel_send_normally").assertIsDisplayed()
     }
 
+    @Test
+    fun fileRolesDefaultToNovelAndExplicitSelectionDoesNotSendOrClearTargets() {
+        val novel = ChatAttachment("file", "小说.txt", "novel-path")
+        val rules = ChatAttachment("file", "规则.txt", "rules-path")
+        var chosenRules = emptySet<String>()
+        var starts = 0
+        var normalSends = 0
+        mount(
+            attachments = listOf(novel, rules),
+            ruleFileCharCounts = mapOf(rules.path to 100L),
+            onRuleFilesChange = { chosenRules = it },
+            onStart = { starts++ },
+            onSendNormally = { normalSends++ }
+        )
+        compose.onNodeWithTag("agent_novel_file_0_source").assertIsSelected()
+        compose.onNodeWithTag("agent_novel_file_1_source").assertIsSelected()
+        compose.onNodeWithTag("agent_novel_file_1_rule").assertIsNotSelected()
+        targetNode(AgentNovelTarget.WORLD).performScrollTo().performClick().assertIsOn()
+
+        compose.onNodeWithTag("agent_novel_file_1_rule").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("agent_novel_file_roles_summary").performScrollTo()
+            .assertTextEquals("已选 1 份小说原文、1 份规则文件。")
+        compose.onNodeWithText("检测到共 119900 字纯文字，将按批次处理并保存到绑定书籍。")
+            .performScrollTo().assertIsDisplayed()
+        targetNode(AgentNovelTarget.WORLD).performScrollTo().assertIsOn()
+        compose.runOnIdle {
+            assertEquals(setOf(rules.path), chosenRules)
+            assertEquals(0, starts)
+            assertEquals(0, normalSends)
+            assertEquals("这段长文本输入应在关闭面板后保留。", input.value)
+        }
+
+        compose.onNodeWithTag("agent_novel_file_1_source").performScrollTo().performClick().assertIsSelected()
+        compose.runOnIdle { assertEquals(emptySet<String>(), chosenRules) }
+        compose.onNodeWithTag("agent_novel_start").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(1, starts)
+            assertEquals(0, normalSends)
+        }
+    }
+
+    @Test
+    fun validationErrorRemainsVisibleAboveActionsWithoutDismissingSheet() {
+        val message = "请至少保留一份小说原文，或粘贴完整小说原文后再开始拆书"
+        mount(errorMessage = message)
+        compose.onNodeWithTag("agent_novel_error").assertTextEquals(message).assertIsDisplayed()
+        compose.onNodeWithTag("agent_novel_actions").assertIsDisplayed()
+        compose.onNodeWithTag("agent_novel_extraction_sheet").assertIsDisplayed()
+    }
+
+    @Test
+    fun busySheetCannotChangeItsDecisionOrDismissAndRetainsItsSelection() {
+        val busy = mutableStateOf(false)
+        val novel = ChatAttachment("file", "小说.txt", "novel-path")
+        val rules = ChatAttachment("file", "规则.txt", "rules-path")
+        var starts = 0
+        var normalSends = 0
+        var dismissals = 0
+        var bookChanges = 0
+        var roleChanges = 0
+        mount(
+            attachments = listOf(novel, rules),
+            onStart = { starts++ },
+            onSendNormally = { normalSends++ },
+            onDismiss = { dismissals++ },
+            onChangeBook = { bookChanges++ },
+            onRuleFilesChange = { roleChanges++ },
+            busy = { busy.value }
+        )
+        targetNode(AgentNovelTarget.WORLD).performScrollTo().performClick().assertIsOn()
+        compose.onNodeWithTag("agent_novel_file_1_rule").performScrollTo().performClick().assertIsSelected()
+        compose.runOnIdle { busy.value = true }
+
+        compose.onNodeWithTag("agent_novel_start").assertIsNotEnabled().performClick()
+        compose.onNodeWithTag("agent_novel_send_normally").assertIsNotEnabled().performClick()
+        compose.onNodeWithTag("agent_novel_dismiss").assertIsNotEnabled().performClick()
+        compose.onNodeWithTag("agent_novel_book_picker").performScrollTo().assertIsNotEnabled().performClick()
+        compose.onNodeWithTag("agent_novel_file_1_source").performScrollTo().assertIsNotEnabled().performClick()
+        targetNode(AgentNovelTarget.WORLD).performScrollTo().assertIsNotEnabled().performClick().assertIsOn()
+        waitForSheetWindowFocus()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("agent_novel_extraction_sheet").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(0, starts)
+            assertEquals(0, normalSends)
+            assertEquals(0, dismissals)
+            assertEquals(0, bookChanges)
+            assertEquals(1, roleChanges)
+            assertEquals("这段长文本输入应在关闭面板后保留。", input.value)
+            busy.value = false
+        }
+        compose.onNodeWithTag("agent_novel_file_1_rule").performScrollTo().assertIsSelected()
+        targetNode(AgentNovelTarget.WORLD).performScrollTo().assertIsOn()
+        compose.onNodeWithTag("agent_novel_start").assertIsEnabled()
+        compose.onNodeWithTag("agent_novel_send_normally").assertIsEnabled()
+    }
+
     private fun assertUnboundBookCannotStart(bookTitle: String?) {
         var starts = 0
         mount(bookTitle = bookTitle, onStart = { starts++ })
@@ -224,8 +326,14 @@ class AgentNovelExtractionSheetUiTest {
         onStart: (Set<String>) -> Unit = {},
         onSendNormally: () -> Unit = {},
         onDismiss: () -> Unit = {},
-        onChangeBook: () -> Unit = {}
+        onChangeBook: () -> Unit = {},
+        attachments: List<ChatAttachment> = emptyList(),
+        ruleFileCharCounts: Map<String, Long> = emptyMap(),
+        onRuleFilesChange: (Set<String>) -> Unit = {},
+        errorMessage: String? = null,
+        busy: () -> Boolean = { false }
     ) {
+        val rulePaths = mutableStateOf(emptySet<String>())
         compose.setContent {
             val density = LocalDensity.current.density
             CompositionLocalProvider(LocalDensity provides Density(density, fontScale)) {
@@ -238,12 +346,17 @@ class AgentNovelExtractionSheetUiTest {
                         )
                         if (visible.value) {
                             AgentNovelExtractionSheet(
-                                charCount = charCount,
+                                charCount = charCount - rulePaths.value.sumOf { ruleFileCharCounts[it] ?: 0L },
                                 bookTitle = bookTitle,
                                 onStart = onStart,
                                 onSendNormally = onSendNormally,
                                 onDismiss = { visible.value = false; onDismiss() },
-                                onChangeBook = onChangeBook
+                                onChangeBook = onChangeBook,
+                                attachments = attachments,
+                                ruleFilePaths = rulePaths.value,
+                                onRuleFilesChange = { rulePaths.value = it; onRuleFilesChange(it) },
+                                errorMessage = errorMessage,
+                                busy = busy()
                             )
                         }
                     }

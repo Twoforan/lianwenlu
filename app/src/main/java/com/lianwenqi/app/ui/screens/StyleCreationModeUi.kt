@@ -67,7 +67,7 @@ internal fun StyleCreationModePage(onBack: () -> Unit, onSelect: (StyleAnalysisM
             ModeCard(
                 title = "文风蒸馏", badge = "全量分批",
                 description = "按约 50,000 字一批处理全部样本。每批成功后更新累计结果，全部完成后生成最终档案。",
-                detail = "可离开页面后台运行；失败可重试，全部批次完成后可单独重试最终整理",
+                detail = "可离开页面后台运行；失败批次可重试或手动跳过，中途可保存累计文风",
                 onClick = { onSelect(StyleAnalysisMode.DISTILLATION) }
             )
         }
@@ -78,15 +78,19 @@ internal fun StyleCreationModePage(onBack: () -> Unit, onSelect: (StyleAnalysisM
 internal fun StyleDistillationTaskCard(task: StyleDistillationTask, onClick: () -> Unit) {
     val palette = rememberStyleSettingsPalette()
     val progress = if (task.totalChars > 0) {
-        (task.completedChars.toFloat() / task.totalChars).coerceIn(0f, 1f)
+        (task.processedChars.toFloat() / task.totalChars).coerceIn(0f, 1f)
     } else 0f
-    val stage = if (task.stage == StyleDistillationTaskStage.FINALIZING) "最终整理" else "第 ${minOf(task.completedBatches + 1, task.totalBatches)} / ${task.totalBatches} 批"
+    val processed = task.processedBatches
+    val successful = task.successfulBatches
+    val skipped = task.skippedBatches.size
+    val remaining = (task.totalBatches - processed).coerceAtLeast(0)
+    val stage = if (task.stage == StyleDistillationTaskStage.FINALIZING) "最终整理" else "第 ${minOf(processed + 1, task.totalBatches)} / ${task.totalBatches} 批"
     val status = when (task.status) {
         StyleDistillationTaskStatus.QUEUED -> "后台任务已排队"
         StyleDistillationTaskStatus.RUNNING -> "正在后台蒸馏 · $stage"
         StyleDistillationTaskStatus.PAUSED -> "蒸馏已暂停"
         StyleDistillationTaskStatus.FAILED -> "蒸馏遇到问题"
-        StyleDistillationTaskStatus.READY_TO_SAVE -> "蒸馏完成，等待命名保存"
+        StyleDistillationTaskStatus.READY_TO_SAVE -> if (skipped > 0) "含跳过批次，结果待命名保存" else "蒸馏完成，等待命名保存"
         StyleDistillationTaskStatus.SAVING -> "正在保存文风档案"
         StyleDistillationTaskStatus.SAVED -> "已保存为「${task.profileName}」"
     }
@@ -101,12 +105,30 @@ internal fun StyleDistillationTaskCard(task: StyleDistillationTask, onClick: () 
             Text(status, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             if (task.status != StyleDistillationTaskStatus.SAVED) {
                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                Text("已完成 ${task.completedBatches} / ${task.totalBatches} 批 · ${task.completedChars} / ${task.totalChars} 字",
+                Text("已处理 $processed / ${task.totalBatches} 批 · 成功 $successful · 跳过 $skipped · 剩余 $remaining",
                     color = palette.secondary, fontSize = 11.sp, lineHeight = 16.sp)
+                Text("成功 ${task.completedChars} / ${task.totalChars} 字 · 已处理 ${task.processedChars} 字",
+                    color = palette.secondary, fontSize = 10.sp, lineHeight = 15.sp)
+                task.skippedBatches.takeIf { it.isNotEmpty() }?.let { batches ->
+                    Text(
+                        "已跳过：" + batches.joinToString("、") { "第 ${it.index} 批（${it.charCount} 字）" },
+                        color = palette.secondary, fontSize = 10.sp, lineHeight = 15.sp,
+                        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
                 task.error?.takeIf { it.isNotBlank() }?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp, lineHeight = 16.sp,
                         maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
+            }
+            if (task.pendingSave != null) {
+                Text("正在保存当前文风…", color = palette.accent, fontSize = 11.sp, lineHeight = 17.sp)
+            } else if (task.lastSavedProfileId > 0L && task.status != StyleDistillationTaskStatus.SAVED) {
+                Text("阶段文风已保存为「${task.lastSavedProfileName}」", color = palette.accent,
+                    fontSize = 11.sp, lineHeight = 17.sp)
+            }
+            task.saveError?.takeIf(String::isNotBlank)?.let {
+                Text("保存文风失败：$it", color = MaterialTheme.colorScheme.error, fontSize = 11.sp, lineHeight = 17.sp)
             }
             Text(if (task.status == StyleDistillationTaskStatus.SAVED) "查看结果" else "查看、暂停或继续任务",
                 color = palette.accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)

@@ -160,7 +160,8 @@ class StyleDistillationTest {
         assertTrue(result is StyleDistillationOutcome.Success)
         assertEquals(2, (result as StyleDistillationOutcome.Success).analysis.schemaVersion)
         assertEquals(StyleDistillationPrompt.FINAL_SYSTEM, captured.single().first.systemPrompt)
-        assertTrue(captured.single().second.single().content.contains("所有 4 个文风蒸馏批次"))
+        assertTrue(captured.single().second.single().content.contains("4 个成功蒸馏批次"))
+        assertTrue(captured.single().second.single().content.contains("不包含其样本"))
         assertTrue(captured.single().second.single().content.contains(StyleAnalysisCodec.encode(analysis)))
     }
 

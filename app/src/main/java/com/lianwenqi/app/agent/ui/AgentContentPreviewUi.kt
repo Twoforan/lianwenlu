@@ -140,7 +140,7 @@ internal fun AgentContentPreviewButton(
     }
 }
 
-/** 编辑先更新独立预览草稿；章节梗概只有点击「写入梗概」才会覆盖书籍数据。 */
+/** 草稿共用预览入口；大纲确认写入和章节写入由页面连接到各自的持久化操作。 */
 @Composable
 internal fun AgentContentPreviewDialog(
     preview: AgentContentPreview,

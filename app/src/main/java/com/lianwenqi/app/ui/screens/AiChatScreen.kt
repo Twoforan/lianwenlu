@@ -1580,12 +1580,11 @@ private fun AiAssistantPanel(
                 )
             }
 
-            // 三种面板共用有界空间，快捷提示词不会再把底部操作推到屏幕外。
+            // 选择面板只滚动内部列表，外框、标题分隔线与筛选栏保持固定。
+            // 快捷提示词仍由自身的有界列表处理滚动。
             if (openPanel != null) {
-            val panelScroll = rememberScrollState()
             Box(
                 Modifier.fillMaxWidth().heightIn(max = expandedPanelMaxHeight)
-                    .then(if (openPanel == "prompt") Modifier else Modifier.verticalScroll(panelScroll))
             ) {
             when (openPanel) {
                 "context" -> ContextPicker(
@@ -1678,6 +1677,7 @@ private fun AiAssistantPanel(
 
             if (editingUserMsgId > 0L) {
                 EditPromptBanner(
+                    modifier = Modifier.padding(bottom = 10.dp),
                     onCancel = { vm.cancelEditUserMessage() }
                 )
             }
@@ -3642,31 +3642,76 @@ private class MessageUiState {
     var selectionReset by mutableIntStateOf(0)
 }
 
-/** 正在编辑历史提示词的提示条：发送后将从该条起重新生成 */
+/** 编辑历史提示词的状态卡片：沿用侧栏灰底描边、紫色图标与胶囊操作。 */
 @Composable
 private fun EditPromptBanner(modifier: Modifier = Modifier, onCancel: () -> Unit) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.secondaryContainer)
-            .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val colors = bookDetailColors()
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = colors.statusBar,
+        border = BorderStroke(1.dp, colors.divider)
     ) {
-        Icon(
-            Icons.Filled.Edit,
-            contentDescription = null,
-            modifier = Modifier.size(14.dp),
-            tint = MaterialTheme.colorScheme.onSecondaryContainer
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            "正在编辑历史提示词，发送后将重新生成",
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSecondaryContainer
-        )
-        TextButton(onClick = onCancel) { Text("取消") }
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.accent.copy(alpha = 0.1f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.EditNote,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp),
+                    tint = colors.accent
+                )
+            }
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    "正在编辑历史提示词",
+                    color = colors.text,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    "发送后将重新生成",
+                    color = colors.secondary,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
+            }
+            Surface(
+                onClick = onCancel,
+                modifier = Modifier.widthIn(min = 48.dp),
+                shape = RoundedCornerShape(24.dp),
+                color = colors.page,
+                contentColor = colors.accent,
+                border = BorderStroke(1.dp, colors.divider)
+            ) {
+                Box(
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "取消",
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
     }
 }
 

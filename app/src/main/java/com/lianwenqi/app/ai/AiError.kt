@@ -1,5 +1,12 @@
 package com.lianwenqi.app.ai
 
+import java.io.EOFException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.ProtocolException
+import java.net.SocketException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -61,6 +68,7 @@ sealed class AiError(val userMessage: String) {
             is java.net.SocketTimeoutException -> Timeout()
             is kotlinx.serialization.SerializationException -> Parse(e)
             is java.io.IOException -> Network(e)
+            is SecurityException -> Network(e)
             // OkHttp 对非法 header（中文 apiKey）/ 非法 url 会抛 IllegalArgumentException
             is IllegalArgumentException -> InvalidConfig(e.message ?: "请求配置不合法")
             else -> Unknown(e)
@@ -68,18 +76,37 @@ sealed class AiError(val userMessage: String) {
     }
 }
 
-/** 明文策略错误单独提示；不直接展示异常里的地址、查询参数或其他敏感信息。 */
+/** 只展示固定的分类提示，不回显异常中的地址、查询参数或密钥。 */
 private fun networkMessageOf(cause: Throwable): String {
-    val cleartextBlocked = generateSequence(cause) { it.cause }.take(8).any { error ->
+    val errors = generateSequence(cause) { it.cause }.take(8).toList()
+    fun messageContains(value: String) = errors.any { it.message.orEmpty().contains(value, ignoreCase = true) }
+    val cleartextBlocked = errors.any { error ->
         val message = error.message.orEmpty()
         message.contains("CLEARTEXT", ignoreCase = true) &&
             (message.contains("not permitted", ignoreCase = true) ||
                 message.contains("not enabled", ignoreCase = true))
     }
-    return if (cleartextBlocked) {
-        "HTTP 明文连接被安全策略阻止：本机反代请使用 127.0.0.1、localhost 或 [::1]，其他地址请使用 HTTPS"
-    } else {
-        "网络连接失败"
+    return when {
+        cleartextBlocked ->
+            "HTTP 明文连接被安全策略阻止：本机反代请使用 127.0.0.1、localhost 或 [::1]，其他地址请使用 HTTPS"
+        errors.any { it is SecurityException } || messageContains("EACCES") || messageContains("EPERM") ||
+            messageContains("Permission denied") || messageContains("Operation not permitted") ->
+            "网络连接失败（连接被系统拒绝）：请检查炼文炉的联网权限、VPN 或系统代理设置"
+        errors.any { it is UnknownHostException } ->
+            "网络连接失败（地址解析失败）：无法解析服务器或代理地址，请检查接口域名、DNS 和代理设置"
+        errors.any { it is NoRouteToHostException } ->
+            "网络连接失败（目标不可达）：请检查当前网络、VPN 和代理设置"
+        errors.any { it is ConnectException } ->
+            "网络连接失败（无法建立连接）：请确认反代服务正在运行，接口地址、端口和代理设置正确"
+        errors.any { it is SSLException || it is javax.net.ssl.SSLPeerUnverifiedException } ->
+            "网络连接失败（HTTPS 握手或证书校验失败）：请核对地址协议与服务证书"
+        errors.any { it is ProtocolException } ->
+            "网络连接失败（HTTP 响应格式异常）：请检查反代是否提供 HTTP API，以及地址协议是否正确"
+        errors.any { it is EOFException } || messageContains("unexpected end of stream") ->
+            "网络连接失败（响应提前结束）：反代在完整返回前关闭了连接，请检查反代运行状态"
+        errors.any { it is SocketException } ->
+            "网络连接失败（连接中断）：请检查反代运行状态、联网权限及 VPN 或代理设置"
+        else -> "网络连接失败"
     }
 }
 

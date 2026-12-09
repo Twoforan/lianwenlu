@@ -27,6 +27,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.BufferedSource
 import java.io.IOException
+import java.net.ProxySelector
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -37,6 +38,15 @@ class AiClient(
     private val requestGuard: AiRequestGuard = AiRequestGuard.Noop,
     private val optionsProvider: suspend () -> AiGenerationOptions = { AiGenerationOptions() }
 ) {
+    // 与常规客户端共用连接池等配置，仅非流式选项开启的请求使用。
+    // 完整回复可能在长时间思考后才返回，等待结果不设读超时或整次调用时限。
+    private val nonStreamingClient by lazy {
+        client.newBuilder()
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .callTimeout(0, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = false
@@ -170,7 +180,7 @@ class AiClient(
             if (apiKey.isBlank()) return@withContext AiResult.fail("该模型所属密钥未填写 API Key，请到设置中补填")
 
             val options = optionsProvider()
-            // 非流式模式只影响本轮展示方式，不改变请求协议之外的其他参数。
+            // 开启非流式时不回调增量，并允许等待完整结果；本轮选项固定，不影响并发请求。
             val effectiveOnDelta = onDelta?.takeUnless { options.nonStreaming }
             val wantsStream = effectiveOnDelta != null
             var sseDisabled = false
@@ -187,13 +197,13 @@ class AiClient(
                 when (endpoint.apiType) {
                     ApiType.CHAT_COMPLETIONS ->
                         if (stream) streamCompletions(endpoint, requestTurns, activeTools, search, delta ?: { _, _ -> })
-                        else chatCompletions(endpoint, requestTurns, activeTools, search)
+                        else chatCompletions(endpoint, requestTurns, activeTools, search, options.nonStreaming)
                     ApiType.RESPONSES ->
                         if (stream) streamResponses(endpoint, stripImages(requestTurns), activeTools, delta ?: { _, _ -> })
-                        else responses(endpoint, stripImages(requestTurns), activeTools)
+                        else responses(endpoint, stripImages(requestTurns), activeTools, options.nonStreaming)
                     ApiType.ANTHROPIC_MESSAGES ->
                         if (stream) streamAnthropic(endpoint, stripImages(requestTurns), activeTools, delta ?: { _, _ -> })
-                        else anthropicMessages(endpoint, stripImages(requestTurns), activeTools)
+                        else anthropicMessages(endpoint, stripImages(requestTurns), activeTools, options.nonStreaming)
                 }
             }.getOrElse {
                 // 用户主动「停止响应」时协程被取消，需要原样抛出，不能当成请求失败
@@ -290,6 +300,23 @@ class AiClient(
             else -> false
         }
     }
+
+    /**
+     * 非流式读取覆盖响应头和完整正文，取消监听保留到读取结束。
+     * 返回的 Response 仅用于读取状态码、响应头等元信息，body 已读取并关闭。
+     */
+    private suspend fun executeText(request: Request, waitWithoutTimeout: Boolean): Pair<Response, String> =
+        suspendCancellableCoroutine { cont ->
+            val transport = if (waitWithoutTimeout) nonStreamingClient else client
+            val call = transport.newCall(request)
+            cont.invokeOnCancellation { call.cancel() }
+            try {
+                val result = call.execute().use { resp -> resp to resp.body?.string().orEmpty() }
+                cont.resume(result)
+            } catch (e: Throwable) {
+                cont.resumeWithException(e)
+            }
+        }
 
     /** 把阻塞式的 OkHttp 调用包装成可取消的挂起函数：协程取消时同步取消在途请求 */
     private suspend fun execute(request: Request): Response =
@@ -539,7 +566,8 @@ class AiClient(
         endpoint: ModelEndpoint,
         turns: List<ChatTurn>,
         tools: List<AiToolSpec>,
-        webSearch: Boolean = false
+        webSearch: Boolean,
+        waitWithoutTimeout: Boolean
     ): AiResult {
         val rf = reasoningFields(endpoint, ApiType.CHAT_COMPLETIONS)
         val payload = ChatCompletionRequest(
@@ -561,8 +589,7 @@ class AiClient(
             .post(body)
             .build()
         val startedNs = System.nanoTime()
-        execute(request).use { resp ->
-            val text = resp.body?.string().orEmpty()
+        executeText(request, waitWithoutTimeout).let { (resp, text) ->
             if (!resp.isSuccessful) return AiResult.fail(errorForStatus(resp.code, text.take(300)))
             val parsed = json.decodeFromString<ChatCompletionResponse>(text)
             parsed.error?.message?.let { return AiResult.fail(it) }
@@ -751,7 +778,8 @@ class AiClient(
     private suspend fun responses(
         endpoint: ModelEndpoint,
         turns: List<ChatTurn>,
-        tools: List<AiToolSpec>
+        tools: List<AiToolSpec>,
+        waitWithoutTimeout: Boolean
     ): AiResult {
         val payload = ResponsesRequest(
             model = endpoint.modelName,
@@ -772,8 +800,7 @@ class AiClient(
             .post(body)
             .build()
         val startedNs = System.nanoTime()
-        execute(request).use { resp ->
-            val text = resp.body?.string().orEmpty()
+        executeText(request, waitWithoutTimeout).let { (resp, text) ->
             if (!resp.isSuccessful) return AiResult.fail(errorForStatus(resp.code, text.take(300)))
             val parsed = json.decodeFromString<ResponsesResponse>(text)
             parsed.error?.message?.let { return AiResult.fail(it) }
@@ -1049,13 +1076,13 @@ class AiClient(
     private suspend fun anthropicMessages(
         endpoint: ModelEndpoint,
         turns: List<ChatTurn>,
-        tools: List<AiToolSpec>
+        tools: List<AiToolSpec>,
+        waitWithoutTimeout: Boolean
     ): AiResult {
         val payload = buildAnthropicRequest(endpoint, turns, stream = false, tools = tools)
         val bodyText = json.encodeToString(AnthropicRequest.serializer(), payload)
         val startedNs = System.nanoTime()
-        execute(anthropicRequest(endpoint, bodyText)).use { resp ->
-            val text = resp.body?.string().orEmpty()
+        executeText(anthropicRequest(endpoint, bodyText), waitWithoutTimeout).let { (resp, text) ->
             if (!resp.isSuccessful) return AiResult.fail(errorForStatus(resp.code, text.take(300)))
             val parsed = json.decodeFromString<AnthropicResponse>(text)
             parsed.error?.message?.let { return AiResult.fail(it) }
@@ -1358,6 +1385,7 @@ class AiClient(
                 "The final answer/output that is shown to the user must still be written in Chinese (中文)."
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .proxySelector(LoopbackProxySelector(ProxySelector.getDefault()))
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(180, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -51,7 +52,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +68,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.components.CenteredDialog
+import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.Provider
 import com.lianwenqi.app.data.entity.StyleProfile
@@ -71,6 +81,8 @@ import com.lianwenqi.app.data.style.StyleAnalysisMode
 import com.lianwenqi.app.data.style.StyleDistillationTask
 import com.lianwenqi.app.data.style.StyleDistillationTaskStage
 import com.lianwenqi.app.data.style.StyleDistillationTaskStatus
+import com.lianwenqi.app.data.style.StyleDistillationPlanner
+import com.lianwenqi.app.data.style.StyleSampleInput
 import com.lianwenqi.app.data.style.StyleSample
 import com.lianwenqi.app.data.style.StyleSampleSampler
 import com.lianwenqi.app.data.style.StyleSampleStatus
@@ -112,33 +124,74 @@ internal fun StyleNewProfilePage(
     onResumeTask: (String) -> Unit = { onStartDistillation() },
     onDiscardTask: (String) -> Unit = { onResetAnalysis() },
     onSaveTask: (String, String) -> Unit = { _, _ -> onSaveProfile() },
+    onSaveSnapshotTask: (String, String, Boolean, StyleDistillationTask) -> Unit = { taskId, name, _, _ ->
+        onSaveTask(taskId, name)
+    },
+    onSkipTask: (String, Long) -> Unit = { _, _ -> },
     onLeaveBackgroundTask: () -> Unit = onBack,
     onTaskSavedDone: (String) -> Unit = { onBackToList() }
 ) {
     val palette = rememberStyleSettingsPalette()
+    var snapshotDialogTask by remember { mutableStateOf<StyleDistillationTask?>(null) }
+    var skipDialogTask by remember { mutableStateOf<StyleDistillationTask?>(null) }
+    var snapshotSubmitted by remember(snapshotDialogTask) { mutableStateOf(false) }
+    var snapshotSawBusy by remember(snapshotDialogTask) { mutableStateOf(false) }
+    val retryPendingSave = backgroundTask?.pendingSave != null && !backgroundTask.saveError.isNullOrBlank()
+    val saveBusy = taskCommandBusy || (backgroundTask?.pendingSave != null && !retryPendingSave)
+    val taskMutationBusy = taskCommandBusy || backgroundTask?.pendingSave != null
+    LaunchedEffect(saveBusy, backgroundTask?.saveReceipt, backgroundTask?.lastSavedProfileId,
+        backgroundTask?.saveError, taskCommandError, snapshotSubmitted) {
+        if (snapshotSubmitted && saveBusy) snapshotSawBusy = true
+        val opened = snapshotDialogTask
+        if (snapshotSubmitted && opened != null && !saveBusy &&
+            backgroundTask?.saveError == null && taskCommandError == null &&
+            (snapshotSawBusy || backgroundTask?.saveReceipt != opened.saveReceipt ||
+                backgroundTask?.lastSavedProfileId != opened.lastSavedProfileId)
+        ) snapshotDialogTask = null
+    }
+    LaunchedEffect(backgroundTask?.id) {
+        if (snapshotDialogTask?.id != backgroundTask?.id) snapshotDialogTask = null
+        if (skipDialogTask?.id != backgroundTask?.id) skipDialogTask = null
+    }
+    LaunchedEffect(backgroundTask?.id, backgroundTask?.generation) {
+        if (skipDialogTask != null &&
+            (skipDialogTask?.id != backgroundTask?.id || skipDialogTask?.generation != backgroundTask?.generation)
+        ) skipDialogTask = null
+    }
     val usable = samples.filter { it.isUsable }
     val usableChars = usable.sumOf { it.charCount }
     val analyzing = phase == StyleAnalysisPhase.Analyzing
-    val distilling = phase is StyleAnalysisPhase.Distilling
-    val finalizingDistillation = phase == StyleAnalysisPhase.FinalizingDistillation
-    val saving = phase == StyleAnalysisPhase.Saving
-    val distillationTotalBatches = when (phase) {
+    val distilling = phase is StyleAnalysisPhase.Distilling ||
+        (backgroundTask?.status in setOf(StyleDistillationTaskStatus.QUEUED, StyleDistillationTaskStatus.RUNNING) &&
+            backgroundTask?.stage == StyleDistillationTaskStage.BATCH)
+    val finalizingDistillation = phase == StyleAnalysisPhase.FinalizingDistillation ||
+        (backgroundTask?.status in setOf(StyleDistillationTaskStatus.QUEUED, StyleDistillationTaskStatus.RUNNING) &&
+            backgroundTask?.stage == StyleDistillationTaskStage.FINALIZING)
+    val saving = phase == StyleAnalysisPhase.Saving || backgroundTask?.status == StyleDistillationTaskStatus.SAVING
+    val distillationTotalBatches = backgroundTask?.totalBatches ?: when (phase) {
         is StyleAnalysisPhase.Distilling -> phase.totalBatches
         is StyleAnalysisPhase.DistillationPaused -> phase.totalBatches
         is StyleAnalysisPhase.DistillationFailed -> phase.totalBatches
         is StyleAnalysisPhase.DistillationInvalidFormat -> phase.totalBatches
         else -> distillationProgress.totalBatches
     }
-    val completedBatches = when (phase) {
+    val completedBatches = backgroundTask?.processedBatches ?: when (phase) {
         is StyleAnalysisPhase.DistillationPaused -> phase.completedBatches
         else -> distillationProgress.completedBatches
     }
+    val successfulBatches = backgroundTask?.successfulBatches ?: completedBatches
+    val skippedBatchCount = backgroundTask?.skippedBatches?.size ?: 0
     val allBatchesCompleted = distillationTotalBatches > 0 && completedBatches >= distillationTotalBatches
-    val finalizationPaused = phase is StyleAnalysisPhase.DistillationPaused && allBatchesCompleted
-    val finalizationFailed = phase is StyleAnalysisPhase.DistillationFinalizeFailed ||
+    val noSuccessfulFinalization = backgroundTask != null && allBatchesCompleted && successfulBatches == 0
+    val finalizationPaused = (backgroundTask?.status == StyleDistillationTaskStatus.PAUSED &&
+        backgroundTask.stage == StyleDistillationTaskStage.FINALIZING) ||
+        (phase is StyleAnalysisPhase.DistillationPaused && allBatchesCompleted)
+    val finalizationFailed = (backgroundTask?.status == StyleDistillationTaskStatus.FAILED &&
+        backgroundTask.stage == StyleDistillationTaskStage.FINALIZING) ||
+        phase is StyleAnalysisPhase.DistillationFinalizeFailed ||
         phase is StyleAnalysisPhase.DistillationFinalizeInvalidFormat ||
         ((phase is StyleAnalysisPhase.DistillationFailed || phase is StyleAnalysisPhase.DistillationInvalidFormat) && allBatchesCompleted)
-    val batchFailed = when (phase) {
+    val batchFailed = backgroundTask?.canSkipBatch == true || when (phase) {
         is StyleAnalysisPhase.DistillationFailed -> !finalizationFailed && phase.currentBatch > 0 && phase.totalBatches > 0
         is StyleAnalysisPhase.DistillationInvalidFormat -> !finalizationFailed && phase.currentBatch > 0 && phase.totalBatches > 0
         else -> false
@@ -176,13 +229,14 @@ internal fun StyleNewProfilePage(
             if (backgroundTask != null) {
                 BackgroundDistillationActionBar(
                     task = backgroundTask, profileName = profileName, palette = palette,
-                    commandBusy = taskCommandBusy,
+                    commandBusy = saveBusy,
                     canSave = hasResult && profileName.trim().isNotEmpty() &&
                         profileName.trim().length <= StyleProfile.MAX_NAME_LENGTH,
                     onPause = { onPauseTask(backgroundTask.id, backgroundTask.generation) },
                     onResume = { onResumeTask(backgroundTask.id) },
                     onDiscard = { onDiscardTask(backgroundTask.id) },
                     onSave = { onSaveTask(backgroundTask.id, profileName) },
+                    onSaveSnapshot = { snapshotDialogTask = backgroundTask },
                     onDone = { onTaskSavedDone(backgroundTask.id) }
                 )
             } else {
@@ -251,6 +305,10 @@ internal fun StyleNewProfilePage(
             }
 
             if (backgroundTask != null) {
+                val taskProcessed = backgroundTask.processedBatches
+                val taskSuccessful = backgroundTask.successfulBatches
+                val taskSkipped = backgroundTask.skippedBatches.size
+                val taskRemaining = (backgroundTask.totalBatches - taskProcessed).coerceAtLeast(0)
                 val taskStatusLabel = when (backgroundTask.status) {
                     StyleDistillationTaskStatus.QUEUED -> "等待后台处理"
                     StyleDistillationTaskStatus.RUNNING -> "正在后台运行"
@@ -265,7 +323,9 @@ internal fun StyleNewProfilePage(
                         "离开此页后任务仍会在后台继续，成功批次会自动保存。"
                     StyleDistillationTaskStatus.PAUSED -> "任务已暂停，检查点已保存；可返回后继续处理。"
                     StyleDistillationTaskStatus.FAILED -> "任务遇到问题，已保留成功批次，可稍后重试。"
-                    StyleDistillationTaskStatus.READY_TO_SAVE -> "蒸馏结果已保留；可稍后返回命名并保存。"
+                    StyleDistillationTaskStatus.READY_TO_SAVE -> if (taskSkipped > 0) {
+                        "累计结果已保留，含 $taskSkipped 个跳过批次；可命名保存实际覆盖范围。"
+                    } else "蒸馏结果已保留；可稍后返回命名并保存。"
                     StyleDistillationTaskStatus.SAVING -> "档案正在保存；离开页面不会取消保存。"
                     StyleDistillationTaskStatus.SAVED -> "档案已保存到文风管理。"
                 }
@@ -289,7 +349,7 @@ internal fun StyleNewProfilePage(
                             if (backgroundTask.totalBatches > 0) {
                                 Surface(shape = RoundedCornerShape(7.dp), color = palette.tile) {
                                     Text(
-                                        "${backgroundTask.completedBatches}/${backgroundTask.totalBatches} 批",
+                                        "$taskProcessed/${backgroundTask.totalBatches} 已处理",
                                         color = palette.accent, fontSize = 10.sp, fontWeight = FontWeight.Medium,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                                     )
@@ -300,22 +360,49 @@ internal fun StyleNewProfilePage(
                         Text(taskStatusMessage, color = palette.secondary, fontSize = 11.sp, lineHeight = 17.sp)
                         if (backgroundTask.status != StyleDistillationTaskStatus.SAVED) {
                             val taskProgress = if (backgroundTask.totalChars > 0) {
-                                (backgroundTask.completedChars.toFloat() / backgroundTask.totalChars).coerceIn(0f, 1f)
+                                (backgroundTask.processedChars.toFloat() / backgroundTask.totalChars).coerceIn(0f, 1f)
                             } else 0f
                             LinearProgressIndicator(
                                 progress = { taskProgress }, modifier = Modifier.fillMaxWidth(),
                                 color = palette.accent, trackColor = palette.tile
                             )
                             Text(
-                                "已处理 ${backgroundTask.completedChars} / ${backgroundTask.totalChars} 字",
+                                "已处理 $taskProcessed / ${backgroundTask.totalBatches} 批 · 成功 $taskSuccessful · 跳过 $taskSkipped · 剩余 $taskRemaining",
                                 color = palette.secondary, fontSize = 10.sp, lineHeight = 15.sp
                             )
+                            Text(
+                                "成功 ${backgroundTask.completedChars} / ${backgroundTask.totalChars} 字 · 已处理 ${backgroundTask.processedChars} 字",
+                                color = palette.secondary, fontSize = 10.sp, lineHeight = 15.sp
+                            )
+                            backgroundTask.skippedBatches.takeIf { it.isNotEmpty() }?.let { skipped ->
+                                Text(
+                                    "已跳过：" + skipped.joinToString("、") {
+                                        "第 ${it.index} 批（${it.charCount} 字）${it.reason.takeIf(String::isNotBlank)?.let { reason -> "：$reason" }.orEmpty()}"
+                                    },
+                                    color = palette.secondary, fontSize = 10.sp, lineHeight = 15.sp,
+                                    maxLines = 3, overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                         backgroundTask.error?.takeIf { it.isNotBlank() &&
                             !(hasResult && phase is StyleAnalysisPhase.SaveFailed)
                         }?.let {
                             Text(it, color = if (backgroundTask.status == StyleDistillationTaskStatus.PAUSED) palette.secondary
                                 else MaterialTheme.colorScheme.error, fontSize = 11.sp, lineHeight = 16.sp)
+                        }
+                        backgroundTask.saveError?.takeIf { it.isNotBlank() }?.let {
+                            Text("保存文风失败：$it", color = MaterialTheme.colorScheme.error,
+                                fontSize = 11.sp, lineHeight = 17.sp)
+                        }
+                        if (retryPendingSave) {
+                            Text("保存记录待确认；请重试保存，后台蒸馏与当前输入均保留。",
+                                color = palette.accent, fontSize = 11.sp, lineHeight = 17.sp)
+                        } else if (backgroundTask.pendingSave != null) {
+                            Text("正在保存当前文风；后台任务仍会继续，关闭页面不会取消保存。",
+                                color = palette.accent, fontSize = 11.sp, lineHeight = 17.sp)
+                        } else if (backgroundTask.lastSavedProfileId > 0L) {
+                            Text("已保存阶段文风：${backgroundTask.lastSavedProfileName}",
+                                color = palette.accent, fontSize = 11.sp, lineHeight = 17.sp)
                         }
                         taskCommandError?.takeIf { it.isNotBlank() }?.let {
                             Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp, lineHeight = 16.sp)
@@ -402,7 +489,7 @@ internal fun StyleNewProfilePage(
                 HorizontalDivider(color = palette.border)
                 Text(
                     if (mode == StyleAnalysisMode.DISTILLATION) {
-                        "按约 50,000 字分批处理全部样本，每批成功后更新累计结果；全部完成后生成完整档案。更换模型会从头开始，不沿用已完成批次。"
+                        "按约 50,000 字分批处理样本，每批成功后更新累计结果；可中途保存阶段文风，失败批次可重试或手动跳过，覆盖范围会随实际成功批次记录。"
                     } else {
                         "单次最多分析 ${StyleSampleSampler.DEFAULT_BUDGET_CHARS} 字符；超出时，将均匀节选各样本的开头、中段与结尾。"
                     },
@@ -411,12 +498,18 @@ internal fun StyleNewProfilePage(
             }
 
             when {
+                noSuccessfulFinalization -> NewStyleCard(palette) {
+                    Text("暂无成功批次", color = palette.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("所有批次均已跳过，没有可保存或最终整理的文风结果。可放弃本次任务后重新导入样本。",
+                        color = palette.secondary, fontSize = 12.sp, lineHeight = 20.sp)
+                }
                 hasResult -> NewStyleResultCard(
                     draft = requireNotNull(draft), profileName = profileName,
-                    saving = saving || (backgroundTask?.savedProfileId ?: 0L) > 0L,
+                    saving = saving || saveBusy || (backgroundTask?.savedProfileId ?: 0L) > 0L,
                     error = (phase as? StyleAnalysisPhase.SaveFailed)?.message,
                     distillationBatchCount = if (mode == StyleAnalysisMode.DISTILLATION) distillationTotalBatches else 0,
-                    palette = palette, onNameChange = onProfileNameChange, onShowDetail = onShowDetail
+                    palette = palette, onNameChange = onProfileNameChange, onShowDetail = onShowDetail,
+                    task = backgroundTask
                 )
                 phase is StyleAnalysisPhase.Saved -> NewStyleCard(palette) {
                     Row(verticalAlignment = Alignment.CenterVertically,
@@ -436,11 +529,16 @@ internal fun StyleNewProfilePage(
                         fontSize = 11.sp, lineHeight = 17.sp)
                 }
                 finalizingDistillation -> NewStyleCard(palette) {
-                    NewStyleSectionHeader("03", "正在整理最终档案", "所有批次已完成，正在合并并校验累计结果", palette)
+                    NewStyleSectionHeader(
+                        "03", "正在整理最终档案",
+                        if (skippedBatchCount > 0) "已处理所有批次（成功 $successfulBatches · 跳过 $skippedBatchCount），正在合并并校验累计结果"
+                        else "所有批次已成功，正在合并并校验累计结果",
+                        palette
+                    )
                     LinearProgressIndicator(progress = { if (allBatchesCompleted) 1f else 0f },
                         modifier = Modifier.fillMaxWidth(), color = palette.accent, trackColor = palette.tile)
                     Text(if (distillationTotalBatches > 0) {
-                        "已完成 $completedBatches / $distillationTotalBatches 批 · 正在整理最终文风档案"
+                        "已处理 $completedBatches / $distillationTotalBatches 批 · 成功 $successfulBatches · 跳过 $skippedBatchCount · 正在整理最终文风档案"
                     } else {
                         "正在整理最终文风档案…"
                     }, color = palette.secondary, fontSize = 11.sp, lineHeight = 17.sp)
@@ -450,31 +548,44 @@ internal fun StyleNewProfilePage(
                     )
                 }
                 distilling || phase is StyleAnalysisPhase.DistillationPaused -> {
-                    val progressFraction = if (distillationProgress.totalChars <= 0) 0f else
-                        distillationProgress.completedChars.toFloat() / distillationProgress.totalChars
+                    val progressChars = backgroundTask?.processedChars ?: distillationProgress.completedChars
+                    val progressTotalChars = backgroundTask?.totalChars ?: distillationProgress.totalChars
+                    val progressFraction = if (progressTotalChars <= 0) 0f else
+                        progressChars.toFloat() / progressTotalChars
                     NewStyleCard(palette) {
                         NewStyleSectionHeader("03", when {
                             distilling -> "正在蒸馏文风"
                             finalizationPaused -> "最终整理已暂停"
                             else -> "蒸馏已暂停"
                         }, when {
-                            finalizationPaused -> "所有批次已完成，累计结果已保留，可继续最终整理"
+                            finalizationPaused -> "所有可继续的批次已处理，累计结果已保留，可继续最终整理"
                             else -> "逐批提取规律并持续合并累计结果"
                         }, palette)
                         LinearProgressIndicator(progress = { progressFraction.coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth(), color = palette.accent, trackColor = palette.tile)
-                        val progressLabel = when (val current = phase) {
+                        val progressLabel = backgroundTask?.let { task ->
+                            "已处理 ${task.processedBatches} / ${task.totalBatches} 批 · 成功 ${task.successfulBatches} · 跳过 ${task.skippedBatches.size} · 剩余 ${(task.totalBatches - task.processedBatches).coerceAtLeast(0)}"
+                        } ?: when (val current = phase) {
                             is StyleAnalysisPhase.Distilling -> "第 ${current.currentBatch} / ${current.totalBatches} 批"
                             is StyleAnalysisPhase.DistillationPaused -> if (finalizationPaused) {
-                                "已完成 ${current.completedBatches} / ${current.totalBatches} 批 · 最终整理已暂停"
+                                "已处理 ${current.completedBatches} / ${current.totalBatches} 批 · 最终整理已暂停"
                             } else {
-                                "已完成 ${current.completedBatches} / ${current.totalBatches} 批"
+                                "已处理 ${current.completedBatches} / ${current.totalBatches} 批"
                             }
                             else -> ""
                         }
-                        Text(if (finalizationPaused) progressLabel else
-                            "$progressLabel · 已处理 ${distillationProgress.completedChars} / ${distillationProgress.totalChars} 字",
-                            color = palette.secondary, fontSize = 11.sp, lineHeight = 17.sp)
+                        Text(progressLabel, color = palette.secondary, fontSize = 11.sp, lineHeight = 17.sp)
+                        if (backgroundTask != null) {
+                            Text(
+                                "成功 ${backgroundTask.completedChars} / ${backgroundTask.totalChars} 字 · 已处理 ${backgroundTask.processedChars} 字",
+                                color = palette.secondary, fontSize = 10.sp, lineHeight = 15.sp
+                            )
+                        } else if (!finalizationPaused) {
+                            Text(
+                                "已处理 ${distillationProgress.completedChars} / ${distillationProgress.totalChars} 字",
+                                color = palette.secondary, fontSize = 10.sp, lineHeight = 15.sp
+                            )
+                        }
                         DistillationPreviewContent(
                             preview = distillationPreview, completedBatches = completedBatches,
                             totalBatches = distillationTotalBatches, palette = palette, onShowDetail = onShowDetail
@@ -496,6 +607,8 @@ internal fun StyleNewProfilePage(
                     }
                     val statusMessage = when {
                         finalizationFailed -> message
+                        batchFailed && backgroundTask?.canSkipBatch == true ->
+                            "第 ${backgroundTask.processedBatches + 1} 批${if (backgroundTask.invalidFormat) "格式错误" else "失败"}：$message"
                         batchFailed && phase is StyleAnalysisPhase.DistillationFailed ->
                             "第 ${phase.currentBatch} 批失败：$message"
                         batchFailed && phase is StyleAnalysisPhase.DistillationInvalidFormat ->
@@ -503,9 +616,13 @@ internal fun StyleNewProfilePage(
                         else -> message
                     }
                     val recoveryMessage = when {
+                        finalizationFailed && backgroundTask != null ->
+                            "已保留成功 ${backgroundTask.successfulBatches} 批、跳过 ${backgroundTask.skippedBatches.size} 批的累计结果；可重试最终整理或直接保存。"
                         finalizationFailed && distillationTotalBatches > 0 ->
                             "已保留全部 $distillationTotalBatches 批累计结果，可重试最终整理。"
-                        finalizationFailed -> "已保留累计结果，可重试最终整理。"
+                        finalizationFailed -> "已保留累计结果，可重试最终整理或直接保存。"
+                        batchFailed && backgroundTask?.canSkipBatch == true ->
+                            "此前成功 ${backgroundTask.successfulBatches} 批已保留；可重试本批、跳过继续，或保存当前累计文风。"
                         batchFailed -> "此前成功批次已保留，可重试当前批次。"
                         else -> "请先导入可用样本并选择模型，再开始蒸馏。"
                     }
@@ -516,6 +633,40 @@ internal fun StyleNewProfilePage(
                                 Text(statusMessage, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, lineHeight = 19.sp)
                             }
                             Text(recoveryMessage, color = palette.secondary, fontSize = 11.sp, lineHeight = 17.sp)
+                            if (backgroundTask?.canSkipBatch == true) {
+                                val currentTask = backgroundTask
+                                val sourceDetails = remember(samples, currentTask.id, currentTask.batchChars, currentTask.processedBatches) {
+                                    failedDistillationBatchSources(samples, currentTask)
+                                }
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp), color = palette.card,
+                                    border = BorderStroke(1.dp, palette.border)
+                                ) {
+                                    Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Text("本批来源（仅显示文件名和字符范围）", color = palette.title,
+                                            fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                        if (sourceDetails == null) {
+                                            Text("第 ${currentTask.processedBatches + 1} 批 · 来源范围暂不可用",
+                                                color = palette.secondary, fontSize = 10.sp, lineHeight = 15.sp)
+                                        } else {
+                                            sourceDetails.sourceRanges.forEach { range ->
+                                                Text(range, color = palette.secondary, fontSize = 10.sp, lineHeight = 15.sp)
+                                            }
+                                            Text("本批共 ${sourceDetails.charCount} 字；跳过后不会纳入累计结果。",
+                                                color = palette.secondary, fontSize = 10.sp, lineHeight = 15.sp)
+                                        }
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { skipDialogTask = currentTask },
+                                    enabled = !taskMutationBusy,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("style-skip-distillation-batch"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, palette.border),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.accent)
+                                ) { Text("跳过本批并继续", fontSize = 12.sp) }
+                            }
                             DistillationPreviewContent(
                                 preview = distillationPreview, completedBatches = completedBatches,
                                 totalBatches = distillationTotalBatches, palette = palette, onShowDetail = onShowDetail
@@ -558,6 +709,40 @@ internal fun StyleNewProfilePage(
             }
         }
     }
+    snapshotDialogTask?.let { snapshot ->
+        StyleDistillationSnapshotDialog(
+            snapshot = snapshot,
+            initialName = profileName,
+            busy = saveBusy,
+            retryPendingSave = retryPendingSave,
+            error = backgroundTask?.saveError ?: taskCommandError,
+            newerResultAvailable = backgroundTask?.let {
+                it.processedBatches != snapshot.processedBatches || it.finalAnalysis != snapshot.finalAnalysis
+            } == true,
+            onDismiss = { snapshotDialogTask = null },
+            onConfirm = { name, update ->
+                if (!saveBusy && (retryPendingSave || backgroundTask?.canSaveCurrent == true)) {
+                    snapshotSubmitted = true
+                    onSaveSnapshotTask(snapshot.id, name, update, snapshot)
+                }
+            }
+        )
+    }
+    skipDialogTask?.let { requested ->
+        val sources = remember(samples, requested) { failedDistillationBatchSources(samples, requested) }
+        StyleDistillationSkipDialog(
+            task = requested, sources = sources?.sourceRanges.orEmpty(), charCount = sources?.charCount,
+            busy = taskMutationBusy,
+            onDismiss = { skipDialogTask = null },
+            onConfirm = {
+                val current = backgroundTask
+                if (!taskMutationBusy && current?.id == requested.id && current.generation == requested.generation &&
+                    current.canSkipBatch && current.processedBatches == requested.processedBatches
+                ) onSkipTask(requested.id, requested.generation)
+                skipDialogTask = null
+            }
+        )
+    }
 }
 
 @Composable
@@ -582,6 +767,25 @@ private fun NewStyleSectionHeader(number: String, title: String, description: St
     }
 }
 
+private data class DistillationBatchSourceDetails(val charCount: Int, val sourceRanges: List<String>)
+
+private fun failedDistillationBatchSources(
+    samples: List<StyleSample>,
+    task: StyleDistillationTask
+): DistillationBatchSourceDetails? {
+    val inputs = samples.asSequence().filter { it.isUsable }.sortedBy { it.order }.map {
+        StyleSampleInput(it.fileName, it.format, it.order, it.charCount, it.text)
+    }.toList()
+    val batch = StyleDistillationPlanner.plan(inputs, task.batchChars).batches.getOrNull(task.processedBatches)
+        ?: return null
+    val namesByOrder = inputs.associate { it.order to it.fileName }
+    val ranges = batch.segments.groupBy { it.sampleOrder }.map { (order, segments) ->
+        val position = segments.joinToString("、") { "${it.startChar + 1}-${it.endChar}" }
+        "${namesByOrder[order] ?: "样本 $order"} · 第 $position 字"
+    }
+    return DistillationBatchSourceDetails(batch.charCount, ranges)
+}
+
 @Composable
 private fun DistillationPreviewContent(
     preview: StyleAnalysis?, completedBatches: Int, totalBatches: Int,
@@ -590,7 +794,7 @@ private fun DistillationPreviewContent(
     if (preview == null) return
     HorizontalDivider(color = palette.border)
     Text(
-        if (totalBatches > 0) "累计结果预览 · 已完成 $completedBatches / $totalBatches 批" else "累计结果预览",
+        if (totalBatches > 0) "累计结果预览 · 已处理 $completedBatches / $totalBatches 批" else "累计结果预览",
         color = palette.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold
     )
     Text(preview.overview, color = palette.title, fontSize = 12.sp, lineHeight = 19.sp,
@@ -670,7 +874,8 @@ private fun NewStyleSampleRow(
 @Composable
 private fun NewStyleResultCard(
     draft: StyleAnalysisDraft, profileName: String, saving: Boolean, error: String?, distillationBatchCount: Int,
-    palette: StyleSettingsPalette, onNameChange: (String) -> Unit, onShowDetail: () -> Unit
+    palette: StyleSettingsPalette, onNameChange: (String) -> Unit, onShowDetail: () -> Unit,
+    task: StyleDistillationTask? = null
 ) {
     val nameTooLong = profileName.trim().length > StyleProfile.MAX_NAME_LENGTH
     NewStyleCard(palette) {
@@ -683,8 +888,15 @@ private fun NewStyleResultCard(
                 Text("${draft.modelName} · ${draft.sampling.analyzedSampleCount} 个样本 · ${draft.sampling.includedChars} 字符",
                     color = palette.secondary, fontSize = 10.sp, lineHeight = 16.sp)
                 if (distillationBatchCount > 0) {
-                    Text("全量蒸馏 · $distillationBatchCount 批完成",
-                        color = palette.secondary, fontSize = 10.sp, lineHeight = 16.sp)
+                    if (task != null && task.skippedBatches.isNotEmpty()) {
+                        Text("部分覆盖 · 成功 ${task.successfulBatches} / ${task.totalBatches} 批 · 跳过 ${task.skippedBatches.size} 批",
+                            color = palette.accent, fontSize = 11.sp, lineHeight = 18.sp)
+                        Text("实际纳入 ${task.completedChars} / ${task.totalChars} 字；跳过的批次未纳入文风结果。",
+                            color = palette.secondary, fontSize = 10.sp, lineHeight = 17.sp)
+                    } else {
+                        Text("全量蒸馏 · $distillationBatchCount 批完成",
+                            color = palette.secondary, fontSize = 10.sp, lineHeight = 16.sp)
+                    }
                 }
                 Text("取样方式：${draft.sampling.strategy.label}", color = palette.secondary, fontSize = 10.sp, lineHeight = 16.sp)
                 TextButton(onClick = onShowDetail, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
@@ -773,6 +985,7 @@ private fun BackgroundDistillationActionBar(
     onResume: () -> Unit,
     onDiscard: () -> Unit,
     onSave: () -> Unit,
+    onSaveSnapshot: () -> Unit,
     onDone: () -> Unit
 ) {
     val running = task.status == StyleDistillationTaskStatus.QUEUED ||
@@ -780,11 +993,18 @@ private fun BackgroundDistillationActionBar(
     val saving = task.status == StyleDistillationTaskStatus.SAVING
     val saved = task.status == StyleDistillationTaskStatus.SAVED
     val finalizing = task.stage == StyleDistillationTaskStage.FINALIZING ||
-        (task.totalBatches > 0 && task.completedBatches >= task.totalBatches)
+        (task.totalBatches > 0 && task.processedBatches >= task.totalBatches)
+    val hasPreviousSave = task.lastSavedProfileId > 0L
+    val retryPendingSave = task.pendingSave != null && !task.saveError.isNullOrBlank()
+    val mutationBusy = commandBusy || task.pendingSave != null
+    val nothingToFinalize = finalizing && task.successfulBatches == 0
     val primaryLabel = when {
+        retryPendingSave && task.status == StyleDistillationTaskStatus.READY_TO_SAVE -> "重试保存"
+        nothingToFinalize -> "暂无成功结果"
         saved -> "返回档案列表"
         saving -> "正在保存…"
         task.status == StyleDistillationTaskStatus.READY_TO_SAVE && task.error != null -> "重试保存"
+        task.status == StyleDistillationTaskStatus.READY_TO_SAVE && hasPreviousSave -> "保存文风…"
         task.status == StyleDistillationTaskStatus.READY_TO_SAVE -> "保存档案"
         running -> if (finalizing) "正在整理最终档案…" else "正在后台蒸馏…"
         task.status == StyleDistillationTaskStatus.PAUSED -> if (finalizing) "继续最终整理" else "继续蒸馏"
@@ -792,15 +1012,18 @@ private fun BackgroundDistillationActionBar(
         else -> "继续蒸馏"
     }
     val primaryAction = when {
+        retryPendingSave && task.status == StyleDistillationTaskStatus.READY_TO_SAVE -> onSaveSnapshot
         saved -> onDone
+        task.status == StyleDistillationTaskStatus.READY_TO_SAVE && hasPreviousSave && task.savedProfileId <= 0L -> onSaveSnapshot
         task.status == StyleDistillationTaskStatus.READY_TO_SAVE -> onSave
         task.status == StyleDistillationTaskStatus.PAUSED || task.status == StyleDistillationTaskStatus.FAILED -> onResume
         else -> ({})
     }
-    val primaryEnabled = !commandBusy && when {
+    val primaryEnabled = !commandBusy && !nothingToFinalize && when {
+        retryPendingSave && task.status == StyleDistillationTaskStatus.READY_TO_SAVE -> true
         saved -> true
-        task.status == StyleDistillationTaskStatus.READY_TO_SAVE -> canSave
-        task.status == StyleDistillationTaskStatus.PAUSED || task.status == StyleDistillationTaskStatus.FAILED -> true
+        task.status == StyleDistillationTaskStatus.READY_TO_SAVE -> if (hasPreviousSave) task.canSaveCurrent else canSave
+        task.status == StyleDistillationTaskStatus.PAUSED || task.status == StyleDistillationTaskStatus.FAILED -> !mutationBusy
         else -> false
     }
     val showSecondary = !saved && task.status != StyleDistillationTaskStatus.SAVING
@@ -811,9 +1034,13 @@ private fun BackgroundDistillationActionBar(
         else -> ({})
     }
     val hint = when {
+        retryPendingSave -> "保存记录待确认；可重试保存，成功批次与当前输入均保留"
+        nothingToFinalize -> "没有成功批次可保存或整理；可放弃任务后重新导入样本"
         saved -> "档案已保存，可在文风管理中查看、编辑和使用"
         saving -> "保存请求由应用任务管理器处理，请稍候"
-        task.status == StyleDistillationTaskStatus.READY_TO_SAVE -> "蒸馏已完成；命名后保存才会创建文风档案"
+        task.status == StyleDistillationTaskStatus.READY_TO_SAVE -> if (task.skippedBatches.isEmpty()) {
+            "最终结果已整理；命名后保存才会创建文风档案"
+        } else "最终结果已整理，含 ${task.skippedBatches.size} 个跳过批次；按实际成功范围保存"
         running -> "后台蒸馏正在进行；离开页面不会暂停任务"
         task.status == StyleDistillationTaskStatus.PAUSED -> "任务检查点已保留；可继续、或确认放弃任务"
         else -> "成功批次与累计结果已保留，可重试当前阶段"
@@ -826,13 +1053,31 @@ private fun BackgroundDistillationActionBar(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(hint, color = palette.secondary, fontSize = 11.sp, lineHeight = 17.sp)
+                if (!saved && !saving && task.status != StyleDistillationTaskStatus.READY_TO_SAVE) {
+                    OutlinedButton(
+                        onClick = onSaveSnapshot,
+                        enabled = !commandBusy && (retryPendingSave || (task.pendingSave == null && task.canSaveCurrent)),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("style-save-current-action"),
+                        shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, palette.border),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.accent)
+                    ) {
+                        Text(when {
+                            retryPendingSave -> "重试保存"
+                            task.pendingSave != null -> "正在保存当前文风…"
+                            else -> "保存当前文风"
+                        },
+                            Modifier.fillMaxWidth(), fontSize = 13.sp, lineHeight = 20.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                }
                 val stacked = LocalDensity.current.fontScale >= 1.35f
                 val showProgress = running || saving || commandBusy
                 if (stacked) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (showSecondary) NewStyleSecondaryAction(
                             label = secondaryLabel, onClick = secondaryAction,
-                            enabled = !commandBusy, palette = palette, stacked = true,
+                            enabled = !mutationBusy, palette = palette, stacked = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                         NewStylePrimaryAction(
@@ -845,7 +1090,7 @@ private fun BackgroundDistillationActionBar(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (showSecondary) NewStyleSecondaryAction(
                             label = secondaryLabel, onClick = secondaryAction,
-                            enabled = !commandBusy, palette = palette, stacked = false,
+                            enabled = !mutationBusy, palette = palette, stacked = false,
                             modifier = Modifier
                         )
                         NewStylePrimaryAction(

@@ -22,6 +22,7 @@ import com.lianwenqi.app.agent.model.AgentPlan
 import com.lianwenqi.app.agent.planning.AgentModelClient
 import com.lianwenqi.app.agent.planning.AgentPlanParser
 import com.lianwenqi.app.agent.planning.AgentPlanValidator
+import com.lianwenqi.app.agent.rules.AgentPreferenceRule
 import com.lianwenqi.app.agent.tool.AgentToolExecutor
 import com.lianwenqi.app.agent.tool.AgentToolRegistry
 import com.lianwenqi.app.agent.tool.AgentToolValidator
@@ -48,8 +49,12 @@ import com.lianwenqi.app.data.entity.OutlineItem
 import com.lianwenqi.app.data.entity.Provider
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -81,6 +86,9 @@ class AgentNovelExtractionFlowTest {
     private var responseTargets = setOf(AgentNovelTarget.CHARACTERS, AgentNovelTarget.WORLD)
     private var beforeModelResponse: suspend (Int) -> Unit = {}
     private var modelResponseOverride: String? = null
+    private var dynamicModelResponse: (suspend (List<ChatTurn>, Int) -> String)? = null
+    private var globalRules: suspend () -> List<AgentPreferenceRule> = { emptyList() }
+    private val registeredCategories = mutableListOf<Pair<Long, String>>()
     private var bookId = 0L
     private var characterId = 0L
     private var worldId = 0L
@@ -117,7 +125,15 @@ class AgentNovelExtractionFlowTest {
             operations = operations,
             writer = writer,
             policyProvider = { policy },
-            transactionRunner = RoomAgentWriteTransactionRunner(db)
+            transactionRunner = RoomAgentWriteTransactionRunner(db),
+            outlineCategories = { id ->
+                listOf(OutlineCategory.CHARACTER.name, OutlineCategory.WORLD.name, OutlineCategory.STORY.name) +
+                    registeredCategories.filter { it.first == id }.map { it.second }
+            },
+            outlineItemCount = { id, category -> outlines.getOutline(id).count { it.category == category } },
+            addOutlineCategory = { id, category -> registeredCategories += id to category },
+            validateNovelRules = AgentNovelRuleApprovalGuard(tasks, nodes, AgentPlanParser(),
+                preferenceRules = { globalRules() }, attachments = attachments)::allows
         )
         bookId = createBook("拆书回归测试书")
         val chapterId = books.createChapter(bookId, null)
@@ -512,6 +528,246 @@ class AgentNovelExtractionFlowTest {
         assertEquals(2, operations.ofTask(fixture.taskId).size)
     }
 
+    @Test
+    fun ruleCompilationKeepsGlobalRulesAndRuleFilesSeparateFromOriginalNovelText() = runBlocking {
+        val globalText = "全局规则独有标记：将地理和功法作为独立分类"
+        val fileText = "文件规则独有标记：地理只保留临江城，位置必填；功法只保留照夜诀"
+        val explicitRequest = "本轮明确要求独有标记：采用规则中指定的字段"
+        val source = "小说正文独有标记：临江城位于河畔，照夜诀使人夜间视物。"
+        globalRules = { listOf(preferenceRule(globalText)) }
+        val profile = customRuleProfile()
+        useRuleModel(profile, customRuleExtraction())
+        val fixture = confirmedTask(source, setOf(AgentNovelTarget.WORLD), rulesVersion = 1,
+            request = explicitRequest, ruleFiles = listOf("拆书规则.txt" to fileText))
+
+        assertCompleted(fixture, execute(fixture))
+
+        assertEquals("规则编译一次、提取一次", 2, modelCalls.size)
+        val compilation = modelCalls.single { isRuleCompilation(it) }.joinToString("\n") { it.content }
+        val requestStart = compilation.indexOf("【本次用户明确要求】")
+        val fileStart = compilation.indexOf("【显式规则文件】")
+        val globalStart = compilation.indexOf("【实时已启用全局规则】")
+        val defaultStart = compilation.indexOf("【应用默认兜底】")
+        assertTrue(requestStart >= 0 && fileStart > requestStart && globalStart > fileStart && defaultStart > globalStart)
+        assertTrue(compilation.substring(requestStart, fileStart).contains(explicitRequest))
+        assertTrue(compilation.substring(fileStart, globalStart).contains(fileText))
+        assertFalse(compilation.substring(fileStart, globalStart).contains(globalText))
+        assertTrue(compilation.substring(globalStart, defaultStart).contains(globalText))
+        assertFalse(compilation.substring(globalStart, defaultStart).contains(fileText))
+        assertFalse("小说正文不能进入规则编译请求", compilation.contains("小说正文独有标记"))
+        assertTrue(modelCalls.single { !isRuleCompilation(it) }.any { it.content.contains(source) })
+        assertEquals(profile, frozenRuleProfile(fixture))
+    }
+
+    @Test
+    fun compiledCustomCategoriesWhitelistAndRequiredFieldsReachRoomWithoutDefaultCategoryWrites() = runBlocking {
+        globalRules = { listOf(preferenceRule("仅使用地理和功法分类，临江城的位置和照夜诀的效果必填")) }
+        val profile = customRuleProfile()
+        useRuleModel(profile, customRuleExtraction())
+        val fixture = confirmedTask("临江城位于河畔。照夜诀能够夜间视物。", setOf(AgentNovelTarget.WORLD), rulesVersion = 1)
+
+        assertCompleted(fixture, execute(fixture))
+
+        val current = outlines.getOutline(bookId)
+        val created = current.filter { it.id !in originalOutlines.map(OutlineItem::id).toSet() }
+        assertEquals(setOf("地理", "功法"), created.map { it.category }.toSet())
+        assertEquals(setOf("临江城", "照夜诀"), created.map { it.title }.toSet())
+        assertEquals(mapOf(OUTLINE_HEAD_LABEL to "临江城", "位置" to "河畔"),
+            decodeOutlineFields(created.single { it.category == "地理" }.content).toMap())
+        assertEquals(mapOf(OUTLINE_HEAD_LABEL to "照夜诀", "效果" to "夜间视物"),
+            decodeOutlineFields(created.single { it.category == "功法" }.content).toMap())
+        assertEquals(setOf(bookId to "地理", bookId to "功法"), registeredCategories.toSet())
+        assertEquals("默认世界观及已有人工条目不得混入结果", originalOutlines,
+            current.filter { it.id in originalOutlines.map(OutlineItem::id).toSet() })
+        assertEquals(originalChapters, db.chapterDao().getByBook(bookId))
+        val writes = operations.ofTask(fixture.taskId)
+        assertEquals(2, writes.size)
+        assertTrue(writes.all { it.operationType == AgentWriteOperationType.CREATE_OUTLINE_NODE &&
+            it.executionStatus == AgentWriteOperationStatus.SUCCEEDED })
+        assertEquals(2, modelCalls.size)
+        assertEquals(profile, frozenRuleProfile(fixture))
+    }
+
+    @Test
+    fun rulesRejectUnlistedTitlesAndMissingRequiredFieldsBeforeAnyBusinessWrite() = runBlocking {
+        globalRules = { listOf(preferenceRule("仅使用指定条目与必需字段")) }
+        val invalidItems = listOf(
+            ruleItem("地理", "名单外城池", "位置" to "河畔"),
+            ruleItem("地理", "临江城", "地貌" to "平原")
+        )
+        for (invalid in invalidItems) {
+            // Put a valid item first so a partial write would be visible if whole-result validation regresses.
+            useRuleModel(customRuleProfile(), ruleExtraction(ruleItem("功法", "照夜诀", "效果" to "夜间视物"), invalid))
+            val fixture = confirmedTask("临江城位于河畔。照夜诀能够夜间视物。", setOf(AgentNovelTarget.WORLD), rulesVersion = 1)
+            val callsBefore = modelCalls.size
+
+            val result = execute(fixture)
+
+            assertTrue("规则不符必须失败，实际为 $result", result is AgentExecutionResult.Failed)
+            assertEquals(callsBefore + 2, modelCalls.size)
+            assertTrue("整批验证失败前不得创建任何写入提议", operations.ofTask(fixture.taskId).isEmpty())
+            assertTrue("验证失败不得登记分类", registeredCategories.isEmpty())
+            assertBusinessDataUnchanged()
+        }
+    }
+
+    @Test
+    fun changedRulesWhileWaitingForApprovalPreventOldPreviewWrite() = runBlocking {
+        policy = AgentWritePermissionPolicy.ASK_EVERY_TIME
+        var current = listOf(preferenceRule("按指定地理功法字段拆书"))
+        globalRules = { current }
+        useRuleModel(customRuleProfile(), customRuleExtraction())
+        val fixture = confirmedTask("临江城位于河畔。照夜诀能够夜间视物。", setOf(AgentNovelTarget.WORLD), rulesVersion = 1)
+        assertTrue(execute(fixture) is AgentExecutionResult.WaitingConfirmation)
+        val pending = operations.unresolvedOfTask(fixture.taskId).single()
+        current = current.map { it.copy(content = "只保留另一组字段", updatedAt = it.updatedAt + 1) }
+        val result = writeService.approveAndExecute(pending.id)
+        assertEquals(AgentWriteOperationStatus.CONFLICT, result.executionStatus)
+        assertEquals(2, modelCalls.size)
+        assertBusinessDataUnchanged()
+    }
+
+    @Test
+    fun largeValidRuleProfileStillAcceptsAFullSourceBatch() = runBlocking {
+        val profile = AgentNovelRuleProfile((1..5).map {
+            AgentNovelCategoryRule("分类$it", instruction = "规".repeat(4000))
+        })
+        globalRules = { listOf(preferenceRule("按五个分类拆解")) }
+        useRuleModel(profile, "{\"items\":[]}")
+        val fixture = confirmedTask("甲".repeat(50_000), setOf(AgentNovelTarget.WORLD), rulesVersion = 1)
+        assertCompleted(fixture, execute(fixture))
+        assertEquals(2, modelCalls.size)
+        assertTrue(modelCalls.last().any { it.content.contains("甲".repeat(50_000)) })
+        assertBusinessDataUnchanged()
+    }
+
+    @Test
+    fun chapterBoundRulesRejectUnprovenExistingFactsBeforeExtractionOrWrites() = runBlocking {
+        val profile = AgentNovelRuleProfile(listOf(AgentNovelCategoryRule("CHARACTER")),
+            statePolicy = AgentNovelRules.THROUGH_CHAPTER, throughChapter = 1)
+        globalRules = { listOf(preferenceRule("仅记录第一章公开的人物信息")) }
+        useRuleModel(profile, ruleExtraction(ruleItem("CHARACTER", "沈砚", "身份" to "客卿")))
+        val fixture = confirmedTask("第一章 初见\n沈砚是客卿。\n第二章 结局\n沈砚阵亡。",
+            setOf(AgentNovelTarget.CHARACTERS), rulesVersion = 1)
+        val result = execute(fixture)
+        assertTrue(result is AgentExecutionResult.Failed)
+        assertEquals(1, modelCalls.size)
+        assertTrue(operations.ofTask(fixture.taskId).isEmpty())
+        assertBusinessDataUnchanged()
+    }
+
+    @Test
+    fun changedGlobalRulesStopCheckpointRecoveryWithoutNewModelCallsOrWrites() = runBlocking {
+        policy = AgentWritePermissionPolicy.ASK_EVERY_TIME
+        var currentRules = listOf(preferenceRule("按指定地理功法字段拆书"))
+        globalRules = { currentRules }
+        useRuleModel(customRuleProfile(), customRuleExtraction())
+        val fixture = confirmedTask("临江城位于河畔。照夜诀能够夜间视物。", setOf(AgentNovelTarget.WORLD), rulesVersion = 1)
+        assertTrue(execute(fixture) is AgentExecutionResult.WaitingConfirmation)
+        val savedRules = frozenRules(fixture)
+        val pending = operations.unresolvedOfTask(fixture.taskId).single()
+        assertEquals(AgentWriteOperationStatus.REJECTED, writeService.reject(pending.id).executionStatus)
+        val writesBefore = operations.ofTask(fixture.taskId)
+        val callsBefore = modelCalls.size
+        currentRules = currentRules.map { it.copy(content = "改用另一套字段", updatedAt = it.updatedAt + 1) }
+
+        val result = execute(fixture)
+
+        assertTrue("规则来源变化应阻断恢复：$result", result is AgentExecutionResult.Failed)
+        assertTrue((result as AgentExecutionResult.Failed).message.contains("规则"))
+        assertEquals("不能重新调用模型解释新规则", callsBefore, modelCalls.size)
+        assertEquals(writesBefore, operations.ofTask(fixture.taskId))
+        assertEquals("不能覆盖已冻结配置", savedRules, frozenRules(fixture))
+        assertTrue(registeredCategories.isEmpty())
+        assertBusinessDataUnchanged()
+    }
+
+    @Test
+    fun confirmedRuleBoundTaskResumesFromPersistedProfileAndExtractionWithoutRepeatingModels() = runBlocking {
+        policy = AgentWritePermissionPolicy.ASK_EVERY_TIME
+        globalRules = { listOf(preferenceRule("按指定地理功法分类拆书")) }
+        useRuleModel(customRuleProfile(), customRuleExtraction())
+        val fixture = confirmedTask("临江城位于河畔。照夜诀能够夜间视物。", setOf(AgentNovelTarget.WORLD), rulesVersion = 1)
+        val first = execute(fixture)
+        assertTrue(first is AgentExecutionResult.WaitingConfirmation)
+        assertEquals(2, modelCalls.size)
+        val savedRules = frozenRules(fixture)
+        assertBusinessDataUnchanged()
+        assertTrue(execute(fixture) is AgentExecutionResult.Blocked)
+        assertEquals(2, modelCalls.size)
+
+        val rounds = approveUntilCompleted(fixture, first)
+
+        assertEquals("每个新条目各确认一次", 2, rounds)
+        assertEquals("恢复执行不能重编译或重提取", 2, modelCalls.size)
+        assertEquals(1, modelCalls.count { isRuleCompilation(it) })
+        assertEquals(savedRules, frozenRules(fixture))
+        val writes = operations.ofTask(fixture.taskId)
+        assertEquals(2, writes.size)
+        assertTrue(writes.all { it.executionStatus == AgentWriteOperationStatus.SUCCEEDED })
+        assertEquals(setOf(bookId to "地理", bookId to "功法"), registeredCategories.toSet())
+        assertEquals(2, outlines.getOutline(bookId).count { it.category in setOf("地理", "功法") })
+    }
+
+    @Test
+    fun ruleVersionOneContentOnlyWithoutRuleSourcesImportsVerbatimWithoutAnyModelCall() = runBlocking {
+        dynamicModelResponse = { _, _ -> error("无规则的正文导入不得编译或请求提取模型") }
+        val source = "  前言保留。\n\t第一章 初见\n沈砚来到临江城。😀\n　第二章 再会\n保留所有原文字句。\n"
+        val fixture = confirmedTask(source, setOf(AgentNovelTarget.CONTENT), rulesVersion = 1)
+
+        assertCompleted(fixture, execute(fixture))
+
+        assertTrue(modelCalls.isEmpty())
+        assertImportedContentIsExact(fixture)
+        assertEquals(originalOutlines, outlines.getOutline(bookId))
+        assertTrue(registeredCategories.isEmpty())
+        assertTrue(frozenRuleProfile(fixture).categories.isEmpty())
+        assertTrue(operations.ofTask(fixture.taskId).all { it.operationType == AgentWriteOperationType.CREATE_CHAPTER })
+    }
+
+    @Test
+    fun unattachedRuleFileIsBlockedBeforeRuleCompilationOrAnyModelRequest() = runBlocking {
+        useRuleModel(customRuleProfile(), customRuleExtraction())
+        val fixture = confirmedTask("临江城位于河畔。", setOf(AgentNovelTarget.WORLD), rulesVersion = 1,
+            ruleFiles = listOf("规则.txt" to "只拆地理"), attachRuleFilesToTask = false)
+        val attached = attachments.decode(tasks.lastUserMessage(fixture.taskId)!!.attachments).map { it.path }.toSet()
+        assertTrue(fixture.attachment.path in attached)
+        assertTrue(fixture.plan.novelExtraction!!.ruleSources.none { it.path in attached })
+
+        val result = execute(fixture)
+
+        assertTrue("未授权规则来源必须在编译前阻断：$result", result is AgentExecutionResult.Blocked)
+        assertTrue(modelCalls.isEmpty())
+        assertTrue(operations.ofTask(fixture.taskId).isEmpty())
+        assertTrue(registeredCategories.isEmpty())
+        assertBusinessDataUnchanged()
+    }
+
+    @Test
+    fun duplicateCustomTitleCreatedWhileWaitingForApprovalConflictsWithoutCreatingAnotherItem() = runBlocking {
+        policy = AgentWritePermissionPolicy.ASK_EVERY_TIME
+        globalRules = { listOf(preferenceRule("按指定地理功法分类拆书")) }
+        useRuleModel(customRuleProfile(), customRuleExtraction())
+        val fixture = confirmedTask("临江城位于河畔。照夜诀能够夜间视物。", setOf(AgentNovelTarget.WORLD), rulesVersion = 1)
+        assertTrue(execute(fixture) is AgentExecutionResult.WaitingConfirmation)
+        val pending = operations.unresolvedOfTask(fixture.taskId).single()
+        assertEquals(AgentWriteOperationType.CREATE_OUTLINE_NODE, pending.operationType)
+        assertEquals("临江城", pending.targetTitleSnapshot)
+        outlines.insertOutline(OutlineItem(bookId = bookId, category = "地理", title = "临江城",
+            content = encodeOutlineFields(listOf(OUTLINE_HEAD_LABEL to "临江城", "作者备注" to "确认期间人工创建")), sortOrder = 3))
+        val beforeApproval = outlines.getOutline(bookId)
+
+        val result = writeService.approveAndExecute(pending.id)
+
+        assertEquals(AgentWriteOperationStatus.CONFLICT, result.executionStatus)
+        assertEquals(beforeApproval, outlines.getOutline(bookId))
+        assertEquals(1, outlines.getOutline(bookId).count { it.category == "地理" && it.title == "临江城" })
+        assertEquals(originalChapters, db.chapterDao().getByBook(bookId))
+        assertEquals(1, operations.ofTask(fixture.taskId).size)
+        assertTrue(registeredCategories.isEmpty())
+        assertEquals(2, modelCalls.size)
+    }
+
     private data class Fixture(
         val taskId: Long,
         val sessionId: Long,
@@ -528,14 +784,26 @@ class AgentNovelExtractionFlowTest {
     private suspend fun confirmedTask(
         source: String,
         targets: Set<String>,
-        attachToTask: Boolean = true
+        attachToTask: Boolean = true,
+        rulesVersion: Int = 0,
+        request: String = "",
+        ruleFiles: List<Pair<String, String>> = emptyList(),
+        attachRuleFilesToTask: Boolean = true
     ): Fixture {
         val attachment = attachments.saveAgentText(source, "完整原文.txt")
         ownedAttachments += attachment
         val storedSource = attachments.fullTextContent(attachment.path)
         assertEquals("附件保存与完整读取不得改动原文", source, storedSource)
+        val ruleAttachments = ruleFiles.map { (name, text) ->
+            attachments.saveAgentText(text, name).also { ownedAttachments += it }
+        }
+        val ruleSources = ruleAttachments.map { file ->
+            val text = attachments.fullTextContent(file.path)
+            AgentNovelSource(file.path, file.name, text.length, AgentNovelExtractionPlans.fingerprint(text))
+        }
         val plan = AgentNovelExtractionPlans.build(
-            bookId, targets, listOf(AgentNovelInput(attachment.path, attachment.name, storedSource))
+            bookId, targets, listOf(AgentNovelInput(attachment.path, attachment.name, storedSource)),
+            request = request, ruleSources = ruleSources, rulesVersion = rulesVersion
         )
         responseTargets = targets - AgentNovelTarget.CONTENT
         val sessionId = sessions.createSession(bookId = bookId, modelId = 1L)
@@ -543,7 +811,9 @@ class AgentNovelExtractionFlowTest {
             sessionId = sessionId,
             userGoal = "按选择的范围完整拆书并逐批保存",
             modelId = 1L,
-            attachmentsJson = attachments.encode(if (attachToTask) listOf(attachment) else emptyList())
+            attachmentsJson = attachments.encode(if (attachToTask)
+                listOf(attachment) + if (attachRuleFilesToTask) ruleAttachments else emptyList()
+                else emptyList())
         ).first
         tasks.updateStatus(taskId, AgentTaskStatus.PLANNING)
         tasks.savePlanAndWaitConfirmation(
@@ -582,6 +852,7 @@ class AgentNovelExtractionFlowTest {
             planParser = AgentPlanParser(), planValidator = AgentPlanValidator(),
             writeOperations = operations, writeService = writeService,
             writeGate = AgentWriteConfirmationGate(), attachmentStore = attachments,
+            preferenceRulesProvider = { globalRules() },
             novelExtractionProcessor = AgentNovelExtractionProcessor(
                 operations = operations, writeService = writeService, writer = writer,
                 outlinesOf = { id -> outlines.getOutline(id).map { checkNotNull(writer.outline(it.id)) } }
@@ -600,6 +871,7 @@ class AgentNovelExtractionFlowTest {
         modelCalls += turns.toList()
         val round = modelCalls.size
         beforeModelResponse(round)
+        dynamicModelResponse?.let { return AiResult.ok(it(turns, round)) }
         modelResponseOverride?.let { return AiResult.ok(it) }
         return AiResult.ok(buildJsonObject {
             put("items", buildJsonArray {
@@ -724,6 +996,58 @@ class AgentNovelExtractionFlowTest {
     private suspend fun assertBusinessDataUnchanged() {
         assertEquals(originalChapters, db.chapterDao().getByBook(bookId))
         assertEquals(originalOutlines, outlines.getOutline(bookId))
+    }
+
+    private fun preferenceRule(content: String) = AgentPreferenceRule(
+        id = 1L, content = content, enabled = true, createdAt = 1L, updatedAt = 1L
+    )
+
+    private fun customRuleProfile() = AgentNovelRuleProfile(categories = listOf(
+        AgentNovelCategoryRule("地理", fields = listOf("位置", "地貌"), requiredFields = listOf("位置"),
+            allowedTitles = listOf("临江城"), allowAdditionalFields = false),
+        AgentNovelCategoryRule("功法", fields = listOf("效果"), requiredFields = listOf("效果"),
+            allowedTitles = listOf("照夜诀"), allowAdditionalFields = false)
+    ))
+
+    private fun isRuleCompilation(turns: List<ChatTurn>): Boolean =
+        turns.any { it.content.contains("将下列拆书规则编译成") }
+
+    private fun useRuleModel(profile: AgentNovelRuleProfile, extraction: String) {
+        dynamicModelResponse = { turns, _ ->
+            if (isRuleCompilation(turns)) Json.encodeToString(AgentNovelRuleProfile.serializer(), profile)
+            else extraction
+        }
+    }
+
+    private fun customRuleExtraction(): String = ruleExtraction(
+        ruleItem("地理", "临江城", "位置" to "河畔"),
+        ruleItem("功法", "照夜诀", "效果" to "夜间视物")
+    )
+
+    private fun ruleItem(category: String, title: String, vararg fields: Pair<String, String>): JsonObject = buildJsonObject {
+        put("category", category)
+        put("title", title)
+        put("fields", buildJsonArray {
+            fields.forEach { (name, value) -> add(buildJsonObject { put("name", name); put("value", value) }) }
+        })
+    }
+
+    private fun ruleExtraction(vararg items: JsonObject): String = buildJsonObject {
+        put("items", buildJsonArray { items.forEach { add(it) } })
+    }.toString()
+
+    private suspend fun frozenRules(fixture: Fixture): String {
+        val saved = nodes.nodesOfTask(fixture.taskId).mapNotNull { node ->
+            Json.parseToJsonElement(node.inputJson).jsonObject["novelRules"]?.jsonPrimitive?.content
+        }
+        assertEquals("仅第一执行节点保存冻结规则", 1, saved.size)
+        assertTrue(saved.single().isNotBlank())
+        return saved.single()
+    }
+
+    private suspend fun frozenRuleProfile(fixture: Fixture): AgentNovelRuleProfile {
+        val saved = Json.parseToJsonElement(frozenRules(fixture)).jsonObject
+        return Json.decodeFromString(AgentNovelRuleProfile.serializer(), saved.getValue("profile").toString())
     }
 
     private fun markedSource(length: Int): String = buildString(length) {

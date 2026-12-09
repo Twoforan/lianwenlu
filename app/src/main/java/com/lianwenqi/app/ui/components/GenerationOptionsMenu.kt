@@ -102,7 +102,7 @@ internal fun GenerationOptionsMenu(
             ) {
                 GenerationOptionRow(
                     title = "非流式接收",
-                    description = "等待完整回复后再显示",
+                    description = "等待完整回复，不限等待时间，可手动停止",
                     checked = nonStreaming,
                     onCheckedChange = onNonStreamingChange
                 )

@@ -10,6 +10,7 @@ import com.lianwenqi.app.agent.data.entity.AgentWritePermissionStatus
 import com.lianwenqi.app.agent.data.entity.AgentWriteRiskLevel
 import com.lianwenqi.app.agent.rules.AgentPreferenceRuleWritePolicy
 import com.lianwenqi.app.data.AppDatabase
+import com.lianwenqi.app.data.outlineDisplayName
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.put
 
@@ -141,6 +142,12 @@ class AgentWriteOperationRepository(private val db: AppDatabase) {
     /** 在业务写入事务内复核拆书会话绑定，确认等待期间换绑也不会写入旧书。 */
     suspend fun isBookStillBound(sessionId: Long, bookId: Long): Boolean =
         db.agentDao().getSession(sessionId)?.bookId == bookId
+
+    /** 在业务写入事务中复查新条目名称，保护确认等待期间新建的同名资料。 */
+    suspend fun hasOutlineDisplayName(bookId: Long, category: String, title: String): Boolean =
+        db.outlineDao().getByBook(bookId).any {
+            it.category == category && outlineDisplayName(it.title, it.content) == title
+        }
 
     suspend fun ofTask(taskId: Long): List<AgentWriteOperation> =
         dao.writeOperationsOfTask(taskId)

@@ -31,7 +31,12 @@ data class AgentNovelSource(
 data class AgentNovelExtractionSpec(
     val bookId: Long,
     val targets: List<String>,
-    val sources: List<AgentNovelSource>
+    val sources: List<AgentNovelSource>,
+    /** 本次用户明确输入的短要求；小说正文和应用生成的摘要不放在这里。 */
+    val request: String = "",
+    /** 用户在确认页明确标记的规则文件，与原文来源分开校验和读取。 */
+    val ruleSources: List<AgentNovelSource> = emptyList(),
+    val rulesVersion: Int = 0
 )
 
 /** 原文中的正文写入段；多个短章可归入同一模型批次，但仍逐章建章。 */
@@ -81,7 +86,14 @@ object AgentNovelExtractionPlans {
         .digest(text.toByteArray(Charsets.UTF_8))
         .joinToString("") { "%02x".format(it) }
 
-    fun build(bookId: Long, targets: Set<String>, inputs: List<AgentNovelInput>): AgentPlan {
+    fun build(
+        bookId: Long,
+        targets: Set<String>,
+        inputs: List<AgentNovelInput>,
+        request: String = "",
+        ruleSources: List<AgentNovelSource> = emptyList(),
+        rulesVersion: Int = 0
+    ): AgentPlan {
         require(bookId > 0) { "请先绑定书籍" }
         require(targets.isNotEmpty() && targets.all { it in AgentNovelTarget.all }) { "请选择有效的拆书范围" }
         require(inputs.isNotEmpty() && inputs.all { it.path.isNotBlank() && it.text.isNotBlank() }) {
@@ -90,8 +102,17 @@ object AgentNovelExtractionPlans {
         val spec = AgentNovelExtractionSpec(
             bookId = bookId,
             targets = AgentNovelTarget.all.filter { it in targets },
-            sources = inputs.map { AgentNovelSource(it.path, it.name, it.text.length, fingerprint(it.text)) }
+            sources = inputs.map { AgentNovelSource(it.path, it.name, it.text.length, fingerprint(it.text)) },
+            request = request,
+            ruleSources = ruleSources,
+            rulesVersion = rulesVersion
         )
+        require(request.length <= 12_000 && rulesVersion in 0..1) { "拆书要求过长或版本无效" }
+        require(ruleSources.map { it.path }.distinct().size == ruleSources.size &&
+            ruleSources.none { rule -> inputs.any { it.path == rule.path } } &&
+            ruleSources.all { it.path.isNotBlank() && it.length in 1..64_000 && Regex("[a-f0-9]{64}").matches(it.fingerprint) } &&
+            ruleSources.sumOf { it.length.toLong() } <= 64_000
+        ) { "规则文件无效、过大或与小说原文重复" }
         val batches = inputs.flatMapIndexed { sourceIndex, input -> split(sourceIndex, input) }
         require(batches.size <= MAX_BATCHES) { "原文需要 ${batches.size} 批，超过 $MAX_BATCHES 批，请分次上传" }
         val scope = spec.targets.joinToString("、", transform = AgentNovelTarget::label)
@@ -127,6 +148,11 @@ object AgentNovelExtractionPlans {
         if (spec.sources.isEmpty() || spec.sources.map { it.path }.distinct().size != spec.sources.size) add("拆书来源为空或重复")
         if (spec.sources.any { it.path.isBlank() || it.length <= 0 || !Regex("[a-f0-9]{64}").matches(it.fingerprint) }) add("拆书来源清单无效")
         if (plan.steps.isEmpty() || plan.steps.size > MAX_BATCHES) add("拆书批次数量无效")
+        if (spec.rulesVersion !in 0..1 || spec.request.length > 12_000) add("拆书规则版本或要求无效")
+        if (spec.ruleSources.map { it.path }.distinct().size != spec.ruleSources.size ||
+            spec.ruleSources.any { rule -> spec.sources.any { it.path == rule.path } } ||
+            spec.ruleSources.any { it.path.isBlank() || it.length !in 1..64_000 || !Regex("[a-f0-9]{64}").matches(it.fingerprint) } ||
+            spec.ruleSources.sumOf { it.length.toLong() } > 64_000) add("拆书规则文件无效或与原文混用")
         val ends = IntArray(spec.sources.size)
         var previousSource = 0
         plan.steps.forEachIndexed { index, step ->

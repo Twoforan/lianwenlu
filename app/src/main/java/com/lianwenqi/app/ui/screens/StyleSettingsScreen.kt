@@ -405,6 +405,19 @@ class StyleImportViewModel(
         distillationTasks.resume(taskId)
     }
 
+    fun skipDistillationBatch(taskId: String, expectedGeneration: Long) {
+        distillationTasks.skip(taskId, expectedGeneration)
+    }
+
+    fun saveDistillationSnapshot(
+        taskId: String,
+        name: String,
+        updateExisting: Boolean,
+        snapshot: StyleDistillationTask
+    ) {
+        distillationTasks.saveSnapshot(taskId, name, updateExisting, snapshot)
+    }
+
     fun discardDistillationTask(taskId: String) {
         distillationTasks.discard(taskId)
     }
@@ -1035,6 +1048,8 @@ fun StyleNewProfileScreen(onBack: () -> Unit, onDone: () -> Unit) {
         onResumeTask = vm::resumeDistillationTask,
         onDiscardTask = { _ -> confirmDiscardTask = true },
         onSaveTask = vm::saveDistillationTask,
+        onSaveSnapshotTask = vm::saveDistillationSnapshot,
+        onSkipTask = vm::skipDistillationBatch,
         onLeaveBackgroundTask = onBack,
         onTaskSavedDone = { taskId -> vm.finishSavedDistillationTask(taskId, onDone) }
     )

@@ -1,6 +1,6 @@
 # 当前实现索引
 
-本索引描述仓库源码中已有的功能，便于从需求找到代码和测试；不是待开发清单，也不等于某个历史 APK 的功能清单。当前源码版本为 **v4.9.7 / versionCode 113**，Room 为 **v39**。历史与本次发布变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
+本索引描述仓库源码中已有的功能，便于从需求找到代码和测试；不是待开发清单，也不等于某个历史 APK 的功能清单。当前源码版本为 **v4.9.8 / versionCode 114**，Room 为 **v39**。历史与本次发布变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
 
 以下源码路径除特别标注外，均相对于 `app/src/main/java/com/lianwenqi/app/`。使用方法见 [项目 README](../README.md) 与 [内置说明书](../app/src/main/assets/manual.txt)，目录和构建规范见 [工作区说明](WORKSPACE.md)。
 
@@ -34,16 +34,16 @@ MainActivity / LianWenQiApplication
 | 梗概/正文生成 | 章节编辑器侧边 AI 入口、`AiChatViewModel`；先收集输入，再按设置生成，正文由用户决定是否写入 | `ChapterGenerationService`、`GenerationPlan`、`GenerationPrompt`；普通 AI 与 Agent 工具复用生成服务 |
 | 正文尾部衔接 | 普通 / 侧边 AI 的 `GenerationOptionsMenu` 控制开关并回显段数；`AiToolsScreen` 正文设置仅保留始终可用的左右段数控件；默认关闭、2 段，可选 1～20 | `ChapterTailContext` 按书籍卷章顺序取紧邻上一章末尾完整自然段，仅供了解前情，开篇按本章梗概和用户要求决定，不强制接续；`GenerationPlan` 快照设置；仅本轮正文临时资料与 `PromptLog.tailContext`，不写会话前缀或历史重放，不进入梗概子调用 |
 | AI 导入工具 | `AiToolsScreen`、普通聊天导入预览：原生 `import_outline` / `import_chapters`，兼容旧标记文本 | `AiOutlineTool`、`AiOutlineImporter`、`AiChapterImporter`；同名大纲覆盖字段，同卷同名章节覆盖梗概 |
-| 供应商/模型/提示词 | `SettingsScreen`、`ModelPromptDialogs`、`PromptLibrary`；模型绑定、每 Key 协议、模型参数与系统/快捷提示词 | `ConfigRepository` / `AiClient` / `AiModels` / `Reasoning`；支持 Chat Completions、Responses、Anthropic 协议分支 |
+| 供应商/模型/提示词 | `SettingsScreen`、`ModelPromptDialogs`、`PromptLibrary`；模型绑定、每 Key 协议、模型参数与系统/快捷提示词 | `ConfigRepository` / `AiClient` / `AiModels` / `Reasoning`；支持 Chat Completions、Responses、Anthropic 协议分支；非流式选项开启时不限读/整次调用等待，完整正文读取期间可取消，连接与上传仍有限时（4.9.8） |
 | 长期记忆 | `MemorySettingsScreen` / `MemoryProgressScreen`：按书籍增量向量化与检索，切换来源后重建 | `MemoryRepository`、`EmbeddingGateway`；远程 API 或本地 llama.cpp，排除当前章、限制每章配额并去重 |
-| 文风档案/样本/标签 | `Style*Screen` / `Style*Ui`：分析/蒸馏模式选择、累计预览与暂停重试、档案编辑、书籍绑定、样本切片、全局/专属标签 | `StyleAnalysisService` 保留 12,000 字符单次抽样；`StyleDistillationPlanner` / `StyleDistillationService` 按约 50,000 字符全量分批并最终整理；`StyleDistillationTaskManager` / `TaskRepository` / `TaskEngine` 与 `background/style/` 的前台 Worker 管理单个持久任务、逐批检查点、暂停续跑和保存对账。临时样本位于私有 `no_backup/style_distillation/`，保存或放弃后清理；通知和文风中心任务卡可返回原任务，恢复失败提供重读或确认放弃。档案只保存校验后的分析和来源元数据，仍标记测试中 |
+| 文风档案/样本/标签 | `Style*Screen` / `Style*Ui`：分析/蒸馏模式选择、累计预览、阶段保存、失败批次手动跳过、暂停重试、档案编辑、书籍绑定、样本切片、全局/专属标签 | `StyleAnalysisService` 保留 12,000 字符单次抽样；`StyleDistillationPlanner` / `StyleDistillationService` 按约 50,000 字符全量分批并最终整理；`StyleDistillationTaskManager` / `TaskRepository` / `TaskEngine` 与 `background/style/` 的前台 Worker 管理单个持久任务、逐批检查点、跳过游标、暂停续跑和保存对账；阶段保存固定打开时的累计分析与覆盖范围，不中断 Worker，明确选择更新原档案或另存，更新通过事务核对档案快照并保留书籍绑定。临时样本位于私有 `no_backup/style_distillation/`，最终结果保存或放弃后清理，中途保存保留用于续跑；通知和文风中心任务卡可返回原任务，恢复失败提供重读或确认放弃。档案只保存校验后的分析和来源元数据，仍标记测试中 |
 | 梗概标签标注模型 | `StyleSettingsScreen` 的标签页顶部 `SummaryTaggingModelCard`，按供应商分组选择已配模型或跟随当前写作模型（4.9.7） | `Prefs.summaryTaggingModelId` 为本机偏好，备份导出/导入排除；`StyleTaggingService.analyzeSummary` 独立请求使用该模型，正文和样本分析不受影响；显式模型失效不回退，既有有效标签复用保持 |
 | 整卷梗概 | `VolumeCompressionUi` / `VolumeCompressionSettingsScreen`：按梗概/正文压缩、批次进度、取消、继续与候选确认；配置、进度和候选待确认使用 `CompressionDialogComponents` 的居中卡片、固定头尾及滚动正文（候选待确认样式于 4.9.7 统一） | `VolumeCompressionCoordinator` / `VolumeCompressionService` / `VolumeSummaryRepository`；候选、当前与归档分开 |
 | 大纲同步 | `OutlineUpdateUi`：压缩后建议预览、逐字段编辑与冲突检查 | `OutlineDiffService` / `VolumeOutlineUpdateCoordinator`；按目标 ID、版本与指纹校验，删除保留确认 |
 | 自动化 Agent | `agent/ui/`：独立会话、任务/计划历史、执行过程、参考资料、模型与写入确认 | `agent/` 下规划、执行、工具、规则、写入、恢复分层，详见下一节 |
 | 个性化与后台 | `PersonalizationSettings*` / `BackgroundRunningSettings*`：书架/聊天/Agent 独立背景、字体颜色、后台运行开关 | `Prefs` / `ShelfBackgroundStore`；`BackgroundRunningController` 与前台状态服务管理权限及请求保护 |
 | 存储管理 | `StorageManagementScreen` / `StorageManagementUi` / `StorageManagementPresenter`：六类占用、估算、确认与结果反馈 | `StorageManagementService` / `data/storage/StorageRepository`；`filesDir/updates/` 完整 APK 与残片物理占用统一归临时文件；临时文件、导出/分享副本及更新残片无保留天数，完整 APK 须核对同应用包名/签名及实际 `versionCode <= 已安装版本`（含同版本安装后副本）才可手动清理，兼容早期缓存目录遗留更新包并采用相同核对规则，较新/无法解析/其他包或签名/正在使用的 APK 保留；附件 24 小时并复核引用，模型与索引维护互斥 |
-| 备份、导出、说明书 | `DataBackupDialog`、`BookExportDialog`、书架/编辑器分享、`ManualGuideScreen` | `BackupRepository` / `ExportUtil` / `ExportFileNames` / `FileUtil`；整本 TXT/Word/PDF、大纲 JSON/标签 ZIP；`ManualSeeder` 按版本和内容签名导入 `assets/manual.txt` |
+| 备份、恢复、导出、说明书 | `DataBackupScreen` / `DataRecoveryScreen`：独立页面；备份可按分组筛选并多选书籍，逐项选择大纲、章节梗概、正文与卷梗概；恢复可选分区与书籍，同名书默认跳过、确认后整本覆盖；另有 `BookExportDialog`、书架/编辑器分享、`ManualGuideScreen` | `BackupRestoreViewModel` / `BackupRepository` 保留旧格式兼容、内置封面配置与导入封面附件，书籍事务恢复与部分备份数据损失提醒；提示词库、系统设置可单独选择。`ExportUtil` / `ExportFileNames` / `FileUtil` 支持整本 TXT/Word/PDF 与大纲 JSON/标签 ZIP；`ManualSeeder` 按版本和内容签名导入 `assets/manual.txt` |
 | 应用更新 | `CheckUpdateScreen`：检查版本、下载状态、权限引导与安装；更新内容支持长按选择及一键复制完整说明 | `update/`：唯一 WorkManager 任务、文件/ZIP/包名/签名校验，发布提供哈希时校验 SHA-256 |
 
 4.9.2 的大纲多选入口与操作栏位于 `BookDetailOutlineSelectionUi`，批量事务在 `OutlineRepository`；书架与向量化进度通过 `PersistentGroupFilter` 和 `GroupFilterPreference` 分页保存筛选。`CheckUpdateScreen` 在下载成功入队后保留弹窗，后台下载收起后继续，右上角 X 显式取消并关闭，再次进入重新检查；下载时拦截被动关闭。`AuthorQqContactCard` 共用联系信息；`MainActivity`、`UpdateAnnouncementPolicy` / `UpdateAnnouncementStore` 与 `UpdateAnnouncementDialog` 负责升级后的一次性公告，全新安装不显示。
@@ -60,7 +60,7 @@ MainActivity / LianWenQiApplication
 | `agent/data/` | 独立 `agent_*` 会话、任务、节点、事件、请求、租约、引用快照与写入操作记录 | `AgentSessionRepository` / `AgentTaskRepository` / 各专用 Repository |
 | `agent/execution/` | 自动/历史计划执行、续跑决策、失败处理、工具循环和结果收口 | `AgentTaskRunner` / `AgentExecutionEngine` / `AgentExecutionResumePlanner` |
 | `agent/tool/` | 工具注册、参数及权限校验、只读/生成/交互工具 | `AgentToolRegistry` / `AgentToolValidator` / `AgentToolExecutor`；`AgentPreviewTools` 提供正文、大纲、梗概预览 |
-| `agent/preview/` | 本次生成结果的独立草稿及编辑；复用 `agent_message.CONTENT_PREVIEW`，不变更 Room schema；正文/梗概仅通过显式操作写入或清空章节，大纲编辑只改草稿 | `AgentContentPreview` / `AgentContentPreviewCodec` / `AgentPreviewRepository`；UI 在 `AgentContentPreviewUi`、`AgentChapterContentPreviewUi`、`AgentOutlinePreviewUi`，正文清空复用 `DeleteConfirmDialog`；按钮由 `AgentPreviewPlacement` 按任务挂在回复之后 |
+| `agent/preview/` | 本次生成结果的独立草稿及编辑；复用 `agent_message.CONTENT_PREVIEW`，不变更 Room schema；正文/梗概仅通过显式操作写入或清空章节；大纲通过「确认写入」将编辑后剩余条目追加到绑定书籍，并在同一 Room 事务保存草稿，按分类、标题、内容及两个标记精确去重 | `AgentContentPreview` / `AgentContentPreviewCodec` / `AgentPreviewRepository`；UI 在 `AgentContentPreviewUi`、`AgentChapterContentPreviewUi`、`AgentOutlinePreviewUi`，正文清空复用 `DeleteConfirmDialog`；按钮由 `AgentPreviewPlacement` 按任务挂在回复之后 |
 | `agent/novel/` | 长文本检测、无损分批计划、批次提取检查点及增量写入；正文原样建章，人设/世界观同名合并 | `AgentNovelExtractionPlans` / `AgentNovelExtractionProcessor`；入口与多选面板在 `AgentChatViewModel` / `AgentNovelExtractionSheet` |
 | `agent/write/` | 操作提议、预览、确认、版本检查、事务写入及中断恢复 | `AgentWriteTools` / `AgentWriteExecutionService` / `AgentWriteRecoveryService` |
 | `agent/rules/` | 全局规则 CRUD、提示词注入及受控规则写入 | `AgentPreferenceRuleRepository` / `AgentPreferenceRuleTools` / `AgentPreferenceRuleWritePolicy` |
@@ -68,7 +68,7 @@ MainActivity / LianWenQiApplication
 
 正文、大纲、梗概预览是三个独立工具，可在同一轮调用并挂在同一回复下同时展示。工具保存各自完整快照，只有打开的窗口使用单一选中状态；关闭一个预览不会移除其他入口。预览调用幂等键额外包含工具名和参数指纹，避免上游跨轮复用 `call_0` 时误用另一类草稿的结果；旧工具幂等键保持兼容。
 
-长篇拆书使用应用生成的 `AgentPlan.novelExtraction` 来源清单及每步 `novelBatch` 范围，保留最多 2,000 批、每批 12,000 字符。上传文件合计超过 100,000 个非空白字符时主动询问；选择仅影响正文、人设、世界观，未选分类返回时拒绝写入。完整原文独立落盘并校验 SHA-256，普通附件发送预算不影响拆书。专用计划解析跳过通用的 30 步规范化，逐批检查点先保存到节点输出，再按任务/节点/类别/条目索引形成稳定写入键。确认、拒绝或恢复优先读取该键关联的记录，不重算已决定的写入；正文与新章节快照同事务保存，写入事务内复核绑定书籍。同名同分类设定保留旧字段与事实并补充新值，内容超过上限明确失败，重复名称需先人工整理。普通聊天及其附件预算保留原行为。
+长篇拆书使用应用生成的 `AgentPlan.novelExtraction` 来源清单及每步 `novelBatch` 范围，保留最多 2,000 批、每批最多 50,000 字符。上传文件合计超过 100,000 个非空白字符时主动询问；确认页通过文件用途区分原文和规则文件，规则文件不导入正文、不计入原文字数。新任务用 `AgentNovelRules` 按本次要求、显式规则文件、已启用全局规则和默认兜底编译分类、字段、必需字段与精确条目名单；`AgentNovelRuleRuntime` 冻结规则及来源指纹，支持初始公开设定、明确连续章节基准和分章检查点，规则变化时停止旧结果继续写入。`AgentNovelRuleApprovalGuard` 在写入前重查来源，等待确认期间新建同名条目会冲突。规则不扩大勾选范围或写入权限，旧规则版本为 0 的任务保留兼容。完整原文独立落盘并校验 SHA-256，普通附件发送预算不影响拆书。专用计划解析跳过通用的 30 步规范化，逐批检查点先保存到节点输出，再按任务/节点/类别/条目索引形成稳定写入键。确认、拒绝或恢复优先读取该键关联的记录，不重算已决定的写入；正文与新章节快照同事务保存，写入事务内复核绑定书籍。同名同分类设定保留旧字段与事实并补充新值，内容超过上限明确失败，重复名称需先人工整理。普通聊天及其附件预算保留原行为。
 
 新任务、编辑重发与重新生成走自动执行；保留 `PLAN` 历史任务与计划书，打开历史不自动运行。调用链可从 `AgentChatViewModel` 追到任务仓储，再由 Controller/Scheduler 安排 Worker/Runner。Runner/Engine 获取执行租约，组装上下文、调用模型及工具，并把节点、事件和结果写回 Room。恢复流程按持久状态和检查点处理，不把“页面重新打开”当作一项新任务。
 
@@ -82,9 +82,9 @@ MainActivity / LianWenQiApplication
 
 - **Room v39**：当前迁移链包含 1→…→39；最近的 36→37 为书籍模型绑定、37→38 为供应商 Key 协议、38→39 为全局规则表。数据库版本与 App versionCode 是不同概念。
 - **DataStore**：`Prefs` 保存显示、生成、上下文、模型选择及按书籍/会话分隔的 UI 偏好；ID 相关偏好与业务实体不混为同一种数据迁移。
-- **作品备份**：`BackupPayload` 支持书籍内容、提示词库、系统设置分区；书籍分区附文风档案分析结果、当前与最近一个历史卷梗概。恢复时重建书籍/分卷/章节/文风关联。
-- **不在作品备份内**：供应商/模型配置、普通/Agent 会话与任务、Agent 规则和运行记录、向量、文风样本文本及本地导入图片/字体文件。DataStore 中存在某个路径或 ID，不代表对应二进制文件或业务数据已经导出；设置分区的实际过滤以 `Prefs.exportSettings` 为准。
-- **事务范围**：书籍恢复在 Room 事务内；提示词与设置另行恢复，不应承诺三个分区全局原子回滚。Agent 最终回复/完成状态/完成事件由任务仓储事务保存，待确认写入另走写入服务。
+- **作品备份**：`BackupPayload` 支持书籍内容、提示词库、系统设置与独立文风方案分区；文风方案可多选已分析结果、仅文风导出及逐项恢复，选择规则由 `BackupStyleSelection` 复用。旧清单文风也独立识别，按清单下标选择以兼容无原 ID 的档案；同名方案复用不覆盖，绑定依赖随所选书籍携带并重映射。书籍分区含当前与最近一个历史卷梗概。
+- **不在作品备份内**：供应商/模型配置、普通/Agent 会话与任务、Agent 规则和运行记录、向量、文风样本库与标签、未保存分析任务、背景图与导入字体。书籍导入封面图片会进入 ZIP；其他 DataStore 路径或 ID 不代表对应二进制文件或业务数据已经导出，设置过滤以 `Prefs.exportSettings` 为准。
+- **事务范围**：书籍与文风恢复在同一个 Room 事务内；提示词与设置另行恢复，不应承诺四个分区全局原子回滚。Agent 最终回复/完成状态/完成事件由任务仓储事务保存，待确认写入另走写入服务。
 - **候选与生效**：卷梗概候选在确认前不替换当前版本；过期标记不自动删除旧梗概。大纲同步按差异写入，不做整本重建。
 - **原生与资源**：release 仅 arm64-v8a，debug 额外支持 x86_64；本地向量化需要初始化 `third_party/llama.cpp` 子模块并在 App 内下载模型。许可随字体/第三方源文件保留。
 

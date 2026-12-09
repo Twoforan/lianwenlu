@@ -43,11 +43,9 @@ import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Handyman
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -341,7 +339,8 @@ fun ChapterEditorScreen(
     }
 
     // 「写入当前章节」待确认的 AI 正文：本章已有正文时先弹窗询问，确认后再覆盖写入
-    var pendingAiWrite by remember { mutableStateOf<String?>(null) }
+    var pendingAiWrite by remember(currentId) { mutableStateOf<String?>(null) }
+    var pendingAiSummary by remember(currentId) { mutableStateOf<String?>(null) }
 
     // 把「生成梗概」产出的梗概写回本章：更新本地缓冲后立即落库。
     // 必须改本地缓冲，否则切章 / 退出编辑页时的整章保存会用旧缓冲把新梗概覆盖回去。
@@ -879,7 +878,9 @@ fun ChapterEditorScreen(
             onWriteToChapter = { text ->
                 if (content.text.isBlank()) writeAiToChapter(text) else pendingAiWrite = text
             },
-            onGeneratedSummary = { applyGeneratedSummary(it) },
+            onGeneratedSummary = { text ->
+                if (summary.isBlank()) applyGeneratedSummary(text) else pendingAiSummary = text
+            },
             onPrevChapter = {
                 // 跳转本卷上一章节；已是本卷第一章时只提示，不跨卷
                 val cur = chapters.firstOrNull { it.id == currentId }
@@ -922,20 +923,26 @@ fun ChapterEditorScreen(
 
     }
 
-    // 本章已有正文时，写入前先确认覆盖
+    // 本章已有内容时，正文与梗概共用覆盖确认样式。
     pendingAiWrite?.let { text ->
-        AlertDialog(
-            onDismissRequest = { pendingAiWrite = null },
-            title = { Text("覆盖本章正文") },
-            text = { Text("本章已有正文，写入后将用这条 AI 回答覆盖整章正文并一键排版，是否继续？") },
-            confirmButton = {
-                TextButton(onClick = {
-                    writeAiToChapter(text)
-                    pendingAiWrite = null
-                }) { Text("覆盖并排版") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingAiWrite = null }) { Text("取消") }
+        ChapterOverwriteDialog(
+            target = ChapterOverwriteTarget.CONTENT,
+            chapterTitle = title,
+            onDismiss = { pendingAiWrite = null },
+            onConfirm = {
+                writeAiToChapter(text)
+                pendingAiWrite = null
+            }
+        )
+    }
+    pendingAiSummary?.let { text ->
+        ChapterOverwriteDialog(
+            target = ChapterOverwriteTarget.SUMMARY,
+            chapterTitle = title,
+            onDismiss = { pendingAiSummary = null },
+            onConfirm = {
+                applyGeneratedSummary(text)
+                pendingAiSummary = null
             }
         )
     }

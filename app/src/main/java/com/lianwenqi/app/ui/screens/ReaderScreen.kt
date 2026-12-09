@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.util.Log
+import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -60,6 +62,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +79,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ParagraphStyle
@@ -97,6 +101,8 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
@@ -401,22 +407,63 @@ fun ReaderScreen(
     val progressInGroupIndex =
         progressGroup?.chapters?.indexOfFirst { it.id == currentId } ?: -1
 
-    // 全屏只由阅读设置控制，菜单和面板始终覆盖在原书页上；离开页面时恢复系统栏。
-    DisposableEffect(view) {
-        val controller = view.context.findActivity()?.window
-            ?.let { WindowCompat.getInsetsController(it, view) }
-        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+    // 阅读系统栏只跟随已保存的沉浸式设置；Activity 恢复或窗口重新获焦时重新应用，
+    // 避免不同 Android ROM 在授权页、通知栏或应用切换后留下各自的系统栏状态。
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val systemBarsSynchronizer = remember(view) {
+        ReaderSystemBarsSynchronizer { hideBars ->
+            val controller = view.context.findActivity()?.window
+                ?.let { WindowCompat.getInsetsController(it, view) }
+            if (hideBars) {
+                controller?.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller?.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                controller?.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
     }
+    SideEffect { systemBarsSynchronizer.setDesired(immersive) }
 
-    LaunchedEffect(immersive, view) {
-        val controller = view.context.findActivity()?.window
-            ?.let { WindowCompat.getInsetsController(it, view) }
-        if (immersive) {
-            controller?.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller?.hide(WindowInsetsCompat.Type.systemBars())
-        } else {
-            controller?.show(WindowInsetsCompat.Type.systemBars())
+    DisposableEffect(view, lifecycleOwner, systemBarsSynchronizer) {
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) systemBarsSynchronizer.onResume()
+        }
+        val windowFocusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+            systemBarsSynchronizer.onWindowFocusChanged(hasFocus)
+        }
+        var observedTree: ViewTreeObserver? = null
+        fun observeWindowFocus() {
+            val currentTree = view.viewTreeObserver
+            if (!currentTree.isAlive || currentTree === observedTree) return
+            observedTree?.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(windowFocusListener)
+            currentTree.addOnWindowFocusChangeListener(windowFocusListener)
+            observedTree = currentTree
+        }
+        val attachListener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(attachedView: View) {
+                observeWindowFocus()
+                if (attachedView.hasWindowFocus()) systemBarsSynchronizer.onWindowFocusChanged(true)
+            }
+
+            override fun onViewDetachedFromWindow(detachedView: View) {
+                observedTree?.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(windowFocusListener)
+                observedTree = null
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+        view.addOnAttachStateChangeListener(attachListener)
+        observeWindowFocus()
+        if (view.hasWindowFocus()) systemBarsSynchronizer.onWindowFocusChanged(true)
+
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            view.removeOnAttachStateChangeListener(attachListener)
+            observedTree?.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(windowFocusListener)
+            view.context.findActivity()?.window?.let { window ->
+                WindowCompat.getInsetsController(window, view).show(WindowInsetsCompat.Type.systemBars())
+            }
         }
     }
 

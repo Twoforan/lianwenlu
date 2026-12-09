@@ -99,6 +99,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.lianwenqi.app.agent.data.agentJson
+import com.lianwenqi.app.agent.data.selectAgentConversationMessages
 import com.lianwenqi.app.agent.planning.AgentPromptLog
 import com.lianwenqi.app.agent.data.entity.AgentMessage
 import com.lianwenqi.app.agent.data.entity.AgentMessageKind
@@ -359,7 +360,7 @@ fun AgentChatScreen(
                 }
                 if (session != null) {
                 val autoMode = currentTask?.workMode == AgentWorkMode.AUTO
-                // Agent conversation history follows the current branch chain and the same visibility rules as rendering.
+                // 消息与历史卡片统一按提问轮次选择一个版本。
                 val branchMessages = continuousMessages(messages, tasks, currentTask)
                 val tasksWithPreviews = branchMessages
                     .filter { it.kind == AgentMessageKind.CONTENT_PREVIEW }
@@ -1080,7 +1081,11 @@ fun AgentChatScreen(
                     val savingId = previewMessage.id
                     scope.launch {
                         try {
-                            val error = vm.saveContentPreview(sessionId, savingId, edited)
+                            val error = when (edited.type) {
+                                com.lianwenqi.app.agent.preview.AgentContentPreviewType.OUTLINE ->
+                                    vm.writeOutlinePreview(sessionId, savingId, edited)
+                                else -> vm.saveContentPreview(sessionId, savingId, edited)
+                            }
                             if (currentSessionId == sessionId && contentPreviewId == savingId) {
                                 previewError = error
                                 if (error == null) contentPreviewId = null
@@ -1215,7 +1220,12 @@ fun AgentChatScreen(
             onStart = vm::startNovelExtraction,
             onSendNormally = vm::sendNovelAsNormalAttachment,
             onDismiss = vm::dismissNovelExtraction,
-            onChangeBook = { showBookPicker = true }
+            onChangeBook = { showBookPicker = true },
+            attachments = offer.attachments,
+            ruleFilePaths = offer.ruleFilePaths,
+            onRuleFilesChange = vm::setNovelExtractionRuleFiles,
+            errorMessage = planError,
+            busy = sendingTask || planning
         )
     }
 
@@ -1651,43 +1661,12 @@ private fun AgentHistoryTaskBlock(item: AgentTaskArtifacts) {
     )
 }
 
-/**
- * Agent 会话是连续的：按时间顺序展示同一会话内的历史消息。
- * 顺序产生的根任务全部展示；发生重新生成 / 编辑分支时，只保留当前任务所在的链条，
- * 避免同一次提问的旧版本重复出现。
- */
+/** 每轮只展示所选版本；旧版本保留在存储中，通过版本切换查看。 */
 internal fun continuousMessages(
     messages: List<AgentMessage>,
     tasks: List<AgentTask>,
     currentTask: AgentTask?
-): List<AgentMessage> {
-    // 暂停或用户主动结束的版本仍携带原始目标与快照；切换分支时也保留其消息。
-    val retainedTaskIds = tasks.asSequence()
-        .filter {
-            it.status == AgentTaskStatus.PAUSED ||
-                it.pauseRequested ||
-                (it.status == AgentTaskStatus.CANCELLED && it.errorMessage == AgentTask.USER_ENDED_REASON)
-        }
-        .map { it.id }
-        .toSet()
-    if (currentTask == null) {
-        val visibleTaskIds = selectVisibleAgentTaskIds(tasks, null) + retainedTaskIds
-        return messages.filter { it.taskId == null || it.taskId in visibleTaskIds }
-    }
-    val parentsWithChildren = tasks.mapNotNull { it.parentTaskId }.toSet()
-    val chain = mutableSetOf<Long>()
-    var cursor: AgentTask? = currentTask
-    while (cursor != null) {
-        chain += cursor.id
-        val parentId = cursor.parentTaskId
-        cursor = if (parentId == null) null else tasks.firstOrNull { it.id == parentId }
-    }
-    val visibleTaskIds = tasks
-        .filter { it.id in chain || (it.parentTaskId == null && it.id !in parentsWithChildren) }
-        .map { it.id }
-        .toSet() + retainedTaskIds
-    return messages.filter { it.taskId == null || it.taskId in visibleTaskIds }
-}
+): List<AgentMessage> = selectAgentConversationMessages(messages, tasks, currentTask)
 
 /** 保留 Agent 的原始日志快照，兼容规划摘要 JSON 与分步骤执行记录。 */
 @Composable

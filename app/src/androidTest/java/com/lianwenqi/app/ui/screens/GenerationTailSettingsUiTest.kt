@@ -230,7 +230,7 @@ class GenerationTailSettingsUiTest {
             saveScreenshot("tail-settings-$theme-320-large", compose.onNodeWithTag(SETTINGS_TAG))
             compose.runOnIdle { showMenu = true }
             compose.onNodeWithContentDescription("生成设置").performClick()
-            listOf("生成设置", "下次生成时生效", "非流式接收", "等待完整回复后再显示", "抗截断",
+            listOf("生成设置", "下次生成时生效", "非流式接收", "等待完整回复，不限等待时间，可手动停止", "抗截断",
                 "达到输出上限时自动有限续写", "尾部衔接", "生成正文时参考上一章末尾 20 个自然段",
                 "衔接段数：20 段 · AI 工具 → 生成设置").forEach { assertCompleteGlyphs(it, diagnosticFile) }
             saveScreenshot("tail-menu-$theme-window-density", compose.onNode(isPopup()))

@@ -24,7 +24,70 @@ enum class StyleDistillationTaskStatus { QUEUED, RUNNING, PAUSED, FAILED, READY_
 @Serializable
 enum class StyleDistillationTaskStage { BATCH, FINALIZING }
 
-/** Small durable checkpoint. Source bodies are written once to a separate private file. */
+/** Profile fields captured after our own save, so later user edits cannot be overwritten. */
+@Serializable
+data class StyleDistillationProfileRevision(
+    val id: Long,
+    val name: String,
+    val sourceType: String,
+    val sourceMeta: String,
+    val analysisJson: String,
+    val analysisVersion: Int,
+    val modelName: String,
+    val createdAt: Long,
+    val updatedAt: Long
+) {
+    fun matches(profile: com.lianwenqi.app.data.entity.StyleProfile): Boolean = this == from(profile)
+
+    companion object {
+        fun from(profile: com.lianwenqi.app.data.entity.StyleProfile) = StyleDistillationProfileRevision(
+            profile.id, profile.name, profile.sourceType, profile.sourceMeta, profile.analysisJson,
+            profile.analysisVersion, profile.modelName, profile.createdAt, profile.updatedAt
+        )
+    }
+}
+
+@Serializable
+data class StyleDistillationSkippedBatch(
+    val index: Int,
+    val charCount: Int,
+    val reason: String
+)
+
+@Serializable
+data class StyleDistillationSaveSnapshot(
+    val analysis: StyleAnalysis,
+    val completedBatches: Int,
+    val completedChars: Int,
+    val skippedBatches: List<StyleDistillationSkippedBatch> = emptyList(),
+    val finalAnalysis: Boolean = false
+)
+
+@Serializable
+data class StyleDistillationPendingSave(
+    val name: String,
+    val updateExisting: Boolean = false,
+    val profileId: Long = 0,
+    val snapshot: StyleDistillationSaveSnapshot,
+    val operationId: String = "",
+    val expectedProfile: StyleDistillationProfileRevision? = null
+)
+
+/** Durable receipt for the latest staged save; does not alter worker execution state. */
+@Serializable
+data class StyleDistillationSaveReceipt(
+    val profileId: Long,
+    val name: String,
+    val completedBatches: Int,
+    val completedChars: Int,
+    val skippedBatches: List<StyleDistillationSkippedBatch> = emptyList(),
+    val finalAnalysis: Boolean = false,
+    val operationId: String = "",
+    val profileRevision: StyleDistillationProfileRevision? = null,
+    val snapshotKey: String = ""
+)
+
+
 @Serializable
 data class StyleDistillationTask(
     val id: String,
@@ -45,8 +108,31 @@ data class StyleDistillationTask(
     val finalAnalysis: StyleAnalysis? = null,
     val error: String? = null,
     val invalidFormat: Boolean = false,
-    val savedProfileId: Long = 0
+    val savedProfileId: Long = 0,
+    val lastSavedProfileId: Long = 0,
+    val lastSavedProfileName: String = "",
+    val lastSavedAnalysisJson: String = "",
+    val lastSavedSourceMeta: String = "",
+    val skippedBatches: List<StyleDistillationSkippedBatch> = emptyList(),
+    val pendingSave: StyleDistillationPendingSave? = null,
+    val saveReceipt: StyleDistillationSaveReceipt? = null,
+    val saveError: String? = null,
+    /** True only when this checkpoint's last model request failed (not a storage/scheduler failure). */
+    val batchRequestFailed: Boolean? = null
 ) {
+    /** Existing completedBatches is the durable processing cursor; skipped batches also advance it. */
+    val processedBatches: Int get() = completedBatches
+    val successfulBatches: Int get() = (completedBatches - skippedBatches.size).coerceAtLeast(0)
+    val processedChars: Int get() = completedChars + skippedBatches.sumOf { it.charCount }
+    val canSaveCurrent: Boolean get() {
+        val result = finalAnalysis ?: accumulated ?: return false
+        return status !in setOf(StyleDistillationTaskStatus.SAVED, StyleDistillationTaskStatus.SAVING) &&
+            successfulBatches > 0 && result.schemaVersion == STYLE_ANALYSIS_SCHEMA_VERSION &&
+            StyleAnalysisCodec.validate(result) == null
+    }
+    val canSkipBatch: Boolean get() = status == StyleDistillationTaskStatus.FAILED &&
+        stage == StyleDistillationTaskStage.BATCH && completedBatches < totalBatches &&
+        batchRequestFailed != false
     val isActive: Boolean get() = status == StyleDistillationTaskStatus.QUEUED || status == StyleDistillationTaskStatus.RUNNING
 }
 
@@ -225,6 +311,55 @@ class StyleDistillationTaskRepository(
                 "后台蒸馏已停止，但暂停状态未能保存；磁盘恢复后可继续，成功批次仍以此前检查点为准。"
             })
             paused
+        }
+    }
+
+    /** Commit a staged-save receipt while preserving any progress the Worker made during Room I/O. */
+    suspend fun snapshotSaved(
+        id: String,
+        pending: StyleDistillationPendingSave,
+        profile: com.lianwenqi.app.data.entity.StyleProfile,
+        snapshotKey: String
+    ): Boolean = withContext(dispatcher) {
+        mutex.withLock {
+            val current = mutableState.value.task ?: return@withLock false
+            if (current.id != id || current.pendingSave?.operationId != pending.operationId) return@withLock false
+            val snapshot = pending.snapshot
+            val finish = snapshot.finalAnalysis && current.finalAnalysis == snapshot.analysis &&
+                current.completedBatches == snapshot.completedBatches &&
+                current.status in setOf(StyleDistillationTaskStatus.READY_TO_SAVE, StyleDistillationTaskStatus.SAVED)
+            val receipt = StyleDistillationSaveReceipt(
+                profileId = profile.id, name = profile.name,
+                completedBatches = snapshot.completedBatches, completedChars = snapshot.completedChars,
+                skippedBatches = snapshot.skippedBatches, finalAnalysis = snapshot.finalAnalysis,
+                operationId = pending.operationId, profileRevision = StyleDistillationProfileRevision.from(profile),
+                snapshotKey = snapshotKey
+            )
+            val changed = current.copy(
+                status = if (finish) StyleDistillationTaskStatus.SAVED else current.status,
+                savedProfileId = if (finish) profile.id else current.savedProfileId,
+                profileName = profile.name,
+                lastSavedProfileId = profile.id, lastSavedProfileName = profile.name,
+                lastSavedAnalysisJson = profile.analysisJson, lastSavedSourceMeta = profile.sourceMeta,
+                saveReceipt = receipt, pendingSave = null, saveError = null
+            )
+            try {
+                store.writeTask(changed)
+            } catch (_: Exception) {
+                // The durable pending operation remains. Keep its receipt in memory for a storage-only retry.
+                mutableState.value = mutableState.value.copy(task = changed.copy(
+                    status = current.status, pendingSave = pending,
+                    saveError = "档案已保存，但任务保存记录未能写入；请重试保存，无需再次蒸馏。"
+                ))
+                return@withLock false
+            }
+            mutableState.value = mutableState.value.copy(
+                task = changed, samples = if (finish) emptyList() else mutableState.value.samples, error = null
+            )
+            if (finish && runCatching { store.removeSources(id) }.isFailure) {
+                mutableState.value = mutableState.value.copy(error = "档案已保存，但临时样本尚未清理；下次启动会重试。")
+            }
+            true
         }
     }
 

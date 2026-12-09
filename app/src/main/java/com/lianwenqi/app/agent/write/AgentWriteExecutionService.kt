@@ -77,8 +77,9 @@ class AgentWriteExecutionService(
     private val removeOutlineCategory: suspend (Long, String) -> Unit = { _, _ -> },
     /** 删除分类及其下全部条目 */
     private val deleteOutlineCategory: suspend (Long, String) -> Unit = { _, _ -> },
-    /** 与操作记录共用数据库事务；规则变更不能绕过现有确认状态机。 */
-    private val preferenceRules: AgentPreferenceRuleRepository? = null
+    private val preferenceRules: AgentPreferenceRuleRepository? = null,
+    /** 拆书写入确认/自动执行前复核已编译规则来源；变化时禁止旧提议落库。 */
+    private val validateNovelRules: suspend (AgentWriteOperation) -> Boolean = { true }
 ) {
 
     private val mutexes = ConcurrentHashMap<Long, Mutex>()
@@ -216,6 +217,9 @@ class AgentWriteExecutionService(
             !operations.isBookStillBound(operation.sessionId, operation.bookId)) {
             return "拆书会话绑定书籍已变化，未写入原书籍"
         }
+        if (operation.idempotencyKey.startsWith("novel:") && !validateNovelRules(operation)) {
+            return "拆书规则或规则文件已变化，旧规则提议未写入；请按当前规则重新开始拆书"
+        }
         if (operation.operationType in AgentPreferenceRuleWritePolicy.operationTypes) {
             return preferenceRuleWriter().detectConflict(operation)
         }
@@ -265,7 +269,15 @@ class AgentWriteExecutionService(
                 }
             }
 
-            AgentWriteOperationType.CREATE_OUTLINE_NODE -> null
+            AgentWriteOperationType.CREATE_OUTLINE_NODE -> {
+                if (operation.idempotencyKey.startsWith("novel:")) {
+                    val args = decodeCreateArgs(operation.argumentsJson)
+                        ?: return "新建大纲参数无法解析"
+                    if (operations.hasOutlineDisplayName(operation.bookId, args.category, args.title)) {
+                        "《${args.title}》在等待确认期间已被创建，拆书停止以保护同名资料"
+                    } else null
+                } else null
+            }
 
             AgentWriteOperationType.CREATE_OUTLINE_CATEGORY -> {
                 val args = decodeCategoryArgs(operation.argumentsJson)

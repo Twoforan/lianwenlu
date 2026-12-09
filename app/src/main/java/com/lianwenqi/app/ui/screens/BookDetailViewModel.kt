@@ -14,10 +14,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class BookDetailViewModel(
     private val container: AppContainer,
@@ -146,13 +150,19 @@ class BookDetailViewModel(
     /** 当前书籍的大纲分类标签（存储值有序列表） */
     private val _categories = MutableStateFlow(defaultOutlineKeys)
     val categories: StateFlow<List<String>> = _categories.asStateFlow()
+    private val categoryMutex = Mutex()
 
     init {
         viewModelScope.launch {
-            refreshCategories()
+            // 外部写入大纲后，存活的书籍页也要补齐新分类；正文和标记变化无需重复刷新。
+            outlineRepository.observeOutline(bookId)
+                .map { items -> items.map { it.category }.toSet() }
+                .distinctUntilChanged()
+                .collect { categoryMutex.withLock { refreshCategories() } }
         }
     }
 
+    /** 调用方持有 categoryMutex，避免分类删除/重命名尚未完成时补回旧分类。 */
     private suspend fun refreshCategories() {
         val stored = container.prefs.outlineCategories(bookId) ?: defaultOutlineKeys
         // 兼容历史/异常数据：数据库里已有、但标签列表缺失的分类自动补回，避免条目不可见
@@ -170,38 +180,44 @@ class BookDetailViewModel(
     }
 
     fun addCategory(label: String) = viewModelScope.launch {
-        val name = label.trim()
-        if (name.isEmpty()) return@launch
-        val current = container.prefs.outlineCategories(bookId) ?: defaultOutlineKeys
-        if (name in current) return@launch
-        container.prefs.setOutlineCategories(bookId, current + name)
-        refreshCategories()
+        categoryMutex.withLock {
+            val name = label.trim()
+            if (name.isEmpty()) return@withLock
+            val current = container.prefs.outlineCategories(bookId) ?: defaultOutlineKeys
+            if (name in current) return@withLock
+            container.prefs.setOutlineCategories(bookId, current + name)
+            refreshCategories()
+        }
     }
 
     /** 删除一个分类标签，并移除该标签下的全部条目 */
     fun deleteCategory(key: String) = viewModelScope.launch {
-        val current = container.prefs.outlineCategories(bookId) ?: defaultOutlineKeys
-        val deletedItemIds = outlineRepository.getOutline(bookId)
-            .filter { it.category == key }
-            .map { it.id }
-            .toSet()
-        container.prefs.setOutlineCategories(bookId, current - key)
-        outlineRepository.deleteOutlineByCategory(bookId, key)
-        container.prefs.removeOutlineItemsExpanded(bookId, deletedItemIds)
-        refreshCategories()
+        categoryMutex.withLock {
+            val current = container.prefs.outlineCategories(bookId) ?: defaultOutlineKeys
+            val deletedItemIds = outlineRepository.getOutline(bookId)
+                .filter { it.category == key }
+                .map { it.id }
+                .toSet()
+            container.prefs.setOutlineCategories(bookId, current - key)
+            outlineRepository.deleteOutlineByCategory(bookId, key)
+            container.prefs.removeOutlineItemsExpanded(bookId, deletedItemIds)
+            refreshCategories()
+        }
     }
 
     /** 重命名一个分类标签，同步迁移该标签下的条目并保留字段模板 */
     fun renameCategory(oldKey: String, newLabel: String) = viewModelScope.launch {
-        val name = newLabel.trim()
-        val current = container.prefs.outlineCategories(bookId) ?: defaultOutlineKeys
-        if (name.isEmpty() || name == oldKey || name in current) return@launch
-        container.prefs.setOutlineCategories(bookId, current.map { if (it == oldKey) name else it })
-        // 字段模板跟随新分类名，避免重命名后新增条目回落到默认字段
-        val fields = container.prefs.outlineFields(bookId, oldKey) ?: defaultOutlineFields(oldKey)
-        container.prefs.setOutlineFields(bookId, name, fields)
-        outlineRepository.renameOutlineCategory(bookId, oldKey, name)
-        refreshCategories()
+        categoryMutex.withLock {
+            val name = newLabel.trim()
+            val current = container.prefs.outlineCategories(bookId) ?: defaultOutlineKeys
+            if (name.isEmpty() || name == oldKey || name in current) return@withLock
+            container.prefs.setOutlineCategories(bookId, current.map { if (it == oldKey) name else it })
+            // 字段模板跟随新分类名，避免重命名后新增条目回落到默认字段
+            val fields = container.prefs.outlineFields(bookId, oldKey) ?: defaultOutlineFields(oldKey)
+            container.prefs.setOutlineFields(bookId, name, fields)
+            outlineRepository.renameOutlineCategory(bookId, oldKey, name)
+            refreshCategories()
+        }
     }
 
     /** 排序：按传入的 id 顺序重排分卷 */

@@ -17,11 +17,13 @@ import com.lianwenqi.app.agent.data.AgentTaskReferenceRepository
 import com.lianwenqi.app.agent.data.AgentTaskRepository
 import com.lianwenqi.app.agent.data.AgentToolExecutionRepository
 import com.lianwenqi.app.agent.data.AgentWriteOperationRepository
+import com.lianwenqi.app.agent.data.selectAgentHistoryMessages
 import com.lianwenqi.app.agent.data.entity.AgentEventType
 import com.lianwenqi.app.agent.data.entity.AgentMessage
 import com.lianwenqi.app.agent.data.entity.AgentMessageKind
 import com.lianwenqi.app.agent.data.entity.AgentMessageRole
 import com.lianwenqi.app.agent.data.entity.AgentNodeStatus
+import com.lianwenqi.app.agent.data.entity.AgentTask
 import com.lianwenqi.app.agent.data.entity.AgentTaskStatus
 import com.lianwenqi.app.agent.data.entity.AgentToolStatus
 import com.lianwenqi.app.agent.data.entity.AgentWorkMode
@@ -32,6 +34,8 @@ import com.lianwenqi.app.agent.data.entity.AgentWritePermissionStatus
 import com.lianwenqi.app.agent.data.jsonPayload
 import com.lianwenqi.app.agent.novel.AgentNovelExtractionPlans
 import com.lianwenqi.app.agent.novel.AgentNovelExtractionProcessor
+import com.lianwenqi.app.agent.novel.AgentNovelRuleRuntime
+import com.lianwenqi.app.agent.novel.AgentNovelRuleSession
 import com.lianwenqi.app.agent.novel.AgentNovelTarget
 import com.lianwenqi.app.agent.model.AgentPlan
 import com.lianwenqi.app.agent.model.AgentPlanParseResult
@@ -57,6 +61,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /** 注入 Agent 上下文的历史对话字符上限 */
@@ -228,8 +235,8 @@ class AgentExecutionEngine(
             }
             val authorizedPaths = attachmentStore!!.decode(tasks.lastUserMessage(taskId)?.attachments.orEmpty())
                 .filter { it.type == "file" }.map { it.path }.toSet()
-            if (novelSpec.sources.any { it.path !in authorizedPaths }) {
-                return AgentExecutionResult.Blocked(taskId, "拆书来源未附加到本任务，请重新上传原文")
+            if ((novelSpec.sources + novelSpec.ruleSources).any { it.path !in authorizedPaths }) {
+                return AgentExecutionResult.Blocked(taskId, "拆书原文或规则文件未附加到本任务，请重新上传")
             }
         }
         val modelId = task.modelId ?: session?.modelId ?: 0L
@@ -362,13 +369,19 @@ class AgentExecutionEngine(
         }.getOrDefault("")
         // Agent 会话是连续的：把本会话此前轮次的历史对话注入当前任务（与前缀词设置无关）
         val historyBlock = if (novelSpec == null) runCatching {
-            buildConversationHistory(taskId, task.sessionId, truncate = !autoMode)
+            buildConversationHistory(task, truncate = !autoMode)
         }.getOrDefault("") else ""
         // 拆书按批读取完整原文，不能再把普通附件的前 20000 字反复塞入每一批。
         val attachmentContext = if (novelSpec == null) runCatching { taskAttachmentContext(taskId) }
             .getOrDefault(TaskAttachmentContext()) else TaskAttachmentContext()
         var cachedNovelSourceIndex = -1
         var cachedNovelText = ""
+        var cachedNovelAnalysisEnd = -1
+        val novelRuleSession = novelSpec?.takeIf { it.rulesVersion == 1 }?.let { spec ->
+            AgentNovelRuleSession(spec, preferenceRulesProvider) { path ->
+                withContext(Dispatchers.IO) { checkNotNull(attachmentStore).fullTextContent(path) }
+            }
+        }
 
         try {
             val referenceContext = if (novelSpec == null) {
@@ -406,45 +419,83 @@ class AgentExecutionEngine(
                         }
                         cachedNovelText = fullText
                         cachedNovelSourceIndex = batch.sourceIndex
+                        cachedNovelAnalysisEnd = -1
                     }
                     var novelRequestId: Long? = null
+                    var novelRound = 0
+                    suspend fun requestNovel(requestedTurns: List<ChatTurn>): String {
+                        val novelTurns = requestedTurns.toMutableList()
+                        novelTurns.add(0, ChatTurn(ChatRole.SYSTEM, if (novelRuleSession == null)
+                            AgentExecutionPrompt.systemPromptAuto() else AgentNovelRuleRuntime.MODEL_SYSTEM_PROMPT))
+                        if (novelRuleSession == null) {
+                            novelTurns.add(1, ChatTurn(ChatRole.USER, "本次拆书要求：${task.userGoal}。仍以本批给出的 JSON 格式与所选范围为准。"))
+                        }
+                        val call = withTimeoutOrNull(limits.maxTaskDurationMs) {
+                            requestModelWithRetry(
+                                taskId, stepNodeId, runId, novelRound++, modelId, "", true,
+                                novelTurns, emptyList(), options, exposeResponse = false,
+                                prepareSystemPrompt = novelRuleSession?.let { session -> suspend {
+                                    check(sessions.getSession(sessionId)?.bookId == novelSpec.bookId) { "绑定书籍已变化，拆书停止" }
+                                    session.checkCurrent()
+                                    AgentNovelRuleRuntime.MODEL_SYSTEM_PROMPT
+                                } }
+                            )
+                        } ?: throw ExecutionFailure(AgentFailureKind.BACKGROUND_LIMIT, "本批拆书请求超时，可重试本批")
+                        check(call.response.toolCalls.isEmpty()) { "拆书请求应返回结构化提取结果" }
+                        check(call.response.content.length <= limits.maxModelResponseChars) { "本批拆书结果过大" }
+                        novelRequestId = call.requestId
+                        val usage = call.response.usage
+                        if (usage.promptTokens >= 0) totalPromptTokens += usage.promptTokens else usagePromptKnown = false
+                        totalCompletionTokens += usage.completionTokens
+                        if (usage.cachedTokens >= 0) totalCachedTokens += usage.cachedTokens else usageCacheKnown = false
+                        recordStepPromptLog(executionLog, step, index, ordered.size, novelTurns)
+                        return call.response.content
+                    }
+                    val profile = novelRuleSession?.let { session ->
+                        val firstStep = ordered.first()
+                        val rulesNode = checkNotNull(nodes.getNode(nodeIdByStepId.getValue(firstStep.stepId)))
+                        val input = com.lianwenqi.app.agent.data.agentJson.parseToJsonElement(rulesNode.inputJson) as JsonObject
+                        val savedRules = (input["novelRules"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                        session.prepare(
+                            saved = savedRules,
+                            allowCompile = index == 0 && rulesNode.outputJson.let { it.isBlank() || it.trim() == "{}" },
+                            request = { prompt -> requestNovel(listOf(ChatTurn(ChatRole.USER, prompt))) },
+                            save = { saved ->
+                                checkControl(taskId, options)
+                                novelRuleSession.checkCurrent()
+                                check(sessions.getSession(sessionId)?.bookId == novelSpec.bookId) { "绑定书籍已变化，拆书停止" }
+                                nodes.updateContent(rulesNode.id, inputJson = JsonObject(input + ("novelRules" to JsonPrimitive(saved))).toString())
+                                novelRequestId?.let { modelRequests?.markApplied(it) }
+                                novelRequestId = null
+                            }
+                        )
+                    }
+                    if (cachedNovelAnalysisEnd < 0) {
+                        cachedNovelAnalysisEnd = profile?.let { AgentNovelRuleRuntime.analysisEnd(cachedNovelText, it) }
+                            ?: cachedNovelText.length
+                    }
                     val result = novelExtractionProcessor!!.process(
                         context = executionContext.copy(nodeId = stepNodeId),
                         spec = novelSpec,
                         batch = batch,
                         text = cachedNovelText.substring(batch.start, batch.end),
                         checkpoint = nodes.getNode(stepNodeId)?.outputJson.orEmpty(),
-                        request = { requestedTurns ->
-                            val novelTurns = requestedTurns.toMutableList()
-                            if (novelTurns.none { it.role == ChatRole.SYSTEM }) {
-                                novelTurns.add(0, ChatTurn(ChatRole.SYSTEM, AgentExecutionPrompt.systemPromptAuto()))
-                            }
-                            novelTurns.add(1, ChatTurn(ChatRole.USER, "本次拆书要求：${task.userGoal}。仍以本批给出的 JSON 格式与所选范围为准。"))
-                            val call = withTimeoutOrNull(limits.maxTaskDurationMs) {
-                                requestModelWithRetry(
-                                    taskId, stepNodeId, runId, 0, modelId, "", true,
-                                    novelTurns, emptyList(), options, exposeResponse = false
-                                )
-                            } ?: throw ExecutionFailure(AgentFailureKind.BACKGROUND_LIMIT, "本批拆书请求超时，可重试本批")
-                            check(call.response.toolCalls.isEmpty()) { "拆书请求应返回结构化提取结果" }
-                            check(call.response.content.length <= limits.maxModelResponseChars) { "本批拆书结果过大" }
-                            novelRequestId = call.requestId
-                            val usage = call.response.usage
-                            if (usage.promptTokens >= 0) totalPromptTokens += usage.promptTokens else usagePromptKnown = false
-                            totalCompletionTokens += usage.completionTokens
-                            if (usage.cachedTokens >= 0) totalCachedTokens += usage.cachedTokens else usageCacheKnown = false
-                            recordStepPromptLog(executionLog, step, index, ordered.size, novelTurns)
-                            call.response.content
-                        },
+                        request = ::requestNovel,
                         saveCheckpoint = { checkpoint ->
                             checkControl(taskId, options)
+                            novelRuleSession?.checkCurrent()
                             nodes.updateContent(stepNodeId, outputJson = checkpoint)
                             novelRequestId?.let { modelRequests?.markApplied(it) }
+                            novelRequestId = null
                         },
                         checkControl = {
                             checkControl(taskId, options)
                             check(sessions.getSession(sessionId)?.bookId == novelSpec.bookId) { "绑定书籍已变化，拆书停止" }
-                        }
+                            novelRuleSession?.checkCurrent()
+                        },
+                        profile = profile,
+                        rulesFingerprint = novelRuleSession?.fingerprint.orEmpty(),
+                        analysisText = cachedNovelText.substring(batch.start, minOf(batch.end, cachedNovelAnalysisEnd).coerceAtLeast(batch.start))
                     )
                     checkControl(taskId, options)
                     if (result.pendingOperationIds.isNotEmpty()) {
@@ -1210,13 +1261,21 @@ class AgentExecutionEngine(
         turns: MutableList<ChatTurn>,
         toolSpecs: List<com.lianwenqi.app.ai.AiToolSpec>,
         options: AgentExecutionOptions,
-        exposeResponse: Boolean = true
+        exposeResponse: Boolean = true,
+        prepareSystemPrompt: (suspend () -> String)? = null
     ): AgentModelCallResult {
         var attempt = 1
         while (true) {
             checkControl(taskId, options)
             // 在压缩之后、每次实际请求之前重读；失败时不创建模型请求或执行后续写入。
-            AgentExecutionPrompt.refreshSystemPrompt(turns, autoMode, preferenceRulesProvider)
+            if (prepareSystemPrompt == null) {
+                AgentExecutionPrompt.refreshSystemPrompt(turns, autoMode, preferenceRulesProvider)
+            } else {
+                val system = prepareSystemPrompt()
+                val index = turns.indexOfFirst { it.role == ChatRole.SYSTEM }
+                check(index >= 0) { "拆书上下文缺少系统指令" }
+                turns[index] = turns[index].copy(content = system)
+            }
             val request = modelRequests?.begin(
                 taskId = taskId,
                 nodeId = nodeId,
@@ -1573,18 +1632,13 @@ class AgentExecutionEngine(
      * 与「前缀词管理」设置无关，只要属于同一 Agent 会话就会进入上下文。
      */
     private suspend fun buildConversationHistory(
-        taskId: Long,
-        sessionId: Long,
+        task: AgentTask,
         truncate: Boolean = true
     ): String {
-        if (sessionId <= 0L) return ""
-        val messages = runCatching { sessions.getMessages(sessionId) }.getOrDefault(emptyList())
-        val lines = messages.asSequence()
-            .filter { it.taskId != taskId }
-            .filter {
-                it.kind == AgentMessageKind.USER_INPUT ||
-                    it.kind == AgentMessageKind.FINAL_ANSWER
-            }
+        if (task.sessionId <= 0L) return ""
+        val messages = sessions.getMessages(task.sessionId)
+        val allTasks = tasks.tasksOfSession(task.sessionId)
+        val lines = selectAgentHistoryMessages(messages, allTasks, task).asSequence()
             .mapNotNull { message ->
                 val text = message.content.trim()
                 if (text.isBlank()) {

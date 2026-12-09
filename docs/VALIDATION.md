@@ -1,5 +1,75 @@
 # 验证记录
 
+## v4.9.8 发布前整合验证（versionCode 114）
+
+本次将 4.9.7 发布后的备份/恢复独立页面与文风方案选择、文风阶段保存与失败跳过、Agent 拆书领域规则和文件用途、大纲预览确认写入、重新生成选版、本机代理、非流式长等待、章节覆盖确认及阅读/聊天界面调整统一纳入 4.9.8 / 114。Room 保持 v39，沿用正式签名；图标概念 HTML 留在工作区，不纳入发布提交。
+
+JDK 17.0.20.1、Gradle 8.9、离线、6 GiB 堆、单 worker、关闭并行项目构建及 Kotlin 进程内编译：`:app:testDebugUnitTest`、`:app:compileDebugAndroidTestKotlin`、`:app:lintRelease` 合并执行以 BUILD SUCCESSFUL 结束，耗时 9 分 55 秒。JUnit XML 汇总为 117 套件、1006 项，其中 1005 通过、1 项真实供应商探测跳过、0 失败/错误；Release Lint 为 0 errors、35 warnings（另有 44 information）。构建前后 718 个源码、构建和测试文件逐一核对 SHA-256，无差异；未为消除跳过项而访问真实供应商。
+
+该轮编译覆盖新增拆书规则契约/运行时、文件用途、版本筛选、阶段保存/覆盖元数据、备份兼容、回环代理、非流式取消与阅读系统栏测试。AndroidTest 只完成 Kotlin 编译：设备枚举仅见 offline 模拟器，未安装 APK、执行 connected/UTP 或设备仪器测试；此前各模块的隔离设备结果保留在下方，不能当作本次正式 APK 已设备实测。
+
+发布 APK 从包含本节的提交构建，交付前强制核对源码快照、输出元数据、包名/4.9.8/114、非 debuggable、仅 arm64-v8a、正式证书与已发布 4.9.7 一致、16 KiB ZIP 对齐、ZIP 完整性和 SHA-256；APK VCS provenance 与发布提交比对。最终提交号、构建任务缓存状态、产物大小与所有核验结果随 Release 的 build-info 和测试说明记录。原始日志与来源清单位于被忽略的 `.local-backups/v498-release/`，交付附件位于被忽略的 `dist/`。
+
+未覆盖：正式应用覆盖升级、真实 vivo/PG Proxy 连接、完整 Agent UI→停止→WorkManager→重新生成闭环、真实供应商提取/文风质量、通知与后台权限、多机型/Android 版本。本轮没有修改用户设备数据或调用真实供应商。
+
+## 4.9.7 文风方案独立多选备份与恢复（本地未发布）
+
+新增文风方案独立分区，备份只列出已保存且通过分析协议校验的结果，支持搜索、多选、全选/清空及仅文风导出；恢复按清单下标逐项选择，兼容旧 ZIP 中无原 ID 的方案。书籍关联方案标记随书备份/恢复并重映射绑定，同名方案复用本机结果而不覆盖。两页沿用原圆角卡片、紫色选中态及浅深色配色。
+
+在隔离 worktree 使用 JDK 17、离线、6 GiB 堆、单 worker 完成 JVM 107 套件共 881 项：880 通过、1 项真实供应商探测跳过、0 失败/错误；AndroidTest 编译、Release Lint（0 errors、35 warnings）、独立 Debug 与测试包构建通过。Android 15 隔离应用 `com.lianwenqi.app.backuptest` 15/15 设备回归通过，覆盖多方案仅文风 ZIP 往返、按下标选择恢复、取消独立方案后保留书籍绑定、同名复用、旧档案及原备份/封面功能；真实 Compose 测试覆盖多选与清空禁用、保存状态模拟恢复、旧 ZIP 仅恢复勾选方案。额外旧文风兼容设备用例 6/6 通过，合计设备验证 21/21；测试后两套隔离包已卸载。正式应用安装路径未变，未请求真实供应商。
+
+页面截图：[浅色文风备份](../preview/backup-styles-light.png)、[深色文风恢复](../preview/recovery-styles-dark.png)。产品与新增测试已按 SHA-256 核对同步回主目录；结论针对隔离构建，主工作区其他并行修改未在该轮综合复验。未构建或发布正式 APK，版本保持 4.9.7 / 113、Room v39。
+
+## 4.9.7 文风蒸馏阶段保存与失败跳过（versionCode 113，本地未发布）
+
+至少一个成功批次即可保存打开弹窗时的累计结果，不增加模型请求；运行中的后台任务继续，暂停及失败状态保留。失败批次核对文件和字符范围后可手动跳过，以新 generation 继续；成功、跳过、剩余和实际成功字数独立统计。后续保存明确选择更新或另存；更新通过 Room 事务核对原档案版本，保留书籍绑定并拒绝覆盖手动改名或内容编辑。保存意图和收据支持进程中断对账；最终整理失败可保存累计结果，全跳过不整理、不保存。阶段保存保留临时样本，最终档案保存成功才结束任务并清理样本。
+
+JDK 17、Gradle 8.9、离线、6 GiB 堆、单 worker：全量检查以 BUILD SUCCESSFUL 结束，117 套件、1002 项 JVM 测试中 1001 通过、1 项真实供应商探测跳过、0 失败/错误；新增阶段任务与覆盖元数据 17/17 通过。AndroidTest 编译、Release Kotlin 编译、Release Lint（0 errors、35 warnings）和隔离 Debug/AndroidTest 包构建通过。首轮设备发现大字体取消按钮文字布局宽度不足，补充 fillMaxWidth，保留原字形断言，重新编译并构建隔离包成功。
+
+Android 15 隔离应用 com.lianwenqi.app.distillationprogresstest 标准回归 23/23 通过：真实 Room 阶段保存与更新/另存 4 项、生产界面 12 项、后台生命周期 4 项、Worker 与通知统计 3 项。覆盖运行中冻结保存、失败后跳过续跑及重启、最终整理失败保留、绑定不丢失、手动编辑与事务期间竞争编辑保护、保存失败保留输入和收据重试、全跳过禁存。随后实际将系统 font_scale 从 1.0 调为 1.8，界面回归 12/12 通过，检查文字逐行范围、完整末字、无省略和固定操作区可见；验证后恢复 1.0，两套隔离包均卸载，正式应用安装路径不变。
+
+验证范围：全量检查完成后，其他会话修改了 Agent、备份等模块，完整源码清单校验因此报告差异；不将旧全量结果等同于当前整个工作区已复验。文风范围 55 个文件核对，仅弹窗上述一行调整及 AppContainer 的其他 Agent 接线变化；文风保存回调保持。最终设备包已重编并完成上述 35 次测试执行。最终弹窗 SHA-256 为 0567fb03a99842328c3a844260d51c8f40c13c0bf4937b82bde322bb0be235f6。原始日志、源码清单和汇总位于 .local-backups/style-distillation-progress/；未请求真实供应商、未消耗用户额度、未安装或重打正式 APK、未修改发布版本。
+
+预览：[阶段保存浅色](../preview/style-distillation-snapshot-light.png)、[跳过批次浅色](../preview/style-distillation-skip-light.png)、[阶段保存深色大字](../preview/style-distillation-snapshot-dark-font18.png)、[跳过批次深色大字](../preview/style-distillation-skip-dark-font18.png)。真实供应商分析质量、正式覆盖升级及多机型未在本轮验证。
+
+## 4.9.7 Agent 重新生成与本机反代修复（versionCode 113，本地未发布）
+
+消息重复来自展示投影：旧 continuousMessages 同时保留当前任务的父链与停止/暂停任务，把同一提问的不同版本拼成额外对话。现共用 AgentConversationMessages 的按 root 分组选版规则；每轮只展示所选版本，其余独立轮次选最新版本，保留会话级消息、原消息顺序、附件与冻结快照。新建任务前保留上一轮所选问答；执行当前任务时排除该轮的全部版本，避免同次提问的父版本或兄弟版本再次作为历史注入。未删除旧消息或修改数据库结构。既有“切换历史版本后新建后续轮次”的持久化选择语义未扩展，执行端其他轮次仍默认选最新版本。
+
+网络客户端仅为 127.0.0.1、localhost、::1 返回 DIRECT，非回环地址和代理失败回调原样委派系统选择器，保持 VPN 路由和远程代理语义；不回显原异常地址或密钥，细化权限、连接建立、解析、TLS、协议与响应中断提示。此前已用本机 fixture 复现旧客户端在不可用系统代理下读取本机模型失败；本轮对应本机 HTTP 读取与代理选择的 8/8 测试通过，错误分类 8/8 通过，未访问真实供应商。
+
+使用 JDK 17、Gradle 8.9、离线、6 GiB 堆及最多两个 worker：本次 JVM 执行汇总 928 项，927 通过、1 项真实供应商探测跳过、0 失败；新增 Agent 界面投影与历史筛选测试 16/16 通过，恢复相关现有用例 3/3 通过。AndroidTest Kotlin 编译、Release Kotlin 编译和合并清单检查通过，清单继续引用本机 HTTP 策略。Release Lint 通过（0 errors、35 warnings），整组检查以 BUILD SUCCESSFUL 结束，耗时 11 分 27 秒。首轮检查修正了本次新增测试中不存在的 SYSTEM 角色常量，以及并行文风页面两处 nullable stage 访问；并行文风测试的截图 helper 补齐后完成设备测试编译。
+
+设备枚举只见 offline 模拟器，本轮没有安装 APK、运行设备测试或修改用户数据；未重打或发布正式包。上述通过项代表该次执行的源码输入，工作区同时存在其他会话的预览、文风、备份等未提交改动；真实 vivo 上 PG Proxy 的根因与应用完整 UI→停止→WorkManager→重新生成闭环仍待设备复测。
+
+## 4.9.7 独立数据备份与恢复页面本地改进
+
+JDK 17、Gradle 8.9、离线、6 GiB 堆、单 worker：`:app:testDebugUnitTest` 共 877 项，876 通过、1 项真实供应商探测跳过、0 失败；`:app:compileDebugAndroidTestKotlin` 通过；`:app:lintRelease` 通过，0 errors、35 warnings。该轮检查在隔离 worktree 构建，避开主工作区并行编辑；最终验证过的备份/恢复实现及两项新增 AndroidTest 随后以 SHA-256 核对后同步回主工作区。
+
+Android 15 专用只读快照模拟器中，独立测试 applicationId `com.lianwenqi.app.backuptest` 的设备回归 9/9 通过：覆盖只导出选中书籍及大纲/章节梗概/正文独立选择、卷梗概单独备份、无书籍时提示词和设置可独立导出、旧 ZIP 与未绑定文风档案兼容、封面 ZIP 导入/恢复及共享封面覆盖保留、同名跳过与按书筛选恢复、无效附件拒绝及临时文件清理；真实 Compose 页面验证按分组选择状态、旋转后选择恢复、同名覆盖确认，以及只恢复提示词时原书不变。测试 APK 与测试数据仅存在隔离测试应用中；运行前后均核对正式 `com.lianwenqi.app` 的安装路径一致，未覆盖正式应用或修改正式用户数据。
+
+真实设备截图及拼图预览：[`preview/data-backup-recovery-pages.png`](../preview/data-backup-recovery-pages.png)、[`preview/data-backup-page-light.png`](../preview/data-backup-page-light.png)、[`preview/data-backup-books-filter-light.png`](../preview/data-backup-books-filter-light.png)、[`preview/data-recovery-page-dark.png`](../preview/data-recovery-page-dark.png)。验证过程中首轮发现两个测试夹具问题（未设置偏好值、分组菜单节点定位歧义），修正后重跑全组 9/9 通过。未重打或发布正式 APK；其他并行改动的全项目综合状态不属于本次独立构建结论。
+
+## 4.9.7 章节正文与梗概覆盖确认弹窗（本地改动，未发布）
+
+侧栏回答的“写入当前章节”与“写入梗概”统一使用 ChapterOverwriteDialog：480dp 最大宽度、24dp 圆角、浅深色卡片与紫色图标，显示目标章节和覆盖范围，固定标题及底部等宽取消/确认按钮，中间说明可滚动。正文继续在确认后调用原排版、更新缓冲与保存；已有梗概新增覆盖确认，确认后才调用原更新梗概缓冲与即时保存，空正文和空梗概仍直接写入。待确认状态按当前章节隔离，取消、右上关闭、点外部和返回只关闭弹窗，不写入内容；未改变 Agent、整卷梗概或导入流程。
+
+JDK 17、离线、6 GiB 堆、单 worker：首轮全量 JVM 890 项中 889 通过、1 项真实供应商探测跳过，AndroidTest 编译与 Release Lint 通过（0 errors、35 warnings）。最终按钮文字补充 fillMaxWidth 后重新构建 Debug 与测试包成功。Android 15 隔离包 `com.lianwenqi.app.overwritedialogtest` 4/4 通过：真实 ChapterEditorScreen → AiAssistantDrawer 入口分别验证正文与梗概确认写入、取消/右上关闭/外部点击/系统返回后原内容与数据库不变、空内容直接写入，并验证浅深色与长标题时固定操作区。另把系统字体从 1.0 实际调为 1.8 后重跑显示用例 1/1，通过逐行字形边界、末字、可见节点尺寸与无省略检查；标题实测从 216×52 增至 330×80，避免把 Dialog 外 LocalDensity 覆盖误当成窗口内大字体验证。
+
+验证后系统字体恢复 1.0，两套隔离包均卸载，正式应用安装路径不变，未调用真实模型、未修改用户书籍、未重打正式 APK。最终两处产品文件 SHA-256：ChapterEditorScreen `4ffd27977482a6f9f3d462141c3373ce2088ff162461c5f51a885f6679c677db`；ChapterOverwriteDialog `69b4b5153dd85b60048a1759fd4b703226abfe8382f99ebfd55009e294d2c594`。预览为 `preview/chapter-overwrite-dialogs-light.png` 和 `preview/chapter-overwrite-dialogs-dark-font18.png`，原图与日志保存在 `.local-backups/chapter-overwrite-dialog/`。
+
+验证边界：最终全项目复检期间，其他会话正在修改 BackupRepository，两次编译分别读到缺少附件读取辅助定义、insertBook 参数与附件删除函数未同步的中间状态。`final-checks.log` 与 `final-checks-retry.log` 均未通过，不能将首轮 Lint/JVM 报告算作当前整个工作区的最终通过结果。本任务没有改写或回滚该并行模块；已验证的是上述哈希对应的弹窗构建及 5 次设备测试执行，整个工作区需待备份模块完成后再做全量复检。
+
+## 4.9.7 非流式长等待本地修复包（versionCode 113，未发布）
+
+开启“非流式接收”时，Chat Completions、Responses、Anthropic 三条非流式请求使用共享连接池的专用客户端，读超时及整次调用时限设为 0，连接建立 30 秒、上传 60 秒仍继承原值。取消监听延续到完整正文读取和关闭结束，覆盖响应头前等待与响应头已到但正文未结束两种情况。普通生成没有上层 180 秒拦截；Agent 执行预算、反代和供应商自身的超时仍独立生效，不把网络不限等待解释为整个任务不受其他限制。流式、开关关闭时的无回调请求及 SSE 回退、模型列表和独立 embedding 客户端保持原有超时。
+
+JDK 17、Gradle 8.9、离线、6 GiB 堆与单 worker：JVM 107 套件、882 项中 881 通过、1 项真实供应商探测跳过，0 失败/错误；AndroidTest 编译及 Release 构建通过，Lint 为 0 errors、35 warnings。新增 7 项本机 HTTP 单测，用注入的短超时验证三协议头前与正文中延迟均能跨过原读/整次调用限制，停止后断连接并平衡请求守卫，切回原模式及模型列表仍有限等待。构建后同步既有菜单字形用例中的说明文字，逐一核对仅该测试断言变化，产品源码不变；原始快照、最终快照与窄范围测试重编日志均保留。
+
+Android 15 独立应用 `com.lianwenqi.app.nonstreamwaittest` 共 8/8 通过：生产 AppContainer/AiClient 在三协议并行真实等待 200 秒后取得完整结果，Responses 在返回部分正文后继续等待，另外两个协议延迟响应头；6 种协议/响应阶段组合的取消均观察到服务端断连接（合计 2 项，执行 202.219 秒）。另复测真实标注分流与正文生成 1 项、生成菜单设置与字形显示 5 项。该取消回归直接取消客户端协程，未将其等同于已完成 Agent UI→WorkManager 的设备停止闭环。两套隔离包已卸载，原应用安装路径保持不变，没有请求真实供应商或消耗用户额度。
+
+交付 `dist/lianwenlu-release4.9.7-nonstream-wait.apk`，26,651,392 字节，SHA-256 `bcb5b0c91eb47f3fdd17dfdbda060c6d82a65018a548dedc5b96e545bd3482a2`；版本保持 4.9.7 / 113、非 debuggable、仅 arm64-v8a，正式签名与已发布 4.9.7 一致，16 KiB ZIP 对齐及 ZIP 完整性通过。基于 `2b26ea02c4b91a395a5a66c9337e6e3c8876e72f` 加本地未提交修复，693 个源码/构建/测试文件哈希核对通过，APK VCS revision 仅代表已发布基线；附源码清单、校验、构建信息和使用验证说明。未改 GitHub Release，原正式 APK 哈希核对保留，未安装正式包。日志在 `.local-backups/nonstream-wait-497/`；真实反代 400～500 秒请求、供应商质量、覆盖升级、多机型及 Agent 完整停止闭环未在本轮设备验证。
+
 ## v4.9.7 独立梗概标注模型与待确认弹窗发布验证（versionCode 113）
 
 正式纳入此前两个 4.9.6 本地补充：文风管理标签页可选择独立梗概标签标注模型，默认跟随写作模型；正文前的独立标签请求才使用此选择，正文、样本分析及生成梗概时同次输出标签的原流程保持。有效标签继续复用，显式选择失效不自动回退主力模型。压缩完成待确认弹窗统一圆角卡片、紫色和浅深色配色，固定标题和操作区，候选全文与真实用量分区滚动；编辑完成只回预览，确认后才使候选生效。

@@ -3,6 +3,9 @@ package com.lianwenqi.app.data
 import androidx.room.withTransaction
 import com.lianwenqi.app.data.entity.StyleProfile
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * 文风档案领域：档案的新增 / 查询 / 编辑 / 删除，以及书籍与档案绑定关系的一致性。
@@ -35,6 +38,55 @@ class StyleRepository(private val db: AppDatabase) {
         val normalized = StyleProfileRules.normalize(profile)
         if (styleDao.getById(normalized.id) == null) return
         styleDao.update(normalized.copy(updatedAt = System.currentTimeMillis()))
+    }
+
+    /** Search the small library by durable staged-save identity; also works after user renaming. */
+    suspend fun findDistillationSave(operationId: String): StyleProfile? {
+        if (operationId.isBlank()) return null
+        return styleDao.getAll().firstOrNull { profile ->
+            runCatching {
+                (Json.parseToJsonElement(profile.sourceMeta) as? JsonObject)
+                    ?.get("distillationSaveId") == JsonPrimitive(operationId)
+            }.getOrDefault(false)
+        }
+    }
+
+    /** Name uniqueness and insert are one transaction, including a durable operation-id retry. */
+    suspend fun createSnapshot(profile: StyleProfile): StyleProfile = db.withTransaction {
+        val normalized = StyleProfileRules.normalize(profile)
+        val operationId = runCatching {
+            ((Json.parseToJsonElement(normalized.sourceMeta) as? JsonObject)
+                ?.get("distillationSaveId") as? JsonPrimitive)?.content
+        }.getOrNull()
+        if (!operationId.isNullOrBlank()) {
+            val committed = findDistillationSave(operationId)
+            if (committed != null) {
+                check(committed.name == normalized.name && committed.analysisJson == normalized.analysisJson &&
+                    committed.sourceMeta == normalized.sourceMeta && committed.modelName == normalized.modelName) {
+                    "已保存的阶段文风被修改，未重复写入"
+                }
+                return@withTransaction committed
+            }
+        }
+        require(styleDao.findByName(normalized.name) == null) { "已存在同名文风档案，请修改名称后重试" }
+        val now = System.currentTimeMillis()
+        val insert = normalized.copy(id = 0, createdAt = now, updatedAt = now)
+        val id = styleDao.insert(insert)
+        requireNotNull(styleDao.getById(id)) { "保存后未能读回文风档案" }
+    }
+
+    /** Compare/read/write in one Room transaction so a concurrent user edit is never overwritten. */
+    suspend fun updateSnapshot(expected: StyleProfile, replacement: StyleProfile): StyleProfile = db.withTransaction {
+        val current = requireNotNull(styleDao.getById(expected.id)) { "原文风档案不存在，无法更新" }
+        check(current == expected) { "原文风档案已被其他操作修改，请另存为新文风" }
+        val normalized = StyleProfileRules.normalize(replacement)
+        require(normalized.id == expected.id) { "不能替换阶段文风档案标识" }
+        val duplicate = styleDao.findByName(normalized.name)
+        require(duplicate == null || duplicate.id == expected.id) { "已存在同名文风档案，请修改名称后重试" }
+        val changed = normalized.copy(createdAt = current.createdAt,
+            updatedAt = maxOf(System.currentTimeMillis(), current.updatedAt + 1))
+        styleDao.update(changed)
+        requireNotNull(styleDao.getById(changed.id)) { "更新后未能读回文风档案" }
     }
 
     /**

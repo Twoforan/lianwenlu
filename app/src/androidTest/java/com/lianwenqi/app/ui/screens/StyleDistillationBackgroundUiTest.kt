@@ -23,6 +23,9 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -48,6 +51,11 @@ import com.lianwenqi.app.data.style.StyleDistillationTask
 import com.lianwenqi.app.data.style.StyleDistillationTaskStage
 import com.lianwenqi.app.data.style.StyleDistillationTaskStatus
 import com.lianwenqi.app.data.style.StyleEvidence
+import com.lianwenqi.app.data.style.StyleConfidenceInterval
+import com.lianwenqi.app.data.style.StyleGuidelineConfidence
+import com.lianwenqi.app.data.style.StyleDistillationSkippedBatch
+import com.lianwenqi.app.data.style.StyleDistillationPendingSave
+import com.lianwenqi.app.data.style.StyleDistillationSaveSnapshot
 import com.lianwenqi.app.data.style.StyleSample
 import com.lianwenqi.app.data.style.StyleSampleFormat
 import com.lianwenqi.app.data.style.StyleSampleSampler
@@ -299,6 +307,215 @@ class StyleDistillationBackgroundUiTest {
         }
     }
 
+    @Test
+    fun runningSnapshotKeepsDisplayedCheckpointAndNeverPausesTask() {
+        val opened = backgroundTask(id = "running-snapshot", generation = 37L)
+        val fixture = PageFixture(opened)
+        showPage(fixture)
+        compose.onNodeWithTag("style-save-current-action").assertIsEnabled().performClick()
+        compose.onNodeWithTag("style-distillation-snapshot-dialog").assertIsDisplayed()
+        compose.onNodeWithText("阶段结果 · 尚未最终整理").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("已跳过 0 批 · 未处理 2 批").assertIsDisplayed()
+        saveDialogImage("style-snapshot-running-light", "style-distillation-snapshot-dialog")
+        compose.runOnIdle {
+            fixture.task = fixture.task.copy(completedBatches = 2, completedChars = sample.charCount * 2 / 3,
+                accumulated = draft.analysis.copy(overview = "后来成功的第二批成果"))
+        }
+        compose.onNodeWithText("后台已有新的进度；本次保存仍使用打开弹窗时显示的结果。")
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("style-snapshot-name").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("阶段一")) }
+        compose.onNodeWithTag("style-distillation-snapshot-dialog-confirm").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(SnapshotCall(opened.id, "阶段一", false, opened)), fixture.snapshotCalls)
+            assertTrue(fixture.pauseCalls.isEmpty())
+            assertTrue(fixture.resumeCalls.isEmpty())
+            assertTrue(fixture.saveCalls.isEmpty())
+            assertTrue(fixture.legacyCalls.isEmpty())
+            fixture.task = fixture.task.copy(lastSavedProfileId = 72L, lastSavedProfileName = "阶段一")
+        }
+        compose.onNodeWithTag("style-distillation-snapshot-dialog").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(StyleDistillationTaskStatus.RUNNING, fixture.task.status) }
+    }
+
+    @Test
+    fun skippedBatchRequiresExplicitConfirmationAndUsesCurrentTaskGeneration() {
+        val fixture = PageFixture(backgroundTask(id = "skip-stage", generation = 41L).copy(
+            status = StyleDistillationTaskStatus.FAILED, error = "测试响应格式错误", invalidFormat = true
+        ))
+        showPage(fixture)
+        compose.onNodeWithTag("style-skip-distillation-batch").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithTag("style-distillation-skip-dialog").assertIsDisplayed()
+        compose.onNodeWithText("本批来源").performScrollTo().assertIsDisplayed()
+        val batch = com.lianwenqi.app.data.style.StyleDistillationPlanner
+            .plan(listOf(sample).toAnalysisInput(), fixture.task.batchChars).batches[1]
+        val segment = batch.segments.single()
+        compose.onNode(hasText("${sample.fileName} · 第 ${segment.startChar + 1}-${segment.endChar} 字") and
+            hasAnyAncestor(hasTestTag("style-distillation-skip-dialog")))
+            .performScrollTo().assertIsDisplayed()
+        saveDialogImage("style-skip-batch-light", "style-distillation-skip-dialog")
+        compose.onNodeWithText("取消").performClick()
+        compose.runOnIdle { assertTrue(fixture.skipCalls.isEmpty()) }
+        compose.onNodeWithTag("style-skip-distillation-batch").performScrollTo().performClick()
+        compose.runOnIdle { fixture.task = fixture.task.copy(generation = 43L) }
+        compose.onNodeWithTag("style-distillation-skip-dialog").assertDoesNotExist()
+        compose.onNodeWithTag("style-skip-distillation-batch").performScrollTo().performClick()
+        compose.onNodeWithTag("style-distillation-skip-dialog-confirm").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("skip-stage" to 43L), fixture.skipCalls)
+            assertTrue(fixture.snapshotCalls.isEmpty())
+            assertTrue(fixture.resumeCalls.isEmpty())
+            assertTrue(fixture.legacyCalls.isEmpty())
+        }
+    }
+
+    @Test
+    fun laterSaveRequiresUpdateOrSaveAsAndFailureKeepsEnteredName() {
+        val task = backgroundTask(id = "saved-stage").copy(
+            status = StyleDistillationTaskStatus.PAUSED,
+            lastSavedProfileId = 92L, lastSavedProfileName = "已经保存的文风"
+        )
+        val fixture = PageFixture(task)
+        showPage(fixture)
+        compose.onNodeWithTag("style-save-current-action").performClick()
+        compose.onNodeWithTag("style-distillation-snapshot-dialog-confirm").assertIsNotEnabled()
+        compose.onNodeWithText("更新已保存文风").performScrollTo().performClick()
+        compose.onNodeWithTag("style-snapshot-name").performScrollTo()
+            .assertTextContains("已经保存的文风").assertIsNotEnabled()
+        compose.onNodeWithTag("style-distillation-snapshot-dialog-confirm").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(SnapshotCall(task.id, task.lastSavedProfileName, true, task)), fixture.snapshotCalls)
+            fixture.task = fixture.task.copy(saveError = "文风已被另行编辑，请另存")
+        }
+        compose.onNodeWithTag("style-snapshot-save-error").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("另存为新文风").performScrollTo().performClick()
+        compose.onNodeWithTag("style-snapshot-name").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("阶段一新副本")) }
+        compose.onNodeWithTag("style-distillation-snapshot-dialog-confirm").performClick()
+        compose.runOnIdle {
+            assertEquals(SnapshotCall(task.id, "阶段一新副本", false, task), fixture.snapshotCalls.last())
+            fixture.commandBusy = true
+        }
+        compose.onNodeWithTag("style-distillation-snapshot-dialog-confirm").assertIsNotEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(2, fixture.snapshotCalls.size)
+            fixture.task = fixture.task.copy(saveError = "同名文风已存在，请改名")
+            fixture.commandBusy = false
+        }
+        compose.onNodeWithTag("style-distillation-snapshot-dialog").assertIsDisplayed()
+        compose.onNodeWithTag("style-snapshot-name").performScrollTo().assertTextContains("阶段一新副本")
+        compose.onNodeWithTag("style-snapshot-save-error").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { assertTrue(fixture.pauseCalls.isEmpty()); assertTrue(fixture.legacyCalls.isEmpty()) }
+    }
+
+    @Test
+    fun pendingSaveReceiptFailureAllowsRetryAndKeepsNameWhileSkipStaysLocked() {
+        val opened = backgroundTask(id = "pending-save-retry", generation = 53L).copy(
+            status = StyleDistillationTaskStatus.FAILED, error = "测试批次失败"
+        )
+        val fixture = PageFixture(opened)
+        showPage(fixture)
+        compose.onNodeWithTag("style-save-current-action").performClick()
+        compose.onNodeWithTag("style-snapshot-name").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("保留的阶段名称")) }
+        compose.onNodeWithTag("style-distillation-snapshot-dialog-confirm").performClick()
+        val pending = StyleDistillationPendingSave(
+            name = "保留的阶段名称", snapshot = StyleDistillationSaveSnapshot(
+                analysis = requireNotNull(opened.accumulated), completedBatches = opened.completedBatches,
+                completedChars = opened.completedChars
+            ), operationId = "ui-pending-save-retry"
+        )
+        compose.runOnIdle {
+            fixture.commandBusy = true
+            fixture.task = fixture.task.copy(pendingSave = pending)
+        }
+        compose.onNodeWithTag("style-distillation-snapshot-dialog-confirm").assertIsNotEnabled()
+        compose.runOnIdle {
+            fixture.task = fixture.task.copy(saveError = "档案已保存，但保存记录待确认，请重试保存")
+            fixture.commandBusy = false
+        }
+        compose.onNodeWithTag("style-snapshot-name").performScrollTo().assertTextContains("保留的阶段名称")
+        compose.onNodeWithTag("style-distillation-snapshot-dialog-confirm").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(2, fixture.snapshotCalls.size)
+            assertEquals(SnapshotCall(opened.id, "保留的阶段名称", false, opened), fixture.snapshotCalls.last())
+            assertTrue(fixture.skipCalls.isEmpty())
+            assertTrue(fixture.resumeCalls.isEmpty())
+        }
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithTag("style-skip-distillation-batch").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("放弃本次蒸馏").assertIsNotEnabled()
+        compose.onNodeWithTag("style-save-current-action").assertIsEnabled().performClick()
+        compose.onNodeWithTag("style-distillation-snapshot-dialog-confirm").assertIsEnabled()
+        compose.onNodeWithTag("style-snapshot-save-error").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { assertTrue(fixture.legacyCalls.isEmpty()) }
+    }
+
+    @Test
+    fun zeroSuccessCannotSaveAndFinalizationFailureCanSaveButCannotSkip() {
+        val fixture = PageFixture(backgroundTask(id = "none-yet").copy(completedBatches = 0,
+            completedChars = 0, accumulated = null))
+        showPage(fixture)
+        compose.onNodeWithTag("style-save-current-action").assertIsNotEnabled().performClick()
+        compose.onNodeWithTag("style-distillation-snapshot-dialog").assertDoesNotExist()
+        compose.runOnIdle {
+            fixture.task = backgroundTask(id = "finalize-failed", stage = StyleDistillationTaskStage.FINALIZING)
+                .copy(status = StyleDistillationTaskStatus.FAILED, error = "测试最终整理失败", finalAnalysis = null)
+        }
+        compose.onNodeWithTag("style-skip-distillation-batch").assertDoesNotExist()
+        compose.onNodeWithTag("style-save-current-action").assertIsEnabled().performClick()
+        compose.onNodeWithText("阶段结果 · 尚未最终整理").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("style-distillation-snapshot-dialog-confirm").performClick()
+        compose.runOnIdle {
+            assertEquals(1, fixture.snapshotCalls.size)
+            assertTrue(fixture.skipCalls.isEmpty())
+            assertTrue(fixture.resumeCalls.isEmpty())
+            assertTrue(fixture.legacyCalls.isEmpty())
+        }
+        compose.onNodeWithText("取消").performClick()
+        compose.runOnIdle {
+            fixture.task = backgroundTask(id = "all-skipped", stage = StyleDistillationTaskStage.FINALIZING)
+                .copy(status = StyleDistillationTaskStatus.FAILED, accumulated = null, finalAnalysis = null,
+                    completedChars = 0, skippedBatches = (1..3).map {
+                        StyleDistillationSkippedBatch(it, sample.charCount / 3, "已跳过")
+                    })
+        }
+        compose.onNodeWithTag("style-save-current-action").assertIsNotEnabled()
+        compose.onNodeWithText("暂无成功结果").assertIsNotEnabled()
+        compose.onNodeWithText("重试最终整理").assertDoesNotExist()
+        compose.onNodeWithText("放弃本次蒸馏").assertIsEnabled()
+    }
+
+    @Test
+    fun skippedResultsNeverClaimFullCoverageAndLargeFontDialogsKeepFixedActions() {
+        val skipped = StyleDistillationSkippedBatch(2, sample.charCount / 3, "测试批次失败")
+        val task = backgroundTask(id = "partial-ready", status = StyleDistillationTaskStatus.READY_TO_SAVE,
+            stage = StyleDistillationTaskStage.FINALIZING).copy(
+            skippedBatches = listOf(skipped), completedChars = sample.charCount - skipped.charCount,
+            lastSavedProfileId = 95L, lastSavedProfileName = "长名称阶段文风".repeat(3)
+        )
+        val fixture = PageFixture(task)
+        showPage(fixture, fontScale = 1.7f, dark = true)
+        compose.onNodeWithText("部分覆盖 · 成功 2 / 3 批 · 跳过 1 批").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("全量蒸馏 · 3 批完成").assertDoesNotExist()
+        compose.onNodeWithTag("style-primary-action").assertIsEnabled().performClick()
+        compose.onNodeWithText("另存为新文风").performScrollTo().performClick()
+        saveDialogImage("style-snapshot-dialog-dark-large", "style-distillation-snapshot-dialog")
+        assertReadableAction("另存新文风")
+        assertReadableAction("取消")
+        compose.onNodeWithText("取消").performClick()
+        compose.runOnIdle {
+            fixture.task = task.copy(status = StyleDistillationTaskStatus.FAILED,
+                stage = StyleDistillationTaskStage.BATCH, completedBatches = 2, finalAnalysis = null)
+        }
+        compose.onNodeWithTag("style-skip-distillation-batch").performScrollTo().performClick()
+        saveDialogImage("style-skip-dialog-dark-large", "style-distillation-skip-dialog")
+        assertReadableAction("确认跳过并继续")
+        assertReadableAction("取消")
+        compose.onNodeWithText("本批来源").performScrollTo().assertIsDisplayed()
+        assertReadableAction("确认跳过并继续")
+    }
+
     private fun showPage(fixture: PageFixture, fontScale: Float = 1f, dark: Boolean = false) {
         showContent(fontScale, dark) {
             if (fixture.visible) {
@@ -333,6 +550,10 @@ class StyleDistillationBackgroundUiTest {
                     onResumeTask = { fixture.resumeCalls += it },
                     onDiscardTask = { fixture.discardCalls += it },
                     onSaveTask = { id, name -> fixture.saveCalls += id to name },
+                    onSaveSnapshotTask = { id, name, update, snapshot ->
+                        fixture.snapshotCalls += SnapshotCall(id, name, update, snapshot)
+                    },
+                    onSkipTask = { id, generation -> fixture.skipCalls += id to generation },
                     onTaskSavedDone = { fixture.doneCalls += it }
                 )
             } else {
@@ -350,8 +571,10 @@ class StyleDistillationBackgroundUiTest {
     private fun showContent(fontScale: Float = 1f, dark: Boolean = false, content: @Composable () -> Unit) {
         compose.setContent {
             LianWenQiTheme(darkTheme = dark) {
-                val density = LocalDensity.current.density
-                CompositionLocalProvider(LocalDensity provides Density(density, fontScale)) {
+                val systemDensity = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(
+                    systemDensity.density, maxOf(systemDensity.fontScale, fontScale)
+                )) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                         Box(Modifier.widthIn(max = 360.dp).heightIn(max = 800.dp).fillMaxSize()) {
                             content()
@@ -388,6 +611,16 @@ class StyleDistillationBackgroundUiTest {
             layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
         assertTrue("标签布局不应超出可见节点；$diagnostic",
             bounds.width + 1f >= layout.size.width && bounds.height + 1f >= layout.size.height)
+    }
+
+    private fun saveDialogImage(name: String, tag: String) {
+        val directory = InstrumentationRegistry.getInstrumentation().targetContext
+            .getExternalFilesDir("ui-test-screenshots")!!
+        assertTrue("无法创建 UI 测试截图目录", directory.isDirectory || directory.mkdirs())
+        val bitmap = compose.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+        File(directory, "$name.png").outputStream().use {
+            assertTrue("无法写入 $name.png", bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
     }
 
     private fun savePageImage(name: String) {
@@ -445,17 +678,25 @@ class StyleDistillationBackgroundUiTest {
 
     private fun analysisDraft(): StyleAnalysisDraft {
         val analysis = StyleAnalysis(
-            schemaVersion = 1, overview = "后台蒸馏已完成，叙述通过动作和雨声呈现人物情绪。",
+            schemaVersion = 2, overview = "后台蒸馏已完成，叙述通过动作和雨声呈现人物情绪。",
             narration = listOf("第三人称限制视角"), sentenceRhythm = listOf("关键动作使用短句"),
             diction = listOf("使用具体动词"), description = listOf("通过声音交代环境"),
             paragraphStructure = listOf("每段围绕一个动作"), dialogue = listOf("证据不足：样本对话较少"),
             emotion = listOf("通过停顿和动作表现情绪"), transition = listOf("用时间标记衔接场景"),
-            writingGuidelines = listOf("先写人物动作，再呈现情绪"), avoidances = listOf("避免抽象情绪标签"),
+            writingGuidelines = listOf("先写人物动作，再呈现情绪", "场景切换用雨声承接"), avoidances = listOf("避免抽象情绪标签"),
             evidenceAndConfidence = listOf(
-                StyleEvidence("narration", "high", "样本均使用第三人称"),
-                StyleEvidence("diction", "medium", "放下和望向等动词承担推进"),
-                StyleEvidence("sentenceRhythm", "high", "动作使用连续短句")
-            )
+                "narration" to "第三人称限制视角", "diction" to "使用具体动词",
+                "sentenceRhythm" to "关键动作使用短句"
+            ).map { (dimension, feature) ->
+                StyleEvidence(dimension = dimension, feature = feature,
+                    confidenceInterval = StyleConfidenceInterval(60, 85), evidenceQuality = "moderate",
+                    sampleCoverage = "partial", evidence = "样本中的具体动作和雨声", limitations = "仅为界面测试夹具")
+            },
+            guidelineConfidence = listOf(StyleGuidelineConfidence(
+                rule = "先写人物动作，再呈现情绪", confidenceInterval = StyleConfidenceInterval(60, 85),
+                evidenceQuality = "moderate", sampleCoverage = "partial", evidence = "样本中的动作承担叙述",
+                limitations = "仅为界面测试夹具"
+            ))
         )
         return StyleAnalysisDraft(
             analysis = analysis, analysisJson = StyleAnalysisCodec.encode(analysis), sourceMeta = "{}",
@@ -464,6 +705,8 @@ class StyleDistillationBackgroundUiTest {
             mode = StyleAnalysisMode.DISTILLATION, batchCount = 3
         )
     }
+
+    private data class SnapshotCall(val id: String, val name: String, val update: Boolean, val snapshot: StyleDistillationTask)
 
     private class PageFixture(task: StyleDistillationTask, name: String = task.profileName) {
         var task by mutableStateOf(task)
@@ -476,6 +719,8 @@ class StyleDistillationBackgroundUiTest {
         val resumeCalls = mutableListOf<String>()
         val discardCalls = mutableListOf<String>()
         val saveCalls = mutableListOf<Pair<String, String>>()
+        val snapshotCalls = mutableListOf<SnapshotCall>()
+        val skipCalls = mutableListOf<Pair<String, Long>>()
         val doneCalls = mutableListOf<String>()
         val openedIds = mutableListOf<String>()
         val nameChanges = mutableListOf<String>()

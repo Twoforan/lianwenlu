@@ -8,6 +8,7 @@ import com.lianwenqi.app.agent.data.entity.AgentTaskStatus
 import com.lianwenqi.app.agent.tool.AgentExecutionContext
 import com.lianwenqi.app.data.AppDatabase
 import com.lianwenqi.app.data.entity.Chapter
+import com.lianwenqi.app.data.entity.OutlineItem
 import java.security.MessageDigest
 
 /** 已校验的阅读页导航参数；正文只从本次草稿消息读取，不承载也不写入临时章节。 */
@@ -20,8 +21,8 @@ data class AgentPreviewReaderTarget(
 )
 
 /**
- * 正文草稿的创建、编辑、确认写入与阅读导航校验。
- * 生成仅新增 CONTENT_PREVIEW 消息；用户显式 writeContentDraft / clearChapterContent 才会修改 Chapter.content。
+ * 草稿预览的创建、编辑、确认写入与正文阅读导航校验。
+ * 生成仅新增 CONTENT_PREVIEW 消息；用户显式确认写入或清空才会修改书籍业务数据。
  */
 class AgentPreviewRepository(private val db: AppDatabase) {
     private val messages = db.agentDao()
@@ -194,6 +195,59 @@ class AgentPreviewRepository(private val db: AppDatabase) {
             .asSequence()
             .mapNotNull(AgentContentPreviewCodec::decode)
             .any { it.type == AgentContentPreviewType.CONTENT && it.chapterId == chapterId && it.sourceContentHash != null }
+    }
+
+    /**
+     * 用户在大纲预览中确认后，将保留的条目追加到绑定书籍，并在同一事务保存编辑后的预览。
+     * 预览没有现有条目的身份信息，因此不覆盖或删除书籍原有大纲；完全相同的条目跳过，支持重复确认。
+     */
+    suspend fun writeBookOutline(
+        sessionId: Long,
+        messageId: Long,
+        edited: AgentContentPreview,
+        stillCurrent: () -> Boolean = { true }
+    ) = db.withTransaction {
+        require(stillCurrent()) { "当前会话已切换，书籍大纲未写入" }
+        val session = requireNotNull(messages.getSession(sessionId)) { "当前会话已关闭，书籍大纲未写入" }
+        val message = requireNotNull(messages.getMessage(messageId)) { "大纲预览不存在" }
+        require(message.sessionId == sessionId && message.role == AgentMessageRole.ASSISTANT &&
+            message.kind == AgentMessageKind.CONTENT_PREVIEW) { "大纲预览不属于当前会话" }
+        val taskId = requireNotNull(message.taskId) { "大纲预览没有关联任务" }
+        val task = requireNotNull(tasks.getTask(taskId)) { "大纲预览所属任务不存在" }
+        require(task.sessionId == sessionId) { "大纲预览所属任务不属于当前会话" }
+        val original = requireNotNull(AgentContentPreviewCodec.decode(message.content)) { "大纲预览数据已损坏" }
+        require(original.type == AgentContentPreviewType.OUTLINE && edited.type == original.type) {
+            "只能写入大纲预览"
+        }
+        require(edited.outlineItems.isNotEmpty()) { "没有可写入的大纲条目" }
+        val bookId = requireNotNull(session.bookId) { "当前会话未绑定书籍，无法写入大纲" }
+        requireNotNull(db.bookDao().getById(bookId)) { "目标书籍已不存在，书籍大纲未写入" }
+        val encoded = AgentContentPreviewCodec.encode(edited)
+        val outlines = db.outlineDao()
+        val existing = outlines.getByBook(bookId)
+        val savedItems = existing.mapTo(mutableSetOf()) { item ->
+            AgentPreviewOutlineItem(item.category, item.title, item.content, item.pinned, item.updatable)
+        }
+        var nextSortOrder = (existing.maxOfOrNull { it.sortOrder } ?: -1) + 1
+        val now = System.currentTimeMillis()
+        edited.outlineItems.forEach { item ->
+            if (savedItems.add(item)) {
+                outlines.insert(OutlineItem(
+                    bookId = bookId,
+                    category = item.category,
+                    title = item.title,
+                    content = item.content,
+                    pinned = item.pinned,
+                    updatable = item.updatable,
+                    sortOrder = nextSortOrder++,
+                    updatedAt = now
+                ))
+            }
+        }
+        require(stillCurrent()) { "当前会话已切换，书籍大纲未写入" }
+        messages.updateMessageContent(messageId, encoded)
+        messages.touchSession(sessionId, now, session.lastMessageAt)
+        require(stillCurrent()) { "当前会话已切换，书籍大纲未写入" }
     }
 
     /** 绑定章节的梗概预览使用书名、卷名与章节名作为弹窗副标题。 */

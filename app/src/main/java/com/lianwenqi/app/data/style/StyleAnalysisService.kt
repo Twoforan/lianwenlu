@@ -28,7 +28,12 @@ data class StyleAnalysisDraft(
     val modelIdentifier: String,
     val sampling: StyleSamplePlan,
     val mode: StyleAnalysisMode = StyleAnalysisMode.ANALYSIS,
-    val batchCount: Int = 1
+    val batchCount: Int = 1,
+    val expectedExistingAnalysisJson: String? = null,
+    val expectedExistingSourceMeta: String? = null,
+    val includedChars: Int? = null,
+    val totalBatches: Int? = null,
+    val skippedBatches: List<StyleDistillationSkippedBatch> = emptyList()
 )
 
 sealed interface StyleAnalysisOutcome {

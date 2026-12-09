@@ -220,7 +220,15 @@ object StyleDistillationNotifications {
     fun failed(context: Context, task: StyleDistillationTask?, taskId: String, generation: Long, @Suppress("UNUSED_PARAMETER") message: String?) {
         if (task?.id != taskId || task.generation != generation || task.status != StyleDistillationTaskStatus.FAILED) return
         val name = task.profileName.takeIf { it.isNotBlank() } ?: "文风档案"
-        result(context, taskId, generation, "文风蒸馏失败", "$name 需要回到应用重试。", ongoing = false)
+        val noSuccessfulResult = task.processedBatches >= task.totalBatches && task.successfulBatches == 0
+        val hint = when {
+            noSuccessfulResult -> "没有成功结果可保存，请回到应用放弃任务后重新开始。"
+            task.canSkipBatch && task.canSaveCurrent -> "可回到应用重试本批、跳过或保存已有文风。"
+            task.canSkipBatch -> "可回到应用重试本批或跳过继续。"
+            task.canSaveCurrent -> "可回到应用重试当前阶段或保存已有文风。"
+            else -> "请回到应用检查任务后重试。"
+        }
+        result(context, taskId, generation, "文风蒸馏遇到问题", "$name · $hint", ongoing = false)
     }
 
     fun resultFor(context: Context, task: StyleDistillationTask?, taskId: String, generation: Long) {
@@ -246,19 +254,25 @@ object StyleDistillationNotifications {
         val active = task.status == StyleDistillationTaskStatus.QUEUED ||
             task.status == StyleDistillationTaskStatus.RUNNING
         val percent = if (task.totalChars > 0) {
-            ((task.completedChars.toDouble() / task.totalChars) * 100).toInt().coerceIn(0, 100)
+            ((task.processedChars.toDouble() / task.totalChars) * 100).toInt().coerceIn(0, 100)
         } else 0
         val builder = NotificationCompat.Builder(context, PROGRESS_CHANNEL)
             .setSmallIcon(R.drawable.ic_general_style)
             .setContentTitle(if (active) "正在蒸馏文风" else "文风蒸馏")
-            .setContentText("${task.profileName} · ${task.completedBatches}/${task.totalBatches} 批")
+            .setContentText("${task.profileName} · 已处理 ${task.processedBatches}/${task.totalBatches} 批")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(
+                "${task.profileName} · 已处理 ${task.processedBatches}/${task.totalBatches} 批\n" +
+                    "成功 ${task.successfulBatches} 批 · 跳过 ${task.skippedBatches.size} 批 · " +
+                    "剩余 ${(task.totalBatches - task.processedBatches).coerceAtLeast(0)} 批"
+            ))
             .setProgress(100, percent, task.totalChars <= 0)
             .setContentIntent(openPendingIntent(context, task.id, task.generation))
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setOngoing(active)
         if (active) builder.addAction(0, "暂停", actionPendingIntent(context, ACTION_PAUSE, task.id, task.generation))
-        else if (task.status == StyleDistillationTaskStatus.PAUSED || task.status == StyleDistillationTaskStatus.FAILED) {
+        else if ((task.status == StyleDistillationTaskStatus.PAUSED || task.status == StyleDistillationTaskStatus.FAILED) &&
+            (task.processedBatches < task.totalBatches || task.successfulBatches > 0)) {
             builder.addAction(0, "继续", actionPendingIntent(context, ACTION_RESUME, task.id, task.generation))
         }
         return builder.build()

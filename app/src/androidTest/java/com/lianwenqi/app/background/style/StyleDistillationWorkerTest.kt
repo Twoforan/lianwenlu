@@ -18,6 +18,7 @@ import com.lianwenqi.app.data.style.StyleConfidenceInterval
 import com.lianwenqi.app.data.style.StyleDistillationBatch
 import com.lianwenqi.app.data.style.StyleDistillationOutcome
 import com.lianwenqi.app.data.style.StyleDistillationPlanner
+import com.lianwenqi.app.data.style.StyleDistillationSkippedBatch
 import com.lianwenqi.app.data.style.StyleDistillationTask
 import com.lianwenqi.app.data.style.StyleDistillationTaskManager
 import com.lianwenqi.app.data.style.StyleDistillationTaskRepository
@@ -128,6 +129,23 @@ class StyleDistillationWorkerTest {
         assertEquals(0, finalCalls)
         assertEquals(StyleDistillationTaskStatus.QUEUED, manager.state.value.task?.status)
         assertEquals(4L, manager.state.value.task?.generation)
+    }
+
+    @Test
+    fun progressNotificationSeparatesProcessedAndSuccessfulBatchesWithoutShowingFailureText() {
+        val plan = StyleDistillationPlanner.plan(listOf(sample("甲".repeat(135))), BATCH_CHARS)
+        val task = task(plan, generation = 5L).copy(
+            status = StyleDistillationTaskStatus.RUNNING,
+            completedBatches = 2, completedChars = 50,
+            skippedBatches = listOf(StyleDistillationSkippedBatch(2, 50, "private-provider-error"))
+        )
+        val notification = StyleDistillationNotifications.foregroundInfo(context, task).notification
+        assertEquals(74, notification.extras.getInt("android.progress"))
+        assertTrue(notification.extras.getCharSequence("android.text").toString().contains("已处理 2/3 批"))
+        val detail = notification.extras.getCharSequence("android.bigText").toString()
+        assertTrue(detail.contains("成功 1 批 · 跳过 1 批 · 剩余 1 批"))
+        assertEquals(2, detail.lines().size)
+        assertTrue(!detail.contains("private-provider-error"))
     }
 
     private fun buildWorker(taskId: String, generation: Long): StyleDistillationWorker =
