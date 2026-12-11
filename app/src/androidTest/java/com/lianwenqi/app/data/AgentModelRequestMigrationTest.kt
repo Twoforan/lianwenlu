@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.lianwenqi.app.creativepersona.data.removePersonaTablesForPre41Fixture
 import com.lianwenqi.app.agent.data.AgentModelRequestRepository
 import com.lianwenqi.app.agent.data.entity.AgentModelRequest
 import com.lianwenqi.app.agent.data.entity.AgentModelRequestStatus
@@ -66,7 +67,10 @@ class AgentModelRequestMigrationTest {
             context.getDatabasePath(dbName).path, null, SQLiteDatabase.OPEN_READWRITE
         )
         try {
+            raw.execSQL("DROP TABLE IF EXISTS reader_bookmark")
+            removePersonaTablesForPre41Fixture(raw)
             AgentMigrationFixture.removeModelRequestResponseColumns(raw)
+            AgentMigrationFixture.removePreferenceRuleNameColumn(raw)
             raw.version = 39
         } finally {
             raw.close()
@@ -77,7 +81,7 @@ class AgentModelRequestMigrationTest {
         val migrated = openDatabase()
         val failedId: Long
         try {
-            assertEquals(40, migrated.openHelper.writableDatabase.version)
+            assertEquals(44, migrated.openHelper.writableDatabase.version)
             assertEquals(legacy, migrated.agentTaskDao().getModelRequest(legacy.id))
             val repository = AgentModelRequestRepository(migrated)
             val next = repository.begin(
@@ -123,7 +127,7 @@ class AgentModelRequestMigrationTest {
 
     private fun openDatabase(): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_39_40)
+            .addMigrations(AppDatabase.MIGRATION_39_40, AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44)
             .allowMainThreadQueries()
             .build()
 }

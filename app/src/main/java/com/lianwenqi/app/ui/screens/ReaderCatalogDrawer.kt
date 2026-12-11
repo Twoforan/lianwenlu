@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import com.lianwenqi.app.R
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.Chapter
+import com.lianwenqi.app.data.entity.ReaderBookmark
 import com.lianwenqi.app.data.entity.Volume
 import com.lianwenqi.app.ui.components.BookCover
 
@@ -81,7 +83,12 @@ internal fun ReaderCatalogDrawer(
     wordCounts: Map<Long, Int>,
     onSelect: (Long) -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    bookmarks: List<ReaderBookmark> = emptyList(),
+    bookmarksEnabled: Boolean = true,
+    onSelectBookmark: (ReaderBookmark) -> Unit = {},
+    onEditBookmark: (ReaderBookmark) -> Unit = {},
+    onDeleteBookmark: (ReaderBookmark) -> Unit = {}
 ) {
     var descending by rememberSaveable(book?.id) { mutableStateOf(false) }
     val colors = readerChromeColors()
@@ -124,6 +131,11 @@ internal fun ReaderCatalogDrawer(
                     onToggleOrder = { descending = !descending },
                     onSelect = onSelect,
                     onDismiss = onDismiss,
+                    bookmarks = bookmarks,
+                    bookmarksEnabled = bookmarksEnabled,
+                    onSelectBookmark = onSelectBookmark,
+                    onEditBookmark = onEditBookmark,
+                    onDeleteBookmark = onDeleteBookmark,
                     modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
                 )
             }
@@ -154,9 +166,16 @@ internal fun ReaderCatalogPanel(
     onToggleOrder: () -> Unit,
     onSelect: (Long) -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    bookmarks: List<ReaderBookmark> = emptyList(),
+    bookmarksEnabled: Boolean = true,
+    onSelectBookmark: (ReaderBookmark) -> Unit = {},
+    onEditBookmark: (ReaderBookmark) -> Unit = {},
+    onDeleteBookmark: (ReaderBookmark) -> Unit = {}
 ) {
     val colors = readerChromeColors()
+    var bookmarkTab by rememberSaveable(book?.id) { mutableStateOf(false) }
+    val showingBookmarks = bookmarkTab && bookmarksEnabled
     val orderedChapters = remember(chapters, volumes) { readerOrderedChapters(chapters, volumes) }
     val chapterNumbers = remember(orderedChapters) {
         orderedChapters.mapIndexed { index, chapter -> chapter.id to index + 1 }.toMap()
@@ -207,7 +226,8 @@ internal fun ReaderCatalogPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "章节目录", Modifier.weight(1f).semantics { heading() },
+                if (showingBookmarks) "书籍详情" else "章节目录",
+                Modifier.weight(1f).semantics { heading() },
                 fontSize = 20.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium,
                 color = colors.text, maxLines = 1
             )
@@ -260,8 +280,41 @@ internal fun ReaderCatalogPanel(
                 )
             }
         }
-        Spacer(Modifier.height(20.dp))
-        LazyColumn(
+        Spacer(Modifier.height(12.dp))
+        if (bookmarksEnabled) {
+            Row(
+                Modifier.fillMaxWidth().selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("目录", "书签").forEachIndexed { index, label ->
+                    val selected = showingBookmarks == (index == 1)
+                    Box(
+                        Modifier.weight(1f).heightIn(min = 34.dp)
+                            .selectable(selected = selected, role = Role.Tab, onClick = { bookmarkTab = index == 1 }),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label, color = if (selected) colors.accent else colors.text, fontSize = 12.sp, lineHeight = 18.sp)
+                        if (selected) Box(
+                            Modifier.align(Alignment.BottomCenter).width(24.dp).height(2.dp)
+                                .background(colors.accent, RoundedCornerShape(1.dp))
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        if (showingBookmarks) {
+            ReaderBookmarkList(
+                bookmarks = bookmarks,
+                chapters = chapters,
+                volumes = volumes,
+                descending = descending,
+                onSelect = onSelectBookmark,
+                onEdit = onEditBookmark,
+                onDelete = onDeleteBookmark,
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            )
+        } else LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(bottom = 20.dp)

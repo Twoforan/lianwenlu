@@ -1,5 +1,143 @@
 # 验证记录
 
+## 当前工作区整合 Release（4.9.8 / 114，Room 44，本地）
+
+整合创作人格正文、阅读书签与定位/布局、命名全局规则与新版编辑界面、停止/断流内容保留和供应商结束原因处理。整合前已通过完整 JVM（131 套件1165项，1164通过、1项真实供应商探测跳过）、AndroidTest Kotlin编译及Release Lint（0 errors）；源码与该轮791项冻结输入一致。发布准备清理一条临时编译诊断注释并补齐整合说明；另根据复查发现的SQLite单行读取边界，在书签保存入口限制正文与备注合计UTF-8容量，并补充边界和拒绝后保留原数据的测试。最终提交需重新完成整仓验证。
+
+对冻结的提交候选重新执行上述三项检查，通过后提交同一份输入，再以正式签名构建Release；签名需与原正式包一致，核对版本、非debuggable、仅arm64-v8a、16KiB对齐、ZIP完整性、源码输入及内嵌提交号。最终运行结果、实际提交、APK SHA-256及未覆盖边界随包写入`dist/`的整合版构建信息和测试说明，原正式安装包保留。此次不自动上传远端、不覆盖设备应用或调用真实供应商；旧的独立界面设备记录不代替本次整包覆盖升级验证。
+
+## 规则偏好弹窗设计稿重做（本地未发布）
+
+依据规则偏好弹窗设计稿，改为浅灰底、白色卡片、紫色选择边框与圆形勾选；普通模式底部为“新建 / 完成”，长按卡片进入多选，底部切换为“删除 / 关闭 / 启用或停用”。“关闭”退出多选并清空选择；卡片右上角与批量启停直接保存，删除仍确认。卡片支持编辑、复制原始正文、展开与收起，长正文展开后在不超过 160dp 的区域内部滚动；实时列表移除删除确认中的目标时返回列表，避免持续提交已失效 ID。实现见[规则弹窗](<../app/src/main/java/com/lianwenqi/app/agent/ui/AgentPreferenceRulesDialog.kt>)。
+
+JDK 17、Gradle 8.9 离线：将本次弹窗、既有编辑器及其实际依赖共 11 项源码原样复制到被忽略的独立验证工程，输入 SHA-256 核对一致；Debug 应用 / AndroidTest 打包与 Release Lint 通过。隔离 Lint 为 0 errors、1 warning，仅临时宿主 Manifest 未设置应用图标。Android 15 只读临时模拟器（API 35，1080×1920），独立应用包 `com.lianwenqi.ruleprefverification` 定向仪器测试 **26/26 通过**，耗时 87.194 秒：普通/长按多选转换、全选/空选/退出、精确 ID 的直接启停/批量启停与删除、保存中禁用/失败重试、剪贴板原文和无写入、160dp 内滚动、命名编辑/草稿保留、4000 字正文、40 条窄屏大字体与键盘下固定操作，以及实时删除目标失效后重新确认。测试渲染真实 Compose 界面，回调使用内存夹具，不等同于仓储或完整 Agent 链路验证；测试代码见[交互用例](<../app/src/androidTest/java/com/lianwenqi/app/agent/ui/AgentPreferenceRulesUiTest.kt>)。
+
+首轮 25 项中复制测试误在断言时重建带当前时间戳的规则对象，修正为固定原始集合后保留全部断言，并新增实时删除边界用例，完整重跑全部通过。原始失败/成功日志、输入清单与截图保存在被忽略的 `.local-backups/rule-preferences-session-865fe8b6/`；另提供[普通/批量模式实际截图对照](<../dist/rule-preferences-normal-and-batch.png>)。当前模型不支持图片输入，本轮未声称已完成截图的人工目视验收。
+
+整仓检查在同工作区正在改造的创作人格模块处出现编译错误，未完成整包集成验证；上述通过结果仅适用于原样抽取的规则界面验证工程。本轮未生成正式应用 APK、修改版本或数据库、覆盖正式应用、操作真实用户数据、请求真实供应商或发布远端。临时宿主及测试包均已卸载，仅关闭本会话启动的只读模拟器。
+
+## 创作人格自然语言改造（4.9.8 / 114，本地未发布）
+
+按最终用途重写为场景素材、章节整理和人格正文，删除旧六维完整性、证据审核、置信度门槛与复杂响应解析。模型输出普通中文；本地保存、任务代次、完整响应及非空检查保留。界面只保留人格、作品和历史，旧报告可手动改写，复制正文与人工修订/原稿恢复保持。
+
+JDK 17.0.20.1、Gradle 8.9，离线、Gradle 6 GiB／Kotlin daemon 4 GiB、单 worker：最终完整运行 6 分 59 秒，以 BUILD SUCCESSFUL 结束，60 项任务中 15 项执行、45 项复用。JVM 131 套件 1165 项中 1164 通过、1 项真实供应商缓存探测按原规则跳过，0 失败／错误；创作人格 6 套件 58 项全部通过。AndroidTest Kotlin 编译通过；Release Lint 源码分析执行，结果为 0 errors、35 warnings、47 information。791 项冻结输入的文件集合与 SHA-256 核对一致。
+
+首轮因测试误用取消异常的对象身份断言失败，改为检查取消类型、原始异常链及单次调用后完整重跑通过；产品取消行为未因此修改，首轮失败日志保留。已将旧协议测试替换为自由文本、长篇素材、失败续跑、迟到响应与正文存储测试，不将旧套件数量当作本轮基线。原始日志与输入清单位于被忽略的 `.local-backups/persona-writing/`；本轮未生成安装包。
+
+本轮不调用真实供应商、不覆盖设备应用、不操作正式用户数据。设备 UI、正式覆盖升级及真实文学质量未以本地假响应代替验证。
+
+## 创作人格汇总超长及输出截断修复（4.9.8 / 114，Room 43，本地未发布）
+
+修复章节／阶段汇总超出 6000 字符而中断：提示词目标 4200 字符，硬上限保留且包括模型 contradiction_notes；输出 Token 目标 8192，仍受配置和上下文约束。长度或明确截断最多请求三次，持续失败只二分当前失败组；成功其他组及子汇总用确定性检查点复用，再继续合并。空正文输出上限新增结构化类型，网络断流／HTTP 文案不误触发拆分。未定位支持／反例引用完整留为待核对说明，原文证据不裁剪、不伪造；详情及边界见[重构记录](<CREATIVE_PERSONA_VALUES.md>)。
+
+基于上一母题修复已验证快照的 12 文件补丁，790 项输入前后哈希一致，保留 explanation 和母题状态修复，不改协议 2 或 Room 43，未混入其他功能的后续改动。JDK 17.0.20.1、Gradle 8.9、离线、Gradle 6 GiB／Kotlin daemon 4 GiB、单 worker：最终 JVM 131 套件、1227 项中 1226 通过、1 项真实供应商配置探测跳过、0 失败／错误；创作人格 137 项全部通过，其中母题状态 12、explanation 14 项，另有本地三种 API 输出上限回归 3 项通过。AndroidTest Kotlin 编译通过；Release Lint 0 errors、35 warnings、46 information，源码分析实际执行，内容未变报告由 Gradle 复用。整体验证 6 分 51 秒、60 项任务中 11 项执行；签名 Release 构建 2 分 42 秒、53 项中 11 项执行。
+
+拆分恢复回归严格核对七次汇总请求，并验证模拟发布失败后恢复不重复成功场景／汇总／审核；不是对所有拆分中途暂停位置的设备验证。实际原供应商完整 JSON 未取得。成功且有效的场景可复用，提示词和输出预算变化可能使旧摘要及下游检查点重新计算并产生模型费用。未调用真实供应商、未安装本轮设备包或操作正式用户数据。
+
+交付[汇总超长修复 APK](<../dist/lianwenlu-release4.9.8-persona-digest-overflow-fix.apk>)，27,408,326 字节，SHA-256 `816ae1443e751ebdcea935a9ec32443b0432ec0fc05649cb96ea6d89cea6aabb`；正式证书与上一包一致，包名／版本、非 debuggable、仅 arm64-v8a、16 KiB 对齐和 ZIP 完整性通过。附[续跑和测试说明](<../dist/lianwenlu-v4.9.8-persona-digest-overflow-fix-test-notes.md>)、[构建信息](<../dist/lianwenlu-v4.9.8-persona-digest-overflow-fix-build-info.json>)及[输入清单](<../dist/lianwenlu-v4.9.8-persona-digest-overflow-fix-source-manifest.json>)。实际主工作区／构建 HEAD 和原生依赖一致，AGP 链接工作树内嵌 revision 缺失（NO_VALID_GIT_FOUND）如实记录；输入哈希另行核验。旧包保留，未提交或发布远端。
+
+## 创作人格章节／阶段母题状态修复（4.9.8 / 114，Room 43，本地未发布）
+
+针对用户报告“章节或阶段汇总：母题验证状态无效”，补汇总母题完整示例及三种允许状态，区分自由文本未知与状态枚举。场景／阶段解析对结构有效但未知的字符串状态保守降为 UNCERTAIN、置信度最多0.49并记录固定复核说明；支持、反例、含义和原上下文均保留。结构、引用、置信度和模型预算先验证，不能借降级修补无效数据；全书母题、假设及审核仍严格校验。更多行为边界见[重构记录](<CREATIVE_PERSONA_VALUES.md>)。
+
+基于上一 explanation 修复包源码快照的四文件补丁，未回退引用修复，不改协议2或数据库结构，保留已有Room43；不混入其他功能的后续工作区改动。JDK17.0.20.1、Gradle8.9、离线、Gradle6GiB/Kotlin daemon4GiB、单worker：JVM 130套件1217项中1216通过、1项真实供应商配置探测跳过、0失败／错误，创作人格130项、新母题状态12项全部通过。AndroidTest Kotlin编译通过；Release Lint通过：0 errors、35 warnings、46 information，源码分析任务实际执行，报告内容未变由Gradle复用；整组验证耗时12分16秒（60项任务中17项实际执行）。正式签名构建2分21秒通过，789项输入前后哈希一致，基线提交与原生依赖保持一致。APK包名/版本、非debuggable、仅arm64-v8a、16KiB对齐、ZIP完整性通过，证书SHA-256与前正式修复包相同。交付[母题状态修复APK](<../dist/lianwenlu-release4.9.8-persona-motif-status-fix.apk>)，27,391,942字节，SHA-256 `a58acf053f7aa1603612974536447289bc32db73e3c49dbb40fd78759c01ecbe`，附[使用与测试说明](<../dist/lianwenlu-v4.9.8-persona-motif-status-fix-test-notes.md>)及[构建信息](<../dist/lianwenlu-v4.9.8-persona-motif-status-fix-build-info.json>)。AGP未嵌入revision、返回NO_VALID_GIT_FOUND，实际HEAD与输入哈希已另行核验；未声称不存在的内嵌比对通过。旧APK保留，未提交或发布远端。
+
+原始响应及实际状态值未取得，构造样本覆盖该错误类别，不声称复现原供应商响应。成功场景在协议2中继续复用，提示词变化会使旧摘要、全书和审核检查点可能重算，继续分析仍可能消耗模型费用。测试验证同补丁内的恢复复用，未访问真实供应商、安装设备包或修改用户数据。
+
+## 书签切换恢复半宽（4.9.8 / 114，Room 43，本地未发布）
+
+按用户最后确认，保留刚调整后的 12sp 字号、18sp 行高与至少 34dp 按钮高度，仅将“目录 / 书签”改为左右各占整行一半，去掉固定 64dp 宽和两项间隔；24dp 选中下划线继续在对应项中居中。紫色空心状态、通用删除确认和输入光标对齐均保留。
+
+JDK 17、Gradle 8.9 离线重新构建成功；788 个构建输入的前后哈希一致，相对上一轮仅目录页签所在源文件变化。JVM 129 套件、1205 项中 1204 通过、1 项真实供应商探测跳过、0 失败 / 错误；AndroidTest Kotlin 编译与 Debug 应用 / 测试包通过。本次宽度微调未重跑全项目 Release Lint；紧接本轮之前的完整 UI 验证为 0 errors、35 warnings、46 information，详见下一条记录。
+
+最新包在 MuMu Android 15 定向回归 **13/13 通过**。另对常规及窄屏大字号目录截图作像素位置核对，两个标签与选中下划线均处于左右半区中心。重新备份后覆盖安装，48 张既有业务表按原字段逐行一致，包括原有两条书签；用户偏好、私有资源、外部文件、通知权限保持，测试数据与截图已清理，数据库完整性及外键检查通过。
+
+已安装并重新打开[最终半宽布局 Debug APK](<../dist/lianwenlu-debug4.9.8-reader-bookmarks-halfwidth.apk>)，64,477,763 字节，SHA-256 `7ea3e2eaf9e3d8285579525771c67f02f8d93bc7f3ea9dd0409eaca6755c9393`；签名与原包一致，包名 / 版本、Debug 标记、arm64-v8a + x86_64、ZIP 完整性和 16 KiB 对齐通过，设备 APK 哈希与交付包一致。附[使用与验证说明](<../dist/lianwenlu-reader-bookmarks-halfwidth-test-notes.md>)、[构建信息](<../dist/lianwenlu-reader-bookmarks-halfwidth-build-info.json>)；原始记录保留于被忽略的本轮半宽布局验证目录。未请求真实供应商或发布远端，真实手机和其他 Android 版本未验证。
+
+## 书签界面尺寸、描边与输入对齐（4.9.8 / 114，Room 43，本地未发布）
+
+按用户反馈缩小“目录 / 书签”切换项：12sp 字号、64dp 宽、至少 34dp 高；当前页书签使用随主题强调色变化的紫色空心描边。删除入口复用项目通用 DeleteConfirmDialog，保留取消与删除中保护。添加 / 编辑共用字段统一完整文字样式、行高度量和首行基线，备注居中、内容顶部对齐。
+
+JDK 17、Gradle 8.9 离线构建全部通过；788 个构建输入的前后 SHA-256 一致。JVM 129 套件、1205 项：1204 通过、1 项需真实供应商的探测跳过、0 失败 / 错误；AndroidTest Kotlin 编译与两种 Debug APK 打包通过。Release Lint 为 0 errors、35 warnings、46 information，未新增错误。
+
+MuMu Android 15 定向设备回归 **13/13 通过**：实际添加 / 编辑弹窗空框中文提示、横向起点、首行基线及空白 / 中文 / 长单行 / 多行光标 2 项，真实 ReaderScreen 紫色像素与空心中心、同页编辑、Room 重进恢复及通用删除取消 / 确认 1 项，书签表单与列表 3 项，既有目录 7 项。
+
+安装前重新备份原应用及数据，安装后 48 张既有业务表按原字段逐行一致（内置说明书更新），包括原有两条书签；用户偏好、私有资源、外部文件与通知权限核对保留，临时书章 / 书签和测试截图已清理。唯一私有文件变化确认为 AndroidX ProfileVerifier 的 profileInstalled 安装优化缓存，未回写旧缓存；数据库保持 v43，完整性与外键检查通过。
+
+已安装[界面修正 Debug APK](<../dist/lianwenlu-debug4.9.8-reader-bookmarks-ui-refined.apk>)，64,477,973 字节，SHA-256 `abe1fa0fc89f7106c361559207ae72aeb0ffd4ebae4c839b89c938ffc0ae87c8`；与原模拟器包签名相同，包名 / 版本、Debug 标记、arm64-v8a + x86_64、ZIP 完整性及 16 KiB 对齐通过，设备实际 APK 哈希与交付文件一致且已打开。附[使用与验证说明](<../dist/lianwenlu-reader-bookmarks-ui-refined-test-notes.md>)和[构建信息](<../dist/lianwenlu-reader-bookmarks-ui-refined-build-info.json>)。原始记录在被忽略的本轮书签界面验证目录；本轮未请求真实供应商或发布远端。
+
+## 阅读预览书签与 MuMu 安装（4.9.8 / 114，Room 43，本地未发布）
+
+按用户提供的两份 UI 实现预览顶栏书签入口、当前页红色状态、可选备注与可编辑摘录、目录 / 书签页签、阅读位置排序、编辑 / 删除与原文定位。书签使用原正文 UTF-16 字符锚点；42→43 仅新增书签表及索引，删章 / 删书级联清理。Agent 未写入草稿禁用书签，书签暂不随书籍复制或现有备份 ZIP 导出。实现见[书签界面](<../app/src/main/java/com/lianwenqi/app/ui/screens/ReaderBookmarkUi.kt>)、[字符映射](<../app/src/main/java/com/lianwenqi/app/ui/screens/ReaderBookmarkPosition.kt>)及[仓储](<../app/src/main/java/com/lianwenqi/app/data/ReaderBookmarkRepository.kt>)。
+
+JDK 17.0.20.1、Gradle 8.9、离线、Gradle 堆 6 GiB、Kotlin daemon 4 GiB、单 worker：最终 JVM、AndroidTest Kotlin 编译、Debug / 测试包及 Release Lint 合并以 BUILD SUCCESSFUL 结束（9 分 33 秒）。129 套件、1205 项 JVM 中 1204 通过、1 项真实供应商探测跳过、0 失败 / 错误；Lint 0 errors、35 warnings、46 information。787 个构建输入前后 SHA-256 一致，保留工作区其他未提交功能。
+
+MuMu Android 15（emulator-5554）定向仪器回归 **68/68 通过**：真实 ReaderScreen 添加 / 红色像素 / Room 恢复 / 编辑 / 删除 1、滚动短章 / 缩短正文 / 同帧重排 4、五种翻页字符定位 5、书签弹窗 / 列表 3、书签仓储与迁移 10、既有阅读器 38、历史迁移 7。滚动重排曾出现“新文字已按 416px 测量，结果仍归入旧 576px 键，宽度更新后相同结果不再回调”，改为按章节保留实际结果，并统一核对文本、宽度、density/fontScale 与指定排版属性；未加固定延时或放宽原断言。旧设备测试字节码引用过期接口，经完整重编后重跑通过，首轮失败日志保留。
+
+覆盖安装前已备份原应用私有数据、外部文件、安装包与权限。MuMu 原 v39 数据库升级至 v43 后 integrity_check 为 ok，foreign_key_check 无错误；37 张既有业务表按原字段逐行比对一致（内置说明书随新资源更新），用户偏好保持，唯一内部偏好变化为 manual_signature。临时书章、书签、截图与 UI dump 已清理，外部文件字节与备份一致，通知权限和临时日志开关已核对恢复。
+
+交付并已安装[MuMu Debug APK](<../dist/lianwenlu-debug4.9.8-reader-bookmarks-mumu.apk>)，64,475,518 字节，SHA-256 `0449aa3fb7a1ef94dda177cffe1fca868038f87c48840dcfeeadd5d11a0f02de`。签名与原模拟器调试包一致；包名 / 版本、Debug 标记、arm64-v8a + x86_64、ZIP 完整性与 16 KiB 对齐通过，设备实际 APK 哈希与交付文件一致且启动成功。附[使用与测试说明](<../dist/lianwenlu-reader-bookmarks-test-notes.md>)、[构建信息](<../dist/lianwenlu-reader-bookmarks-build-info.json>)、[源码清单](<../dist/lianwenlu-reader-bookmarks-source-manifest.json>)、[校验文件](<../dist/lianwenlu-debug4.9.8-reader-bookmarks-mumu.apk.sha256>)；原始记录位于[最终构建日志](<../.local-backups/reader-bookmarks-final-build.log>)及[设备汇总](<../.local-backups/reader-bookmarks-mumu-validation/instrumentation-results.json>)。本轮未请求真实供应商、未运行 connected / UTP、未发布远端；真实手机、多 Android 版本及跨设备备份未验证。
+
+## 创作人格嵌套证据 explanation 漏字段修复（4.9.8 / 114，本地未发布）
+
+针对用户报告缺少 `$.value_signals[0].supporting_evidence[0].explanation`，补完整嵌套证据示例，重试明确只禁止 JSON 外说明、保留 JSON 内 explanation；只允许 scene/digest 当前响应内同场景、同原文和偏移且说明唯一的顶层证据复用已有说明。无唯一来源仍受控重试，不凭观察或假设造理由，全书结论和审核继续严格校验。创作人格协议保持 2；从包含现有书签 Room 43 的独立工作树快照构建，本次四文件补丁未改数据库。
+
+JDK 17.0.20.1、Gradle 8.9、离线、Gradle 堆 6 GiB、Kotlin daemon 4 GiB、单 worker：全量 JVM、AndroidTest Kotlin 编译、Release Lint 合并以 BUILD SUCCESSFUL 结束，耗时 14 分 8 秒。129 套件、1205 项中 1204 通过、1 项真实供应商配置探测跳过、0 失败/错误；创作人格 118 项全通过，其中新增 explanation 回归 14 项，包括同身份复用、冲突/错误类型拒绝、偏移歧义、精确定位、有限重试，以及复用已成功场景后完成发布。Lint 0 errors、35 warnings、46 information。788 个输入按 SHA-256 核对一致；四个补丁文件与主工作区相同。
+
+原文引用、解释唯一性、现有说明不被覆盖和全书/审核范围由只读复核确认。用户完整原始响应未取得，手写样本仅复现所报路径；本轮未调用真实供应商、未执行设备测试或修改用户数据。覆盖安装修复包后原失败档案使用同一场景模型“重试失败项目”，成功场景保留；失败场景及后续指纹变化的汇总/审核可能消耗模型额度。实际交付[场景证据修复 APK](<../dist/lianwenlu-release4.9.8-persona-evidence-fix.apk>)，27,391,942 字节，SHA-256 `9457c19707a33e8b5bac78071c2bfb3fcfd02ea271aff3cf816ad2787a653b44`，版本保持 4.9.8 / 114、Room 43。Release 以 BUILD SUCCESSFUL 结束（19 分 54 秒）；签名与既有正式包一致，包名/版本、非 debuggable、仅 arm64-v8a、16 KiB 对齐和 ZIP 完整性通过。附[安装说明](<../dist/lianwenlu-v4.9.8-persona-evidence-fix-test-notes.md>)及[构建信息](<../dist/lianwenlu-v4.9.8-persona-evidence-fix-build-info.json>)。AGP 在链接工作树未采集到 Git revision，APK 中为 NO_VALID_GIT_FOUND；已记录此项缺失，实际两个目录 HEAD 一致并逐项核对 788 个输入哈希。首轮测试语法和 Windows 工作树预检问题修正后完整重跑通过，旧包保留、未提交或发布远端。更多细节见[重构记录](<CREATIVE_PERSONA_VALUES.md>)。
+
+## 创作人格六大深层价值观重构（4.9.8 / 114，Room 42，本地未发布）
+
+当前创作人格已整体替换为六大作品价值观，新增可检验假设、象征母题、主动反例搜索与替代解释审核。41→42 先完整归档旧九表、人工修订与 AI 备份，再替换当前报告结构；原文、章节场景及 UTF-16 索引保留，升级后不自动调用模型。完整修改清单与分析边界见[重构记录](<CREATIVE_PERSONA_VALUES.md>)。
+
+JDK 17.0.20.1、Gradle 8.9、离线、Gradle 6 GiB 堆、Kotlin daemon 4 GiB、单 worker：全量 JVM、AndroidTest Kotlin 编译与 Release Lint 合并检查成功（22 分 37 秒）。127 套件、1184 项中 1183 通过、1 项真实供应商探测跳过、0 失败/错误，创作人格 104 项全通过；Lint 0 errors、35 warnings、46 information。
+
+Android 15 只读隔离模拟器、独立应用 `com.lianwenqi.app.personavaluesv2test` 定向设备回归 **76/76 通过**：新迁移/归档回滚 3、仓储/修订 16、任务控制/恢复/发布 16、严格导入 6、Compose UI 12、既有文风导入 10、既有迁移/规则/模型绑定 13。覆盖超过 2 MiB 的旧场景/检查点、NUL 与 emoji、跨档案历史隔离、归档失败回滚、维度修订后总览与检索同步、证据唯一归属及旧协议恢复栅栏。测试两包已移除；未运行 connected/UTP 或覆盖正式应用。
+
+首轮设备最后三项旧迁移夹具未移除当前创作人格表就回设旧版本，造成结构与版本不一致。修正四份 AndroidTest 文件，先检查空表再移除旧版本不存在的表，保留数据与迁移断言；重编并完整重跑七组通过。773 项最终清单仅在这四份测试文件与全量验证清单不同，产品、构建、资源及 JVM 输入与全量验证和 Release 构建一致。首轮 Kotlin 编译的阅读器 API 引用问题已在统一验证前更新。失败日志保留，未放宽检查或修改产品迁移来适应错误夹具。
+
+本地 Release 构建成功（3 分 28 秒），交付[价值观重构 APK](<../dist/lianwenlu-release4.9.8-creative-persona-values-v2.apk>)，27,326,130 字节，SHA-256 `913764611e03e3ad3ac5c44f0830378c9eef6f1e9281942db294389144d94089`。正式证书与既有 4.9.8/统一修复包一致，包名/版本、非 debuggable、仅 arm64-v8a、16 KiB ZIP 对齐、ZIP 完整性与 VCS 基线均核验。附[校验文件](<../dist/lianwenlu-release4.9.8-creative-persona-values-v2.apk.sha256>)、[构建信息](<../dist/lianwenlu-v4.9.8-creative-persona-values-v2-build-info.json>)、[安装与测试说明](<../dist/lianwenlu-v4.9.8-creative-persona-values-v2-test-notes.md>)、[源码输入清单](<../dist/lianwenlu-v4.9.8-creative-persona-values-v2-source-manifest.json>)。既有安装包保留，未提交、推送或发布远端。
+
+未请求真实供应商或操作正式用户数据。真实文学分析质量、正式覆盖升级、强杀/重启、真实前台 WorkManager、通知与后台权限及多机型未验证；创作人格数据尚不在现有书籍/文风备份 ZIP 内。原始日志与差异保存在被忽略的 `.local-backups/persona-values/`。
+
+## 全屏阅读预览进入布局稳定（4.9.8 / 114，本地未发布）
+
+开启全屏阅读时，先铺出阅读底色并收起输入法，等待系统栏隐藏、Insets 归零且实际视口连续稳定 120 ms 后，再创建正文与菜单；系统拒绝隐藏系统栏时最多等待 1 秒，非全屏进入立即显示。就绪状态只在首次进入等待，临时唤出系统栏、旋转或修改全屏选项不会再次移除正文。阅读进度恢复、保存与焦点请求在内容就绪后启动；阅读路由取消进入淡入，避免旧页面在系统栏切换时透出。实现见 [ReaderEntryLayout](../app/src/main/java/com/lianwenqi/app/ui/screens/ReaderEntryLayout.kt)、[ReaderScreen](../app/src/main/java/com/lianwenqi/app/ui/screens/ReaderScreen.kt) 与[阅读路由](../app/src/main/java/com/lianwenqi/app/ui/navigation/AppNavigation.kt)。既有翻页/章内定位修复保留。
+
+JDK 17、Gradle 8.9、离线：已核对同工作区本次共享构建的日志及新生成报告，`:app:testDebugUnitTest`、`:app:compileDebugAndroidTestKotlin`、`:app:lintRelease` 合并执行以 BUILD SUCCESSFUL 结束，耗时 22 分 37 秒；127 套件、1184 项中 1183 通过、1 项真实供应商探测跳过、0 失败，Release Lint 为 0 errors、35 warnings。Debug / Release 均包含本次实现的编译输出，新增 [ReaderEntryLayoutUiTest](../app/src/androidTest/java/com/lianwenqi/app/ui/screens/ReaderEntryLayoutUiTest.kt) 的四项场景已完成 Kotlin 编译。本会话启动的重叠构建在确认另一个会话写入相同构建目录后主动取消；上述成功结果取自之后完成的共享构建，未将取消任务算作成功。
+
+验证边界：设备枚举只见 offline 模拟器，没有安装或执行上述 UI 测试，也没有确认真实手机的系统栏动画效果。本次没有生成新的交付 APK、改变版本或调用真实供应商。静态与编译检查通过只代表代码验证；不同 ROM、分屏及从编辑页带键盘进入的实际过渡仍需设备复测。
+
+## 创作人格与断流/停止回复统一验证（4.9.8 / 114，Room 41，本地未发布）
+
+合并创作人格 JSON 兼容、检查点预算/引用偏移/人物置信度边界与断流回复保留、停止后直接保存、同章继续发送上下文和等待保存时切换会话/再次停止的代次保护。JDK 17.0.20.1、Gradle 8.9、离线、6 GiB 堆、最多两个 worker：全量 JVM、AndroidTest Kotlin 编译、Release Lint 以 BUILD SUCCESSFUL 结束，耗时 37 分 54 秒。127 套件、1161 项中 1160 通过、1 项真实供应商缓存探测跳过、0 失败/错误，创作人格 81 项全通过；Lint 0 errors、35 warnings、46 information。本轮没有设备仪器测试或真实供应商请求。
+
+首次单独 Release 打包 profile 为 2 分 22.59 秒，主要任务为 lintVitalAnalyzeRelease（2 分 7.69 秒）与 dexBuilderRelease（1 分 9.43 秒，任务有重叠）。整组验证期间线程快照显示 Lint 在 Kotlin FIR/UAST 和 Compose 检查中推进，没有发现死锁或持续 GC 压力；系统存在资源竞争，但没有足够证据将单个应用认定为根因。命令执行器重定向留下空日志后，使用原生子进程做增量确认，10 秒以成功退出并保存日志；核验脚本兼容 aapt2 的 minSdkVersion 输出键名后核验通过。未跳过检查或修改产品源码来规避失败。
+
+交付 [统一修复 APK](<../dist/lianwenlu-release4.9.8-combined-fixes-20261210.apk>)，27,260,178 字节，SHA-256 `3d9b59737fd5e94b417339dfcd23b4aa7a4685b0a5e0a7f17cce43e26b505bf2`。正式签名与既有 4.9.8 相同，包名/版本、非 debuggable、仅 arm64-v8a、16 KiB ZIP 对齐、ZIP 完整性及 VCS 基线均核验；766 项构建输入哈希前后一致。本地未提交改动由源码清单标识，旧正式包保留。附 [构建信息](<../dist/lianwenlu-v4.9.8-combined-fixes-20261210-build-info.json>) 与 [自测说明](<../dist/lianwenlu-v4.9.8-combined-fixes-20261210-test-notes.md>)；未安装正式应用、修改设备用户数据或发布远端。真实供应商原始失败响应、设备交互与覆盖升级仍待用户自测。
+
+## 创作人格 JSON 响应兼容修复（4.9.8 / 114，Room 41，本地未发布）
+
+用户反馈分析持续报“JSON字段或类型不完整”。修正异常捕获顺序并保留受控的阶段/字段/长度错误；兼容声明字段的驼峰别名、单项列表、非核心默认字段空值、完整对象外围说明和闭合围栏；省略编码默认值以避免空人物字段及空偏移导致的长度误判，重试在完整原文与预算内附具体原因及可容纳的前次响应。必需六维/证据、冲突命名、无效置信度、截断、多对象及追加数组继续拒绝，原文精确匹配和语义审核保持。细节及恢复方式见[创作人格 V1 交付记录](CREATIVE_PERSONA_V1.md)。
+
+JDK 17.0.20.1、Gradle 8.9、离线、6 GiB 堆、单 worker：全量 JVM、AndroidTest Kotlin 编译、Release Lint 合并执行成功（9 分 21 秒）。127 套件、1148 项中 1147 通过、1 项真实供应商探测跳过、0 失败/错误；创作人格 74 项全通过，新增手写响应兼容性 17 项。Lint 0 errors、35 warnings、46 information。首轮唯一失败为语法测试夹具使用了树解析器可接受的裸词，改用明确缺逗号样本后保留断言并完整重跑；日志保留，未放宽校验或关闭检查。
+
+本地 Release 构建成功（1 分 55 秒），交付 [JSON 修复 APK](../dist/lianwenlu-release4.9.8-creative-persona-json-fix.apk)，27,260,142 字节，SHA-256 `884cfc68833139a3069fef124571593bb885a911d688f615993c76550b8da20b`。正式签名与既有两包一致、版本/包名、非 debuggable、仅 arm64-v8a、16 KiB ZIP 对齐及 ZIP 完整性均核验。764 个构建输入前后 SHA-256 一致；包含本地未提交改动，APK VCS revision 仅指基线，源码清单与任务状态随构建信息交付。旧正式包和创作人格初版保留。
+
+本轮未请求真实供应商、覆盖正式应用或重跑设备测试；原失败响应未取得，不能把构造样本等同于用户实际故障响应。先前 63 项隔离设备结果属于 V1 初版，本修复需由用户在原供应商上复测。原始日志及源码清单位于被忽略的 `.local-backups/persona-v1/protocol-fix/`，附件位于 `dist/`；未发布远端。
+
+## 创作人格分析 V1 本地交付（4.9.8 / 114，Room 41，未发布）
+
+新增设置 → 通用 → 创作人格分析，完成单作品导入、章节/场景索引、分层六维分析、结构化规则、支持/反例及原文定位、人工修订和恢复、后台任务控制及事务发布。修复汇总/审核检查点封装不一致导致的重复调用、旧提示词自动恢复混用协议、取消调度失败阻断删除、原文删除失败丢失清理引用，以及完整作品导入接受超限前缀/缺章 EPUB 的问题；既有文风导入默认行为保持。实现与完整边界见[创作人格 V1 交付记录](CREATIVE_PERSONA_V1.md)。
+
+JDK 17.0.20.1、Gradle 8.9、离线、6 GiB 堆、单 worker、Kotlin 进程内编译：全量 JVM、AndroidTest Kotlin 编译与 Release Lint 合并检查成功（11 分 38 秒）。126 套件、1131 项 JVM 测试中 1130 通过、1 项真实供应商探测跳过、0 失败/错误，创作人格 57 项全部通过；Lint 0 errors、35 warnings、46 information。首轮 JAVA_HOME 路径格式失败已修正后完整重跑，未修改检查规则或 baseline。
+
+Android 15 独立应用 `com.lianwenqi.app.personav1test` 使用定向 `am instrument` 执行 7 组、63 项，全部通过：40→41 迁移 1、仓储 12、任务控制 13、严格导入 6、生产 Compose 界面 8、既有文风导入 10、既有迁移/规则/书籍模型绑定 13。覆盖删除失败后重建仓储重试、数据库回滚保留原文、旧协议恢复栅栏、取消失败不阻断已隔离任务的删除，以及最后一张报告表写入失败时完整回滚旧数据。测试包及测试宿主均已卸载，正式应用安装路径前后一致；未运行 connected/UTP、未操作正式用户数据、未调用真实供应商。
+
+本地 Release 构建成功（2 分 4 秒），交付 [创作人格 V1 APK](../dist/lianwenlu-release4.9.8-creative-persona-v1.apk)，27,243,758 字节，SHA-256 `0125592f72a92b5918344dedb69de88b1ff339f3ab8aa55e5c821a4634b8cece`。包名、4.9.8 / 114、非 debuggable、仅 arm64-v8a、正式签名与既有 4.9.8 一致、16 KiB ZIP 对齐、ZIP 完整性及输出元数据全部核验。762 个构建输入在检查与构建前后逐一核对 SHA-256；包含当前工作区未提交改动，APK VCS revision 仅表示基线提交，源码清单和实际任务状态随构建信息保存。既有正式 APK 保留，未推送或发布远端。
+
+验证边界：模型协议与分析流水线采用本地假响应；真实文学分析质量、正式应用覆盖升级、实际强杀/重启、真实 WorkManager 前台任务与系统后台限制、通知权限及多机型未验证。创作人格尚不包含在现有书籍/文风备份 ZIP 中。原始日志及源码清单位于被忽略的 `.local-backups/persona-v1/`，APK、校验、构建信息和测试说明位于被忽略的 `dist/`。
+
 ## v4.9.8 发布前整合验证（versionCode 114）
 
 本次将 4.9.7 发布后的备份/恢复独立页面与文风方案选择、文风阶段保存与失败跳过、Agent 拆书领域规则和文件用途、大纲预览确认写入、重新生成选版、本机代理、非流式长等待、章节覆盖确认及阅读/聊天界面调整统一纳入 4.9.8 / 114。Room 保持 v39，沿用正式签名；图标概念 HTML 留在工作区，不纳入发布提交。

@@ -12,6 +12,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
+enum class ResponseStopKind { CONTENT_FILTER, REFUSAL, INCOMPLETE }
+
 /**
  * AI 请求错误的分类。
  *
@@ -58,6 +60,16 @@ sealed class AiError(val userMessage: String) {
 
     /** 本地向量化工具相关：模型未下载 / 加载失败 / 本地推理失败 */
     class LocalEngine(message: String) : AiError(message)
+
+    /** 供应商明确报告生成触及输出 token 上限；与网络断流等 partial failure 区分。 */
+    class OutputLimit : AiError("回复被截断：已达到模型最大输出 token")
+
+    /** Explicit provider stop; never infer a safety verdict from generated text. */
+    class ResponseStopped(val kind: ResponseStopKind) : AiError(when (kind) {
+        ResponseStopKind.CONTENT_FILTER -> "供应商因内容过滤终止了本次响应"
+        ResponseStopKind.REFUSAL -> "供应商拒绝了本次请求"
+        ResponseStopKind.INCOMPLETE -> "供应商响应未完成，未明确报告输出长度上限"
+    })
 
     /** 其他未归类错误 */
     class Unknown(val cause: Throwable) : AiError("未知错误：${cause.message}")

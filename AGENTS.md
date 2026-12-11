@@ -54,6 +54,13 @@ JVM 测试、AndroidTest Kotlin 编译和 Release Lint：
 
 历史验证基线：93 个 JVM 测试套件、765 项测试，764 通过、1 跳过、0 失败；AndroidTest Kotlin 编译通过；Release Lint 为 0 errors。当前结果以本次构建报告为准。跳过项需要真实供应商配置，不要为了消除它而发送真实 API 请求。
 
+### Kotlin 增量编译与耗时诊断
+
+- 常规构建保留默认 **Kotlin daemon**。不要额外强制 `-Pkotlin.compiler.execution.strategy=in-process`：本项目 Kotlin 2.0.21 的这条路径会清理任务输出及本地增量状态，源码有变化时重编整个 Kotlin 任务；仅作为已确认 daemon 故障时的一次性回退。Gradle 的 `UP-TO-DATE` 检查仍可命中，不能据此认定文件级增量编译正常。
+- Gradle JVM 与 Kotlin daemon 是两个进程。配置堆上限时分别考虑，可通过 `-Pkotlin.daemon.jvmargs='-Xmx4g'` 显式限制编译器堆，避免盲目将两个进程都设为大堆。`--no-daemon` 不等于禁用 Kotlin daemon。
+- `--no-parallel` 只关闭项目并行，不会阻止同一 app 的不同编译任务通过 worker 并发。在本机资源紧张、同时检查 Debug/Release 与测试时可用 `--max-workers=1` 降低竞争，不把 worker 数加倍视为必然提速。
+- 异常变慢时给原命令增加 `--profile --info`，分别记录 KSP、Kotlin、JVM 测试、Lint 和打包耗时及重编原因。对比相同任务是否实际执行，不用已复用 Kotlin 输出的 `assembleRelease` 或无改动增量结果代替全量编译耗时。
+
 普通 Debug 包：
 
 ```bash

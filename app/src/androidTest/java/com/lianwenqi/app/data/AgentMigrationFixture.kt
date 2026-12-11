@@ -1,6 +1,7 @@
 package com.lianwenqi.app.data
 
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -168,6 +169,60 @@ internal object AgentMigrationFixture {
         } finally {
             db.endTransaction()
         }
+    }
+
+    /** 还原 v39-v43 的规则表，保留旧行及自增高水位；无名称列时不改动。 */
+    fun removePreferenceRuleNameColumn(db: SQLiteDatabase) {
+        db.beginTransaction()
+        try {
+            removePreferenceRuleNameColumn(
+                query = { db.rawQuery(it, null) },
+                execSql = { db.execSQL(it) }
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun removePreferenceRuleNameColumn(db: SupportSQLiteDatabase) {
+        db.beginTransaction()
+        try {
+            removePreferenceRuleNameColumn(
+                query = { db.query(it) },
+                execSql = { db.execSQL(it) }
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun removePreferenceRuleNameColumn(query: (String) -> Cursor, execSql: (String) -> Unit) {
+        val hasName = query("PRAGMA table_info(`agent_preference_rule`)").use { cursor ->
+            var found = false
+            while (cursor.moveToNext()) {
+                if (cursor.getString(cursor.getColumnIndexOrThrow("name")) == "name") found = true
+            }
+            found
+        }
+        if (!hasName) return
+        val sequence = query("SELECT seq FROM sqlite_sequence WHERE name = 'agent_preference_rule'").use { cursor ->
+            if (cursor.moveToFirst()) cursor.getLong(0) else null
+        }
+        execSql(
+            "CREATE TABLE `agent_preference_rule_v43` (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "content TEXT NOT NULL, enabled INTEGER NOT NULL, " +
+                "createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)"
+        )
+        val columns = "id, content, enabled, createdAt, updatedAt"
+        execSql("INSERT INTO `agent_preference_rule_v43` ($columns) SELECT $columns FROM `agent_preference_rule`")
+        execSql("DROP TABLE `agent_preference_rule`")
+        execSql("ALTER TABLE `agent_preference_rule_v43` RENAME TO `agent_preference_rule`")
+        // Copying surviving ids alone would lower the sequence when the highest id was deleted.
+        execSql("DELETE FROM sqlite_sequence WHERE name IN ('agent_preference_rule', 'agent_preference_rule_v43')")
+        sequence?.let { execSql("INSERT INTO sqlite_sequence (name, seq) VALUES ('agent_preference_rule', $it)") }
     }
 
     private fun createV19Database(context: Context, dbName: String) {

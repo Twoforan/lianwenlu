@@ -124,6 +124,22 @@ class AgentPreferenceRuleToolsTest {
         assertTrue(Json.parseToJsonElement(empty.contentJson).jsonObject.getValue("rules").jsonArray.isEmpty())
     }
 
+    @Test fun 自定义名称会出现在列表与待确认操作且旧正文更新不要求名称参数() = runTest {
+        rule = rule.copy(name = "人设规则")
+        val tools = tools()
+        val payload = tools.getValue("list_preference_rules").execute(args {}, context).contentJson
+        val listed = Json.parseToJsonElement(payload).jsonObject.getValue("rules").jsonArray.single().jsonObject
+        assertEquals("人设规则", listed.getValue("name").jsonPrimitive.content)
+        assertEquals("7", listed.getValue("id").jsonPrimitive.content)
+        val result = tools.getValue("update_preference_rule").execute(args {
+            put("ruleId", 7); put("content", "保留所有人名和称谓")
+        }, context)
+        assertTrue(result.success)
+        assertTrue(result.writeRequiresConfirmation)
+        assertEquals("人设规则", drafts.single().targetTitleSnapshot)
+        assertTrue(drafts.single().beforeSnapshot.contains("人设规则"))
+    }
+
     @Test fun 写入幂等键包含规则版本可识别预览后的修改() = runTest {
         val tool = tools().getValue("update_preference_rule")
         val args = args { put("ruleId", 7); put("content", "更新规则") }

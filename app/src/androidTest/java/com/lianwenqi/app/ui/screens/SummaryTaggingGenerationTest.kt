@@ -17,7 +17,9 @@ import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.ChatRole
 import com.lianwenqi.app.data.entity.Provider
 import com.lianwenqi.app.data.entity.ProviderKey
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -25,6 +27,8 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -61,13 +65,96 @@ class SummaryTaggingGenerationTest {
     }
 
     @Test
-    fun stoppingContentKeepsDraftThatCanBeRestoredWithoutAnotherModelRequest() = runBlocking {
+    fun stoppingContentSavesAnswerAndReasoningWithoutDraftOrManualRestore() = runBlocking {
         interruptedGenerationFixture(summaryOnly = false, stop = true)
+    }
+
+    @Test
+    fun interruptedContentRemainsInNextChatRequestWithHistoryPrefixDisabledAndClearsErrors() = runBlocking {
+        interruptedGenerationFixture(summaryOnly = false, sendAfterFailure = true)
     }
 
     @Test
     fun successfulContentSaveDoesNotLeaveAnInterruptedDraft() = runBlocking {
         interruptedGenerationFixture(summaryOnly = false, completeNormally = true)
+    }
+
+    @Test
+    fun sendWaitingForStoppedReplyIsDiscardedAfterSessionSwitch() = runBlocking {
+        waitingSendFixture(switchSession = true)
+    }
+
+    @Test
+    fun sendWaitingForStoppedReplyIsDiscardedAfterStop() = runBlocking {
+        waitingSendFixture(switchSession = false)
+    }
+
+    /** 阻塞保存收尾，稳定覆盖发送尚未注册 generateJob 时的切会话 / 停止窗口。 */
+    private suspend fun waitingSendFixture(switchSession: Boolean) {
+        val app = ApplicationProvider.getApplicationContext<LianWenQiApplication>()
+        check(app.packageName != "com.lianwenqi.app") { "Run this fixture in a dedicated test application" }
+        val container = app.container
+        val getter = Class.forName("com.lianwenqi.app.data.PrefsKt")
+            .getDeclaredMethod("getDataStore", Context::class.java).apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val store = getter.invoke(null, app.applicationContext) as DataStore<Preferences>
+        val originalPrefs = store.data.first()
+        val viewModels = ViewModelStore()
+        val sessions = mutableListOf<Long>()
+        val gate = CompletableDeferred<Unit>()
+        val stoppedSave = AiChatViewModel::class.java.getDeclaredField("stoppedReplySave")
+            .apply { isAccessible = true }
+        val generateJob = AiChatViewModel::class.java.getDeclaredField("generateJob")
+            .apply { isAccessible = true }
+        var vm: AiChatViewModel? = null
+        try {
+            container.prefs.setMemoryRetrievalEnabled(false)
+            container.prefs.setActiveModelId(0L)
+            val original = container.chatRepository.createSession("waiting-send-original", null, null)
+                .also { sessions += it }
+            val replacement = container.chatRepository.createSession("waiting-send-replacement", null, null)
+                .also { sessions += it }
+            val active = withContext(Dispatchers.Main) {
+                val owner = object : ViewModelStoreOwner {
+                    override val viewModelStore: ViewModelStore = viewModels
+                }
+                ViewModelProvider(owner, object : ViewModelProvider.Factory {
+                    @Suppress("UNCHECKED_CAST")
+                    override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                        AiChatViewModel(container, enableAiTools = false) as T
+                })[AiChatViewModel::class.java].also { vm = it }
+            }
+            val ready = AiChatViewModel::class.java.getDeclaredField("sessionReady")
+                .apply { isAccessible = true }.get(active) as Job
+            withTimeout(15_000) { ready.join() }
+            val send = withContext(Dispatchers.Main) {
+                active.openSession(original)
+                stoppedSave.set(active, gate)
+                active.send(overrideText = "保存期间排队的旧会话消息")
+            }
+            withContext(Dispatchers.Main) {
+                assertFalse(send.isCompleted)
+                assertEquals(null, generateJob.get(active))
+                if (switchSession) active.openSession(replacement) else active.stopCurrentWork()
+                gate.complete(Unit)
+            }
+            withTimeout(15_000) { send.join() }
+            withContext(Dispatchers.Main) {
+                assertEquals(if (switchSession) replacement else original, active.sessionId.value)
+                assertEquals(null, generateJob.get(active))
+                assertFalse(active.sending.value)
+                assertTrue(active.errorMessage.value.isNullOrEmpty())
+            }
+            sessions.forEach { assertTrue(container.chatRepository.getMessages(it).isEmpty()) }
+        } finally {
+            gate.complete(Unit)
+            withContext(Dispatchers.Main) {
+                vm?.let { stoppedSave.set(it, null) }
+                viewModels.clear()
+            }
+            sessions.forEach { container.chatRepository.deleteSession(it) }
+            store.updateData { originalPrefs }
+        }
     }
 
     /** 真实 VM 接收 SSE 片段后断开响应体；不访问外部模型。 */
@@ -76,7 +163,8 @@ class SummaryTaggingGenerationTest {
         regenerate: Boolean = false,
         reasoningOnly: Boolean = false,
         stop: Boolean = false,
-        completeNormally: Boolean = false
+        completeNormally: Boolean = false,
+        sendAfterFailure: Boolean = false
     ) {
         val app = ApplicationProvider.getApplicationContext<LianWenQiApplication>()
         check(app.packageName != "com.lianwenqi.app") { "Run this fixture in a dedicated test application" }
@@ -95,7 +183,11 @@ class SummaryTaggingGenerationTest {
         var providerId = 0L
         var bookId = 0L
         var tagId = 0L
+        var fixtureSessionId = 0L
+        var replacementSessionId = 0L
         var vm: AiChatViewModel? = null
+        val previousUserText = "请接着写雨夜等候，不要改变人物。"
+        val followUpText = "请根据刚才的未完成回答继续写。"
         val existingSummary = "此前保存的完整章节梗概。"
         val existingContent = "此前保存的完整章节正文。"
         val thought = "已收到的思考片段。"
@@ -110,6 +202,13 @@ class SummaryTaggingGenerationTest {
             prefs.setMemoryRetrievalEnabled(false)
             prefs.setGenContentTailEnabled(false)
             prefs.setPrefixAdaptiveFilterEnabled(false)
+            if (sendAfterFailure) {
+                prefs.setPrefixHistorySummary(false)
+                prefs.setPrefixHistoryContent(false)
+                prefs.setPrefixHistoryMessage(false)
+                prefs.setPrefixHistoryAi(false)
+                prefs.setPrefixHistoryUser(false)
+            }
             providerId = container.configRepository.saveProvider(Provider(
                 name = "interrupted-generation-fixture", baseUrl = "http://127.0.0.1:${server.localPort}/v1"
             ))
@@ -129,6 +228,7 @@ class SummaryTaggingGenerationTest {
             tagId = container.styleTagRepository.addUserTag("fixture-interruption", "等待")
             val partial = when {
                 reasoningOnly -> ""
+                sendAfterFailure -> "123"
                 summaryOnly -> buildJsonObject {
                     put("synopsis", "他在雨夜等待。故人迟迟不来。灯火渐渐暗下。")
                     putJsonArray("sentences") {
@@ -218,6 +318,7 @@ class SummaryTaggingGenerationTest {
             vm = active
             withTimeout(15_000) { active.activeModelId.first { it == modelId } }
             val sid = withTimeout(15_000) { active.sessionId.first { it != null } }!!
+            fixtureSessionId = sid
             var oldAnswerId = 0L
             val userId = if (regenerate) {
                 val id = container.chatRepository.addMessage(
@@ -232,7 +333,10 @@ class SummaryTaggingGenerationTest {
                 when {
                     regenerate -> active.regenerate(userId) { error("Must not write a synopsis") }
                     summaryOnly -> active.startGenerateSummary()
-                    else -> active.startGenerateContent { error("Must not write a synopsis") }
+                    else -> {
+                        if (sendAfterFailure) active.input.value = previousUserText
+                        active.startGenerateContent { error("Must not write a synopsis") }
+                    }
                 }
             }
             withTimeout(15_000) { active.streamingReasoning.first { it == thought } }
@@ -250,24 +354,20 @@ class SummaryTaggingGenerationTest {
             withTimeout(15_000) { active.pendingReplyToId.first { it == 0L } }
             assertTrue(serving.get(5, TimeUnit.SECONDS))
             if (stop) {
-                val draft = withTimeout(15_000) {
-                    container.generationDraftStore.drafts.first { rows -> rows.any { it.sessionId == sid && it.recoverable } }
-                }.single { it.sessionId == sid }
-                assertEquals(com.lianwenqi.app.data.GenerationDraft.STATUS_STOPPED, draft.status)
-                assertEquals(partial, draft.content)
-                assertEquals(thought, draft.reasoning)
-                active.restoreGenerationDraft(draft.id, partial + "手动补充。").join()
-                active.restoreGenerationDraft(draft.id, "重复点击不应再插入").join()
-                // 模拟消息已保存、检查点删除提交前进程退出，旧检查点在重启后再现。
-                container.generationDraftStore.upsert(draft)
-                active.restoreGenerationDraft(draft.id, "旧检查点重现也不能重复保存").join()
+                // 停止会异步保存回答；不调用 restore，也不依赖草稿恢复入口。
+                withTimeout(15_000) {
+                    active.messages.first { rows -> rows.any { it.role == ChatRole.ASSISTANT && it.id != oldAnswerId } }
+                }
+                withTimeout(15_000) {
+                    container.generationDraftStore.drafts.first { rows -> rows.none { it.sessionId == sid } }
+                }
             }
             val saved = container.chatRepository.getMessages(sid)
                 .filter { it.role == ChatRole.ASSISTANT && it.id != oldAnswerId }.single()
             when {
                 stop -> {
                     assertTrue(saved.content.startsWith("【生成中断】"))
-                    assertTrue(saved.content.endsWith(partial + "手动补充。"))
+                    assertTrue(saved.content.endsWith(partial))
                 }
                 completeNormally -> assertEquals(partial, saved.content)
                 else -> {
@@ -286,6 +386,74 @@ class SummaryTaggingGenerationTest {
             assertEquals(existingSummary, container.bookRepository.getChapter(chapterId)!!.summary)
             assertEquals(existingContent, container.bookRepository.getChapter(chapterId)!!.content)
             assertTrue(container.styleTagRepository.summaryTags(chapterId).isEmpty())
+            if (sendAfterFailure) {
+                val nextRequest = executor.submit(Callable {
+                    server.accept().use { socket ->
+                        socket.soTimeout = 15_000
+                        val input = socket.getInputStream().buffered()
+                        fun line(): String {
+                            val bytes = ArrayList<Byte>()
+                            while (true) {
+                                val value = input.read()
+                                check(value >= 0 && bytes.size < 16_384)
+                                if (value == 10) break
+                                bytes += value.toByte()
+                            }
+                            return bytes.toByteArray().toString(Charsets.US_ASCII).trimEnd('\r')
+                        }
+                        line()
+                        val headers = mutableMapOf<String, String>()
+                        while (true) {
+                            val header = line()
+                            if (header.isEmpty()) break
+                            headers[header.substringBefore(':').lowercase()] = header.substringAfter(':').trim()
+                        }
+                        val length = headers.getValue("content-length").toInt()
+                        check(length in 1..1_048_576)
+                        val body = ByteArray(length)
+                        var offset = 0
+                        while (offset < length) {
+                            val count = input.read(body, offset, length - offset)
+                            check(count > 0)
+                            offset += count
+                        }
+                        val request = Json.parseToJsonElement(body.toString(Charsets.UTF_8)).jsonObject
+                        val response = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"继续后的回答。\"}}]}\n\ndata: [DONE]\n\n"
+                            .toByteArray(Charsets.UTF_8)
+                        val head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n" +
+                            "Content-Length: ${response.size}\r\nConnection: close\r\n\r\n"
+                        socket.getOutputStream().apply {
+                            write(head.toByteArray(Charsets.US_ASCII)); write(response); flush()
+                        }
+                        request
+                    }
+                })
+                val sent = withContext(Dispatchers.Main) { active.send(overrideText = followUpText) }
+                withTimeout(15_000) { active.generationMessage.first { it.isNullOrEmpty() } }
+                withTimeout(15_000) { sent.join() }
+                val request = nextRequest.get(15, TimeUnit.SECONDS)
+                val turns = request.getValue("messages").jsonArray.map { it.jsonObject }
+                assertTrue(turns.any {
+                    it["role"]?.jsonPrimitive?.content == "assistant" &&
+                        it["content"]?.jsonPrimitive?.content.orEmpty().contains("123")
+                })
+                assertTrue(turns.any {
+                    it["role"]?.jsonPrimitive?.content == "user" &&
+                        it["content"]?.jsonPrimitive?.content.orEmpty().contains(previousUserText)
+                })
+                assertTrue(turns.any {
+                    it["role"]?.jsonPrimitive?.content == "user" &&
+                        it["content"]?.jsonPrimitive?.content.orEmpty().contains(followUpText)
+                })
+                withTimeout(15_000) { active.sending.first { !it } }
+                assertTrue(active.generationMessage.value.isNullOrEmpty())
+                withContext(Dispatchers.Main) {
+                    active.errorMessage.value = "上一会话残留错误"
+                    active.newSession()
+                }
+                replacementSessionId = withTimeout(15_000) { active.sessionId.first { it != null && it != sid } }!!
+                assertTrue(active.errorMessage.value.isNullOrEmpty())
+            }
             if (oldAnswerId > 0L) {
                 val oldAnswer = container.chatRepository.getMessage(oldAnswerId)!!
                 assertTrue(oldAnswer.active)
@@ -296,10 +464,11 @@ class SummaryTaggingGenerationTest {
             withContext(Dispatchers.Main) { viewModels.clear() }
             server.close()
             executor.shutdownNow()
-            vm?.sessionId?.value?.let {
-                container.chatRepository.deleteSession(it)
-                container.generationDraftStore.removeSession(it)
-            }
+            listOf(fixtureSessionId, replacementSessionId, vm?.sessionId?.value ?: 0L)
+                .filter { it > 0L }.distinct().forEach {
+                    container.chatRepository.deleteSession(it)
+                    container.generationDraftStore.removeSession(it)
+                }
             if (bookId > 0L) container.bookRepository.deleteBook(bookId)
             if (tagId > 0L) container.styleTagRepository.deleteUserTag(tagId)
             if (providerId > 0L) container.configRepository.deleteProvider(providerId)

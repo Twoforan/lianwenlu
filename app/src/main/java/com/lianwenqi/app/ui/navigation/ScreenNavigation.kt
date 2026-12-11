@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.navigation
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.lifecycle.Lifecycle
@@ -15,9 +17,10 @@ internal fun NavGraphBuilder.guardedComposable(
     route: String,
     arguments: List<NamedNavArgument> = emptyList(),
     parent: ScreenNavigation? = null,
+    enterTransition: (AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition?)? = null,
     content: @Composable (NavBackStackEntry, ScreenNavigation) -> Unit
 ) {
-    composable(route, arguments = arguments) { entry ->
+    composable(route, arguments = arguments, enterTransition = enterTransition) { entry ->
         val navigation = remember(controller, entry, parent) {
             ScreenNavigation(controller, entry, parent)
         }

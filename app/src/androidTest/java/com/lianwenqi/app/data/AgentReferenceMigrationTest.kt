@@ -45,7 +45,7 @@ class AgentReferenceMigrationTest {
     fun v28升级到v29后新表存在且旧Agent数据完整() = runBlocking {
         val db = openV29()
         try {
-            assertEquals(32, db.openHelper.writableDatabase.version)
+            assertEquals(44, db.openHelper.writableDatabase.version)
             assertTrue(tableExists(db, "agent_task_reference"))
             assertTrue(indexExists(db, "index_agent_task_reference_taskId_sourceType_sourceId"))
             assertTrue(indexExists(db, "index_agent_task_reference_taskId"))
@@ -130,7 +130,19 @@ class AgentReferenceMigrationTest {
                 AppDatabase.MIGRATION_28_29,
                 AppDatabase.MIGRATION_29_30,
                 AppDatabase.MIGRATION_30_31,
-                AppDatabase.MIGRATION_31_32
+                AppDatabase.MIGRATION_31_32,
+                AppDatabase.MIGRATION_32_33,
+                AppDatabase.MIGRATION_33_34,
+                AppDatabase.MIGRATION_34_35,
+                AppDatabase.MIGRATION_35_36,
+                AppDatabase.MIGRATION_36_37,
+                AppDatabase.MIGRATION_37_38,
+                AppDatabase.MIGRATION_38_39,
+                AppDatabase.MIGRATION_39_40,
+                AppDatabase.MIGRATION_40_41,
+                AppDatabase.MIGRATION_41_42,
+                AppDatabase.MIGRATION_42_43,
+                AppDatabase.MIGRATION_43_44
             )
             .allowMainThreadQueries()
             .build()

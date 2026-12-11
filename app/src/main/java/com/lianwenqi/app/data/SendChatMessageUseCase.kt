@@ -255,10 +255,6 @@ interface ModelGateway {
     ): AiResult
 }
 
-/** 已保存的中断稿仅供查看或恢复，不作为后续对话的完整回答重放。 */
-internal fun ChatMessage.isInterruptedAssistantReply(): Boolean = role == ChatRole.ASSISTANT &&
-    content.trimStart().let { it.startsWith("【生成中断】") || it.startsWith("（生成中断：") }
-
 /**
  * 「历史对话前缀」的纯逻辑：从本会话消息里按角色开关与截止位置挑出要注入的消息，
  * 渲染成「用户：… / AI：…」文本，并生成日志轮次。
@@ -278,7 +274,7 @@ object HistoryPrefix {
         .filter { m ->
             when (m.role) {
                 ChatRole.USER -> userOn
-                ChatRole.ASSISTANT -> aiOn && m.active && !m.isInterruptedAssistantReply()
+                ChatRole.ASSISTANT -> aiOn && m.active
                 ChatRole.SYSTEM -> false
             }
         }
@@ -335,7 +331,6 @@ object HistoryReplay {
         content.removePrefix(label).trimStart('\n')
 
     fun of(message: ChatMessage, includePromptExtra: Boolean = true): ChatTurn? {
-        if (message.isInterruptedAssistantReply()) return null
         val historyContent = when (message.role) {
             ChatRole.USER -> {
                 val kind = kindOf(message.content)
@@ -355,13 +350,39 @@ object HistoryReplay {
     }
 
     /**
+     * 同章普通发送的历史，不受生成正文的历史前缀 / 角色开关影响。
+     * 只重放本会话、本章、截止位置之前的真实 USER 与生效 ASSISTANT；
+     * 已保存的中断 / 停止回答也是历史，保留中断标记与原文，不重新选择废弃版本。
+     * [maxMessages] 大于 0 时仅取末尾指定条数，0 或负值表示不限。
+     * 返回值已还原生成提示词与当时的梗概快照，可同时用于真实轮次和日志；
+     * 不注入章节当前梗概，也不改变生成梗概专用历史的组装规则。
+     */
+    fun forChatChapter(
+        messages: List<ChatMessage>,
+        sessionId: Long,
+        chapterId: Long,
+        cutoffExclusive: Long,
+        maxMessages: Int = 0
+    ): List<ChatMessage> {
+        val history = HistoryPrefix.pick(
+            messages.filter { it.sessionId == sessionId },
+            cutoffExclusive = cutoffExclusive,
+            aiOn = true,
+            userOn = true,
+            chapterId = chapterId
+        )
+        val picked = if (maxMessages > 0) history.takeLast(maxMessages) else history
+        return forChapter(picked)
+    }
+
+    /**
      * 侧栏历史：调用方先按章节、截止位置与生效版本筛选，再把结果用于请求和日志。
      * 普通发言不带隐藏附加内容；生成正文轮次从对应生效回答的日志还原当时的梗概快照，
      * 不读取章节现有梗概。旧记录没有可用快照时只保留原提示词。
      */
     fun forChapter(messages: List<ChatMessage>): List<ChatMessage> {
         val replies = messages
-            .filter { it.role == ChatRole.ASSISTANT && it.active && !it.isInterruptedAssistantReply() }
+            .filter { it.role == ChatRole.ASSISTANT && it.active }
             .associateBy { Triple(it.sessionId, it.chapterId, it.replyToId) }
         return messages.mapNotNull { message ->
             if (message.role == ChatRole.ASSISTANT && !message.active) return@mapNotNull null

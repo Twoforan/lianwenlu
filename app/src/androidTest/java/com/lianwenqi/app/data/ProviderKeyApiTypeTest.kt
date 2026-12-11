@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.lianwenqi.app.ai.AiClient
+import com.lianwenqi.app.creativepersona.data.removePersonaTablesForPre41Fixture
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.ApiType
 import com.lianwenqi.app.data.entity.Provider
@@ -39,11 +40,20 @@ class ProviderKeyApiTypeTest {
     fun v36MigrationPreservesEachProvidersProtocolForAllExistingKeys() = runBlocking {
         createV36Fixture()
         val db = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_36_37)
+            .addMigrations(
+                AppDatabase.MIGRATION_36_37,
+                AppDatabase.MIGRATION_37_38,
+                AppDatabase.MIGRATION_38_39,
+                AppDatabase.MIGRATION_39_40,
+                AppDatabase.MIGRATION_40_41,
+                AppDatabase.MIGRATION_41_42,
+                AppDatabase.MIGRATION_42_43,
+                AppDatabase.MIGRATION_43_44
+            )
             .allowMainThreadQueries()
             .build()
         try {
-            assertEquals(37, db.openHelper.writableDatabase.version)
+            assertEquals(44, db.openHelper.writableDatabase.version)
             ApiType.entries.forEachIndexed { index, apiType ->
                 val providerId = index.toLong() + 1
                 val keys = db.providerKeyDao().getByProvider(providerId)
@@ -161,8 +171,8 @@ class ProviderKeyApiTypeTest {
             .build()
 
     /**
-     * 其他表在 v36→v37 未变，因此由 Room 创建完整结构后只还原 provider_key 的 v36 定义。
-     * 旧结构明确定义于此，不从当前 ProviderKey 反射生成，随后让真正的 Room 升级并校验结构。
+     * 由 Room 创建完整结构后还原 provider_key 的 v36 定义及后续版本新增的字段 / 表。
+     * 旧密钥结构明确定义于此，不从当前 ProviderKey 反射生成，再由完整迁移链校验当前结构。
      */
     private fun createV36Fixture() {
         val seed = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
@@ -178,6 +188,20 @@ class ProviderKeyApiTypeTest {
             null,
             SQLiteDatabase.OPEN_READWRITE
         ).use { db ->
+            db.execSQL("DROP TABLE IF EXISTS reader_bookmark")
+            removePersonaTablesForPre41Fixture(db)
+            AgentMigrationFixture.removeModelRequestResponseColumns(db)
+            db.execSQL("DROP TABLE agent_preference_rule")
+            // This seed has no books. Restore the pre-v38 table before replaying its ALTER TABLE.
+            val currentBookSql = db.rawQuery(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'book'", null
+            ).use { cursor -> check(cursor.moveToFirst()); cursor.getString(0) }
+            val legacyBookSql = currentBookSql.replace(
+                ", `aiModelId` INTEGER NOT NULL DEFAULT 0", ""
+            )
+            check(!legacyBookSql.contains("aiModelId"))
+            db.execSQL("DROP TABLE book")
+            db.execSQL(legacyBookSql)
             db.beginTransaction()
             try {
                 db.execSQL("DROP TABLE provider_key")

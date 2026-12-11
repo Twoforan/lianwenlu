@@ -48,7 +48,11 @@ class GenerationDraftWriter(
     }
 
     /** 应用级协程完成最后一笔，页面销毁或外层取消不会打断收尾。null 表示回答已保存，可删除检查点。 */
-    fun finish(status: String? = null, error: String = ""): Deferred<Unit> = synchronized(lock) {
+    fun finish(
+        status: String? = null,
+        error: String = "",
+        persistReply: (suspend (GenerationDraft) -> Unit)? = null
+    ): Deferred<Unit> = synchronized(lock) {
         finished?.let { return@synchronized it }
         val final = current.copy(status = status ?: current.status, error = error)
         updates.close()
@@ -56,7 +60,19 @@ class GenerationDraftWriter(
         scope.async(start = CoroutineStart.LAZY) {
             worker.join()
             try {
-                if (status == null || !final.hasContent) store.remove(final.id) else store.upsert(final)
+                if (persistReply != null && final.hasContent) {
+                    // 提交回复期间的检查点不进入草稿列表；进程退出后仍可恢复。
+                    store.upsert(final.copy(status = GenerationDraft.STATUS_GENERATING))
+                    try {
+                        persistReply(final)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        store.upsert(final)
+                        throw e
+                    }
+                    store.remove(final.id)
+                } else if (status == null || !final.hasContent) store.remove(final.id) else store.upsert(final)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

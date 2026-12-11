@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.lianwenqi.app.creativepersona.data.removePersonaTablesForPre41Fixture
 import com.lianwenqi.app.data.AgentMigrationFixture
 import com.lianwenqi.app.data.AppDatabase
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +54,53 @@ class AgentPreferenceRuleRepositoryTest {
         assertEquals("保持人物语气", repository.get(first)!!.content)
         assertFalse(repository.get(first)!!.enabled)
         assertNull(repository.get(Long.MAX_VALUE))
+    }
+
+    @Test
+    fun customNameIsNormalizedAndRenamePreservesContentEnabledAndCreationTime() = runBlocking {
+        val id = repository.create("保持人物语气", enabled = true, name = "  人设规则  ")
+        val before = repository.get(id)!!
+        assertEquals("人设规则", before.name)
+        assertEquals("人设规则", before.displayName)
+        assertEquals(before, repository.observeAll().first().single())
+
+        repository.update(id, before.content, name = "  角色对话  ")
+        val renamed = repository.get(id)!!
+        assertEquals("角色对话", renamed.name)
+        assertEquals(before.content, renamed.content)
+        assertEquals(before.enabled, renamed.enabled)
+        assertEquals(before.createdAt, renamed.createdAt)
+        assertTrue(renamed.updatedAt > before.updatedAt)
+        // Agent 仍使用只传正文的入口，不能覆盖用户自定义名称。
+        repository.update(id, "保持人物语气并补全转场")
+        assertEquals("角色对话", repository.get(id)!!.name)
+        repository.setEnabled(listOf(id), false)
+        assertEquals("角色对话", repository.get(id)!!.name)
+    }
+
+    @Test
+    fun invalidExplicitNamesFailBeforeAnyPartOfCreateOrUpdateIsSaved() = runBlocking {
+        val id = repository.create("保留原规则", enabled = true, name = "原名称")
+        val before = repository.all()
+        val invalidNames = listOf("", " \t ", "规".repeat(AgentPreferenceRuleLimits.MAX_NAME_CHARS + 1), "第一行\n第二行", "隐藏\u0000字符")
+        invalidNames.forEach { name ->
+            expectInvalid { repository.create("新的规则内容", name = name) }
+            expectInvalid { repository.update(id, "不应保存的正文", name = name) }
+        }
+        assertEquals(before, repository.all())
+        val maxName = "名".repeat(AgentPreferenceRuleLimits.MAX_NAME_CHARS)
+        val newId = repository.create("名称长度边界", name = maxName)
+        assertEquals(maxName, repository.get(newId)!!.name)
+    }
+
+    @Test
+    fun legacyUnnamedRuleRemainsEditableAndCanBeGivenANameWithoutChangingContent() = runBlocking {
+        val id = repository.create("旧规则内容")
+        assertEquals("", repository.get(id)!!.name)
+        assertEquals("规则 #$id", repository.get(id)!!.displayName)
+        repository.update(id, "旧规则内容", name = "用户命名的旧规则")
+        assertEquals("用户命名的旧规则", repository.get(id)!!.displayName)
+        assertFalse(repository.get(id)!!.enabled)
     }
 
     @Test
@@ -164,6 +212,8 @@ class AgentPreferenceRuleRepositoryTest {
         }
         val raw = SQLiteDatabase.openDatabase(context.getDatabasePath(migrationDbName).path, null, SQLiteDatabase.OPEN_READWRITE)
         try {
+            raw.execSQL("DROP TABLE IF EXISTS reader_bookmark")
+            removePersonaTablesForPre41Fixture(raw)
             AgentMigrationFixture.removeModelRequestResponseColumns(raw)
             raw.execSQL("DROP TABLE agent_preference_rule")
             raw.version = 38
@@ -171,9 +221,9 @@ class AgentPreferenceRuleRepositoryTest {
             raw.close()
         }
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, migrationDbName)
-            .addMigrations(AppDatabase.MIGRATION_38_39, AppDatabase.MIGRATION_39_40).build()
+            .addMigrations(AppDatabase.MIGRATION_38_39, AppDatabase.MIGRATION_39_40, AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44).build()
         try {
-            assertEquals(40, migrated.openHelper.writableDatabase.version)
+            assertEquals(44, migrated.openHelper.writableDatabase.version)
             migrated.openHelper.writableDatabase.query("SELECT content FROM migration_probe").use {
                 assertTrue(it.moveToFirst())
                 assertEquals("keep-existing-data", it.getString(0))

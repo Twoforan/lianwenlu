@@ -706,7 +706,7 @@ private enum class StyleTab(val label: String) {
     Tags("标签")
 }
 
-internal data class StyleSettingsPalette(
+data class StyleSettingsPalette(
     val page: Color,
     val card: Color,
     val tile: Color,
@@ -718,7 +718,7 @@ internal data class StyleSettingsPalette(
 )
 
 @Composable
-internal fun rememberStyleSettingsPalette(): StyleSettingsPalette {
+fun rememberStyleSettingsPalette(): StyleSettingsPalette {
     val nightMode = MaterialTheme.colorScheme.background.luminance() < 0.45f
     return StyleSettingsPalette(
         page = settingsPageBackground(nightMode),

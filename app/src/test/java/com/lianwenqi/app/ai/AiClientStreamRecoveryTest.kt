@@ -81,7 +81,7 @@ class AiClientStreamRecoveryTest {
             """{"choices":[{"delta":{},"finish_reason":"length"}]}""", "[DONE]"
         )
         ApiType.RESPONSES -> listOf(
-            """{"type":"response.completed","response":{"status":"incomplete","output":[]}}"""
+            """{"type":"response.completed","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[]}}"""
         )
         ApiType.ANTHROPIC_MESSAGES -> listOf(
             """{"type":"message_delta","delta":{"stop_reason":"max_tokens"}}""",

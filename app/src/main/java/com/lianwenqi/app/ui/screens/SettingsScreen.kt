@@ -312,6 +312,7 @@ fun SettingsScreen(
     onOpenPrefix: () -> Unit = {},
     onOpenMemory: () -> Unit = {},
     onOpenStyle: () -> Unit = {},
+    onOpenCreativePersona: () -> Unit = {},
     onOpenManual: () -> Unit = {},
     onOpenUpdate: () -> Unit = {},
     onOpenCompression: () -> Unit = {},
@@ -488,6 +489,7 @@ fun SettingsScreen(
                             onOpenCompression = onOpenCompression,
                             onOpenMemory = onOpenMemory,
                             onOpenStyle = onOpenStyle,
+                            onOpenCreativePersona = onOpenCreativePersona,
                             onOpenBackgroundRunning = onOpenBackgroundRunning,
                             onOpenStorage = onOpenStorage
                         )

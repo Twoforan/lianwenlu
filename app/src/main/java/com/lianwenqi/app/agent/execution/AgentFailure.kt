@@ -152,6 +152,9 @@ object AgentFailureClassifier {
         is AiError.InvalidConfig -> AgentFailureKind.VALIDATION
         is AiError.Unauthorized -> AgentFailureKind.VALIDATION
         is AiError.LocalEngine -> AgentFailureKind.UNKNOWN
+        is AiError.OutputLimit -> AgentFailureKind.UNKNOWN
+        // Filtering, refusal and unexplained incomplete output are not transient transport failures.
+        is AiError.ResponseStopped -> AgentFailureKind.UNKNOWN
         is AiError.Unknown -> AgentFailureKind.UNKNOWN
         null -> AgentFailureKind.UNKNOWN
     }

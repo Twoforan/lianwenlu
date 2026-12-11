@@ -106,12 +106,25 @@ class AgentPreferenceRuleWriteTest {
         assertFalse(rules.get(id)!!.enabled)
     }
 
+    @Test fun 预览后用户重命名会让旧操作冲突并保留名称正文和状态() = runBlocking {
+        val id = rules.create("保持人物口吻", enabled = true, name = "人设规则")
+        val proposed = tools().getValue("update_preference_rule").execute(args {
+            put("ruleId", id); put("content", "口吻简洁")
+        }, executionContext)
+        rules.update(id, "保持人物口吻", name = "新的规则名称")
+        val renamed = rules.get(id)
+        val result = service().approveAndExecute(proposed.writeOperationId!!)
+        assertEquals(AgentWriteOperationStatus.CONFLICT, result.executionStatus)
+        assertEquals(renamed, rules.get(id))
+    }
+
     @Test fun 确认编辑只改内容删除确认后才删除() = runBlocking {
-        val id = rules.create("原规则", enabled = true)
+        val id = rules.create("原规则", enabled = true, name = "用户命名规则")
         val edit = tools().getValue("update_preference_rule").execute(args { put("ruleId", id); put("content", "新规则") }, executionContext)
         assertEquals("原规则", rules.get(id)?.content)
         assertEquals(AgentWriteOperationStatus.SUCCEEDED, service().approveAndExecute(edit.writeOperationId!!).executionStatus)
         assertEquals("新规则", rules.get(id)?.content)
+        assertEquals("用户命名规则", rules.get(id)?.name)
         assertTrue(rules.get(id)!!.enabled)
         val delete = tools().getValue("delete_preference_rule").execute(args { put("ruleId", id) }, executionContext)
         assertNotNull(rules.get(id))

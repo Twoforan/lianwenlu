@@ -171,7 +171,11 @@ class AiClient(
         tools: List<AiToolSpec> = emptyList(),
         onDelta: ((String, String) -> Unit)? = null,
         /** 本轮是否请求模型内置的联网搜索（仅 chat/completions 支持，随 tools 一起发送） */
-        webSearch: Boolean = false
+        webSearch: Boolean = false,
+        /** 结构化短请求可显式关闭全局抗截断续写；null 表示沿用设置。 */
+        antiTruncationOverride: Boolean? = null,
+        /** 结构化请求可显式选择非流式；null 表示沿用设置。 */
+        nonStreamingOverride: Boolean? = null
     ): AiResult = requestGuard.withRequest {
         withContext(Dispatchers.IO) {
             endpoint.blockedReason?.let { return@withContext AiResult.fail(it) }
@@ -179,7 +183,11 @@ class AiClient(
             if (endpoint.provider.baseUrl.isBlank()) return@withContext AiResult.fail("未配置 baseUrl")
             if (apiKey.isBlank()) return@withContext AiResult.fail("该模型所属密钥未填写 API Key，请到设置中补填")
 
-            val options = optionsProvider()
+            val configuredOptions = optionsProvider()
+            val options = configuredOptions.copy(
+                antiTruncation = antiTruncationOverride ?: configuredOptions.antiTruncation,
+                nonStreaming = nonStreamingOverride ?: configuredOptions.nonStreaming
+            )
             // 开启非流式时不回调增量，并允许等待完整结果；本轮选项固定，不影响并发请求。
             val effectiveOnDelta = onDelta?.takeUnless { options.nonStreaming }
             val wantsStream = effectiveOnDelta != null
@@ -240,6 +248,9 @@ class AiClient(
                     // Continuation output is withheld until its overlap with existing text is known,
                     // so the live stream and the stored final response remain identical.
                     val next = attempt(continuationTurns, withTools = false, emitDeltas = false)
+                    // Explicit stops cannot be treated as another length-limited continuation,
+                    // nor can earlier text/tools mask a later provider refusal or filter verdict.
+                    if (next.error is AiError.ResponseStopped) return next
                     val nextText = next.content.ifBlank { next.partialContent }
                     val failedWithoutText = nextText.isBlank() && !next.success
                     val addition = continuationAddition(combined.content, nextText)
@@ -560,6 +571,31 @@ class AiClient(
         return Triple(leak.cleanedContent, leak.calls, leak.syntaxDetected)
     }
 
+    private fun explicitStopKind(reason: String?): ResponseStopKind? = when (reason?.trim()?.lowercase()) {
+        "content_filter", "safety" -> ResponseStopKind.CONTENT_FILTER
+        "refusal" -> ResponseStopKind.REFUSAL
+        else -> null
+    }
+
+    private fun refuses(part: ResponsesResponse.ContentPart): Boolean =
+        part.type == "refusal" || !part.refusal.isNullOrBlank()
+
+    private fun refuses(item: ResponsesResponse.OutputItem): Boolean =
+        item.type == "refusal" || item.content.any(::refuses)
+
+    private fun responsesStopKind(response: ResponsesResponse): ResponseStopKind? {
+        explicitStopKind(response.incompleteDetails?.reason)?.let { return it }
+        if (response.output.any(::refuses)) return ResponseStopKind.REFUSAL
+        return if (response.status in setOf("incomplete", "failed", "cancelled") &&
+            !(response.status == "incomplete" && response.incompleteDetails?.reason == "max_output_tokens"))
+            ResponseStopKind.INCOMPLETE else null
+    }
+
+    private fun stoppedResponse(kind: ResponseStopKind, content: String = "", reasoning: String = ""): AiResult =
+        if (kind == ResponseStopKind.INCOMPLETE) AiResult.failPartial(
+            AiError.ResponseStopped(kind), partialContent = content, reasoning = reasoning
+        ) else AiResult.fail(AiError.ResponseStopped(kind))
+
     private suspend fun chatCompletions(
         endpoint: ModelEndpoint,
         turns: List<ChatTurn>,
@@ -592,6 +628,9 @@ class AiClient(
             val parsed = json.decodeFromString<ChatCompletionResponse>(text)
             parsed.error?.message?.let { return AiResult.fail(it) }
             val choice = parsed.choices.firstOrNull()
+            val stopped = explicitStopKind(choice?.finishReason)
+                ?: ResponseStopKind.REFUSAL.takeIf { !choice?.message?.refusal.isNullOrBlank() }
+            if (stopped != null) return stoppedResponse(stopped)
             val reasoning = choice?.message?.reasoningContent.orEmpty()
             val (content, calls, leaked) = recoverLeakedToolCalls(
                 choice?.message?.content ?: choice?.text,
@@ -610,7 +649,7 @@ class AiClient(
                     calls
                 )
                 else if (choice?.finishReason == "length") AiResult.failPartial(
-                    AiError.Unknown(IllegalStateException(TRUNCATED_HINT)),
+                    AiError.OutputLimit(),
                     reasoning = reasoning,
                     truncated = true
                 ) else AiResult.fail("模型返回为空")
@@ -716,6 +755,9 @@ class AiClient(
                 chunk.error?.message?.let { errorMessage = it }
                 usageAcc.onChatChunk(chunk)
                 val choice = chunk.choices.firstOrNull()
+                val stopped = explicitStopKind(choice?.finishReason)
+                    ?: ResponseStopKind.REFUSAL.takeIf { !choice?.delta?.refusal.isNullOrBlank() }
+                if (stopped != null) return stoppedResponse(stopped)
                 if (choice?.finishReason != null) terminated = true
                 if (choice?.finishReason == "length") truncated = true
                 val delta = choice?.delta
@@ -754,7 +796,7 @@ class AiClient(
             val (finalText, finalCalls, leaked) = recoverLeakedToolCalls(text, toolAcc.build(), tools)
             if (finalText.isBlank() && finalCalls.isEmpty()) {
                 return if (truncated) AiResult.failPartial(
-                    AiError.Unknown(IllegalStateException(TRUNCATED_HINT)),
+                    AiError.OutputLimit(),
                     reasoning = reasoning.toString(),
                     truncated = true
                 ) else AiResult.fail("模型返回为空")
@@ -814,9 +856,12 @@ class AiClient(
                 toolCallsOf(parsed),
                 tools
             )
+            val stopped = responsesStopKind(parsed)
+            if (stopped != null) return stoppedResponse(stopped, content, reasoning)
+            val outputLimited = parsed.status == "incomplete" && parsed.incompleteDetails?.reason == "max_output_tokens"
             val result = if (content.isBlank() && calls.isEmpty()) {
-                if (parsed.status == "incomplete") AiResult.failPartial(
-                    AiError.Unknown(IllegalStateException(TRUNCATED_HINT)),
+                if (outputLimited) AiResult.failPartial(
+                    AiError.OutputLimit(),
                     reasoning = reasoning,
                     truncated = true
                 ) else AiResult.fail("模型返回为空")
@@ -828,7 +873,7 @@ class AiClient(
                 CacheUsageParser.fromResponses(parsed.usage),
                 calls,
                 leakedToolSyntax = leaked,
-                truncated = parsed.status == "incomplete"
+                truncated = outputLimited
             )
             logCacheDiagnostics(
                 endpoint, streaming = false, result = result, resp = resp, turns = turns,
@@ -917,7 +962,22 @@ class AiClient(
                 idleGuard.touch()
                 event.error?.message?.let { errorMessage = it }
                 usageAcc.onResponsesEvent(event)
-                if (event.response?.status == "incomplete") truncated = true
+                val responseStop = event.response?.let(::responsesStopKind)
+                val stopped = responseStop?.takeUnless { it == ResponseStopKind.INCOMPLETE }
+                    ?: ResponseStopKind.REFUSAL.takeIf {
+                        event.type == "response.refusal.delta" || event.type == "response.refusal.done" ||
+                            event.part?.let(::refuses) == true || event.item?.let(::refuses) == true
+                    }
+                    ?: responseStop
+                    ?: ResponseStopKind.INCOMPLETE.takeIf {
+                        event.type in setOf("response.incomplete", "response.failed", "response.cancelled") &&
+                            !(event.response?.status == "incomplete" && event.response.incompleteDetails?.reason == "max_output_tokens")
+                    }
+                if (stopped != null) return stoppedResponse(stopped, content.toString(), reasoning.toString())
+                if (event.response?.status == "incomplete" && event.response.incompleteDetails?.reason == "max_output_tokens") {
+                    truncated = true
+                    terminated = true
+                }
                 when {
                     event.type == "response.output_text.delta" && !event.delta.isNullOrEmpty() -> {
                         content.append(event.delta)
@@ -957,7 +1017,9 @@ class AiClient(
             val text = content.toString()
             val (finalText, finalCalls, leaked) = recoverLeakedToolCalls(text, toolAcc.build(), tools)
             if (finalText.isBlank() && finalCalls.isEmpty()) {
-                return AiResult.fail("模型返回为空")
+                return if (truncated) AiResult.failPartial(
+                    AiError.OutputLimit(), reasoning = reasoning.toString(), truncated = true
+                ) else AiResult.fail("模型返回为空")
             }
             val usage = usageAcc.responsesUsage
             val result = AiResult.ok(
@@ -1096,6 +1158,8 @@ class AiClient(
             if (!resp.isSuccessful) return AiResult.fail(errorForStatus(resp.code, text.take(300)))
             val parsed = json.decodeFromString<AnthropicResponse>(text)
             parsed.error?.message?.let { return AiResult.fail(it) }
+            explicitStopKind(parsed.stopReason)?.let { return stoppedResponse(it) }
+            if (parsed.content.any { it.type == "refusal" }) return stoppedResponse(ResponseStopKind.REFUSAL)
             val reasoning = parsed.content.filter { it.type == "thinking" }.mapNotNull { it.thinking }.joinToString("")
             val calls = parsed.content.filter { it.type == "tool_use" }.mapNotNull { block ->
                 val name = block.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
@@ -1109,7 +1173,7 @@ class AiClient(
             val (content, finalCalls, leaked) = recoverLeakedToolCalls(rawContent, calls, tools)
             if (content.isBlank() && finalCalls.isEmpty()) {
                 return if (parsed.stopReason == "max_tokens") AiResult.failPartial(
-                    AiError.Unknown(IllegalStateException(TRUNCATED_HINT)),
+                    AiError.OutputLimit(),
                     reasoning = reasoning,
                     truncated = true
                 ) else AiResult.fail("模型返回为空")
@@ -1195,6 +1259,10 @@ class AiClient(
                 idleGuard.touch()
                 event.error?.message?.let { errorMessage = it }
                 usageAcc.onAnthropicEvent(event)
+                val stopped = explicitStopKind(event.delta?.stopReason)
+                    ?: explicitStopKind(event.message?.stopReason)
+                    ?: ResponseStopKind.REFUSAL.takeIf { event.contentBlock?.type == "refusal" }
+                if (stopped != null) return stoppedResponse(stopped)
                 when (event.type) {
                     "message_delta" -> {
                         if (event.delta?.stopReason == "max_tokens") truncated = true
@@ -1244,7 +1312,7 @@ class AiClient(
             val (finalText, finalCalls, leaked) = recoverLeakedToolCalls(text, toolAcc.build(), tools)
             if (finalText.isBlank() && finalCalls.isEmpty()) {
                 return if (truncated) AiResult.failPartial(
-                    AiError.Unknown(IllegalStateException(TRUNCATED_HINT)),
+                    AiError.OutputLimit(),
                     reasoning = reasoning.toString(),
                     truncated = true
                 ) else AiResult.fail("模型返回为空")

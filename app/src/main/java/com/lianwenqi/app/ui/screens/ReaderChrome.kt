@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,6 +40,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -114,7 +118,10 @@ internal fun ReaderTopBar(
     bookTitle: String,
     chapterTitle: String,
     onBack: () -> Unit,
-    onCatalog: () -> Unit
+    onCatalog: () -> Unit,
+    bookmarked: Boolean = false,
+    bookmarkEnabled: Boolean = true,
+    onBookmark: () -> Unit = {}
 ) {
     val colors = readerChromeColors()
     Column(
@@ -155,7 +162,26 @@ internal fun ReaderTopBar(
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(4.dp))
+                    IconButton(
+                        onClick = onBookmark,
+                        enabled = bookmarkEnabled,
+                        modifier = Modifier.size(48.dp).testTag("reader-bookmark-button").semantics {
+                            selected = bookmarked
+                            stateDescription = if (bookmarked) "当前页已添加书签" else "当前页未添加书签"
+                        }
+                    ) {
+                        Icon(
+                            Icons.Outlined.BookmarkBorder,
+                            if (bookmarked) "编辑当前页书签" else "添加书签",
+                            Modifier.size(21.dp),
+                            tint = when {
+                                !bookmarkEnabled -> colors.secondary.copy(alpha = 0.35f)
+                                bookmarked -> colors.accent
+                                else -> colors.text
+                            }
+                        )
+                    }
                     IconButton(onClick = onCatalog, modifier = Modifier.size(48.dp)) {
                         Icon(
                             painterResource(R.drawable.ic_reader_catalog), "目录",

@@ -115,7 +115,7 @@ class HistoryPrefixTest {
         assertTrue(HistoryPrefix.pick(messages, 6L, aiOn = false, userOn = false).isEmpty())
     }
 
-    // 6. 每轮消息不包含当前输入与未完成 / 废弃回答
+    // 6. 每轮消息不包含当前输入与废弃回答；已保存的中断回答仍按 active 规则参与历史
     @Test
     fun pick_excludesCurrentInput_andInactiveAssistant() {
         val messages = listOf(
@@ -131,27 +131,33 @@ class HistoryPrefixTest {
     }
 
     @Test
-    fun pick_excludesInterruptedDraftsAndKeepsTheCompleteReplyOnce() {
-        for (prefix in listOf("【生成中断】", "（生成中断：")) {
+    fun pick_keepsInterruptedAndStoppedRepliesButNotInactiveVersions() {
+        for (prefix in listOf("【生成中断】", "（生成中断：", "（已停止）")) {
             val user = message(1, ChatRole.USER, "原问题", chapterId = 9L)
             val complete = message(2, ChatRole.ASSISTANT, "完整旧回答", chapterId = 9L)
                 .copy(replyToId = user.id)
             val interrupted = message(3, ChatRole.ASSISTANT, "${prefix}连接关闭\n\n半截工具与正文", chapterId = 9L)
                 .copy(replyToId = user.id)
             val nextUser = message(4, ChatRole.USER, "下一问", chapterId = 9L)
+            val inactive = interrupted.copy(id = 5L, active = false, content = "废弃中断版本")
             val picked = HistoryPrefix.pick(
-                listOf(user, complete, interrupted, nextUser),
-                cutoffExclusive = 5L, aiOn = true, userOn = true, chapterId = 9L
+                listOf(user, complete, interrupted, nextUser, inactive),
+                cutoffExclusive = 6L, aiOn = true, userOn = true, chapterId = 9L
             )
 
-            assertEquals(listOf(user, complete, nextUser), picked)
+            assertEquals(listOf(user, complete, interrupted, nextUser), picked)
             assertEquals(
-                listOf(PromptLogRound("原问题", "完整旧回答"), PromptLogRound("下一问", "")),
+                listOf(
+                    PromptLogRound("原问题", "完整旧回答"),
+                    PromptLogRound(assistant = interrupted.content),
+                    PromptLogRound("下一问", "")
+                ),
                 HistoryPrefix.rounds(picked)
             )
             val rendered = HistoryPrefix.render(picked)
-            assertFalse(rendered.contains(prefix))
-            assertFalse(rendered.contains("半截工具与正文"))
+            assertTrue(rendered.contains(prefix))
+            assertTrue(rendered.contains("半截工具与正文"))
+            assertFalse(rendered.contains("废弃中断版本"))
             assertEquals(1, picked.count { it.id == complete.id })
         }
     }
@@ -308,11 +314,11 @@ class HistoryPrefixTest {
     }
 
     @Test
-    fun replay_skipsInterruptedAssistantButKeepsUserTextAndQuotedMarkers() {
+    fun replay_keepsInterruptedAssistantBytesAndUserTextAndQuotedMarkers() {
         for (prefix in listOf("【生成中断】", "（生成中断：")) {
             val interrupted = message(5, ChatRole.ASSISTANT, "  ${prefix}连接关闭\n\n半截工具")
-            assertNull(HistoryReplay.of(interrupted))
-            assertNull(HistoryReplay.of(interrupted, includePromptExtra = false))
+            assertEquals(interrupted.content, HistoryReplay.of(interrupted)!!.content)
+            assertEquals(interrupted.content, HistoryReplay.of(interrupted, includePromptExtra = false)!!.content)
 
             val user = interrupted.copy(role = ChatRole.USER)
             assertEquals(user.content, HistoryReplay.of(user)!!.content)
@@ -363,7 +369,7 @@ class HistoryPrefixTest {
     }
 
     @Test
-    fun forChapter_interruptedRepliesCannotSupplySnapshotsOrReplaceCompleteReplies() {
+    fun forChapter_interruptedReplySuppliesItsOwnSnapshotWithoutRevivingInactiveVersion() {
         for (prefix in listOf("【生成中断】", "（生成中断：")) {
             val user = message(10, ChatRole.USER, "生成正文\n原始生成提示词", chapterId = 9L)
                 .copy(promptExtra = "不应重放的隐藏资料")
@@ -377,16 +383,103 @@ class HistoryPrefixTest {
             )
 
             val withoutComplete = HistoryReplay.forChapter(listOf(user, interrupted))
-            assertEquals(listOf(user.id), withoutComplete.map { it.id })
-            assertEquals("原始生成提示词", withoutComplete.single().content)
-            assertEquals("", withoutComplete.single().promptExtra)
+            assertEquals(listOf(user.id, interrupted.id), withoutComplete.map { it.id })
+            assertEquals("【本章梗概】\n失败回答的梗概快照\n\n原始生成提示词", withoutComplete.first().content)
+            assertEquals("", withoutComplete.first().promptExtra)
+            assertEquals(interrupted.content, withoutComplete.last().content)
 
-            val withComplete = HistoryReplay.forChapter(listOf(user, complete, interrupted))
-            assertEquals(listOf(user.id, complete.id), withComplete.map { it.id })
-            assertEquals("【本章梗概】\n旧成功回答的梗概快照\n\n原始生成提示词", withComplete.first().content)
-            assertEquals("完整旧正文", withComplete.last().content)
-            assertFalse(withComplete.any { it.content.contains("失败回答的梗概快照") || it.content.contains("半截工具") })
+            val withComplete = HistoryReplay.forChapter(listOf(user, complete.copy(active = false), interrupted))
+            assertEquals(listOf(user.id, interrupted.id), withComplete.map { it.id })
+            assertEquals(withoutComplete, withComplete)
+            assertFalse(withComplete.any { it.content.contains("旧成功回答的梗概快照") || it.content == complete.content })
+
+            // 已有生效回答时，UseCase 保存的中断稿 replyToId=0；不能抢走原回答的梗概快照。
+            val detachedInterrupted = interrupted.copy(replyToId = 0L)
+            val withDetachedDraft = HistoryReplay.forChapter(listOf(user, complete, detachedInterrupted))
+            assertEquals(listOf(user.id, complete.id, interrupted.id), withDetachedDraft.map { it.id })
+            assertEquals("【本章梗概】\n旧成功回答的梗概快照\n\n原始生成提示词", withDetachedDraft.first().content)
+            assertEquals(interrupted.content, withDetachedDraft.last().content)
         }
+    }
+
+    @Test
+    fun forChatChapter_filtersSessionChapterCutoffAndInactiveVersions() {
+        val user = message(1, ChatRole.USER, "本章问题", chapterId = 9L)
+        val interrupted = message(2, ChatRole.ASSISTANT, "【生成中断】断网，已保存部分正文", chapterId = 9L)
+        val stopped = message(3, ChatRole.ASSISTANT, "（已停止）已接收正文", chapterId = 9L)
+        val messages = listOf(
+            user, interrupted, stopped,
+            message(4, ChatRole.USER, "其他章问题", chapterId = 10L),
+            message(5, ChatRole.ASSISTANT, "其他章回答", chapterId = 10L),
+            message(6, ChatRole.USER, "其他会话问题", chapterId = 9L).copy(sessionId = 2L),
+            message(7, ChatRole.ASSISTANT, "其他会话回答", chapterId = 9L).copy(sessionId = 2L),
+            message(8, ChatRole.USER, "未绑定章节", chapterId = 0L),
+            message(9, ChatRole.SYSTEM, "系统消息", chapterId = 9L),
+            message(10, ChatRole.ASSISTANT, "废弃完整版本", active = false, chapterId = 9L),
+            interrupted.copy(id = 11L, active = false),
+            message(12, ChatRole.USER, "当前输入", chapterId = 9L),
+            message(13, ChatRole.ASSISTANT, "截止位置之后", chapterId = 9L)
+        )
+
+        val replayed = HistoryReplay.forChatChapter(messages, sessionId = 1L, chapterId = 9L, cutoffExclusive = 12L)
+
+        assertEquals(listOf(user, interrupted, stopped), replayed)
+        assertEquals(listOf(ChatRole.USER, ChatRole.ASSISTANT, ChatRole.ASSISTANT), replayed.map { it.role })
+        assertEquals(interrupted.content, replayed[1].content)
+        assertEquals(stopped.content, replayed[2].content)
+    }
+
+    @Test
+    fun forChatChapter_defaultsToUnlimitedHistoryWithoutGenerationPrefixSwitches() {
+        val messages = (1L..120L).map { id ->
+            message(id, if (id % 2L == 1L) ChatRole.USER else ChatRole.ASSISTANT, chapterId = 9L)
+        }
+        val replayed = HistoryReplay.forChatChapter(messages, 1L, 9L, 121L)
+        assertEquals(messages, replayed)
+        assertEquals(messages.takeLast(2), HistoryReplay.forChatChapter(messages, 1L, 9L, 121L, maxMessages = 2))
+        assertEquals(messages, HistoryReplay.forChatChapter(messages, 1L, 9L, 121L, maxMessages = -1))
+        assertTrue(HistoryReplay.forChatChapter(messages, 1L, 10L, 121L).isEmpty())
+        assertTrue(HistoryReplay.forChatChapter(messages, 1L, 9L, 1L).isEmpty())
+    }
+
+    @Test
+    fun forChatChapter_replaysStoredGenerationSnapshotButDoesNotMixOtherChapterOrSessionLogs() {
+        val user = message(1, ChatRole.USER, HistoryReplay.CONTENT_LABEL, chapterId = 9L)
+            .copy(promptExtra = "不可重放的旧隐藏资料")
+        val reply = message(2, ChatRole.ASSISTANT, "【生成中断】本章已接收正文", chapterId = 9L).copy(
+            replyToId = user.id,
+            promptLog = PromptLog(summary = "本次生成梗概快照", tailContext = "不应重放的尾部参考").encode()
+        )
+        val wrongChapter = reply.copy(id = 3L, chapterId = 10L, promptLog = PromptLog(summary = "其他章快照").encode())
+        val wrongSession = reply.copy(id = 4L, sessionId = 2L, promptLog = PromptLog(summary = "其他会话快照").encode())
+        val inactive = reply.copy(id = 5L, active = false, promptLog = PromptLog(summary = "废弃版本快照").encode())
+        val future = reply.copy(id = 6L, promptLog = PromptLog(summary = "截止位置之后的快照").encode())
+        val replayed = HistoryReplay.forChatChapter(
+            listOf(user, reply, wrongChapter, wrongSession, inactive, future), 1L, 9L, 6L
+        )
+
+        assertEquals(listOf(user.id, reply.id), replayed.map { it.id })
+        assertEquals("【本章梗概】\n本次生成梗概快照\n\n" + com.lianwenqi.app.ai.CONTENT_FALLBACK_INPUT, replayed.first().content)
+        assertEquals("", replayed.first().promptExtra)
+        assertEquals(reply.content, replayed.last().content)
+    }
+
+    @Test
+    fun forChatChapter_doesNotAddContentGenerationSnapshotToSummaryOrOrdinaryUserHistory() {
+        val summaryUser = message(1, ChatRole.USER, HistoryReplay.SUMMARY_LABEL, chapterId = 9L)
+            .copy(promptExtra = "旧隐藏梗概")
+        val summaryReply = message(2, ChatRole.ASSISTANT, "生成的梗概", chapterId = 9L).copy(
+            replyToId = summaryUser.id, promptLog = PromptLog(summary = "不能附加到梗概生成提示词").encode()
+        )
+        val chatUser = message(3, ChatRole.USER, "普通追问", chapterId = 9L).copy(promptExtra = "旧隐藏资料")
+        val replayed = HistoryReplay.forChatChapter(listOf(summaryUser, summaryReply, chatUser), 1L, 9L, 4L)
+
+        assertEquals(com.lianwenqi.app.ai.SUMMARY_FALLBACK_INPUT, replayed[0].content)
+        assertEquals("生成的梗概", replayed[1].content)
+        assertEquals("普通追问", replayed[2].content)
+        assertTrue(replayed.all { it.promptExtra.isEmpty() })
+        // 通用重放保持原默认行为，不能因普通发送帮助方法而改坏其他调用方。
+        assertEquals("旧隐藏资料\n\n普通追问", HistoryReplay.of(chatUser)!!.content)
     }
 
     // 17. 空 / 损坏 / 缺失的生成快照只回放原始提示词

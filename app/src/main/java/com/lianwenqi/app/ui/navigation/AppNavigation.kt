@@ -49,6 +49,8 @@ import androidx.navigation.compose.dialog
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.lianwenqi.app.appContainer
+import com.lianwenqi.app.creativepersona.ui.CreativePersonaScreen
+import com.lianwenqi.app.creativepersona.ui.CreativePersonaDetailScreen
 import com.lianwenqi.app.ui.screens.AiChatScreen
 import com.lianwenqi.app.ui.screens.AiToolsScreen
 import com.lianwenqi.app.ui.screens.BookDetailScreen
@@ -87,6 +89,8 @@ object Routes {
     const val MEMORY = "memory"
     const val MEMORY_PROGRESS = "memoryprogress"
     const val STYLE = "style"
+    const val CREATIVE_PERSONA = "creative-persona"
+    const val CREATIVE_PERSONA_DETAIL = "creative-persona/{profileId}"
     /** 新建文风档案：样本导入与文风分析独立页 */
     const val STYLE_NEW = "stylenew"
     const val STYLE_DETAIL = "style/{profileId}"
@@ -131,6 +135,7 @@ object Routes {
     }
     fun bookSearch(bookId: Long) = "booksearch/$bookId"
     fun styleProfile(profileId: Long) = "style/$profileId"
+    fun creativePersonaProfile(profileId: Long) = "creative-persona/$profileId"
     fun styleProfileTags(profileId: Long) = "styletags/$profileId"
     fun styleSamples(profileId: Long) = "stylesamples/$profileId"
     fun styleSamplesImport(profileId: Long) = "stylesamples/$profileId/import"
@@ -186,6 +191,24 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
 
         guardedComposable(rootNav, Routes.MEMORY_PROGRESS) { _, navigation ->
             MemoryProgressScreen(onBack = { navigation.popBackStack() })
+        }
+
+        guardedComposable(rootNav, Routes.CREATIVE_PERSONA) { _, navigation ->
+            CreativePersonaScreen(
+                onBack = { navigation.popBackStack() },
+                onOpenProfile = { navigation.navigate(Routes.creativePersonaProfile(it)) }
+            )
+        }
+
+        guardedComposable(
+            rootNav,
+            Routes.CREATIVE_PERSONA_DETAIL,
+            arguments = listOf(navArgument("profileId") { type = NavType.LongType })
+        ) { entry, navigation ->
+            CreativePersonaDetailScreen(
+                profileId = entry.arguments?.getLong("profileId") ?: 0L,
+                onBack = { navigation.popBackStack() }
+            )
         }
 
         guardedComposable(rootNav, Routes.STYLE) { _, navigation ->
@@ -371,6 +394,8 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
         guardedComposable(
             rootNav,
             Routes.READER,
+            // 先完整铺出阅读底色，避免旧页面在系统栏收起时透过淡入层一起拉伸。
+            enterTransition = { EnterTransition.None },
             arguments = listOf(
                 navArgument("bookId") { type = NavType.LongType },
                 navArgument("chapterId") { type = NavType.LongType },
@@ -466,6 +491,7 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
                     onOpenPrefix = { navigation.navigateInParent(Routes.PREFIX_MANAGE) },
                     onOpenMemory = { navigation.navigateInParent(Routes.MEMORY) },
                     onOpenStyle = { navigation.navigateInParent(Routes.STYLE) },
+                    onOpenCreativePersona = { navigation.navigateInParent(Routes.CREATIVE_PERSONA) },
                     onOpenManual = { navigation.navigateInParent(Routes.MANUAL) },
                     onOpenUpdate = { navigation.navigateInParent(Routes.UPDATE) },
                     onOpenCompression = { navigation.navigateInParent(Routes.COMPRESSION_SETTINGS) },

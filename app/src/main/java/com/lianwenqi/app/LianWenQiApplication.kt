@@ -67,6 +67,13 @@ import com.lianwenqi.app.data.AttachmentStore
 import com.lianwenqi.app.data.BackupRepository
 import com.lianwenqi.app.data.BookRepository
 import com.lianwenqi.app.data.ChatRepository
+import com.lianwenqi.app.creativepersona.background.CreativePersonaTaskController
+import com.lianwenqi.app.creativepersona.background.WorkManagerCreativePersonaScheduler
+import com.lianwenqi.app.creativepersona.data.CreativePersonaRepository
+import com.lianwenqi.app.creativepersona.data.CreativePersonaRuleRetriever
+import com.lianwenqi.app.creativepersona.service.CreativePersonaAnalysisService
+import com.lianwenqi.app.creativepersona.service.CreativePersonaModelService
+import com.lianwenqi.app.creativepersona.service.RoomCreativePersonaProcessingStore
 import com.lianwenqi.app.data.ConfigRepository
 import com.lianwenqi.app.data.GenerationDraftStore
 import com.lianwenqi.app.data.EmbeddingConfig
@@ -274,6 +281,17 @@ class AppContainer(val app: Application) {
             compression = volumeCompressionCoordinator,
             scope = appScope
         )
+    val creativePersonaRepository = CreativePersonaRepository(database, File(context.filesDir, "creative_persona"))
+    val creativePersonaRuleRetriever = CreativePersonaRuleRetriever(database)
+    val creativePersonaModelService = CreativePersonaModelService(configRepository, aiClient)
+    val creativePersonaAnalysisService = CreativePersonaAnalysisService(
+        RoomCreativePersonaProcessingStore(database, creativePersonaRepository), creativePersonaModelService,
+        modelName = { id -> configRepository.getModel(id)?.displayName ?: "模型已删除（$id）" }
+    )
+    val creativePersonaTasks by lazy {
+        CreativePersonaTaskController(database, creativePersonaRepository,
+            WorkManagerCreativePersonaScheduler(context), creativePersonaModelService)
+    }
     val styleRepository: StyleRepository = StyleRepository(database)
     /** 文风分析：复用现有模型配置与 [AiClient]，不另建 API 客户端 */
     val styleAnalysisService: StyleAnalysisService = StyleAnalysisService(configRepository, aiClient)
@@ -626,6 +644,10 @@ class LianWenQiApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        container.appScope.launch {
+            runCatching { container.creativePersonaRepository.cleanupPendingSourceDeletes() }
+            runCatching { container.creativePersonaTasks.recover() }
+        }
         // Load a durable checkpoint without automatically repeating an interrupted paid model call.
         container.appScope.launch { container.styleDistillationTasks.awaitReady() }
         // 先把上次进程中断的压缩任务标记为可恢复，再恢复排队中的任务

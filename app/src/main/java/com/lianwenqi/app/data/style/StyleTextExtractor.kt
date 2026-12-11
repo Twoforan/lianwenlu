@@ -38,8 +38,9 @@ sealed class StyleExtractResult {
  *
  * 不依赖第三方解析库；不写日志、不落库、不上传。解析用临时文件在解析结束时立即删除，
  * 并在进入页面时清理上次异常退出可能遗留的临时文件。
+ * strict 用于整部作品导入：读取超限或 EPUB 缺少章节时明确失败，不接受已读前缀。
  */
-class StyleTextExtractor(private val context: Context) {
+class StyleTextExtractor(private val context: Context, private val strict: Boolean = false) {
 
     fun displayName(uri: Uri): String {
         runCatching {
@@ -93,6 +94,8 @@ class StyleTextExtractor(private val context: Context) {
                 StyleExtractResult.Failure("无法访问该文件：权限已失效或文件已被删除")
             } catch (e: ZipException) {
                 StyleExtractResult.Failure("文件已损坏或不是有效的 ${format.label} 文件")
+            } catch (e: IncompleteEpubException) {
+                StyleExtractResult.Failure(e.message ?: "EPUB 结构不完整，无法完整导入")
             } catch (e: IOException) {
                 StyleExtractResult.Failure("读取文件失败，请检查文件是否可访问")
             } catch (e: Exception) {
@@ -165,9 +168,20 @@ class StyleTextExtractor(private val context: Context) {
                 val builder = StringBuilder()
                 for (href in hrefs) {
                     val entryName = resolveEntryPath(opfPath, href)
-                    if (entryName.isEmpty()) continue
-                    val entry = zip.getEntry(entryName) ?: continue
-                    val html = readEntryText(zip, entry, MAX_TEXT_BYTES) ?: continue
+                    if (entryName.isEmpty()) {
+                        if (strict) return StyleExtractResult.Failure("EPUB 结构不完整（章节路径为空）")
+                        continue
+                    }
+                    val entry = zip.getEntry(entryName)
+                    if (entry == null) {
+                        if (strict) return StyleExtractResult.Failure("EPUB 结构不完整（缺少章节文件：$entryName）")
+                        continue
+                    }
+                    val html = readEntryText(zip, entry, MAX_TEXT_BYTES)
+                    if (html == null) {
+                        if (strict) return StyleExtractResult.Failure("EPUB 章节读取失败（$entryName）")
+                        continue
+                    }
                     val chapter = extractXhtmlText(html)
                     if (chapter.isBlank()) continue
                     if (builder.length + chapter.length > StyleSample.MAX_SAMPLE_CHARS) {
@@ -226,13 +240,18 @@ class StyleTextExtractor(private val context: Context) {
                     }
                     "itemref" -> {
                         val idref = parser.getAttributeValue(null, "idref")
+                        if (strict && idref.isNullOrBlank()) throw IncompleteEpubException("EPUB 结构不完整（章节索引缺少 idref）")
                         if (!idref.isNullOrBlank()) spineIds.add(idref)
                     }
                 }
             }
             event = parser.next()
         }
-        val ordered = spineIds.mapNotNull { hrefById[it] }
+        val ordered = if (strict) {
+            spineIds.map { id -> hrefById[id] ?: throw IncompleteEpubException("EPUB 结构不完整（章节索引未找到内容项：$id）") }
+        } else {
+            spineIds.mapNotNull { hrefById[it] }
+        }
         return ordered.ifEmpty { xhtmlHrefs }
     }
 
@@ -420,6 +439,10 @@ class StyleTextExtractor(private val context: Context) {
             output.write(buffer, 0, read)
             total += read
         }
+        // Probe before decoding/normalization so a shortened prefix cannot pass as a whole work.
+        if (strict && total == limit && input.read() != -1) {
+            throw SampleTooLargeException("文件内容过大（单项读取超过 $limit 字节），无法完整导入")
+        }
         return output.toByteArray()
     }
 
@@ -456,7 +479,9 @@ class StyleTextExtractor(private val context: Context) {
         get() = File(context.cacheDir, TEMP_DIR_NAME).apply { if (!exists()) mkdirs() }
 
     /** 解析临时文件过大（解压炸弹 / 异常大文件）时明确失败，不做截断 */
-    private class SampleTooLargeException : IOException("文件过大（超过 64 MB），无法处理")
+    private class SampleTooLargeException(message: String = "文件过大（超过 64 MB），无法处理") : IOException(message)
+
+    private class IncompleteEpubException(message: String) : IOException(message)
 
     private class EmptyFileException : IOException("文件内容为空")
 

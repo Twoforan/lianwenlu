@@ -1,6 +1,7 @@
 package com.lianwenqi.app.data
 
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -43,6 +44,88 @@ class GenerationDraftWriterTest {
         runCurrent()
         assertTrue(store.all().isEmpty())
         assertTrue(store.recoverGenerating().isEmpty())
+    }
+
+    @Test fun stoppedReplyIsSavedBeforeCheckpointRemovalAndLateCallbacksCannotResurrectIt() = runTest {
+        val store = store()
+        val errors = mutableListOf<Throwable>()
+        val writer = GenerationDraftWriter(store, backgroundScope, draft("stopped"), onError = { errors += it })
+        writer.record("停止前最后一段正文", "停止前最后一段思考")
+        val allowSave = CompletableDeferred<Unit>()
+        val callbackEntered = CompletableDeferred<GenerationDraft>()
+        var savedReply: GenerationDraft? = null
+        val finished = writer.finish(
+            status = GenerationDraft.STATUS_STOPPED,
+            error = "用户停止",
+            persistReply = { snapshot ->
+                callbackEntered.complete(snapshot)
+                allowSave.await()
+                savedReply = snapshot
+            }
+        )
+        runCurrent()
+        val snapshot = callbackEntered.await()
+        assertEquals("停止前最后一段正文", snapshot.content)
+        assertEquals("停止前最后一段思考", snapshot.reasoning)
+        assertEquals(GenerationDraft.STATUS_STOPPED, snapshot.status)
+        assertEquals("用户停止", snapshot.error)
+        val checkpoint = store.all().single()
+        assertEquals(snapshot.copy(ownerId = checkpoint.ownerId, updatedAt = checkpoint.updatedAt,
+            status = GenerationDraft.STATUS_GENERATING), checkpoint)
+        assertFalse(checkpoint.recoverable)
+        assertNull(savedReply)
+        assertFalse(finished.isCompleted)
+
+        writer.record("保存期间迟到的正文", "保存期间迟到的思考")
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(checkpoint, store.all().single())
+        allowSave.complete(Unit)
+        finished.await()
+        assertEquals(snapshot, savedReply)
+        assertTrue(store.all().isEmpty())
+
+        writer.record("保存后迟到的正文", "保存后迟到的思考")
+        assertSame(finished, writer.finish(GenerationDraft.STATUS_INTERRUPTED, "迟到的失败"))
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertTrue(store.all().isEmpty())
+        assertTrue(store.recoverGenerating().isEmpty())
+        assertTrue(errors.isEmpty())
+    }
+
+    @Test fun stoppedReplySaveFailureRetainsLatestCheckpointAndReportsError() = runTest {
+        val store = store()
+        val errors = mutableListOf<Throwable>()
+        val writer = GenerationDraftWriter(store, backgroundScope, draft("save-failed"), onError = { errors += it })
+        val failure = IllegalStateException("回复保存失败")
+        writer.record("需要保留的正文", "需要保留的思考")
+        var attempts = 0
+        val finished = writer.finish(
+            status = GenerationDraft.STATUS_STOPPED,
+            error = "用户停止",
+            persistReply = {
+                attempts++
+                throw failure
+            }
+        )
+        finished.await()
+        assertEquals(1, attempts)
+        assertSame(failure, errors.single())
+        val checkpoint = store.all().single()
+        assertEquals("save-failed", checkpoint.id)
+        assertEquals("需要保留的正文", checkpoint.content)
+        assertEquals("需要保留的思考", checkpoint.reasoning)
+        assertEquals(GenerationDraft.STATUS_STOPPED, checkpoint.status)
+        assertEquals("用户停止", checkpoint.error)
+        assertTrue(checkpoint.recoverable)
+
+        writer.record("迟到的正文", "迟到的思考")
+        assertSame(finished, writer.finish())
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(checkpoint, store.all().single())
+        assertEquals(1, attempts)
     }
 
     @Test fun finishIsIdempotentAndReasoningOnlyDraftIsRetained() = runTest {

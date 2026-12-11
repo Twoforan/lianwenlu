@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.lianwenqi.app.creativepersona.data.removePersonaTablesForPre41Fixture
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.Provider
 import kotlinx.coroutines.flow.first
@@ -130,7 +131,10 @@ class BookAiModelBindingTest {
         val file = context.getDatabasePath(migrationDbName)
         val raw = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
         try {
+            raw.execSQL("DROP TABLE IF EXISTS reader_bookmark")
+            removePersonaTablesForPre41Fixture(raw)
             AgentMigrationFixture.removeModelRequestResponseColumns(raw)
+            AgentMigrationFixture.removePreferenceRuleNameColumn(raw)
             val currentBookSql = raw.rawQuery(
                 "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'book'", null
             ).use { cursor ->
@@ -163,11 +167,11 @@ class BookAiModelBindingTest {
         }
 
         current = Room.databaseBuilder(context, AppDatabase::class.java, migrationDbName)
-            .addMigrations(AppDatabase.MIGRATION_37_38, AppDatabase.MIGRATION_38_39, AppDatabase.MIGRATION_39_40)
+            .addMigrations(AppDatabase.MIGRATION_37_38, AppDatabase.MIGRATION_38_39, AppDatabase.MIGRATION_39_40, AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44)
             .allowMainThreadQueries()
             .build()
         try {
-            assertEquals(40, current.openHelper.writableDatabase.version)
+            assertEquals(44, current.openHelper.writableDatabase.version)
             val migrated = current.bookDao().getById(bookId)
             assertNotNull(migrated)
             assertEquals("legacy-book", migrated!!.title)

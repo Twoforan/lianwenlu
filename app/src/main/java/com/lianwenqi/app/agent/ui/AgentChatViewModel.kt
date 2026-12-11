@@ -656,12 +656,12 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         _preferenceRules.update { it.copy(error = null) }
     }
 
-    fun createPreferenceRule(content: String, enabled: Boolean = false, onSuccess: () -> Unit = {}) {
-        mutatePreferenceRules(onSuccess) { preferenceRuleRepository.create(content, enabled); Unit }
+    fun createPreferenceRule(name: String, content: String, enabled: Boolean = false, onSuccess: () -> Unit = {}) {
+        mutatePreferenceRules(onSuccess) { preferenceRuleRepository.create(content, enabled, name); Unit }
     }
 
-    fun updatePreferenceRule(id: Long, content: String, onSuccess: () -> Unit = {}) {
-        mutatePreferenceRules(onSuccess) { preferenceRuleRepository.update(id, content) }
+    fun updatePreferenceRule(id: Long, name: String, content: String, onSuccess: () -> Unit = {}) {
+        mutatePreferenceRules(onSuccess) { preferenceRuleRepository.update(id, content, name) }
     }
 
     fun setPreferenceRulesEnabled(ids: List<Long>, enabled: Boolean, onSuccess: () -> Unit = {}) {

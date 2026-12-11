@@ -30,7 +30,7 @@ class AgentPreferenceRuleTools(
     private fun listRules() = AgentTool(
         toolKey = "list_preference_rules",
         name = "list_preference_rules",
-        description = "分页读取全局偏好规则，包括规则ID、内容和启用状态；修改、删除或启停前先读取目标。",
+        description = "分页读取全局偏好规则，包括规则ID、名称、内容和启用状态；修改、删除或启停前先读取目标。",
         capabilityKey = "READ_PREFERENCE_RULES",
         parameters = listOf(
             AgentToolParam("offset", AgentToolParamType.INT, "跳过的规则数量，默认0", minValue = 0),
@@ -48,6 +48,7 @@ class AgentPreferenceRuleTools(
                 page.forEach { rule ->
                     add(buildJsonObject {
                         put("id", rule.id)
+                        put("name", rule.displayName)
                         put("content", rule.content)
                         put("enabled", rule.enabled)
                         put("updatedAt", rule.updatedAt)
@@ -154,7 +155,7 @@ class AgentPreferenceRuleTools(
             targetType = AgentWriteTargetType.PREFERENCE_RULE,
             targetId = rule?.id ?: 0L,
             bookId = 0L,
-            targetTitleSnapshot = rule?.let { "规则 #${it.id}" } ?: "新偏好规则",
+            targetTitleSnapshot = rule?.displayName ?: "新偏好规则",
             bookTitleSnapshot = "全局规则偏好",
             riskLevel = AgentPreferenceRuleWritePolicy.riskFor(operationType),
             argumentsJson = arguments,

@@ -261,7 +261,9 @@ data class ChatMessageDto(
     val content: String? = null,
     @SerialName("reasoning_content") val reasoningContent: String? = null,
     /** 模型发起的工具调用（仅解析响应时出现） */
-    @SerialName("tool_calls") val toolCalls: List<ToolCallDto>? = null
+    @SerialName("tool_calls") val toolCalls: List<ToolCallDto>? = null,
+    /** Response-only refusal signal; absent from ordinary requests. */
+    val refusal: String? = null
 )
 
 /**
@@ -337,7 +339,8 @@ data class ChatCompletionChunk(
         val content: String? = null,
         @SerialName("reasoning_content") val reasoningContent: String? = null,
         /** 流式工具调用分片：按 index 累积 id / name / arguments */
-        @SerialName("tool_calls") val toolCalls: List<ToolCallDto>? = null
+        @SerialName("tool_calls") val toolCalls: List<ToolCallDto>? = null,
+        val refusal: String? = null
     )
 }
 
@@ -379,9 +382,12 @@ data class ResponsesResponse(
     val output: List<OutputItem> = emptyList(),
     val usage: ResponsesUsage? = null,
     val error: ApiError? = null,
-    /** response.status=incomplete 通常表示达到 max_output_tokens。 */
-    val status: String? = null
+    val status: String? = null,
+    @SerialName("incomplete_details") val incompleteDetails: IncompleteDetails? = null
 ) {
+    @Serializable
+    data class IncompleteDetails(val reason: String? = null)
+
     @Serializable
     data class OutputItem(
         val type: String = "",
@@ -394,7 +400,7 @@ data class ResponsesResponse(
         val arguments: String? = null
     )
     @Serializable
-    data class ContentPart(val type: String = "", val text: String? = null)
+    data class ContentPart(val type: String = "", val text: String? = null, val refusal: String? = null)
 }
 
 @Serializable
@@ -422,7 +428,8 @@ data class ResponsesStreamEvent(
     @SerialName("item_id") val itemId: String? = null,
     @SerialName("output_index") val outputIndex: Int? = null,
     /** function_call_arguments.done 事件给的完整参数 */
-    val arguments: String? = null
+    val arguments: String? = null,
+    val part: ResponsesResponse.ContentPart? = null
 )
 
 @Serializable

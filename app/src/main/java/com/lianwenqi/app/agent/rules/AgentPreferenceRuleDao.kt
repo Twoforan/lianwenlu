@@ -31,8 +31,8 @@ interface AgentPreferenceRuleDao {
     @Insert
     suspend fun insert(rule: AgentPreferenceRule): Long
 
-    @Query("UPDATE agent_preference_rule SET content = :content, updatedAt = :updatedAt WHERE id = :id")
-    suspend fun updateContent(id: Long, content: String, updatedAt: Long): Int
+    @Query("UPDATE agent_preference_rule SET name = :name, content = :content, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateContent(id: Long, name: String, content: String, updatedAt: Long): Int
 
     @Query("UPDATE agent_preference_rule SET enabled = :enabled, updatedAt = :updatedAt WHERE id IN (:ids)")
     suspend fun setEnabled(ids: List<Long>, enabled: Boolean, updatedAt: Long): Int

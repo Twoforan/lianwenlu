@@ -363,6 +363,8 @@ class AiChatViewModel(
     val currentSummaryOn = MutableStateFlow(false)
     val sending = MutableStateFlow(false)
     val errorMessage = MutableStateFlow<String?>(null)
+    /** 用户发送或切换会话后，旧保存任务不能重新显示已清除的错误。仅在主线程访问。 */
+    private var errorMessageEpoch = 0L
     val input = MutableStateFlow("")
 
     /** 附件本地存储：图片压缩落盘、文件与链接正文提取 */
@@ -1311,7 +1313,9 @@ class AiChatViewModel(
         ) return
         generationCancelled = true
         generationSeq++
-        stopChapterDraft()
+        val stoppedJob = generationJob
+        val stoppedDraft = chapterDraft
+        chapterDraft = null
         generationOutlinePick?.complete(null)
         generationOutlinePick = null
         generationMemoryScopeAsk?.complete(null)
@@ -1324,7 +1328,9 @@ class AiChatViewModel(
         _generationState.value = FlowState.Cancelled
         // 立即清掉「正在生成」的流式回显，避免被取消的请求稍后才收尾时界面仍停在生成中
         endGenerationStreaming()
+        // 先取消在途请求，保存回答前等待其真正结束，避免与请求成功落库重复插入。
         generationJob?.cancel()
+        saveStoppedReply(stoppedDraft, stoppedJob)
         generationJob = null
     }
 
@@ -1366,6 +1372,9 @@ class AiChatViewModel(
             try {
                 // 切章会重建 ViewModel：等会话恢复完成再取，避免在恢复窗口里误判为「没有会话」
                 sessionReady.await()
+                stoppedReplySave?.join()
+                currentCoroutineContext().ensureActive()
+                if (token != generationSeq) return@launch
                 val sid = _sessionId.value
                 if (sid == null) {
                     _generationDialog.value = null
@@ -1450,6 +1459,7 @@ class AiChatViewModel(
         chapterId: Long,
         kind: String
     ): GenerationDraftWriter {
+        val errorEpoch = errorMessageEpoch
         val writer = GenerationDraftWriter(
             store = container.generationDraftStore,
             scope = container.appScope,
@@ -1462,7 +1472,11 @@ class AiChatViewModel(
             ),
             onError = { error ->
                 Log.w(TAG, "生成草稿保存失败", error)
-                errorMessage.value = "生成草稿保存失败，请及时复制已收到的内容"
+                container.appScope.launch(Dispatchers.Main.immediate) {
+                    if (_sessionId.value == sessionId && errorMessageEpoch == errorEpoch) {
+                        errorMessage.value = "生成内容保存失败，请及时复制已收到的内容"
+                    }
+                }
             }
         )
         if (kind == "CHAT") chatDraft = writer else chapterDraft = writer
@@ -1475,10 +1489,35 @@ class AiChatViewModel(
         draft.finish(status, error).await()
     }
 
-    private fun stopChapterDraft() {
-        val draft = chapterDraft
-        chapterDraft = null
-        draft?.finish(GenerationDraft.STATUS_STOPPED, "生成已停止，已保留已接收内容")
+    private var stoppedReplySave: Job? = null
+
+    /** 用户停止直接保存到回答区；应用退出仍由检查点恢复机制兜底。 */
+    private fun saveStoppedReply(writer: GenerationDraftWriter?, preceding: Job? = null) {
+        if (writer == null) return
+        val previous = stoppedReplySave
+        val save = writer.finish(GenerationDraft.STATUS_STOPPED, "用户已停止") { draft ->
+            preceding?.join()
+            previous?.join()
+            if (chatRepository.getSession(draft.sessionId) != null) {
+                val existing = chatRepository.getMessages(draft.sessionId)
+                if (existing.none { PromptLog.decode(it.promptLog)?.recoveredDraftId == draft.id }) {
+                    val hasReply = existing.any {
+                        it.role == ChatRole.ASSISTANT && it.replyToId == draft.userMessageId && it.active
+                    }
+                    chatRepository.addMessage(
+                        draft.sessionId, ChatRole.ASSISTANT,
+                        "【生成中断】用户已停止" + if (draft.content.isNotEmpty()) "\n\n${draft.content}" else "",
+                        replyToId = if (hasReply) 0L else draft.userMessageId,
+                        reasoning = draft.reasoning,
+                        chapterId = draft.chapterId,
+                        promptTokens = com.lianwenqi.app.ai.PROMPT_TOKENS_UNKNOWN,
+                        promptLog = (PromptLog.decode(draft.promptLog) ?: PromptLog())
+                            .copy(recoveredDraftId = draft.id).encode()
+                    )
+                }
+            }
+        }
+        stoppedReplySave = save
     }
 
     private suspend fun recoverGenerationDrafts() {
@@ -2203,22 +2242,18 @@ class AiChatViewModel(
      * 「最大上下文」条数限制），只是不再渲染成 System 文本块 —— 这样每轮请求
      * 都会延长上一轮，供应商的前缀缓存才能连续命中。
      * 消息内容每次发送都按当前数据库状态重算，不冻结成快照。
-     * [chapterId] 非空时用于侧栏普通发送：仅取本章两个角色的可见发言，并遵守模型的历史条数上限。
+     * [chapterId] 非空时用于侧栏普通发送：始终携带本章两个角色的生效历史（含中断回答），不受生成前缀开关或历史条数设置裁剪。
      */
     private suspend fun buildHistoryDialogue(
         prefix: PreparedPrefix,
         sid: Long,
         cutoffExclusive: Long,
-        chapterId: Long? = null,
-        maxMessages: Int = 0
+        chapterId: Long? = null
     ): HistoryDialogue {
         if (chapterId != null) {
-            val history = HistoryPrefix.pick(
-                chatRepository.getMessages(sid), cutoffExclusive,
-                aiOn = true, userOn = true, chapterId = chapterId
+            val replayed = HistoryReplay.forChatChapter(
+                chatRepository.getMessages(sid), sid, chapterId, cutoffExclusive
             )
-            val picked = if (maxMessages > 0) history.takeLast(maxMessages) else history
-            val replayed = HistoryReplay.forChapter(picked)
             return HistoryDialogue(
                 text = replayed.takeIf { it.isNotEmpty() }
                     ?.let { HISTORY_DIALOGUE_HEADER + HistoryPrefix.render(it) }.orEmpty(),
@@ -2629,7 +2664,9 @@ class AiChatViewModel(
      * 不会留下仍在网络上等待的流式请求，也不会因旧实例残留状态导致界面「正在生成中」。
      */
     override fun onCleared() {
-        stopChapterDraft()
+        val chapter = chapterDraft
+        chapterDraft = null
+        chapter?.finish(GenerationDraft.STATUS_STOPPED, "页面已关闭，已保留已接收内容")
         val draft = chatDraft
         chatDraft = null
         draft?.finish(GenerationDraft.STATUS_STOPPED, "页面已关闭，已保留已接收内容")
@@ -3485,6 +3522,8 @@ class AiChatViewModel(
      * 或残留上一轮的回答卡片，表现为新会话「未对话却卡在正在生成中」。
      */
     private fun abortInFlightWork() {
+        errorMessageEpoch++
+        errorMessage.value = null
         // 切换会话后「本会话首次询问范围」重新计数
         memoryScopeAskedInSession = false
         // 生成梗概 / 生成正文：含收集阶段的弹窗与执行阶段的在途请求
@@ -3622,10 +3661,10 @@ class AiChatViewModel(
         generateJob = null
         val draft = chatDraft
         chatDraft = null
-        draft?.finish(GenerationDraft.STATUS_STOPPED, "生成已停止，已保留已接收内容")
-        // 递增令牌：使被取消任务的收尾不会误清新状态（这里已手动复位）
+        // 先取消在途请求，保存回答前等待其真正结束，避免与请求成功落库重复插入。
         generationToken++
         job?.cancel()
+        saveStoppedReply(draft, job)
         // 立即清除生成态，避免被取消的旧任务回调稍后才到、导致界面卡在「正在生成」
         resetGeneratingState()
     }
@@ -3640,16 +3679,27 @@ class AiChatViewModel(
             _generationState.value == FlowState.CollectingConfig ||
             _generationState.value == FlowState.Executing
         if (generationActive) cancelGeneration()
-        if (generateJob?.isActive == true || sending.value) stopGenerating()
+        // 等待停止回复保存或记忆准备的发送尚无 generateJob，也必须废弃。
+        stopGenerating()
     }
 
     fun send(overrideText: String? = null, systemPrompt: String = "") = viewModelScope.launch {
+        val sendToken = generationToken
+        errorMessageEpoch++
+        errorMessage.value = null
+        generationMessage.value = null
+        stoppedReplySave?.join()
+        // 保存期间切换会话或启动了新一轮时，丢弃旧的排队发送。
+        if (sendToken != generationToken) return@launch
         // 消息过长：提示后直接放弃本次发送（不截断、不落库）
         if ((overrideText ?: input.value).trim().length > MAX_CHAT_MESSAGE_CHARS) {
             errorMessage.value = MSG_TOO_LONG
             return@launch
         }
-        if (shouldAskMemoryVectorize()) {
+        val askMemory = shouldAskMemoryVectorize()
+        currentCoroutineContext().ensureActive()
+        if (sendToken != generationToken) return@launch
+        if (askMemory) {
             pendingMemoryAsk.value = MemoryVectorizeAsk(overrideText, systemPrompt)
             return@launch
         }
@@ -3659,6 +3709,7 @@ class AiChatViewModel(
     /** 弹窗应答：是否向量化到最新章节（「是」先续跑，再照常发送） */
     fun resolveMemoryAsk(vectorize: Boolean) = viewModelScope.launch {
         val ask = pendingMemoryAsk.value ?: return@launch
+        val sendToken = generationToken
         pendingMemoryAsk.value = null
         if (vectorize) {
             currentMemoryBookId()?.let { bookId ->
@@ -3666,6 +3717,8 @@ class AiChatViewModel(
                 memoryVectorizing.value = null
             }
         }
+        currentCoroutineContext().ensureActive()
+        if (sendToken != generationToken) return@launch
         startSend(ask.overrideText, ask.systemPrompt)
     }
 
@@ -4068,8 +4121,7 @@ class AiChatViewModel(
         // 历史对话块：按本会话已生效的角色开关，从截止位置之前的消息重新生成（不含本轮输入与未完成回复）
         val history = buildHistoryDialogue(
             p, sid, priorEndId,
-            chapterId = fixedChapterId?.let { roundChapterId ?: it },
-            maxMessages = if (fixedChapterId != null) configRepository.getModel(modelId)?.maxContext ?: 0 else 0
+            chapterId = fixedChapterId?.let { roundChapterId ?: it }
         )
         // 本轮附件：图片转 data URL 供多模态直传，文件 / 链接正文作为参考块排在历史之后
         val attachments = attachmentStore.decode(

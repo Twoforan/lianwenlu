@@ -25,6 +25,19 @@ import com.lianwenqi.app.agent.data.entity.AgentToolExecution
 import com.lianwenqi.app.agent.data.entity.AgentWriteOperation
 import com.lianwenqi.app.agent.rules.AgentPreferenceRule
 import com.lianwenqi.app.agent.rules.AgentPreferenceRuleDao
+import com.lianwenqi.app.creativepersona.data.CreativePersonaAnalysis
+import com.lianwenqi.app.creativepersona.data.CreativePersonaChapter
+import com.lianwenqi.app.creativepersona.data.CreativePersonaCharacter
+import com.lianwenqi.app.creativepersona.data.CreativePersonaCheckpoint
+import com.lianwenqi.app.creativepersona.data.CreativePersonaDao
+import com.lianwenqi.app.creativepersona.data.CreativePersonaEvidence
+import com.lianwenqi.app.creativepersona.data.CreativePersonaHistory
+import com.lianwenqi.app.creativepersona.data.CreativePersonaMigration40To41
+import com.lianwenqi.app.creativepersona.data.CreativePersonaMigration41To42
+import com.lianwenqi.app.creativepersona.data.CreativePersonaProfile
+import com.lianwenqi.app.creativepersona.data.CreativePersonaRule
+import com.lianwenqi.app.creativepersona.data.CreativePersonaScene
+import com.lianwenqi.app.creativepersona.data.CreativePersonaTrait
 import com.lianwenqi.app.data.dao.AiModelDao
 import com.lianwenqi.app.data.dao.BookDao
 import com.lianwenqi.app.data.dao.BookGroupDao
@@ -36,6 +49,7 @@ import com.lianwenqi.app.data.dao.OutlineDao
 import com.lianwenqi.app.data.dao.PromptDao
 import com.lianwenqi.app.data.dao.ProviderDao
 import com.lianwenqi.app.data.dao.ProviderKeyDao
+import com.lianwenqi.app.data.dao.ReaderBookmarkDao
 import com.lianwenqi.app.data.dao.StyleProfileDao
 import com.lianwenqi.app.data.dao.StyleTagDao
 import com.lianwenqi.app.data.dao.VolumeCompressionDao
@@ -54,6 +68,7 @@ import com.lianwenqi.app.data.entity.OutlineItem
 import com.lianwenqi.app.data.entity.Prompt
 import com.lianwenqi.app.data.entity.Provider
 import com.lianwenqi.app.data.entity.ProviderKey
+import com.lianwenqi.app.data.entity.ReaderBookmark
 import com.lianwenqi.app.data.entity.StyleProfile
 import com.lianwenqi.app.data.entity.StyleSampleChunk
 import com.lianwenqi.app.data.entity.StyleSampleRecord
@@ -73,6 +88,7 @@ import com.lianwenqi.app.data.entity.VolumeSummary
         Book::class,
         Volume::class,
         Chapter::class,
+        ReaderBookmark::class,
         OutlineItem::class,
         Prompt::class,
         Provider::class,
@@ -105,9 +121,19 @@ import com.lianwenqi.app.data.entity.VolumeSummary
         AgentModelRequest::class,
         AgentRecoveryLog::class,
         AgentClarification::class,
-        AgentPreferenceRule::class
+        AgentPreferenceRule::class,
+        CreativePersonaProfile::class,
+        CreativePersonaChapter::class,
+        CreativePersonaScene::class,
+        CreativePersonaAnalysis::class,
+        CreativePersonaTrait::class,
+        CreativePersonaRule::class,
+        CreativePersonaEvidence::class,
+        CreativePersonaCharacter::class,
+        CreativePersonaCheckpoint::class,
+        CreativePersonaHistory::class
     ],
-    version = 40,
+    version = 44,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -116,6 +142,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun bookDao(): BookDao
     abstract fun volumeDao(): VolumeDao
     abstract fun chapterDao(): ChapterDao
+    abstract fun readerBookmarkDao(): ReaderBookmarkDao
     abstract fun outlineDao(): OutlineDao
     abstract fun promptDao(): PromptDao
     abstract fun providerDao(): ProviderDao
@@ -137,6 +164,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun agentReadDao(): AgentReadDao
     /** 全局 Agent 规则偏好，不绑定书籍。 */
     abstract fun agentPreferenceRuleDao(): AgentPreferenceRuleDao
+    /** Creative persona source structure, verified evidence and published reports. */
+    abstract fun creativePersonaDao(): CreativePersonaDao
 
     companion object {
         @Volatile
@@ -1361,6 +1390,22 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** 40 → 41：独立创作人格档案、证据、分析结果与可恢复汇总检查点。 */
+        internal val MIGRATION_40_41: Migration = CreativePersonaMigration40To41
+
+        /** 41 → 42：完整归档旧创作人格协议，安装独立的新版当前报告结构。 */
+        internal val MIGRATION_41_42: Migration = CreativePersonaMigration41To42
+
+        /** 42 → 43：书籍预览书签，按章节字符位置去重并保存备注与可编辑摘录。 */
+        internal val MIGRATION_42_43: Migration = ReaderBookmarkMigration42To43
+
+        /** 43 → 44：全局规则支持自定义名称；空名称保留旧编号及历史写入快照兼容性。 */
+        internal val MIGRATION_43_44 = object : Migration(43, 44) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agent_preference_rule ADD COLUMN name TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         /**
          * 修复历史遗留的超长行：整本正文被冻结进会话前缀、超长提示词日志 / 正文等，
          * 单行超过 SQLite CursorWindow（2MB）上限后读取会抛 SQLiteBlobTooBigException 直接闪退。
@@ -1388,7 +1433,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "lianwenqi.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39, MIGRATION_39_40).addCallback(REPAIR_OVERSIZED_ROWS).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39, MIGRATION_39_40, MIGRATION_40_41, MIGRATION_41_42, MIGRATION_42_43, MIGRATION_43_44).addCallback(REPAIR_OVERSIZED_ROWS).build().also { INSTANCE = it }
             }
     }
 }
