@@ -20,6 +20,17 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Balance
+import androidx.compose.material.icons.outlined.TheaterComedy
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -82,7 +93,7 @@ internal fun PersonaCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PersonaHeader(title: String, onBack: () -> Unit) {
+internal fun PersonaHeader(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
     val palette = rememberStyleSettingsPalette()
     TopAppBar(
         title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -91,6 +102,7 @@ internal fun PersonaHeader(title: String, onBack: () -> Unit) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
             }
         },
+        actions = actions,
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = palette.page, scrolledContainerColor = palette.page,
             titleContentColor = palette.title, navigationIconContentColor = palette.title
@@ -98,20 +110,18 @@ internal fun PersonaHeader(title: String, onBack: () -> Unit) {
     )
 }
 
-internal enum class PersonaTab(val title: String, val icon: ImageVector) {
-    Overview("人格", Icons.Default.AutoAwesome),
-    Work("作品", Icons.AutoMirrored.Outlined.MenuBook),
-    History("历史", Icons.Outlined.History)
+internal enum class PersonaTab(val title: String) {
+    Overview("总览"), Portrait("画像"), Psychology("深层心理"), Values("六价值")
 }
 
 @Composable
 internal fun PersonaTabs(selected: PersonaTab, onSelect: (PersonaTab) -> Unit) {
     val palette = rememberStyleSettingsPalette()
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(12.dp)).background(palette.card)
             .border(1.dp, palette.border, RoundedCornerShape(12.dp))
-            .selectableGroup().padding(5.dp),
+            .selectableGroup().padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         PersonaTab.entries.forEach { tab ->
@@ -121,11 +131,10 @@ internal fun PersonaTabs(selected: PersonaTab, onSelect: (PersonaTab) -> Unit) {
                     .clip(RoundedCornerShape(9.dp))
                     .background(if (active) palette.selectedTab else Color.Transparent)
                     .selectable(active, role = Role.Tab, onClick = { onSelect(tab) })
-                    .testTag("persona-tab-${tab.name}").padding(horizontal = 4.dp, vertical = 10.dp),
+                    .testTag("persona-tab-${tab.name}").padding(horizontal = 1.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(tab.icon, null, Modifier.size(16.dp), tint = if (active) palette.accent else palette.secondary)
                 Text(tab.title, color = if (active) palette.accent else palette.secondary,
                     fontSize = 13.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
             }

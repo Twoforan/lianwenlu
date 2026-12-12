@@ -304,6 +304,25 @@ data class CreativePersonaDetails(
     @Ignore var history: List<CreativePersonaHistory> = emptyList()
 }
 
+/** Production detail loading defers large report fields to byte-chunk reads. */
+data class CreativePersonaDetailsSnapshot(
+    @Embedded val profile: CreativePersonaProfile? = null,
+    @Relation(parentColumn = "id", entityColumn = "profileId")
+    val chapters: List<CreativePersonaChapter> = emptyList(),
+    @Relation(parentColumn = "id", entityColumn = "profileId")
+    val scenes: List<CreativePersonaScene> = emptyList(),
+    @Relation(parentColumn = "id", entityColumn = "profileId", entity = CreativePersonaAnalysis::class, projection = ["id"])
+    val analysisIds: List<Long> = emptyList(),
+    @Relation(parentColumn = "id", entityColumn = "profileId")
+    val traits: List<CreativePersonaTrait> = emptyList(),
+    @Relation(parentColumn = "id", entityColumn = "profileId")
+    val rules: List<CreativePersonaRule> = emptyList(),
+    @Relation(parentColumn = "id", entityColumn = "profileId")
+    val evidence: List<CreativePersonaEvidence> = emptyList(),
+    @Relation(parentColumn = "id", entityColumn = "profileId")
+    val characters: List<CreativePersonaCharacter> = emptyList()
+)
+
 data class CreativePersonaEvidenceContext(
     val evidence: CreativePersonaEvidence,
     val profile: CreativePersonaProfile,

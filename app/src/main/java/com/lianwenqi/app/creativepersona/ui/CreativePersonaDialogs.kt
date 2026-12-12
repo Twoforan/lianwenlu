@@ -38,6 +38,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.creativepersona.data.CreativePersonaScene
+import com.lianwenqi.app.creativepersona.service.PersonaAnalysisInputSettings
+import com.lianwenqi.app.creativepersona.service.PersonaAnalysisInputMode
 import com.lianwenqi.app.creativepersona.data.CreativePersonaProfile
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.Provider
@@ -46,11 +49,14 @@ import com.lianwenqi.app.ui.screens.rememberStyleSettingsPalette
 @Composable
 internal fun PersonaStartDialog(
     profile: CreativePersonaProfile, models: List<AiModel>, providers: List<Provider>,
-    reanalyze: Boolean, busy: Boolean, onDismiss: () -> Unit, onStart: (Long, Long) -> Unit
+    reanalyze: Boolean, busy: Boolean, onDismiss: () -> Unit,
+    inputSettings: PersonaAnalysisInputSettings = PersonaAnalysisInputSettings(),
+    scenes: List<CreativePersonaScene> = emptyList(), onPreview: (Long) -> Unit = {}, onEditSummary: (Long) -> Unit = {},
+    onStart: (Long, Long) -> Unit
 ) {
     val palette = rememberStyleSettingsPalette()
-    var sceneModelId by rememberSaveable(profile.id, reanalyze) { mutableStateOf(profile.sceneAnalysisModelId ?: 0L) }
-    var workModelId by rememberSaveable(profile.id, reanalyze) { mutableStateOf(profile.analysisModelId ?: 0L) }
+    val sceneModelId = profile.sceneAnalysisModelId ?: 0L
+    val workModelId = profile.analysisModelId ?: 0L
     val valid = models.any { it.id == sceneModelId } && models.any { it.id == workModelId }
     PersonaDialog(
         title = if (reanalyze) "重新分析作品" else "生成创作人格",
@@ -59,16 +65,33 @@ internal fun PersonaStartDialog(
         confirmEnabled = valid, confirmTag = "persona-confirm-start",
         onConfirm = { onStart(sceneModelId, workModelId) }
     ) {
-        PersonaSectionHeading("选择分析模型", "场景模型阅读原文并整理素材，综合模型整理章节并提炼人格。两者可以选择同一模型。")
-        PersonaModelSelector("场景素材模型", "scene", sceneModelId, models, providers, !busy) { sceneModelId = it }
-        PersonaModelSelector("综合与人格模型", "work", workModelId, models, providers, !busy) { workModelId = it }
-        if (models.isEmpty()) PersonaNotice("尚未配置模型。请先到设置 → 模型与供应商添加模型。")
+        if (!valid) PersonaNotice("请返回创作人格首页配置有效的分析模型。", error = true)
+        else PersonaSectionHeading("使用首页配置", "场景 · " + models.first { it.id == sceneModelId }.displayName +
+            "\n综合 · " + models.first { it.id == workModelId }.displayName)
+        var previewOpen by rememberSaveable { mutableStateOf(false) }
+        if (valid && scenes.isNotEmpty()) PersonaTextAction(if (previewOpen) "收起输入预览" else "预览发送内容", { previewOpen = !previewOpen })
+        if (previewOpen && scenes.isNotEmpty()) {
+            var previewIndex by rememberSaveable(profile.id) { mutableStateOf(0) }
+            val scene = scenes.getOrNull(previewIndex.coerceIn(0, scenes.lastIndex))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                PersonaTextAction("上一场景", { previewIndex-- }, enabled = !busy && previewIndex > 0)
+                Text("${previewIndex + 1}/${scenes.size}", color = palette.secondary)
+                PersonaTextAction("下一场景", { previewIndex++ }, enabled = !busy && previewIndex < scenes.lastIndex)
+            }
+            if (scene != null) {
+                PersonaActionButton("预览本场景实际外发输入", { onPreview(scene.id) }, Modifier.fillMaxWidth().testTag("persona-start-input-preview"), enabled = !busy, secondary = true)
+                PersonaTextAction("填写/修改本场景概要", { onEditSummary(scene.id) }, enabled = !busy)
+            }
+        }
+        if (inputSettings.mode == PersonaAnalysisInputMode.CONFIRMED_SUMMARY) {
+            PersonaNotice("此档案过去仅发送概要。确认开始后将重新读取作品，发送经本地处理的作品文本。取消则保留原限制。")
+        }
         Text(
-            "将作品内容与整理后的素材发送给所选模型供应商，生成可用于小说创作的人格正文，并消耗模型额度。",
+            "将经本地处理的作品文本及素材发送给模型供应商。系统会尝试省略敏感段落，仍可能有遗漏。请求消耗模型额度，可随时取消。",
             color = palette.secondary, fontSize = 12.sp, lineHeight = 20.sp
         )
-        if (reanalyze) PersonaNotice("新正文生成成功后替换当前版本，包括人工修订；原有内容会保留在历史中。")
-        else if (profile.status in setOf("PAUSED", "FAILED", "CANCELLED")) PersonaNotice(
+        if (reanalyze) PersonaNotice("重新分析会更新画像与最终人格，旧稿会先保留在历史中；并发人工修订不会被旧响应覆写。")
+        else if (inputSettings.mode != PersonaAnalysisInputMode.CONFIRMED_SUMMARY && profile.status in setOf("PAUSED", "FAILED", "CANCELLED")) PersonaNotice(
             "将继续处理未完成的作品素材。更换模型或处理方式更新时，部分步骤需要重新调用模型。"
         )
     }

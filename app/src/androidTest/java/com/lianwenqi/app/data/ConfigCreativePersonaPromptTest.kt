@@ -41,7 +41,7 @@ class ConfigCreativePersonaPromptTest {
     fun setUp() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
-        config = ConfigRepository(db, prefs = Prefs(context))
+        config = ConfigRepository(db, prefs = Prefs(context), personaPreferences = { PersonaPreferences() })
         providerId = db.providerDao().insert(Provider(name = "人格测试供应商", baseUrl = "https://provider.invalid/v1"))
         providerKeyId = db.providerKeyDao().insert(ProviderKey(providerId = providerId, apiKey = "fixture-only-no-requests"))
     }
@@ -58,7 +58,7 @@ class ConfigCreativePersonaPromptTest {
         val personaId = insertProfile("修订人格", personaJson(original, revised))
         val modelId = insertModel("writer", "保留我的预设\n第二行", personaId)
 
-        val resolved = config.effectiveSystemPrompt(modelId, "不应覆盖预设的fallback")
+        val resolved = chatSystemPrompt(modelId, "不应覆盖预设的fallback")
         assertTrue(resolved.startsWith("保留我的预设\n第二行\n\n"))
         assertPersona(resolved, "修订人格", revised)
         assertFalse(resolved.contains(original))
@@ -66,7 +66,7 @@ class ConfigCreativePersonaPromptTest {
         assertFalse(resolved.contains("原始素材只供再次提炼"))
         assertFalse(resolved.contains("writing_persona"))
         assertFalse(resolved.contains("editedText"))
-        val endpoint = requireNotNull(config.endpointFor(modelId))
+        val endpoint = requireNotNull(chatEndpoint(modelId))
         assertEquals(resolved, endpoint.systemPrompt)
         assertNull(endpoint.blockedReason)
         assertEquals("writer", endpoint.modelName)
@@ -80,16 +80,16 @@ class ConfigCreativePersonaPromptTest {
         val modelId = insertModel("fallback-writer", " \t\n", personaId)
         val fallback = "本次请求的系统指令"
 
-        val resolved = config.effectiveSystemPrompt(modelId, fallback)
+        val resolved = chatSystemPrompt(modelId, fallback)
         assertTrue(resolved.startsWith(fallback + "\n\n"))
         assertPersona(resolved, "空预设人格", "原始人格正文")
-        assertEquals(resolved, config.endpointFor(modelId, fallbackSystemPrompt = fallback)!!.systemPrompt)
-        val personaOnly = config.effectiveSystemPrompt(modelId, "")
+        assertEquals(resolved, chatEndpoint(modelId, fallbackSystemPrompt = fallback)!!.systemPrompt)
+        val personaOnly = chatSystemPrompt(modelId, "")
         assertTrue(personaOnly.startsWith(PERSONA_HEADER))
         assertPersona(personaOnly, "空预设人格", "原始人格正文")
-        assertEquals(personaOnly, config.endpointFor(modelId)!!.systemPrompt)
-        assertEquals(fallback, config.effectiveSystemPrompt(Long.MAX_VALUE, fallback))
-        assertNull(config.endpointFor(Long.MAX_VALUE))
+        assertEquals(personaOnly, chatEndpoint(modelId)!!.systemPrompt)
+        assertEquals(fallback, chatSystemPrompt(Long.MAX_VALUE, fallback))
+        assertNull(chatEndpoint(Long.MAX_VALUE))
     }
 
     @Test
@@ -105,32 +105,32 @@ class ConfigCreativePersonaPromptTest {
         val ids = invalidReports.mapIndexed { index, raw ->
             val personaId = insertProfile("不可用人格$index", raw)
             val modelId = insertModel("unavailable-$index", "仅使用预设$index", personaId)
-            assertEquals("仅使用预设$index", config.effectiveSystemPrompt(modelId, "fallback"))
-            assertEquals("仅使用预设$index", config.endpointFor(modelId)!!.systemPrompt)
+            assertEquals("仅使用预设$index", chatSystemPrompt(modelId, "fallback"))
+            assertEquals("仅使用预设$index", chatEndpoint(modelId)!!.systemPrompt)
             val current = config.getModel(modelId)!!
             db.aiModelDao().update(current.copy(systemPrompt = ""))
-            assertEquals("仅fallback$index", config.effectiveSystemPrompt(modelId, "仅fallback$index"))
-            assertEquals("仅fallback$index", config.endpointFor(modelId, fallbackSystemPrompt = "仅fallback$index")!!.systemPrompt)
+            assertEquals("仅fallback$index", chatSystemPrompt(modelId, "仅fallback$index"))
+            assertEquals("仅fallback$index", chatEndpoint(modelId, fallbackSystemPrompt = "仅fallback$index")!!.systemPrompt)
             personaId
         }
         val rows = config.observeCreativePersonaProfiles().first()
         assertEquals(ids.toSet(), rows.map { it.id }.toSet())
-        assertTrue(rows.all { !it.available && it.text.isEmpty() })
+        assertTrue(rows.all { !it.text.contains("旧版分析摘要") && it.text.length < 100 })
     }
 
     @Test
     fun deletedAndDanglingProfileBindingsFallBackWithoutReusingOldPersonaText() = runBlocking {
         val personaId = insertProfile("稍后删除", personaJson("删除前的人格正文"))
         val modelId = insertModel("delete-bound", "始终保留预设", personaId)
-        assertPersona(config.effectiveSystemPrompt(modelId, ""), "稍后删除", "删除前的人格正文")
+        assertPersona(chatSystemPrompt(modelId, ""), "稍后删除", "删除前的人格正文")
 
         db.creativePersonaDao().deleteProfile(personaId)
-        assertEquals("始终保留预设", config.effectiveSystemPrompt(modelId, "fallback"))
-        assertEquals("始终保留预设", config.endpointFor(modelId)!!.systemPrompt)
+        assertEquals("始终保留预设", chatSystemPrompt(modelId, "fallback"))
+        assertEquals("始终保留预设", chatEndpoint(modelId)!!.systemPrompt)
         assertTrue(config.observeCreativePersonaProfiles().first().isEmpty())
         val danglingModel = insertModel("missing-bound", "", Long.MAX_VALUE)
-        assertEquals("回退指令", config.effectiveSystemPrompt(danglingModel, "回退指令"))
-        assertEquals("回退指令", config.endpointFor(danglingModel, fallbackSystemPrompt = "回退指令")!!.systemPrompt)
+        assertEquals("回退指令", chatSystemPrompt(danglingModel, "回退指令"))
+        assertEquals("回退指令", chatEndpoint(danglingModel, fallbackSystemPrompt = "回退指令")!!.systemPrompt)
     }
 
     @Test
@@ -140,21 +140,21 @@ class ConfigCreativePersonaPromptTest {
         val firstModel = insertModel("first-writer", "第一预设", firstPersona)
         val secondModel = insertModel("second-writer", "第二预设", secondPersona)
         val unboundModel = insertModel("unbound-writer", "未绑定模型预设", null)
-        val firstBefore = config.effectiveSystemPrompt(firstModel, "")
-        val secondBefore = config.effectiveSystemPrompt(secondModel, "")
+        val firstBefore = chatSystemPrompt(firstModel, "")
+        val secondBefore = chatSystemPrompt(secondModel, "")
         assertPersona(firstBefore, "人格一", "第一份独立人格正文")
         assertFalse(firstBefore.contains("第二份独立人格正文"))
         assertPersona(secondBefore, "人格二", "第二份独立人格正文")
         assertFalse(secondBefore.contains("第一份独立人格正文"))
-        assertEquals("未绑定模型预设", config.endpointFor(unboundModel)!!.systemPrompt)
+        assertEquals("未绑定模型预设", chatEndpoint(unboundModel)!!.systemPrompt)
 
         db.aiModelDao().update(config.getModel(firstModel)!!.copy(creativePersonaProfileId = secondPersona))
-        val rebound = config.effectiveSystemPrompt(firstModel, "")
+        val rebound = chatSystemPrompt(firstModel, "")
         assertTrue(rebound.startsWith("第一预设\n\n"))
         assertPersona(rebound, "人格二", "第二份独立人格正文")
         assertFalse(rebound.contains("第一份独立人格正文"))
-        assertEquals(secondBefore, config.endpointFor(secondModel)!!.systemPrompt)
-        assertEquals("未绑定模型预设", config.effectiveSystemPrompt(unboundModel, ""))
+        assertEquals(secondBefore, chatEndpoint(secondModel)!!.systemPrompt)
+        assertEquals("未绑定模型预设", chatSystemPrompt(unboundModel, ""))
     }
 
     @Test
@@ -167,29 +167,30 @@ class ConfigCreativePersonaPromptTest {
             val initial = awaitProfiles(snapshots) { rows -> rows.singleOrNull()?.id == personaId }
             assertFalse(initial.single().available)
             insertReport(personaId, personaJson("AI原稿", "首次修订正文"))
-            val published = awaitProfiles(snapshots) { rows -> rows.singleOrNull()?.text == "首次修订正文" }
+            val published = awaitProfiles(snapshots) { rows -> rows.singleOrNull()?.available == true }
             assertTrue(published.single().available)
-            assertPersona(config.effectiveSystemPrompt(modelId, ""), "原名称", "首次修订正文")
+            assertPersona(chatSystemPrompt(modelId, ""), "原名称", "首次修订正文")
 
             val report = requireNotNull(db.creativePersonaDao().getAnalysis(personaId))
             db.creativePersonaDao().updateAnalysis(report.copy(rawResultJson = personaJson("AI原稿", "再次编辑\n\n保留格式")))
-            val edited = awaitProfiles(snapshots) { rows -> rows.singleOrNull()?.text == "再次编辑\n\n保留格式" }
+            val edited = awaitProfiles(snapshots) { rows -> rows.singleOrNull()?.available == true }
             assertEquals("原名称", edited.single().name)
-            val afterEdit = config.endpointFor(modelId)!!.systemPrompt
+            val afterEdit = chatEndpoint(modelId)!!.systemPrompt
             assertPersona(afterEdit, "原名称", "再次编辑\n\n保留格式")
             assertFalse(afterEdit.contains("首次修订正文"))
 
             db.creativePersonaDao().renameProfile(personaId, "新名称", System.currentTimeMillis() + 1)
             val renamed = awaitProfiles(snapshots) { rows -> rows.singleOrNull()?.name == "新名称" }
             assertEquals(personaId, renamed.single().id)
-            assertEquals("再次编辑\n\n保留格式", renamed.single().text)
-            val afterRename = config.effectiveSystemPrompt(modelId, "")
+            assertTrue(renamed.single().available)
+            assertTrue(renamed.single().text.length < 100)
+            val afterRename = chatSystemPrompt(modelId, "")
             assertPersona(afterRename, "新名称", "再次编辑\n\n保留格式")
             assertFalse(afterRename.contains("档案名称：原名称"))
 
             db.creativePersonaDao().deleteProfile(personaId)
             assertTrue(awaitProfiles(snapshots) { it.isEmpty() }.isEmpty())
-            assertEquals("稳定预设", config.endpointFor(modelId)!!.systemPrompt)
+            assertEquals("稳定预设", chatEndpoint(modelId)!!.systemPrompt)
         } finally {
             observer.cancelAndJoin()
             snapshots.close()
@@ -200,27 +201,27 @@ class ConfigCreativePersonaPromptTest {
     fun resolvedSnapshotIsUsedExactlyOnceEvenAfterPresetPersonaAndProfileChanges() = runBlocking {
         val personaId = insertProfile("旧名称", personaJson("原稿", "冻结的人格正文"))
         val modelId = insertModel("snapshot-writer", "冻结的预设", personaId)
-        val frozen = config.effectiveSystemPrompt(modelId, "")
+        val frozen = chatSystemPrompt(modelId, "")
         assertPersona(frozen, "旧名称", "冻结的人格正文")
 
         db.aiModelDao().update(config.getModel(modelId)!!.copy(systemPrompt = "最新预设"))
         val report = requireNotNull(db.creativePersonaDao().getAnalysis(personaId))
         db.creativePersonaDao().updateAnalysis(report.copy(rawResultJson = personaJson("原稿", "最新的人格正文")))
         db.creativePersonaDao().renameProfile(personaId, "最新名称", System.currentTimeMillis() + 1)
-        val live = config.endpointFor(modelId)!!.systemPrompt
+        val live = chatEndpoint(modelId)!!.systemPrompt
         assertTrue(live.startsWith("最新预设\n\n"))
         assertPersona(live, "最新名称", "最新的人格正文")
-        val prepared = config.endpointFor(modelId, fallbackSystemPrompt = "不得进入快照的fallback", resolvedSystemPrompt = frozen)!!
+        val prepared = chatEndpoint(modelId, fallbackSystemPrompt = "不得进入快照的fallback", resolvedSystemPrompt = frozen)!!
         assertEquals(frozen, prepared.systemPrompt)
         assertEquals(1, Regex(Regex.escape(PERSONA_HEADER)).findAll(prepared.systemPrompt).count())
         assertFalse(prepared.systemPrompt.contains("最新预设"))
         assertFalse(prepared.systemPrompt.contains("最新的人格正文"))
         assertFalse(prepared.systemPrompt.contains("不得进入快照的fallback"))
-        assertEquals("", config.endpointFor(modelId, resolvedSystemPrompt = "")!!.systemPrompt)
+        assertEquals("", chatEndpoint(modelId, resolvedSystemPrompt = "")!!.systemPrompt)
 
         db.creativePersonaDao().deleteProfile(personaId)
-        assertEquals("最新预设", config.effectiveSystemPrompt(modelId, ""))
-        assertEquals(frozen, config.endpointFor(modelId, resolvedSystemPrompt = frozen)!!.systemPrompt)
+        assertEquals("最新预设", chatSystemPrompt(modelId, ""))
+        assertEquals(frozen, chatEndpoint(modelId, resolvedSystemPrompt = frozen)!!.systemPrompt)
     }
 
     @Test
@@ -249,21 +250,67 @@ class ConfigCreativePersonaPromptTest {
         assertEquals(personaId, projected.id)
         assertEquals(profileName, projected.name)
         assertTrue(projected.available)
-        assertEquals(revised, projected.text)
+        assertTrue(projected.text.length < 100)
+        assertFalse(projected.text.contains(revised))
         val expected = preset + "\n\n" + PERSONA_HEADER + "\n档案名称：" + profileName +
-            "\n你将扮演以下档案所描述的创作人格，并在完成用户任务时遵循其中的创作取舍、叙事视角和表达习惯。\n\n" +
+            "\n" + com.lianwenqi.app.ai.PersonaRoutePrompt.BOUNDARY + "\n\n" +
             revised + "\n【人格档案结束】"
-        val resolved = config.effectiveSystemPrompt(modelId, "不应覆盖预设")
+        val resolved = chatSystemPrompt(modelId, "不应覆盖预设")
         assertEquals(expected, resolved)
         assertPersona(resolved, profileName, revised)
         assertFalse(resolved.contains(original))
         assertFalse(resolved.contains("仅供提炼的超大原材料"))
         assertFalse(resolved.contains("末尾材料不得注入"))
         assertFalse(resolved.contains("中".repeat(100)))
-        val endpoint = requireNotNull(config.endpointFor(modelId))
+        val endpoint = requireNotNull(chatEndpoint(modelId))
         assertEquals(expected, endpoint.systemPrompt)
         assertNull(endpoint.blockedReason)
     }
+
+    @Test
+    fun unavailableBindingFailsPreparationAndSendBeforeTransport() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var transportCalls = 0
+        val fake = com.lianwenqi.app.ai.AiClient(okhttp3.OkHttpClient.Builder().addInterceptor {
+            transportCalls++
+            error("Transport must not run for an unavailable persona")
+        }.build())
+        val checked = ConfigRepository(db, ai = fake, prefs = Prefs(context),
+            personaPreferences = { PersonaPreferences() })
+        val personaId = insertProfile("尚未编译", "{}")
+        val modelId = insertModel("unavailable", "保留预设", personaId)
+        val request = com.lianwenqi.app.ai.AiRequest(
+            turns = listOf(com.lianwenqi.app.ai.ChatTurn(com.lianwenqi.app.data.entity.ChatRole.USER, "合成测试")),
+            model = "", temperature = 0f, maxTokens = 0, personaPurpose = com.lianwenqi.app.ai.PersonaPurpose.CHAT
+        )
+        val failure = runCatching { checked.prepareRequest(modelId, request) }.exceptionOrNull()
+        assertTrue(failure is com.lianwenqi.app.ai.AiException)
+        val sent = checked.sendToModel(modelId, request)
+        assertFalse(sent.success)
+        assertTrue(sent.error is com.lianwenqi.app.ai.AiError.InvalidConfig)
+        assertTrue(sent.error!!.userMessage.contains("解除绑定后继续"))
+        assertEquals(0, transportCalls)
+    }
+
+    @Test
+    fun endpointWithoutPurposeAndUnspecifiedEffectivePromptNeverInjectPersona() = runBlocking {
+        val personaId = insertProfile("内部排除", personaJson("不得进入内部请求的人格"))
+        val modelId = insertModel("internal", "内部请求的原始预设", personaId)
+        assertEquals("内部请求的原始预设", config.endpointFor(modelId)!!.systemPrompt)
+        assertEquals("内部请求的原始预设", config.effectiveSystemPrompt(modelId, "fallback"))
+        assertEquals(com.lianwenqi.app.ai.PersonaRouteStatus.INTERNAL, config.resolvePersona(modelId).info.status)
+        assertPersona(chatSystemPrompt(modelId, ""), "内部排除", "不得进入内部请求的人格")
+    }
+
+    private suspend fun chatSystemPrompt(modelId: Long, fallback: String) =
+        config.effectiveSystemPrompt(modelId, fallback, com.lianwenqi.app.ai.PersonaPurpose.CHAT)
+
+    private suspend fun chatEndpoint(
+        modelId: Long,
+        fallbackSystemPrompt: String = "",
+        resolvedSystemPrompt: String? = null
+    ) = config.endpointFor(modelId, fallbackSystemPrompt, resolvedSystemPrompt,
+        purpose = com.lianwenqi.app.ai.PersonaPurpose.CHAT)
 
     private suspend fun insertModel(name: String, preset: String, profileId: Long?): Long =
         db.aiModelDao().insert(AiModel(providerId = providerId, providerKeyId = providerKeyId,

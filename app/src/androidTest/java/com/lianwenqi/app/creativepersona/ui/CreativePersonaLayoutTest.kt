@@ -68,27 +68,29 @@ class CreativePersonaLayoutTest {
                     profiles = listOf(profile, profile.copy(id = 2, name = "山海之间", workTitle = "山海之间", status = "PAUSED", progress = 46)),
                     busy = false, onCreate = {}, onOpen = {}, onRename = {}, onDelete = {}
                 ) else CreativePersonaDetailContent(
-                    details = details, busy = false, onStart = {}, onPause = {}, onResume = {}, onCancel = {}, onSource = { _, _, _ -> }
+                    details = details, busy = false, initialTab = PersonaTab.Overview, onStart = {}, onPause = {}, onResume = {}, onCancel = {}
                 )
             }
         }
-        compose.onNodeWithTag("persona-create").assertIsDisplayed()
+        compose.onNodeWithTag("persona-profile-1").assertIsDisplayed()
         capture("01-library-light", compose.onNodeWithTag("persona-library"))
         compose.runOnIdle { dark.value = true; scale.value = 1.5f }
-        compose.onNodeWithTag("persona-create").assertIsDisplayed()
+        compose.onNodeWithTag("persona-profile-1").assertIsDisplayed()
         capture("02-library-dark-large", compose.onNodeWithTag("persona-library"))
         compose.runOnIdle { showLibrary.value = false; dark.value = false; scale.value = 1f }
+        compose.onNodeWithTag("persona-detail-Overview").performScrollToNode(hasTestTag("persona-copy-writing"))
         compose.onNodeWithTag("persona-copy-writing").assertIsDisplayed()
         capture("03-persona-light", compose.onNodeWithTag("persona-detail-Overview"))
-        compose.onNodeWithTag("persona-tab-Work").performClick()
-        compose.onNodeWithTag("persona-detail-Work").performScrollToNode(hasTestTag("persona-chapter-source-1"))
-        compose.onNodeWithTag("persona-chapter-source-1").assertIsDisplayed()
-        capture("04-work-light", compose.onNodeWithTag("persona-detail-Work"))
+        compose.onNodeWithTag("persona-tab-Portrait").performClick()
+        compose.onNodeWithTag("persona-analysis-overview").assertIsDisplayed()
+        capture("04-portrait-light", compose.onNodeWithTag("persona-detail-Portrait"))
+        compose.onNodeWithTag("persona-tab-Overview").performClick()
         compose.runOnIdle { dark.value = true; scale.value = 1.5f }
-        compose.onNodeWithTag("persona-tab-History").assertIsDisplayed().performClick()
-        compose.onNodeWithTag("persona-detail-History").performScrollToNode(hasTestTag("persona-history-open-1"))
+        compose.onNodeWithTag("persona-detail-Overview").performScrollToNode(hasTestTag("persona-show-history"))
+        compose.onNodeWithTag("persona-show-history").performClick()
+        compose.onNodeWithTag("persona-detail-Overview").performScrollToNode(hasTestTag("persona-history-open-1"))
         compose.onNodeWithTag("persona-history-open-1").assertIsDisplayed()
-        capture("05-history-dark-large", compose.onNodeWithTag("persona-detail-History"))
+        capture("05-history-dark-large", compose.onNodeWithTag("persona-detail-Overview"))
     }
 
     @Test
@@ -150,11 +152,7 @@ class CreativePersonaLayoutTest {
     fun modelSelectionAndConfirmationStayVisibleWithLongNames() {
         val models = listOf(AiModel(id = 1, providerId = 1, name = "fiction", alias = "用于长篇小说素材与人物关系分析的模型"))
         val providers = listOf(Provider(id = 1, name = "创作模型供应商", baseUrl = "https://example.invalid", apiKey = ""))
-        compose.setContent { ReviewTheme { PersonaStartDialog(profile, models, providers, false, false, {}) { _, _ -> } } }
-        compose.onNodeWithTag("persona-model-scene").performScrollTo().performClick()
-        compose.onNodeWithTag("persona-model-scene-1").performClick()
-        compose.onNodeWithTag("persona-model-work").performScrollTo().performClick()
-        compose.onNodeWithTag("persona-model-work-1").performClick()
+        compose.setContent { ReviewTheme { PersonaStartDialog(profile.copy(sceneAnalysisModelId = 1, analysisModelId = 1), models, providers, false, false, {}) { _, _ -> } } }
         compose.onNodeWithTag("persona-confirm-start").assertIsDisplayed().assertIsEnabled()
         capture("10-models-light", compose.onNode(isDialog()))
     }

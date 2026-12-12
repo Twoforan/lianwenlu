@@ -60,7 +60,8 @@ class ChapterGenerationService(
         modelId: Long,
         turns: List<ChatTurn>,
         onDelta: ((String, String) -> Unit)? = null,
-        onRequestPrepared: (suspend (ChapterGenerationRequestSnapshot) -> Unit)? = null
+        onRequestPrepared: (suspend (ChapterGenerationRequestSnapshot) -> Unit)? = null,
+        purpose: PersonaPurpose = PersonaPurpose.INTERNAL
     ): ChapterCompletion {
         if (modelId <= 0L) {
             return ChapterCompletion(errorMessage = "请先在设置中配置并选择一个模型")
@@ -77,7 +78,9 @@ class ChapterGenerationService(
         }
         var systemPrompt = ""
         val result = try {
-            val request = prepareRequest(modelId, AiRequest(turns = turns, model = "", temperature = 0f, maxTokens = 0))
+            val request = prepareRequest(modelId, AiRequest(
+                turns = turns, model = "", temperature = 0f, maxTokens = 0, personaPurpose = purpose
+            ))
             systemPrompt = request.systemPrompt
             onRequestPrepared?.invoke(ChapterGenerationRequestSnapshot(modelId, request))
             sendToModel(
@@ -153,7 +156,8 @@ class ChapterGenerationService(
             modelId = modelId,
             turns = turns,
             onDelta = onDelta,
-            onRequestPrepared = onRequestPrepared
+            onRequestPrepared = onRequestPrepared,
+            purpose = PersonaPurpose.SUMMARY
         )
         if (!completion.success) {
             return ChapterGenerationResult(
@@ -208,7 +212,8 @@ class ChapterGenerationService(
             modelId = modelId,
             turns = turns,
             onDelta = onDelta,
-            onRequestPrepared = onRequestPrepared
+            onRequestPrepared = onRequestPrepared,
+            purpose = PersonaPurpose.BODY
         )
         if (!completion.success) {
             return ChapterGenerationResult(

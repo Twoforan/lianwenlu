@@ -243,7 +243,7 @@ class CreativePersonaRepositoryTest {
     }
 
     @Test
-    fun writingEditsRejectBlankStaleWindowsAndRunningTasksWithoutArchiving() = runBlocking {
+    fun writingEditsRejectBlankStaleWindowsAndPreserveConcurrentManualRevision() = runBlocking {
         val id = createProfile()
         val ai = PersonaWritingPersona(text = "AI原稿", editedText = "已有人工正文", material = "保留素材")
         dao.insertAnalysis(personaTestAnalysis(id, "旧字段").copy(resultVersion = 3,
@@ -252,22 +252,17 @@ class CreativePersonaRepositoryTest {
         assertTrue(runCatching { repository.editWritingPersona(id, " \n ", initial.rawResultJson) }.isFailure)
         assertTrue(runCatching { repository.editWritingPersona(id, "新正文", "过期raw") }.isFailure)
         assertTrue(runCatching { repository.restoreWritingPersona(id, "过期raw") }.isFailure)
+        assertTrue(dao.getHistoryForProfile(id).isEmpty())
         for (status in PERSONA_RUNNING_STATES) {
             dao.updateProfile(dao.getProfile(id)!!.copy(status = status))
-            assertTrue("$status edit", runCatching { repository.editWritingPersona(id, "运行中修改", initial.rawResultJson) }.isFailure)
-            assertTrue("$status restore", runCatching { repository.restoreWritingPersona(id, initial.rawResultJson) }.isFailure)
+            val raw = requireNotNull(dao.getAnalysis(id)).rawResultJson
+            repository.editWritingPersona(id, "运行中修订$status", raw)
+            val edited = requireNotNull(dao.getAnalysis(id))
+            assertEquals("运行中修订$status", CreativePersonaWritingPersona.currentText(edited.rawResultJson))
+            assertTrue(runCatching { repository.editWritingPersona(id, "旧窗口覆盖", raw) }.isFailure)
+            assertTrue(runCatching { repository.restoreWritingPersona(id, raw) }.isFailure)
+            assertEquals(edited, dao.getAnalysis(id))
         }
-        assertEquals(initial, dao.getAnalysis(id))
-        assertTrue(dao.getHistoryForProfile(id).isEmpty())
-
-        dao.updateProfile(dao.getProfile(id)!!.copy(status = "PAUSED"))
-        repository.editWritingPersona(id, "暂停后可修改", initial.rawResultJson)
-        val edited = dao.getAnalysis(id)
-        val history = dao.getHistoryForProfile(id)
-        assertTrue(runCatching { repository.editWritingPersona(id, "旧窗口覆盖", initial.rawResultJson) }.isFailure)
-        assertTrue(runCatching { repository.restoreWritingPersona(id, initial.rawResultJson) }.isFailure)
-        assertEquals(edited, dao.getAnalysis(id))
-        assertEquals(history, dao.getHistoryForProfile(id))
     }
 
     @Test

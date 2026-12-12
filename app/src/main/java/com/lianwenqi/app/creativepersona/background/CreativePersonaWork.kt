@@ -86,7 +86,7 @@ class CreativePersonaWorker(context: Context, params: WorkerParameters) : Corout
                 }
             }
             val result = container.database.creativePersonaDao().getProfile(id)
-            if (result?.generation == generation && result.status in setOf("COMPLETED", "FAILED")) {
+            if (result?.generation == generation && result.status in setOf("COMPLETED", "FAILED", "PAUSED")) {
                 notifyIfAllowed(notificationId(id) + 1_000_000, result, ongoing = false)
             }
             Result.success()
@@ -127,10 +127,10 @@ class CreativePersonaWorker(context: Context, params: WorkerParameters) : Corout
         val open = PendingIntent.getActivity(applicationContext, profile.id.toInt(),
             Intent(applicationContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val status = when (profile.status) { "COMPLETED" -> "分析完成"; "FAILED" -> "分析中断，可继续"; else -> profile.analysisStage }
+        val status = when (profile.status) { "COMPLETED" -> profile.analysisStage.ifBlank { "分析完成" }; "FAILED" -> "分析中断，可继续"; "PAUSED" -> "分析已暂停，请打开档案查看"; else -> profile.analysisStage }
         return NotificationCompat.Builder(applicationContext, CHANNEL)
             .setSmallIcon(R.drawable.ic_general_style)
-            .setContentTitle("创作人格分析 · ${profile.name}")
+            .setContentTitle("创作人格分析")
             .setContentText(status)
             .setContentIntent(open).setOngoing(ongoing).setOnlyAlertOnce(true)
             .setAutoCancel(!ongoing)

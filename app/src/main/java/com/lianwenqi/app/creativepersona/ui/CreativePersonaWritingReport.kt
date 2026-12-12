@@ -67,7 +67,6 @@ internal fun PersonaWritingPersonaCard(
     details: CreativePersonaDetails,
     busy: Boolean,
     hasLegacyHistory: Boolean,
-    onStart: (Boolean) -> Unit,
     onCompose: () -> Unit,
     onEdit: (String, String) -> Unit,
     onRestore: (String) -> Unit,
@@ -80,14 +79,15 @@ internal fun PersonaWritingPersonaCard(
     val clipboard = LocalClipboardManager.current
     val running = personaIsRunning(profile.status)
     val canChange = !busy && !running
-    val hasUnfinishedAnalysis = profile.status != "COMPLETED" && !personaIsWritingTask(profile.analysisStage)
+    val hasUnfinishedAnalysis = profile.status != "COMPLETED" && !personaIsWritingTask(profile.analysisStage) &&
+        details.analysis == null && details.scenes.none { it.summary.isNotBlank() }
     val canCompose = canChange && !hasUnfinishedAnalysis
     var copiedText by remember { mutableStateOf<String?>(null) }
     var restoreRaw by remember(profile.id) { mutableStateOf<String?>(null) }
     PersonaCard(modifier = Modifier.testTag("persona-writing-report")) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             PersonaIconTile(Icons.Default.AutoAwesome)
-            PersonaSectionHeading("创作人格", "用于小说创作的人格正文", Modifier.weight(1f))
+            PersonaSectionHeading("最终创作人格", if (writing.hasText) "${writing.text.length} 字符" else null, Modifier.weight(1f))
         }
         if (analysis != null && hasUnfinishedAnalysis) PersonaNotice(
             "请先继续或完成当前作品分析，再提炼人格。", modifier = Modifier.testTag("persona-compose-blocked")
@@ -148,8 +148,8 @@ internal fun PersonaWritingPersonaCard(
                     when {
                         generating -> "作品处理完成后，人格正文会显示在这里。可在进度卡中查看当前阶段。"
                         analysis != null -> "已有作品分析，尚未生成人格正文。可将现有分析提炼为供模型创作小说、安排人物和情节的设定。"
-                        hasLegacyHistory -> "旧版内容可在“历史”中查阅。选择模型阅读作品后，生成人格正文。"
-                        else -> "先选择模型阅读作品，再生成可直接用于小说创作的人格设定。章节与场景可在“作品”中查看。"
+                        hasLegacyHistory -> "旧版内容可在“历史”中查阅。重新分析作品后，生成人格正文。"
+                        else -> "分析完成后，这里会显示可跨作品使用的创作人格。"
                     }, color = palette.secondary, fontSize = 13.sp, lineHeight = 22.sp, textAlign = TextAlign.Center
                 )
             }
@@ -157,16 +157,11 @@ internal fun PersonaWritingPersonaCard(
                 "从现有分析提炼", onCompose, enabled = canCompose, icon = Icons.Default.AutoAwesome,
                 modifier = Modifier.fillMaxWidth().testTag("persona-compose-writing")
             )
-            else if (profile.status in setOf("CREATED", "COMPLETED")) PersonaActionButton(
-                text = if (profile.status == "COMPLETED") "重新分析作品" else "选择模型并分析作品",
-                onClick = { onStart(profile.status == "COMPLETED") }, enabled = canChange && details.scenes.isNotEmpty(),
-                icon = Icons.Default.AutoAwesome, modifier = Modifier.fillMaxWidth().testTag("persona-start")
-            )
         }
     }
     restoreRaw?.let { expectedRaw ->
         PersonaConfirmation(
-            "恢复 AI 人格原稿", "将用保留的 AI 原稿替换当前人工修订正文。", "恢复原稿", busy || running,
+            "恢复 AI 人格原稿", "将用保留的 AI 原稿替换当前人工正文，并确认其按当前画像生效。若已停用观点，旧 AI 原稿可能仍含相关倾向，恢复前请检查正文；此更改影响绑定模型后续请求。", "恢复原稿", busy || running,
             onDismiss = { restoreRaw = null },
             onConfirm = { onRestore(expectedRaw); restoreRaw = null }
         )
@@ -185,26 +180,10 @@ internal fun PersonaWritingEditor(
     text: String, draft: String, onDraftChange: (String) -> Unit, busy: Boolean,
     onDismiss: () -> Unit, onSave: (String) -> Unit
 ) {
-    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
-    val requestDismiss = {
-        if (!busy) {
-            if (draft != text) confirmDiscard = true else onDismiss()
-        }
-    }
-    PersonaDialog(
-        title = "编辑创作人格", subtitle = "人工修订 · 保留 AI 原稿供恢复", icon = Icons.Outlined.Edit,
-        onDismiss = requestDismiss, busy = busy, confirmText = "保存修订", confirmEnabled = draft.isNotBlank(),
-        confirmTag = "persona-save-writing", onConfirm = { onSave(draft) }, scrollContent = false
-    ) {
-        PersonaTextField(
-            value = draft, onValueChange = onDraftChange, enabled = !busy, label = "人格正文",
-            singleLine = false, minLines = 6, maxLines = Int.MAX_VALUE,
-            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 460.dp).testTag("persona-writing-editor")
-        )
-    }
-    if (confirmDiscard) PersonaConfirmation(
-        "放弃未保存的修改", "关闭后，本次未保存的正文修改将丢失。", "放弃修改", busy,
-        onDismiss = { confirmDiscard = false }, onConfirm = { confirmDiscard = false; onDismiss() }
+    PersonaLongTextEditor(
+        title = "编辑创作人格", label = "人格正文", original = text, draft = draft, onChange = onDraftChange,
+        busy = busy, onDismiss = onDismiss, onSave = { onSave(draft) }, editorTag = "persona-writing-editor", saveTag = "persona-save-writing",
+        subtitle = "人工修订 · 保留 AI 原稿供恢复；保存后按当前画像确认正文生效。"
     )
 }
 
@@ -219,7 +198,7 @@ internal fun PersonaComposeDialog(
     onCompose: (Long) -> Unit
 ) {
     val palette = rememberStyleSettingsPalette()
-    var modelId by rememberSaveable(profile.id) { mutableStateOf(profile.analysisModelId ?: 0L) }
+    val modelId = profile.analysisModelId ?: 0L
     val valid = models.any { it.id == modelId }
     PersonaDialog(
         title = if (hasPersona) "重新提炼创作人格" else "从现有分析提炼",
@@ -227,11 +206,11 @@ internal fun PersonaComposeDialog(
         confirmText = "确认并提炼", confirmEnabled = valid, confirmTag = "persona-confirm-compose",
         onConfirm = { onCompose(modelId) }
     ) {
-        PersonaSectionHeading("选择人格提炼模型", "基于已保存的作品素材或旧报告生成人格正文，此次不重新逐场景阅读作品。")
-        PersonaModelSelector("人格提炼模型", "compose", modelId, models, providers, !busy) { modelId = it }
+        PersonaSectionHeading("只更新最终创作人格", "仅从已采纳的观点提炼，不重新发送作品原文、不重新分析画像。")
+        PersonaSectionHeading("综合模型", models.find { it.id == modelId }?.displayName ?: "请返回创作人格首页配置分析模型。")
         if (models.isEmpty()) PersonaNotice("尚未配置模型。请先到设置 → 模型与供应商添加模型。")
-        Text("将已保存的作品素材或旧报告发送给所选模型供应商，生成人格正文，并消耗模型额度。",
+        Text("本次请求会发送已采纳的观点或旧版报告，并消耗模型额度。",
             color = palette.secondary, fontSize = 12.sp, lineHeight = 20.sp)
-        if (hasPersona) PersonaNotice("新正文生成成功后会替换当前版本，包括人工修订；生成期间仍可查看和复制现有正文。")
+        if (hasPersona) PersonaNotice("将生成新版人格候选。当前人工修订会保留；若存在修订冲突，新稿需你对比后明确采用，不会覆写人工稿。")
     }
 }

@@ -355,7 +355,7 @@ class AgentGenerationTools(
         }
     }
 
-    /** 仅记录实际生文提示和安全配置；图片只记录数量/字符数，不落 API Key 或 data URL。 */
+    /** 记录生文提示和人格元数据；人格正文脱敏，图片只记录数量/字符数，不落密钥或 data URL。 */
     private fun requestSnapshotJson(snapshot: ChapterGenerationRequestSnapshot): String {
         val request = snapshot.request
         return buildJsonObject {
@@ -363,7 +363,11 @@ class AgentGenerationTools(
             put("model", request.model)
             put("temperature", request.temperature)
             put("maxTokens", request.maxTokens)
-            put("systemPrompt", request.systemPrompt)
+            put("systemPrompt", com.lianwenqi.app.ai.PersonaRoutePrompt.redactForLog(request.systemPrompt, request.personaRoute))
+            put("personaPurpose", request.personaPurpose.name)
+            put("personaStatus", request.personaRoute.status.name)
+            put("personaRevision", request.personaRoute.revision)
+            put("personaCharCount", request.personaRoute.charCount)
             put("webSearch", request.webSearch)
             put("nonStreaming", request.nonStreaming)
             put("antiTruncation", request.antiTruncation)

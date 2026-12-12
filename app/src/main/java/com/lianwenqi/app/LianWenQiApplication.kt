@@ -204,7 +204,8 @@ class AppContainer(val app: Application) {
         },
         webSearchForModel = { modelId ->
             prefs.agentWebSearchEnabled.first() && configRepository.getModel(modelId)?.webSearchEnabled == true
-        }
+        },
+        resolvePersona = { modelId, purpose -> configRepository.resolvePersona(modelId, purpose) }
     )
     val agentPlanParser: AgentPlanParser = AgentPlanParser()
     val agentPlanValidator: AgentPlanValidator = AgentPlanValidator()
@@ -222,13 +223,7 @@ class AppContainer(val app: Application) {
     /** 章节梗概 / 正文生成的共享服务：普通 AI 助手与 Agent 生成工具共用 */
     val chapterGenerationService: ChapterGenerationService = ChapterGenerationService(
         prepareRequest = { modelId, request ->
-            val endpoint = configRepository.endpointFor(modelId, fallbackSystemPrompt = request.systemPrompt)
-            request.copy(
-                model = endpoint?.modelName.orEmpty(),
-                temperature = endpoint?.temperature ?: request.temperature,
-                maxTokens = endpoint?.maxTokens ?: request.maxTokens,
-                systemPrompt = endpoint?.systemPrompt ?: request.systemPrompt,
-                systemPromptResolved = true,
+            configRepository.prepareRequest(modelId, request).copy(
                 nonStreaming = prefs.generationNonStreaming.first(),
                 antiTruncation = prefs.generationAntiTruncation.first()
             )
@@ -287,7 +282,8 @@ class AppContainer(val app: Application) {
     val creativePersonaModelService = CreativePersonaModelService(configRepository, aiClient)
     val creativePersonaAnalysisService = CreativePersonaAnalysisService(
         RoomCreativePersonaProcessingStore(database, creativePersonaRepository), creativePersonaModelService,
-        modelName = { id -> configRepository.getModel(id)?.displayName ?: "模型已删除（$id）" }
+        modelName = { id -> configRepository.getModel(id)?.displayName ?: "模型已删除（$id）" },
+        targetChars = { prefs.personaPreferences.first().compileTargetChars }
     )
     val creativePersonaTasks by lazy {
         CreativePersonaTaskController(database, creativePersonaRepository,
@@ -646,6 +642,11 @@ class LianWenQiApplication : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.appScope.launch {
+            container.prefs.initializePersonaPreferences(
+                existingUser = container.prefs.manualVersion.first() > 0 ||
+                    container.configRepository.getModels().isNotEmpty()
+            )
+            ManualSeeder.ensureSeeded(this@LianWenQiApplication, container.prefs)
             runCatching { container.creativePersonaRepository.cleanupPendingSourceDeletes() }
             runCatching { container.creativePersonaTasks.recover() }
         }
@@ -663,10 +664,6 @@ class LianWenQiApplication : Application() {
                 reason = "STARTUP",
                 processStartedAt = container.processStartedAt
             )
-        }
-        // 首次启动时把内置《使用说明书》导入书架，之后可选中它向 AI 提问本 App 的用法
-        container.appScope.launch {
-            ManualSeeder.ensureSeeded(this@LianWenQiApplication, container.prefs)
         }
     }
 }

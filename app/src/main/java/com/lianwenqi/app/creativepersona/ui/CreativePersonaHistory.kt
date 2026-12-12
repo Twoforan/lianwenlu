@@ -63,7 +63,7 @@ import kotlinx.serialization.json.contentOrNull
 
 internal fun LazyListScope.personaHistoryItems(history: List<CreativePersonaHistory>, busy: Boolean, onOpen: (Long) -> Unit) {
     item {
-        PersonaSectionHeading("历史报告与人工修订", "按归档时间保留的只读快照。查看旧报告与人工修订，当前人格正文请返回“人格”页。")
+        PersonaSectionHeading("历史报告与人工修订", "按归档时间保留的快照。查看后可确认恢复画像与人格，当前正文请前往总览。")
     }
     if (history.isEmpty()) item {
         PersonaEmptyState("暂无历史记录", "重新生成或修订前保留的报告会显示在这里。", Icons.Outlined.History)
@@ -161,7 +161,7 @@ internal fun personaHistoryWindow(text: String, page: Int): String {
 }
 
 @Composable
-internal fun PersonaHistoryDialog(history: CreativePersonaHistory, onDismiss: () -> Unit) {
+internal fun PersonaHistoryDialog(history: CreativePersonaHistory, onDismiss: () -> Unit, onRestore: (() -> Unit)? = null, busy: Boolean = false) {
     val palette = rememberStyleSettingsPalette()
     val decoded = remember(history.id, history.payloadJson) { runCatching { personaHistoryTables(history.payloadJson) } }
     val tables = decoded.getOrNull().orEmpty()
@@ -262,6 +262,7 @@ internal fun PersonaHistoryDialog(history: CreativePersonaHistory, onDismiss: ()
                     }
                 }
             }
+            if (onRestore != null) PersonaTextAction("恢复此版本的画像与人格", onRestore, Modifier.fillMaxWidth().testTag("persona-history-restore"), enabled = !busy)
             HorizontalDivider(color = palette.border)
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),

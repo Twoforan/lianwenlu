@@ -196,7 +196,7 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
         guardedComposable(rootNav, Routes.CREATIVE_PERSONA) { _, navigation ->
             CreativePersonaScreen(
                 onBack = { navigation.popBackStack() },
-                onOpenProfile = { navigation.navigate(Routes.creativePersonaProfile(it)) }
+                onOpenProfile = { navigation.navigate(Routes.creativePersonaProfile(it)) },
             )
         }
 
@@ -207,7 +207,8 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
         ) { entry, navigation ->
             CreativePersonaDetailScreen(
                 profileId = entry.arguments?.getLong("profileId") ?: 0L,
-                onBack = { navigation.popBackStack() }
+                onBack = { navigation.popBackStack() },
+                onOpenProfile = { navigation.navigate(Routes.creativePersonaProfile(it)) }
             )
         }
 

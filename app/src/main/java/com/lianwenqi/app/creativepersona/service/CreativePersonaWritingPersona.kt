@@ -16,12 +16,15 @@ import kotlinx.serialization.json.encodeToJsonElement
 data class PersonaWritingPersona(
     val text: String,
     val editedText: String? = null,
-    val material: String = ""
+    val material: String = "",
+    val sourceRevision: Long = 0,
+    val enabledFingerprint: String = "",
+    val draft: Boolean = false
 )
 
 object CreativePersonaWritingPersona {
     const val VERSION = 2
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun read(rawResultJson: String): PersonaWritingPersona? = runCatching {
         val root = json.parseToJsonElement(rawResultJson) as? JsonObject
@@ -32,14 +35,30 @@ object CreativePersonaWritingPersona {
     fun put(rawResultJson: String, value: PersonaWritingPersona): String {
         require(value.text.isNotBlank() && value.editedText?.isBlank() != true) { "人格正文不能为空" }
         val root = runCatching { json.parseToJsonElement(rawResultJson) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
-        return JsonObject(root + ("writing_persona" to json.encodeToJsonElement(value))).toString()
+        val previous = root["writing_persona"] as? JsonObject
+        val encoded = json.encodeToJsonElement(value) as JsonObject
+        return JsonObject(root + ("writing_persona" to JsonObject(previous.orEmpty() + encoded))).toString()
     }
 
     fun text(value: PersonaWritingPersona): String = value.editedText ?: value.text
 
+    /** A readable draft may coexist with a stale role; only an explicitly published role is sent. */
+    fun currentText(rawResultJson: String): String? {
+        val document = PersonaDocuments.read(rawResultJson)
+        if (document?.roleInvalidated == true) return null
+        val role = read(rawResultJson) ?: return null
+        if (role.draft) return null
+        return text(role).takeIf(String::isNotBlank)
+    }
+
     /** Old reports can be rewritten without re-running their former schema or evidence checks. */
     fun material(details: CreativePersonaDetails): String {
         val report = requireNotNull(details.analysis) { "请先完成作品分析" }
+        PersonaDocuments.read(report.rawResultJson)?.let { document ->
+            return document.compilationMaterial().also {
+                require(it.isNotBlank()) { "当前没有已启用的观点，请先在画像中采纳或补写观点" }
+            }
+        }
         read(report.rawResultJson)?.let { return it.material.ifBlank { it.text } }
         return buildList {
             add(report.profileSummary)

@@ -7,7 +7,9 @@ internal class CreativePersonaWritingCompiler(
     private val store: CreativePersonaProcessingStore,
     private val model: CreativePersonaModelService
 ) {
-    suspend fun compile(id: Long, generation: Long, modelId: Long, inputs: List<String>): PersonaWritingPersona {
+    suspend fun compile(
+        id: Long, generation: Long, modelId: Long, inputs: List<String>, targetChars: Int? = 2250
+    ): PersonaWritingPersona {
         store.assertCurrent(id, generation)
         val originalMaterial = inputs.filter(String::isNotBlank).joinToString("\n\n---\n\n")
         require(originalMaterial.isNotBlank()) { "没有可提炼的作品素材" }
@@ -24,8 +26,14 @@ internal class CreativePersonaWritingCompiler(
         val standalone = store.checkpoint(id, PERSONA_WRITING_TASK_KEY) != null
         store.stage(id, generation, "COMPOSING_PERSONA", if (standalone) "创作人格提炼：生成正文" else "生成创作人格正文", 99)
         val key = "writing:v${CreativePersonaWritingPersona.VERSION}"
-        val fingerprint = model.checkpointFingerprint(modelId, system, key, listOf(material))
-        val text = personaTextCheckpoint(store, id, generation, key, fingerprint) { model.composeWritingPersona(modelId, material) }
-        return PersonaWritingPersona(text = text, material = material)
+        require(targetChars == null || targetChars in 1..99_999) { "目标字数须为 1～99999，或选择不设目标" }
+        val lengthNote = targetChars?.let {
+            "\n\n正文建议约 $it 汉字；这是可调整目标，不为凑长度重复或补造观点。"
+        }.orEmpty()
+        val content = material + lengthNote
+        val fingerprint = model.checkpointFingerprint(modelId, system, key, listOf(content))
+        val text = personaTextCheckpoint(store, id, generation, key, fingerprint,
+            refusalIdentity = PersonaDocuments.hash(content)) { model.composeWritingPersona(modelId, content) }
+        return PersonaWritingPersona(text = text, material = originalMaterial)
     }
 }

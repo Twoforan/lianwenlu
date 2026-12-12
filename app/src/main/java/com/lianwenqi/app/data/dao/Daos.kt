@@ -509,6 +509,12 @@ interface AiModelDao {
     @Query("DELETE FROM ai_model WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("UPDATE ai_model SET creativePersonaProfileId = :profileId WHERE id = :modelId")
+    suspend fun setCreativePersona(modelId: Long, profileId: Long?)
+
+    @Query("UPDATE ai_model SET creativePersonaProfileId = NULL WHERE creativePersonaProfileId = :profileId")
+    suspend fun clearCreativePersona(profileId: Long)
+
     @Query("UPDATE ai_model SET isDefault = 0")
     suspend fun clearDefault()
 }

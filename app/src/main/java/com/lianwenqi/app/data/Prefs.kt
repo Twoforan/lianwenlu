@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.lianwenqi.app.ai.PersonaPurpose
 import com.lianwenqi.app.data.entity.ContextSnapshot
 import com.lianwenqi.app.data.entity.decodeContextSnapshot
 import com.lianwenqi.app.util.FormatSettings
@@ -258,6 +259,39 @@ class Prefs(private val context: Context) {
         // 用户导入的字体 / 背景图，元素格式 "显示名|绝对路径"
         val rImportedFonts = stringSetPreferencesKey("reader_imported_fonts")
         val rImportedImages = stringSetPreferencesKey("reader_imported_images")
+    }
+
+    /** 单次请求读取一个完整快照，避免总开关与范围来自不同次 DataStore 发射。 */
+    val personaPreferences: Flow<PersonaPreferences> = context.dataStore.data.map(PersonaPreferenceStorage::read)
+
+    /** 幂等初始化；只记录旧用户复核，不发请求、不重编译、不改变模型绑定。 */
+    suspend fun initializePersonaPreferences(existingUser: Boolean) = writePrefs {
+        PersonaPreferenceStorage.initialize(it, existingUser)
+    }
+
+    suspend fun setPersonaAnalysisModels(scene: Long, work: Long) = writePrefs {
+        require(scene > 0 && work > 0)
+        it[PersonaPreferenceStorage.sceneModelId] = scene
+        it[PersonaPreferenceStorage.workModelId] = work
+    }
+
+    suspend fun setPersonaEnabled(value: Boolean) = writePrefs {
+        it[PersonaPreferenceStorage.enabled] = value
+    }
+
+    suspend fun setPersonaScope(purpose: PersonaPurpose, value: Boolean) {
+        val key = requireNotNull(PersonaPreferenceStorage.scopeKey(purpose)) { "内部任务不能启用创作人格" }
+        writePrefs { it[key] = value }
+    }
+
+    suspend fun setPersonaCompileTargetChars(value: Int?) = writePrefs {
+        require(value == null || value in 1..PersonaPreferences.MAX_COMPILE_TARGET_CHARS) { "请输入有效的人格目标长度" }
+        // 0 是持久化的“无目标”；缺少键仍表示首次安装的默认长度。
+        it[PersonaPreferenceStorage.compileTargetChars] = value ?: 0
+    }
+
+    suspend fun acknowledgePersonaReview() = writePrefs {
+        it[PersonaPreferenceStorage.reviewRequired] = false
     }
 
     /** 分卷压缩全局默认配置；只在「保存为默认配置」或设置页修改时写入 */

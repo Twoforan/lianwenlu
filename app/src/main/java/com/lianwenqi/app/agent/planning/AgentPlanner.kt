@@ -8,6 +8,7 @@ import com.lianwenqi.app.agent.rules.AgentPreferenceRule
 import com.lianwenqi.app.agent.rules.AgentPreferenceRuleLoadException
 import com.lianwenqi.app.agent.rules.AgentPreferenceRulePrompt
 import com.lianwenqi.app.ai.ChatTurn
+import com.lianwenqi.app.ai.PersonaPurpose
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.ChatRole
 
@@ -127,7 +128,7 @@ class AgentPlanner(
         originalRequest: AgentPlanningRequest
     ): AgentPlanningResult {
         val request = prepareRequest(modelId, originalRequest)
-        val response = modelClient.complete(modelId, request.turns)
+        val response = modelClient.complete(modelId, request.turns, purpose = PersonaPurpose.INTERNAL)
         if (!response.success) {
             return AgentPlanningResult.Failure(
                 message = response.errorMessage.ifBlank { "模型规划请求失败" },
@@ -155,7 +156,7 @@ class AgentPlanner(
             systemPrompt = request.systemPrompt,
             userPrompt = request.userPrompt + "\n\n【修复要求】只输出完整计划 JSON。"
         ))
-        val retry = modelClient.complete(modelId, repairRequest.turns)
+        val retry = modelClient.complete(modelId, repairRequest.turns, purpose = PersonaPurpose.INTERNAL)
         return if (retry.success) {
             parseAndValidate(retry, repairRequest)
         } else {
@@ -194,7 +195,7 @@ class AgentPlanner(
             systemPrompt = request.systemPrompt,
             userPrompt = request.userPrompt + "\n\n【修复要求】拆分批量过大的步骤后，只输出完整计划 JSON。"
         ))
-        val retry = modelClient.complete(modelId, splitRequest.turns)
+        val retry = modelClient.complete(modelId, splitRequest.turns, purpose = PersonaPurpose.INTERNAL)
         if (!retry.success) return null
         val repaired = parseAndValidate(retry, splitRequest)
         return if (repaired is AgentPlanningResult.Success) repaired else null

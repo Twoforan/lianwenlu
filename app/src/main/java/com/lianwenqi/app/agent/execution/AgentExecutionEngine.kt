@@ -53,6 +53,7 @@ import com.lianwenqi.app.agent.tool.AgentToolRegistry
 import com.lianwenqi.app.agent.write.AgentWriteConfirmationGate
 import com.lianwenqi.app.agent.write.AgentWriteExecutionService
 import com.lianwenqi.app.ai.ChatTurn
+import com.lianwenqi.app.ai.PersonaPurpose
 import com.lianwenqi.app.data.AttachmentStore
 import com.lianwenqi.app.data.entity.ChatRole
 import kotlinx.coroutines.CancellationException
@@ -525,6 +526,10 @@ class AgentExecutionEngine(
                 var stepToolCalls = 0
                 /** 自动模式“只声称写入却没调用工具”的纠正次数，避免无限纠正 */
                 var writeClaimNudges = 0
+                // 自动模式是面向作者的自然讨论。计划执行、恢复审批与格式纠正均为内部阶段。
+                var personaPurpose = if (autoMode && !options.recovery &&
+                    writeOperations?.ofTask(taskId).orEmpty().isEmpty()
+                ) PersonaPurpose.AGENT_CHAT else PersonaPurpose.INTERNAL
                 val turns = mutableListOf<ChatTurn>()
                 val authorizedBlock = buildString {
                     if (referenceContext.promptBlock.isNotBlank()) {
@@ -624,7 +629,8 @@ class AgentExecutionEngine(
                             autoMode = autoMode,
                             turns = turns,
                             toolSpecs = toolSpecs,
-                            options = options
+                            options = options,
+                            personaPurpose = personaPurpose
                         )
                     } ?: throw ExecutionFailure(
                         AgentFailureKind.VALIDATION,
@@ -670,6 +676,7 @@ class AgentExecutionEngine(
                             looksLikeWriteClaim(text)
                         ) {
                             writeClaimNudges++
+                            personaPurpose = PersonaPurpose.INTERNAL
                             call.requestId?.let { modelRequests?.markApplied(it) }
                             turns += ChatTurn(ChatRole.ASSISTANT, text)
                             turns += ChatTurn(
@@ -733,11 +740,19 @@ class AgentExecutionEngine(
                                     "同一工具与参数重复调用超过上限"
                                 )
                             }
+                            // 工具本身不接收本轮系统词。只读资料可继续讨论，其他工具后的
+                            // 状态回报、参数修复、审批与写入确认均转为 INTERNAL。
+                            if (!registry.isRegisteredReadOnly(call.name) || call.name == "ask_user") {
+                                personaPurpose = PersonaPurpose.INTERNAL
+                            }
                             val outcome = toolExecutor.execute(
                                 executionContext.copy(nodeId = stepNodeId),
                                 call,
                                 stepNodeId
                             )
+                            if (!outcome.success || outcome.writeOperationId != null || outcome.awaitingUserInput) {
+                                personaPurpose = PersonaPurpose.INTERNAL
+                            }
                             if (outcome.awaitingUserInput) {
                                 // ask_user：问题已落库并展示给用户，暂停任务等待回答
                                 tasks.updateStatus(taskId, AgentTaskStatus.WAITING_CONFIRMATION)
@@ -1259,7 +1274,8 @@ class AgentExecutionEngine(
         toolSpecs: List<com.lianwenqi.app.ai.AiToolSpec>,
         options: AgentExecutionOptions,
         exposeResponse: Boolean = true,
-        prepareSystemPrompt: (suspend () -> String)? = null
+        prepareSystemPrompt: (suspend () -> String)? = null,
+        personaPurpose: PersonaPurpose = PersonaPurpose.INTERNAL
     ): AgentModelCallResult {
         var attempt = 1
         while (true) {
@@ -1287,7 +1303,8 @@ class AgentExecutionEngine(
                 modelId = modelId,
                 turns = turns,
                 tools = toolSpecs,
-                onDelta = { content, _ -> if (exposeResponse) liveResponses?.append(taskId, content) }
+                onDelta = { content, _ -> if (exposeResponse) liveResponses?.append(taskId, content) },
+                purpose = personaPurpose
             )
             val latency = (System.nanoTime() - started) / 1_000_000
             if (response.success) {

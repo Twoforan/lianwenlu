@@ -166,8 +166,8 @@ class SendChatMessageUseCaseTest {
     )
 
     @Test
-    fun resolvedPersonaSnapshotIsSharedByRequestAndSuccessOrInterruptedLog() = runTest {
-        val snapshot = "预设提示词\n\n【你将扮演的人格档案】\n当前人工修订的人格正文"
+    fun resolvedPersonaSnapshotIsSentIntactButSuccessAndInterruptedLogsOnlyContainMetadata() = runTest {
+        val snapshot = "预设提示词\n\n【你将扮演的人格档案】\nPRIVATE_PERSONA_SENTINEL\n【人格档案结束】"
         for (succeeds in listOf(true, false)) {
             val chat = FakeChatGateway(messages = listOf(userMessage()))
             val model = FakeModelGateway(
@@ -179,7 +179,11 @@ class SendChatMessageUseCaseTest {
             SendChatMessageUseCase(chat, model)(request().copy(systemPrompt = "备用预设")).toList()
             assertEquals(snapshot, model.lastRequest!!.systemPrompt)
             assertTrue(model.lastRequest!!.systemPromptResolved)
-            assertEquals(snapshot, PromptLog.decode(chat.savedMessages.single().promptLog)!!.systemPrompt)
+            assertEquals(com.lianwenqi.app.ai.PersonaPurpose.CHAT, model.lastRequest!!.personaPurpose)
+            val log = PromptLog.decode(chat.savedMessages.single().promptLog)!!
+            assertTrue(log.systemPrompt.startsWith("预设提示词"))
+            assertTrue(log.systemPrompt.contains("purpose=CHAT"))
+            org.junit.Assert.assertFalse(log.encode().contains("PRIVATE_PERSONA_SENTINEL"))
         }
     }
 

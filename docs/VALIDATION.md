@@ -1,5 +1,37 @@
 # 验证记录
 
+## v4.9.9 发布验证（2026-12-12，versionCode 115，Room 45）
+
+本次相对正式标签 `v4.9.8`（`4b91b71`）整合创作人格与用途路由、阅读书签、停止/断流保留、拆书自定义要求、命名规则和文风档案管理；版本升为 4.9.9 / 115。正式 4.9.8 为 Room 39，本版保留 39→45 连续显式迁移；V3 相对其开发起点不再新增数据库列，不能据此省略正式升级迁移。用户说明见 [v4.9.9](releases/v4.9.9.md)。
+
+使用 JDK 17.0.20.1、Gradle 8.9、离线、Gradle 堆 6 GiB / Kotlin daemon 堆 4 GiB、单 worker、关闭项目并行，执行 `:app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintRelease`。首轮以 BUILD SUCCESSFUL 结束，耗时 16 分 22 秒，60 项任务中 26 项执行、34 项 UP-TO-DATE：JVM 为 142 套件、1232 项，1231 通过、1 项真实供应商缓存探测按既有规则跳过、0 失败/错误；AndroidTest Kotlin 编译通过；Release Lint 为 0 errors、37 warnings、47 information。未为消除跳过而调用真实供应商。
+
+随后只校正 README 与内置说明书中人格生效条件、历史前缀和普通聊天连续历史的描述，未改产品逻辑或测试。对最终输入再次执行同三项检查，以 BUILD SUCCESSFUL 结束，耗时 4 分 22 秒，60 项任务中 3 项执行、57 项 UP-TO-DATE；Release 源码 Lint 分析实际执行，其余符合条件的成功输出由 Gradle 复用，报告结果与首轮一致，不称为全量重跑。两次检查前后各自文件集合及 SHA-256 均保持一致，原生依赖提交未变。最终验证后仅补充本节记录，`git diff --check` 与暂存差异检查通过。
+
+正式签名 Release 从包含本节的干净提交构建，使用 Gradle 堆 6 GiB、Kotlin daemon 堆 4 GiB、最多 2 个 worker。交付时核对版本元数据、包名、非 debuggable、仅 arm64-v8a、16 KiB ZIP 对齐、ZIP 完整性、APK 内嵌 revision 与源码提交、构建前后输入指纹，以及证书与 GitHub 正式 v4.9.8 APK 一致。最终构建耗时、提交号、核验结果、SHA-256、源码清单及未覆盖范围随 Release 的构建信息和测试说明保存于被忽略的 `dist/`；原始记录保存在 `.local-backups/v499-release/`。
+
+本轮不执行设备仪器测试、覆盖安装、操作正式用户数据或真实供应商请求。先前 V3 隔离模拟器 92 项通过属于历史功能工作区记录，不等同本正式包覆盖升级、多机型、通知/后台权限或真实文学质量已验证。当前生产入口为总览/画像/深层心理/六价值四页，试演/对照及原文定位未作为已提供用户功能列入说明。书签、人格档案/原文及模型人格绑定仍不在作品/文风备份 ZIP 内。
+
+## 创作人格 V3 全面重构（本地未发布，2026-12-12）
+
+完成 F0–F6 工作区实现及验收说明，版本保持 4.9.8 / 114、Room 45；未提交或推送，未生成 Release 交付。具体变更与限制见[实现记录](<CREATIVE_PERSONA_V3_IMPLEMENTATION.md>)及[用途路由调用表](<CREATIVE_PERSONA_ROUTING.md>)。
+
+JDK 17.0.20.1、Gradle 8.9、离线、单 worker、Kotlin daemon 4 GiB。最终命令：
+
+```powershell
+.\gradlew.bat --offline --no-daemon --max-workers=1 --no-parallel `
+  "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8" `
+  "-Pkotlin.daemon.jvmargs=-Xmx4g" --console=plain `
+  :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin `
+  :app:assembleDebug :app:assembleDebugAndroidTest :app:lintRelease
+```
+
+JVM 报告为 141 个测试套件、1229 项：1228 通过、1 项真实供应商缓存探测按既有规则跳过、0 失败／错误。AndroidTest Kotlin 编译、Debug 应用及测试包打包全部通过。Release Lint 为 0 errors、37 warnings、49 information。`git diff --check` 通过。
+
+Android 15 API 35 只读隔离模拟器（`emulator-5586`，360×800、density 240、fontScale 2.0）安装本轮 Debug/AndroidTest APK 后，限定运行 9 个测试类 **92/92 通过**：任务控制 29、恢复存储 5、人格仓储 13、修订仓储 7、V3 UI 6、布局 UI 5、既有 UI 14、路由配置 10、模型绑定迁移 3。首轮发现的检查点 fixture 和 Compose 懒加载/嵌套确认框测试失败已修正，最新包完整定向复测通过；逐类日志位于被忽略的 `.local-backups/persona-v3/device-tests-final.log`。
+
+未执行真实供应商请求、计费、原作品外发、正式设备覆盖安装、Release 签名 APK 交付、人工多机型/屏幕目视验收或远端发布。孤立设备测试不能代表真实模型质量、正式用户升级数据或其它设备兼容性。
+
 ## 工作区提交与 Release 打包（2026-12-12，4.9.8 / 114，Room 45）
 
 整合当前已完成的创作人格界面、模型人格档案绑定和规则批量操作修正；版本沿用 4.9.8 / 114，Room 44→45 为模型增加可空人格档案 ID，历史模型默认未绑定。同步 README、更新日志和版本说明，保留既有正式包与标签。

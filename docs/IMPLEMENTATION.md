@@ -1,6 +1,6 @@
 # 当前实现索引
 
-本索引描述仓库源码中已有的功能，便于从需求找到代码和测试；不是待开发清单，也不等于某个历史 APK 的功能清单。当前源码版本为 **v4.9.8 / versionCode 114**，Room 为 **v45**（含阅读书签、全局规则名称及模型人格档案绑定；创作人格自然语言报告仍复用既有结构，本地未发布）。历史与本次发布变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
+本索引描述仓库源码中已有的功能，便于从需求找到代码和测试；不是待开发清单，也不等于某个历史 APK 的功能清单。当前源码版本为 **v4.9.9 / versionCode 115**，Room 为 **v45**（相对正式 v4.9.8 的 v39 提供连续迁移；含创作人格、阅读书签、全局规则名称和模型人格绑定）。历史与本次发布变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
 
 以下源码路径除特别标注外，均相对于 `app/src/main/java/com/lianwenqi/app/`。使用方法见 [项目 README](../README.md) 与 [内置说明书](../app/src/main/assets/manual.txt)，目录和构建规范见 [工作区说明](WORKSPACE.md)。
 
@@ -38,8 +38,8 @@ MainActivity / LianWenQiApplication
 | 供应商/模型/提示词 | `SettingsScreen`、`ModelPromptDialogs`、`PromptLibrary`；模型绑定、每 Key 协议、模型参数与系统/快捷提示词 | `ConfigRepository` / `AiClient` / `AiModels` / `Reasoning`；支持 Chat Completions、Responses、Anthropic 协议分支；非流式选项开启时不限读/整次调用等待，完整正文读取期间可取消，连接与上传仍有限时（4.9.8） |
 | 长期记忆 | `MemorySettingsScreen` / `MemoryProgressScreen`：按书籍增量向量化与检索，切换来源后重建 | `MemoryRepository`、`EmbeddingGateway`；远程 API 或本地 llama.cpp，排除当前章、限制每章配额并去重 |
 | 文风档案/样本/标签 | `Style*Screen` / `Style*Ui`：分析/蒸馏模式选择、累计预览、阶段保存、失败批次手动跳过、暂停重试、档案编辑、书籍绑定、样本切片、全局/专属标签 | `StyleAnalysisService` 保留 12,000 字符单次抽样；`StyleDistillationPlanner` / `StyleDistillationService` 按约 50,000 字符全量分批并最终整理；`StyleDistillationTaskManager` / `TaskRepository` / `TaskEngine` 与 `background/style/` 的前台 Worker 管理单个持久任务、逐批检查点、跳过游标、暂停续跑和保存对账；阶段保存固定打开时的累计分析与覆盖范围，不中断 Worker，明确选择更新原档案或另存，更新通过事务核对档案快照并保留书籍绑定。临时样本位于私有 `no_backup/style_distillation/`，最终结果保存或放弃后清理，中途保存保留用于续跑；通知和文风中心任务卡可返回原任务，恢复失败提供重读或确认放弃。档案只保存校验后的分析和来源元数据，仍标记测试中 |
-| 创作人格正文 | [管理与详情](../app/src/main/java/com/lianwenqi/app/creativepersona/ui/)：人格／作品／历史，复制全文、人工编辑、恢复原稿、原文与历史回看 | [正文存储](../app/src/main/java/com/lianwenqi/app/creativepersona/data/)、[场景素材→章节整理→人格正文](../app/src/main/java/com/lianwenqi/app/creativepersona/service/)、[后台任务及代次控制](../app/src/main/java/com/lianwenqi/app/creativepersona/background/)；处理版本3，模型直接输出自然语言，删除旧六维/证据审核链路，实体结构保持兼容，旧报告可手动改写。详见[修改与验证记录](CREATIVE_PERSONA_VALUES.md) |
-| 模型人格档案选择 | `SettingsScreen.DialogSystemPrompt` 复用原有下拉框及行样式；添加模型和模型详情均保存并回显档案关联，支持清除、空列表、未提炼与删除后的提示 | `AiModel.creativePersonaProfileId`（可空）；`CreativePersonaDao` 仅投影档案名称与报告 ID，正文通过既有字节分块读取避开 CursorWindow 单行限制；`CreativePersonaModelPrompt` 追加当前人格正文（人工修订优先）；`ConfigRepository` 统一组装、普通聊天和共享章节生成固定请求快照用于日志；专用格式转换不混入人格 |
+| 创作人格 V3 | [管理与四标签详情](../app/src/main/java/com/lianwenqi/app/creativepersona/ui/)：总览、画像、深层心理、六价值；修订启停、遗漏补做、分析确认弹窗中的外发预览与补充概要、反向多模型绑定 | [数据与历史](../app/src/main/java/com/lianwenqi/app/creativepersona/data/)、[四阶段与检查点](../app/src/main/java/com/lianwenqi/app/creativepersona/service/)、[后台代次控制](../app/src/main/java/com/lianwenqi/app/creativepersona/background/)；处理版本4（产品 V3），自然语言输出，本地 JSON 保存独立画像和人格，V3自身不再修改Room45表结构。试演／对照、原文定位保留底层组件，当前无生产入口。详见 [V3 实现、调用表与验收](CREATIVE_PERSONA_V3_IMPLEMENTATION.md) |
+| 模型人格档案与四范围 | 模型编辑器保留原下拉框；人格详情反向绑定，设置页总开关与梗概/正文/Agent聊天/普通聊天四项共享。未选择范围时无隐式回退 | `AiModel.creativePersonaProfileId`；`PersonaRouteResolver` 与 `ConfigRepository` 按实际模型和用途冻结一次，`INTERNAL` 永不注入；列表轻量可用提示，实际正文发送前分块读取并检验当前修订；绑定失效、待更新或预算不足时发送前提示，不静默裁剪或退回原预设 |
 | 梗概标签标注模型 | `StyleSettingsScreen` 的标签页顶部 `SummaryTaggingModelCard`，按供应商分组选择已配模型或跟随当前写作模型（4.9.7） | `Prefs.summaryTaggingModelId` 为本机偏好，备份导出/导入排除；`StyleTaggingService.analyzeSummary` 独立请求使用该模型，正文和样本分析不受影响；显式模型失效不回退，既有有效标签复用保持 |
 | 整卷梗概 | `VolumeCompressionUi` / `VolumeCompressionSettingsScreen`：按梗概/正文压缩、批次进度、取消、继续与候选确认；配置、进度和候选待确认使用 `CompressionDialogComponents` 的居中卡片、固定头尾及滚动正文（候选待确认样式于 4.9.7 统一） | `VolumeCompressionCoordinator` / `VolumeCompressionService` / `VolumeSummaryRepository`；候选、当前与归档分开 |
 | 大纲同步 | `OutlineUpdateUi`：压缩后建议预览、逐字段编辑与冲突检查 | `OutlineDiffService` / `VolumeOutlineUpdateCoordinator`；按目标 ID、版本与指纹校验，删除保留确认 |
@@ -71,7 +71,7 @@ MainActivity / LianWenQiApplication
 
 正文、大纲、梗概预览是三个独立工具，可在同一轮调用并挂在同一回复下同时展示。工具保存各自完整快照，只有打开的窗口使用单一选中状态；关闭一个预览不会移除其他入口。预览调用幂等键额外包含工具名和参数指纹，避免上游跨轮复用 `call_0` 时误用另一类草稿的结果；旧工具幂等键保持兼容。
 
-长篇拆书使用应用生成的 `AgentPlan.novelExtraction` 来源清单及每步 `novelBatch` 范围，保留最多 2,000 批、每批最多 50,000 字符。上传文件合计超过 100,000 个非空白字符时主动询问；确认页通过文件用途区分原文和规则文件，规则文件不导入正文、不计入原文字数。新任务用 `AgentNovelRules` 按本次要求、显式规则文件、已启用全局规则和默认兜底编译分类、字段、必需字段与精确条目名单；`AgentNovelRuleRuntime` 冻结规则及来源指纹，支持初始公开设定、明确连续章节基准和分章检查点，规则变化时停止旧结果继续写入。`AgentNovelRuleApprovalGuard` 在写入前重查来源，等待确认期间新建同名条目会冲突。规则不扩大勾选范围或写入权限，旧规则版本为 0 的任务保留兼容。完整原文独立落盘并校验 SHA-256，普通附件发送预算不影响拆书。专用计划解析跳过通用的 30 步规范化，逐批检查点先保存到节点输出，再按任务/节点/类别/条目索引形成稳定写入键。确认、拒绝或恢复优先读取该键关联的记录，不重算已决定的写入；正文与新章节快照同事务保存，写入事务内复核绑定书籍。同名同分类设定保留旧字段与事实并补充新值，内容超过上限明确失败，重复名称需先人工整理。普通聊天及其附件预算保留原行为。
+长篇拆书使用应用生成的 `AgentPlan.novelExtraction` 来源清单及每步 `novelBatch` 范围，保留最多 2,000 批、每批最多 50,000 字符。上传文件合计超过 100,000 个非空白字符时主动询问；导入文件统一为小说原文，确认页提供最多8,000个UTF-16字符的独立拆书要求。新任务用 `AgentNovelRules` 按本次自定义要求、已启用全局规则和默认兜底编译分类、字段、必需字段与精确条目名单；`AgentNovelRuleRuntime` 冻结规则及来源指纹，支持初始公开设定、明确连续章节基准和分章检查点，规则变化时停止旧结果继续写入。`AgentNovelRuleApprovalGuard` 在写入前重查来源，等待确认期间新建同名条目会冲突。规则不扩大勾选范围或写入权限；含非空旧 `request` 或 `ruleSources` 的任务明确拒绝恢复与旧审批，要求新建，已保存内容保留；无这些旧来源的任务保留兼容检查点。完整原文独立落盘并校验 SHA-256，普通附件发送预算不影响拆书。专用计划解析跳过通用的 30 步规范化，逐批检查点先保存到节点输出，再按任务/节点/类别/条目索引形成稳定写入键。确认、拒绝或恢复优先读取该键关联的记录，不重算已决定的写入；正文与新章节快照同事务保存，写入事务内复核绑定书籍。同名同分类设定保留旧字段与事实并补充新值，内容超过上限明确失败，重复名称需先人工整理。普通聊天及其附件预算保留原行为。
 
 新任务、编辑重发与重新生成走自动执行；保留 `PLAN` 历史任务与计划书，打开历史不自动运行。调用链可从 `AgentChatViewModel` 追到任务仓储，再由 Controller/Scheduler 安排 Worker/Runner。Runner/Engine 获取执行租约，组装上下文、调用模型及工具，并把节点、事件和结果写回 Room。恢复流程按持久状态和检查点处理，不把“页面重新打开”当作一项新任务。
 
@@ -83,7 +83,7 @@ MainActivity / LianWenQiApplication
 
 ## 4. 数据与兼容边界
 
-- **Room v45**：迁移链1→…→45；39→40为断流草稿，40→41创建独立创作人格基础表，41→42归档并替换历史报告结构，42→43新增阅读书签，43→44增加全局规则名称，44→45为模型增加可空 `creativePersonaProfileId`，历史模型默认不绑定。创作人格现用处理版本3，将普通中文正文、人工修订与素材保存于既有报告中；历史payload按字节分块读取，旧六维只作历史内容。数据库版本与App versionCode不同。
+- **Room v45**：迁移链1→…→45；39→40为断流草稿，40→41创建独立创作人格基础表，41→42归档并替换历史报告结构，42→43新增阅读书签，43→44增加全局规则名称，44→45为模型增加可空 `creativePersonaProfileId`，历史模型默认不绑定。创作人格 V3 使用处理版本4，`analysis_v3` 保存探索报告、修订、启用观点和覆盖，`writing_persona` 保留旧正文/人工稿并记录来源；历史及当前大报告按字节分块读取。未增加实体列或表，旧六维保留历史，升级不自动请求。数据库版本与App versionCode不同。
 - **DataStore**：`Prefs` 保存显示、生成、上下文、模型选择及按书籍/会话分隔的 UI 偏好；ID 相关偏好与业务实体不混为同一种数据迁移。
 - **作品备份**：`BackupPayload` 支持书籍内容、提示词库、系统设置与独立文风方案分区；文风方案可多选已分析结果、仅文风导出及逐项恢复，选择规则由 `BackupStyleSelection` 复用。旧清单文风也独立识别，按清单下标选择以兼容无原 ID 的档案；同名方案复用不覆盖，绑定依赖随所选书籍携带并重映射。书籍分区含当前与最近一个历史卷梗概。
 - **不在作品备份内**：创作人格档案、原文与分析数据，供应商/模型配置、普通/Agent 会话与任务、Agent 规则和运行记录、向量、文风样本库与标签、未保存分析任务、背景图与导入字体。书籍导入封面图片会进入 ZIP；其他 DataStore 路径或 ID 不代表对应二进制文件或业务数据已经导出，设置过滤以 `Prefs.exportSettings` 为准。

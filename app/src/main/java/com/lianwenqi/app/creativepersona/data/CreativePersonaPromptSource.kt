@@ -4,5 +4,6 @@ package com.lianwenqi.app.creativepersona.data
 data class CreativePersonaPromptSource(
     val id: Long,
     val name: String,
-    val analysisId: Long?
+    val analysisId: Long?,
+    val hasCurrentPersona: Boolean = false
 )

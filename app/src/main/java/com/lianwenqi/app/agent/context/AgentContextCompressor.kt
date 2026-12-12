@@ -2,6 +2,7 @@ package com.lianwenqi.app.agent.context
 
 import com.lianwenqi.app.agent.planning.AgentModelClient
 import com.lianwenqi.app.ai.ChatTurn
+import com.lianwenqi.app.ai.PersonaPurpose
 import com.lianwenqi.app.data.entity.ChatRole
 
 /**
@@ -84,7 +85,7 @@ class AgentContextCompressor(
                 }
             )
         )
-        val response = modelClient.complete(modelId, request)
+        val response = modelClient.complete(modelId, request, purpose = PersonaPurpose.INTERNAL)
         if (!response.success) {
             return Result.Failure(
                 response.errorMessage.ifBlank { "上下文压缩请求失败" }

@@ -57,7 +57,11 @@ data class AiRequest(
     /** 检测到输出上限时允许有限续写。 */
     val antiTruncation: Boolean = false,
     /** 已合并模型预设与人格的请求快照，发送时原样使用，避免再次注入。 */
-    val systemPromptResolved: Boolean = false
+    val systemPromptResolved: Boolean = false,
+    /** 按本次实际任务传入；未知用途默认内部任务，不继承界面状态。 */
+    val personaPurpose: PersonaPurpose = PersonaPurpose.INTERNAL,
+    /** 与 systemPrompt 同时冻结，不包含人格正文。 */
+    val personaRoute: PersonaRouteInfo = PersonaRouteInfo()
 )
 
 /** 由猫爪菜单控制的全局生成策略；请求时从 Prefs 读取最新值。 */
@@ -505,7 +509,8 @@ data class ModelEndpoint(
     /** 开启后向系统提示追加要求：思考过程使用英文，最终输出正文仍使用中文 */
     val forceEnglishThinking: Boolean = false,
     /** Agent 本次请求是否附带内置联网搜索工具 */
-    val requestWebSearch: Boolean = false
+    val requestWebSearch: Boolean = false,
+    val personaRoute: PersonaRouteInfo = PersonaRouteInfo()
 )
 
 // ---------- Anthropic Messages 协议 DTO（/v1/messages） ----------

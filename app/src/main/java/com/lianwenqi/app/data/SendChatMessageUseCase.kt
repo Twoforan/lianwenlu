@@ -1,11 +1,13 @@
 package com.lianwenqi.app.data
 
 import com.lianwenqi.app.ai.AiError
+import com.lianwenqi.app.ai.AiException
 import com.lianwenqi.app.ai.AiRequest
 import com.lianwenqi.app.ai.AiResult
 import com.lianwenqi.app.ai.CONTENT_FALLBACK_INPUT
 import com.lianwenqi.app.ai.ChatTurn
 import com.lianwenqi.app.ai.SUMMARY_FALLBACK_INPUT
+import com.lianwenqi.app.ai.PersonaPurpose
 import com.lianwenqi.app.ai.buildGenerationPrefixTurns
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.ChatMessage
@@ -251,6 +253,15 @@ interface ModelGateway {
     suspend fun effectiveSystemPrompt(modelId: Long, fallback: String = ""): String =
         getModel(modelId)?.systemPrompt?.takeIf { it.isNotBlank() } ?: fallback
 
+    suspend fun effectiveSystemPrompt(modelId: Long, fallback: String, purpose: PersonaPurpose): String =
+        effectiveSystemPrompt(modelId, fallback)
+
+    suspend fun prepareRequest(modelId: Long, request: AiRequest): AiRequest =
+        if (request.systemPromptResolved) request else request.copy(
+            systemPrompt = effectiveSystemPrompt(modelId, request.systemPrompt, request.personaPurpose),
+            systemPromptResolved = true
+        )
+
     suspend fun sendToModel(
         modelId: Long,
         request: AiRequest,
@@ -489,7 +500,7 @@ class SendChatMessageUseCase(
             .joinToString("\n")
         // 只取该用户消息之前的上下文，避免把同组的其他回答版本带进历史。
         // 在发送前固定预设与人格正文，日志和网络请求共用同一份快照。
-        val effectiveSystemPrompt = configRepository.effectiveSystemPrompt(request.modelId, request.systemPrompt)
+        var effectiveSystemPrompt = request.systemPrompt
         // 历史不再自动注入：仅保留「本轮」这条消息作为最后一轮真实输入；
         // 之前的历史统一由「历史对话前缀」按开关渲染成 System 块。
         val lastMessage = allMessages
@@ -549,19 +560,21 @@ class SendChatMessageUseCase(
         // 模型请求可能抛出异常（如连接/解析异常）：统一兜底成失败结果，
         // 保证任何情况下都只会向 UI 吐 ChatEvent.Error，而不是让异常冲出 Flow 导致崩溃。
         val result = try {
-            configRepository.sendToModel(
+            val prepared = configRepository.prepareRequest(
                 request.modelId,
                 AiRequest(
                     turns = turns,
                     model = "",
                     temperature = 0f,
                     maxTokens = 0,
-                    systemPrompt = effectiveSystemPrompt,
-                    systemPromptResolved = true,
+                    systemPrompt = request.systemPrompt,
+                    personaPurpose = PersonaPurpose.CHAT,
                     tools = tools,
                     webSearch = request.webSearch
                 )
-            ) { dc, dr ->
+            )
+            effectiveSystemPrompt = prepared.systemPrompt
+            configRepository.sendToModel(request.modelId, prepared) { dc, dr ->
                 if (dc.isNotEmpty()) {
                     receivedContent.append(dc)
                     trySend(ChatEvent.Chunk(dc))
@@ -574,6 +587,8 @@ class SendChatMessageUseCase(
         } catch (e: CancellationException) {
             // 「停止响应」触发的取消需要原样抛出，不能当成请求失败
             throw e
+        } catch (e: AiException) {
+            AiResult.fail(e.error)
         } catch (e: Throwable) {
             AiResult.fail(AiError.fromThrowable(e))
         }
@@ -710,7 +725,8 @@ class SendChatMessageUseCase(
         rawResponse: String = ""
     ): PromptLog {
         return PromptLog(
-            systemPrompt = systemPrompt,
+            systemPrompt = com.lianwenqi.app.ai.PersonaRoutePrompt.redactForLog(systemPrompt,
+                com.lianwenqi.app.ai.PersonaRouteInfo(purpose = PersonaPurpose.CHAT)),
             customPrefix = request.prefixText,
             outlines = request.logContext.outlines,
             context = request.logContext.context,

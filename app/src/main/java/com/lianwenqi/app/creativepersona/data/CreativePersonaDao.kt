@@ -19,10 +19,10 @@ interface CreativePersonaDao {
     fun observeProfiles(): Flow<List<CreativePersonaProfile>>
 
     /** Only profile identity and published persona prose are needed by model settings. */
-    @Query("SELECT p.id, p.name, a.id AS analysisId FROM creative_persona_profile p LEFT JOIN creative_persona_analysis a ON a.profileId = p.id ORDER BY p.updatedAt DESC, p.id DESC")
+    @Query("""SELECT p.id, p.name, a.id AS analysisId, CASE WHEN a.id IS NOT NULL AND instr(a.rawResultJson, '"writing_persona"') > 0 AND replace(replace(a.rawResultJson, ' ', ''), char(10), '') NOT LIKE '%"roleInvalidated":true%' AND replace(replace(a.rawResultJson, ' ', ''), char(10), '') NOT LIKE '%"draft":true%' THEN 1 ELSE 0 END AS hasCurrentPersona FROM creative_persona_profile p LEFT JOIN creative_persona_analysis a ON a.profileId = p.id ORDER BY p.updatedAt DESC, p.id DESC""")
     fun observePromptProfiles(): Flow<List<CreativePersonaPromptSource>>
 
-    @Query("SELECT p.id, p.name, a.id AS analysisId FROM creative_persona_profile p LEFT JOIN creative_persona_analysis a ON a.profileId = p.id WHERE p.id = :id")
+    @Query("""SELECT p.id, p.name, a.id AS analysisId, CASE WHEN a.id IS NOT NULL AND instr(a.rawResultJson, '"writing_persona"') > 0 AND replace(replace(a.rawResultJson, ' ', ''), char(10), '') NOT LIKE '%"roleInvalidated":true%' AND replace(replace(a.rawResultJson, ' ', ''), char(10), '') NOT LIKE '%"draft":true%' THEN 1 ELSE 0 END AS hasCurrentPersona FROM creative_persona_profile p LEFT JOIN creative_persona_analysis a ON a.profileId = p.id WHERE p.id = :id""")
     suspend fun getPromptProfile(id: Long): CreativePersonaPromptSource?
 
     @Query("SELECT * FROM creative_persona_profile WHERE id = :id")
@@ -35,6 +35,17 @@ interface CreativePersonaDao {
     @Transaction
     @Query("SELECT * FROM creative_persona_profile WHERE id = :id")
     suspend fun getDetails(id: Long): CreativePersonaDetails?
+
+    @Transaction
+    @Query("SELECT * FROM creative_persona_profile WHERE id = :id")
+    fun observeDetailsSnapshot(id: Long): Flow<CreativePersonaDetailsSnapshot?>
+
+    @Transaction
+    @Query("SELECT * FROM creative_persona_profile WHERE id = :id")
+    suspend fun getDetailsSnapshot(id: Long): CreativePersonaDetailsSnapshot?
+
+    @Query("SELECT id, profileId, '' AS profileSummary, '' AS dimensionsJson, '' AS motifsJson, '' AS contradictionsJson, '' AS emotionalTone, '' AS limitationsJson, '' AS uncertaintiesJson, confidence, '' AS rawResultJson, modelName, resultVersion, createdAt FROM creative_persona_analysis WHERE profileId = :profileId LIMIT 1")
+    suspend fun getAnalysisMetadata(profileId: Long): CreativePersonaAnalysis?
 
     @Query("SELECT * FROM creative_persona_profile ORDER BY updatedAt DESC, id DESC")
     suspend fun getProfiles(): List<CreativePersonaProfile>
@@ -141,6 +152,9 @@ interface CreativePersonaDao {
 
     @Query("SELECT * FROM creative_persona_checkpoint WHERE profileId = :profileId AND `key` = :key")
     suspend fun getCheckpoint(profileId: Long, key: String): CreativePersonaCheckpoint?
+    @Query("SELECT `key` FROM creative_persona_checkpoint WHERE profileId = :profileId ORDER BY `key`")
+    suspend fun getCheckpointKeys(profileId: Long): List<String>
+
     @Query("SELECT * FROM creative_persona_checkpoint WHERE profileId = :profileId ORDER BY `key`")
     suspend fun getCheckpoints(profileId: Long): List<CreativePersonaCheckpoint>
     @Insert(onConflict = OnConflictStrategy.REPLACE)

@@ -2,10 +2,15 @@ package com.lianwenqi.app.agent.planning
 
 import com.lianwenqi.app.agent.model.AgentToolCallInfo
 import com.lianwenqi.app.ai.AiError
+import com.lianwenqi.app.ai.AiException
 import com.lianwenqi.app.ai.AiResult
 import com.lianwenqi.app.ai.AiToolSpec
 import com.lianwenqi.app.ai.ChatTurn
 import com.lianwenqi.app.ai.ModelEndpoint
+import com.lianwenqi.app.ai.PersonaPurpose
+import com.lianwenqi.app.ai.PersonaResolution
+import com.lianwenqi.app.ai.PersonaRouteInfo
+import com.lianwenqi.app.ai.PersonaRoutePrompt
 import com.lianwenqi.app.data.entity.ApiType
 import kotlinx.coroutines.CancellationException
 
@@ -60,21 +65,28 @@ class AgentModelClient(
         List<AiToolSpec>,
         (String, String) -> Unit
     ) -> AiResult)? = null,
-    private val webSearchForModel: suspend (Long) -> Boolean = { false }
+    private val webSearchForModel: suspend (Long) -> Boolean = { false },
+    private val resolvePersona: suspend (Long, PersonaPurpose) -> PersonaResolution = { _, purpose ->
+        PersonaResolution(PersonaRouteInfo(purpose = purpose))
+    }
 ) {
 
-    /** F3 规划请求：不携带工具 */
-    suspend fun complete(modelId: Long, turns: List<ChatTurn>): AgentModelResponse =
-        runRequest(modelId, turns, tools = null)
+    /** 无工具请求默认用于规划、修复或压缩；自然创作讨论必须显式声明。 */
+    suspend fun complete(
+        modelId: Long,
+        turns: List<ChatTurn>,
+        purpose: PersonaPurpose = PersonaPurpose.INTERNAL
+    ): AgentModelResponse = runRequest(modelId, turns, tools = null, purpose = purpose)
 
-    /** F4 工具调用请求：携带只读工具定义，允许模型返回 tool_calls */
+    /** 带工具的自然讨论可采用 AGENT_CHAT；规划协议和审批仍使用 INTERNAL。 */
     suspend fun completeWithTools(
         modelId: Long,
         turns: List<ChatTurn>,
         tools: List<AiToolSpec>,
+        purpose: PersonaPurpose = PersonaPurpose.INTERNAL,
         onDelta: ((String, String) -> Unit)? = null
     ): AgentModelResponse =
-        runRequest(modelId, turns, tools = tools, onDelta = onDelta)
+        runRequest(modelId, turns, tools = tools, onDelta = onDelta, purpose = purpose)
 
     /** 当前模型单次最大输出 token；<= 0 表示不限输出 */
     suspend fun outputTokenLimit(modelId: Long): Int =
@@ -88,7 +100,8 @@ class AgentModelClient(
         modelId: Long,
         turns: List<ChatTurn>,
         tools: List<AiToolSpec>?,
-        onDelta: ((String, String) -> Unit)? = null
+        onDelta: ((String, String) -> Unit)? = null,
+        purpose: PersonaPurpose = PersonaPurpose.INTERNAL
     ): AgentModelResponse {
         val base = endpointFor(modelId)
             ?: return AgentModelResponse(
@@ -96,8 +109,12 @@ class AgentModelClient(
                 errorMessage = "未找到模型配置，请先在设置中添加并选择模型",
                 modelId = modelId
             )
+        // Agent 只允许独立讨论用途；生成工具自行按实际模型走 SUMMARY/BODY。
+        val resolution = if (purpose == PersonaPurpose.AGENT_CHAT) resolvePersona(modelId, purpose)
+            else PersonaResolution(PersonaRouteInfo(purpose = PersonaPurpose.INTERNAL))
         val endpoint = base.copy(
-            systemPrompt = "",
+            systemPrompt = PersonaRoutePrompt.append("", resolution),
+            personaRoute = resolution.info,
             temperature = AGENT_TEMPERATURE,
             requestWebSearch = webSearchForModel(modelId)
         )
@@ -115,6 +132,7 @@ class AgentModelClient(
         val streamedContent = StringBuilder()
         val streamedReasoning = StringBuilder()
         val result = try {
+            PersonaRoutePrompt.checkBudget(endpoint, turns, tools.orEmpty())
             if (tools == null) {
                 invoke(endpoint, turns)
             } else if (onDelta != null && invokeWithToolsStreaming != null) {
@@ -128,6 +146,8 @@ class AgentModelClient(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: AiException) {
+            AiResult.fail(e.error)
         } catch (e: Throwable) {
             AiResult.fail(AiError.fromThrowable(e))
         }

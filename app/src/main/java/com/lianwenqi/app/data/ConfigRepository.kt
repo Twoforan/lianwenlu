@@ -8,8 +8,14 @@ import com.lianwenqi.app.ai.AiRequest
 import com.lianwenqi.app.ai.AiResult
 import com.lianwenqi.app.ai.ModelEndpoint
 import com.lianwenqi.app.ai.RemoteModelInfo
+import com.lianwenqi.app.ai.PersonaPurpose
+import com.lianwenqi.app.ai.PersonaResolution
+import com.lianwenqi.app.ai.PersonaRouteInfo
+import com.lianwenqi.app.ai.PersonaRouteProfile
+import com.lianwenqi.app.ai.PersonaRoutePrompt
+import com.lianwenqi.app.ai.PersonaRouteResolver
+import com.lianwenqi.app.creativepersona.service.CreativePersonaWritingPersona
 import com.lianwenqi.app.creativepersona.data.CreativePersonaHistoryStorage
-import com.lianwenqi.app.creativepersona.prompt.CreativePersonaModelPrompt
 import com.lianwenqi.app.creativepersona.prompt.CreativePersonaPromptProfile
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.Prompt
@@ -24,7 +30,8 @@ import kotlinx.coroutines.flow.map
 class ConfigRepository(
     private val db: AppDatabase,
     private val ai: AiClient = AiClient(),
-    private val prefs: Prefs
+    private val prefs: Prefs,
+    private val personaPreferences: suspend () -> PersonaPreferences = { prefs.personaPreferences.first() }
 ) : ModelGateway {
     private val promptDao = db.promptDao()
     private val providerDao = db.providerDao()
@@ -112,28 +119,67 @@ class ConfigRepository(
 
     fun observeCreativePersonaProfiles(): Flow<List<CreativePersonaPromptProfile>> =
         db.creativePersonaDao().observePromptProfiles().map { profiles ->
-            db.withTransaction { profiles.mapNotNull { promptProfileFor(it.id) } }
+            profiles.map { source ->
+                CreativePersonaPromptProfile(source.id, source.name,
+                    if (source.hasCurrentPersona) "含扮演版本，发送前校验" else "")
+            }
         }
 
-    private suspend fun promptProfileFor(id: Long): CreativePersonaPromptProfile? = db.withTransaction {
-        val profile = db.creativePersonaDao().getPromptProfile(id) ?: return@withTransaction null
-        val raw = profile.analysisId?.let { analysisId ->
-            CreativePersonaHistoryStorage.readText(db.openHelper.writableDatabase,
-                "creative_persona_analysis", "rawResultJson", "id", analysisId)
+    private val personaResolver = PersonaRouteResolver(
+        preferences = personaPreferences,
+        bindingForModel = { modelId -> modelDao.getById(modelId)?.creativePersonaProfileId },
+        currentProfile = { profileId ->
+            db.withTransaction {
+                val source = db.creativePersonaDao().getPromptProfile(profileId)
+                val raw = source?.analysisId?.let { analysisId ->
+                    CreativePersonaHistoryStorage.readText(db.openHelper.writableDatabase,
+                        "creative_persona_analysis", "rawResultJson", "id", analysisId)
+                }
+                val text = raw?.let(CreativePersonaWritingPersona::currentText)
+                if (source == null || text.isNullOrBlank()) null
+                else PersonaRouteProfile(source.id, source.name, text)
+            }
         }
-        CreativePersonaModelPrompt.profile(profile.id, profile.name, raw)
-    }
+    )
 
-    override suspend fun effectiveSystemPrompt(modelId: Long, fallback: String): String {
+    suspend fun resolvePersona(
+        modelId: Long,
+        purpose: PersonaPurpose = PersonaPurpose.INTERNAL
+    ): PersonaResolution = personaResolver.resolvePersona(modelId, purpose)
+
+    override suspend fun effectiveSystemPrompt(modelId: Long, fallback: String): String =
+        effectiveSystemPrompt(modelId, fallback, PersonaPurpose.INTERNAL)
+
+    override suspend fun effectiveSystemPrompt(
+        modelId: Long,
+        fallback: String,
+        purpose: PersonaPurpose
+    ): String {
         val model = modelDao.getById(modelId) ?: return fallback
-        return systemPromptFor(model, fallback)
+        return PersonaRoutePrompt.append(
+            model.systemPrompt.takeIf { it.isNotBlank() } ?: fallback,
+            resolvePersona(modelId, purpose)
+        )
     }
 
-    private suspend fun systemPromptFor(model: AiModel, fallback: String = ""): String =
-        CreativePersonaModelPrompt.append(
-            model.systemPrompt.takeIf { it.isNotBlank() } ?: fallback,
-            model.creativePersonaProfileId?.let { promptProfileFor(it) }
+    /** 在发送前冻结模型预设、用途和人格；重入发送层不会重读或追加人格。 */
+    override suspend fun prepareRequest(modelId: Long, request: AiRequest): AiRequest {
+        if (request.systemPromptResolved) return request
+        val endpoint = endpointFor(
+            modelId,
+            fallbackSystemPrompt = request.systemPrompt,
+            purpose = request.personaPurpose
+        ) ?: return request.copy(systemPromptResolved = true)
+        PersonaRoutePrompt.checkBudget(endpoint, request.turns, request.tools)
+        return request.copy(
+            model = endpoint.modelName,
+            temperature = endpoint.temperature,
+            maxTokens = endpoint.maxTokens,
+            systemPrompt = endpoint.systemPrompt,
+            systemPromptResolved = true,
+            personaRoute = endpoint.personaRoute
         )
+    }
 
     suspend fun saveModel(model: AiModel): Long {
         // 兜底：历史/异常数据没有密钥归属时，挂到该供应商的第一个密钥上
@@ -213,11 +259,14 @@ class ConfigRepository(
     suspend fun endpointFor(
         modelId: Long,
         fallbackSystemPrompt: String = "",
-        resolvedSystemPrompt: String? = null
+        resolvedSystemPrompt: String? = null,
+        purpose: PersonaPurpose = PersonaPurpose.INTERNAL,
+        resolvedPersonaRoute: PersonaRouteInfo? = null
     ): ModelEndpoint? {
         val model = modelDao.getById(modelId) ?: return null
         val provider = providerDao.getById(model.providerId) ?: return null
         val key = if (model.providerKeyId != 0L) providerKeyDao.getById(model.providerKeyId) else null
+        val resolution = if (resolvedSystemPrompt == null) resolvePersona(modelId, purpose) else null
         return ModelEndpoint(
             provider = provider,
             apiKey = key?.apiKey.orEmpty(),
@@ -233,10 +282,14 @@ class ConfigRepository(
             maxTokens = model.maxTokens,
             maxContext = model.maxContext,
             contextWindow = model.contextWindow,
-            systemPrompt = resolvedSystemPrompt ?: systemPromptFor(model, fallbackSystemPrompt),
+            systemPrompt = resolvedSystemPrompt ?: PersonaRoutePrompt.append(
+                model.systemPrompt.takeIf { it.isNotBlank() } ?: fallbackSystemPrompt,
+                requireNotNull(resolution)
+            ),
             reasoningEnabled = model.reasoningEnabled,
             reasoningLevel = model.reasoningLevel,
-            forceEnglishThinking = prefs.genForceEnglishThinking.first()
+            forceEnglishThinking = prefs.genForceEnglishThinking.first(),
+            personaRoute = resolvedPersonaRoute ?: resolution?.info ?: PersonaRouteInfo(purpose = purpose)
         )
     }
 
@@ -248,8 +301,19 @@ class ConfigRepository(
         val endpoint = endpointFor(
             modelId,
             fallbackSystemPrompt = request.systemPrompt,
-            resolvedSystemPrompt = request.systemPrompt.takeIf { request.systemPromptResolved }
-        ) ?: return AiResult.fail("未找到模型配置，请先在设置中添加")
-        return ai.chat(endpoint, request.turns, request.tools, onDelta, request.webSearch)
+            resolvedSystemPrompt = request.systemPrompt.takeIf { request.systemPromptResolved },
+            purpose = request.personaPurpose,
+            resolvedPersonaRoute = request.personaRoute.takeIf { request.systemPromptResolved }
+        )?.let { endpoint ->
+            if (request.systemPromptResolved && request.model.isNotBlank()) endpoint.copy(
+                modelName = request.model, temperature = request.temperature, maxTokens = request.maxTokens
+            ) else endpoint
+        } ?: return AiResult.fail("未找到模型配置，请先在设置中添加")
+        return try {
+            PersonaRoutePrompt.checkBudget(endpoint, request.turns, request.tools)
+            ai.chat(endpoint, request.turns, request.tools, onDelta, request.webSearch)
+        } catch (e: AiException) {
+            AiResult.fail(e.error)
+        }
     }
 }

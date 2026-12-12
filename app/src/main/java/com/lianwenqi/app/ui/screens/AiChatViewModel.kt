@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.ai.AiRequest
+import com.lianwenqi.app.ai.PersonaPurpose
 import com.lianwenqi.app.ai.ChatTurn
 import com.lianwenqi.app.ai.ChapterCompletion
 import com.lianwenqi.app.ai.ChapterTailOptions
@@ -1215,7 +1216,7 @@ class AiChatViewModel(
         generationStage.value = "生成文本中"
         beginGenerationStreaming(round.userId)
         beginGenerationDraft("chapter-content:$sid:${round.userId}:${generationSeq}", sid, round.userId, chapterId, "CONTENT")
-        val completion = completeGeneration(modelId = modelId, turns = turns, stream = true)
+        val completion = completeGeneration(modelId = modelId, turns = turns, stream = true, purpose = PersonaPurpose.BODY)
         if (generationCancelled) return
         if (!completion.success) {
             val saved = persistInterruptedGenerationAnswer(
@@ -1579,7 +1580,8 @@ class AiChatViewModel(
     private suspend fun completeGeneration(
         modelId: Long,
         turns: List<ChatTurn>,
-        stream: Boolean
+        stream: Boolean,
+        purpose: PersonaPurpose
     ): ChapterCompletion {
         val contentBuf = StringBuilder()
         val reasoningBuf = StringBuilder()
@@ -1600,7 +1602,7 @@ class AiChatViewModel(
             null
         }
         val completion = try {
-            chapterGenerationService.complete(modelId = modelId, turns = turns, onDelta = onDelta)
+            chapterGenerationService.complete(modelId = modelId, turns = turns, onDelta = onDelta, purpose = purpose)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -1719,7 +1721,7 @@ class AiChatViewModel(
     ): SummaryCall {
         val modelId = activeModelId.value
         if (modelId <= 0L) return SummaryCall.Failed("请先在设置中配置并选择一个模型")
-        val completion = completeGeneration(modelId = modelId, turns = turns, stream = stream)
+        val completion = completeGeneration(modelId = modelId, turns = turns, stream = stream, purpose = PersonaPurpose.SUMMARY)
         if (!completion.success) {
             return SummaryCall.Failed(completion.errorMessage.ifBlank { "生成梗概失败" }, completion)
         }
@@ -2380,7 +2382,9 @@ class AiChatViewModel(
         /** 本轮实际注入的历史对话正文（含「【历史对话】」抬头），为空表示未注入 */
         historyDialogue: String = ""
     ): PromptLog = PromptLog(
-        systemPrompt = systemPrompt,
+        systemPrompt = com.lianwenqi.app.ai.PersonaRoutePrompt.redactForLog(systemPrompt,
+            com.lianwenqi.app.ai.PersonaRouteInfo(purpose =
+                if (genKind == GEN_KIND_SUMMARY) PersonaPurpose.SUMMARY else PersonaPurpose.BODY)),
         customPrefix = prefix.custom,
         outlines = prefix.outlineEntries.map { PromptLogNode(outlineLogTitle(it.text), it.text) },
         context = context,

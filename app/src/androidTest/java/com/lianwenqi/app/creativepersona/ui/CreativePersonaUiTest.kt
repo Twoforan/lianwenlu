@@ -3,10 +3,16 @@ package com.lianwenqi.app.creativepersona.ui
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -63,47 +69,42 @@ class CreativePersonaUiTest {
     }
 
     @Test
-    fun sceneAndWorkModelAreSelectedIndependently() {
+    fun startUsesSavedSceneAndWorkModels() {
         var requested: Pair<Long, Long>? = null
         val models = listOf(AiModel(id = 1, providerId = 1, name = "scene-model"), AiModel(id = 2, providerId = 1, name = "work-model"))
         compose.setContent {
-            MaterialTheme { PersonaStartDialog(profile, models, emptyList(), false, false, {}) { scene, work -> requested = scene to work } }
+            MaterialTheme { PersonaStartDialog(profile.copy(sceneAnalysisModelId = 1, analysisModelId = 2), models, emptyList(), false, false, {}) { scene, work -> requested = scene to work } }
         }
-        compose.onNodeWithTag("persona-confirm-start").assertIsNotEnabled()
-        compose.onNodeWithTag("persona-model-scene").performScrollTo().performClick()
-        compose.onNodeWithTag("persona-model-scene-1").performClick()
-        compose.onNodeWithTag("persona-confirm-start").assertIsNotEnabled()
-        compose.onNodeWithTag("persona-model-work").performScrollTo().performClick()
-        compose.onNodeWithTag("persona-model-work-2").performClick()
+        compose.onNodeWithTag("persona-model-scene").assertDoesNotExist()
+        compose.onNodeWithTag("persona-model-work").assertDoesNotExist()
+        compose.onNodeWithTag("confirmed-summary").assertDoesNotExist()
         compose.onNodeWithTag("persona-confirm-start").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(1L to 2L, requested) }
     }
 
     @Test
-    fun navigationContainsOnlyPersonaWorkAndHistoryAndWorkCanOpenSource() {
+    fun fourTabsKeepHistoryOnOverview() {
         var source: Pair<Int, Int>? = null
         var openedHistory: Long? = null
         val metadata = CreativePersonaHistory(id = 9, profileId = 1, version = 1)
         val details = CreativePersonaDetails(profile = profile.copy(status = "COMPLETED"), analysis = writingReport(), chapters = listOf(chapter), scenes = listOf(scene))
         compose.setContent {
             MaterialTheme {
-                CreativePersonaDetailContent(
+                CreativePersonaDetailContent(initialTab = PersonaTab.Overview,
                     details = details, busy = false, onStart = {}, onPause = {}, onResume = {}, onCancel = {},
-                    onSource = { start, end, _ -> source = start to end }, onOpenHistory = { openedHistory = it }, historyEntries = listOf(metadata)
+                    onOpenHistory = { openedHistory = it }, historyEntries = listOf(metadata)
                 )
             }
         }
-        listOf("Overview", "Work", "History").forEach { compose.onNodeWithTag("persona-tab-$it").assertIsDisplayed() }
+        listOf("Overview", "Portrait", "Psychology", "Values").forEach { compose.onNodeWithTag("persona-tab-$it").performScrollTo().assertIsDisplayed() }
+        compose.onNodeWithTag("persona-tab-History").assertDoesNotExist()
         listOf("Dimensions", "Hypotheses", "Motifs", "Rules", "Characters", "Evidence").forEach { compose.onNodeWithTag("persona-tab-$it").assertDoesNotExist() }
         compose.onNodeWithTag("persona-analysis-toggle").assertDoesNotExist()
         compose.onNodeWithTag("persona-chapters").assertDoesNotExist()
-        compose.onNodeWithTag("persona-tab-Work").performClick()
-        compose.onNodeWithTag("persona-detail-Work").performScrollToNode(hasTestTag("persona-chapter-source-1"))
-        compose.onNodeWithTag("persona-chapter-source-1").performClick()
-        compose.runOnIdle { assertEquals(0 to 20, source) }
-        compose.onNodeWithTag("persona-tab-History").performClick()
-        compose.onNodeWithTag("persona-detail-History").performScrollToNode(hasTestTag("persona-history-open-9"))
-        compose.onNodeWithTag("persona-history-open-9").performClick()
+        compose.onNodeWithTag("persona-tab-Work").assertDoesNotExist()
+        compose.onNodeWithTag("persona-tab-Role").assertDoesNotExist()
+        lazyNode("persona-detail-Overview", "persona-show-history").assertIsEnabled().performClick()
+        lazyNode("persona-detail-Overview", "persona-history-open-9").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(9L, openedHistory) }
     }
 
@@ -112,17 +113,18 @@ class CreativePersonaUiTest {
         var requested = 0
         compose.setContent {
             MaterialTheme {
-                CreativePersonaDetailContent(
+                CreativePersonaDetailContent(initialTab = PersonaTab.Overview,
                     details = CreativePersonaDetails(profile = profile.copy(status = "COMPLETED"), analysis = analysis.copy(resultVersion = 1)),
-                    busy = false, onStart = {}, onPause = {}, onResume = {}, onCancel = {}, onSource = { _, _, _ -> },
+                    busy = false, onStart = {}, onPause = {}, onResume = {}, onCancel = {},
                     onComposePersona = { requested++ }
                 )
             }
         }
+        roleNode("persona-compose-writing").assertIsEnabled()
         compose.onNodeWithText("从现有分析提炼").assertIsDisplayed()
         compose.onNodeWithTag("persona-copy-writing").assertDoesNotExist()
         compose.onNodeWithText(analysis.profileSummary).assertDoesNotExist()
-        compose.onNodeWithTag("persona-compose-writing").assertIsEnabled().performClick()
+        roleNode("persona-compose-writing").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(1, requested) }
     }
 
@@ -131,15 +133,16 @@ class CreativePersonaUiTest {
         var started: Boolean? = null
         compose.setContent {
             MaterialTheme {
-                CreativePersonaDetailContent(
+                CreativePersonaDetailContent(initialTab = PersonaTab.Overview,
                     details = CreativePersonaDetails(profile = profile, scenes = listOf(scene)), busy = false,
-                    onStart = { started = it }, onPause = {}, onResume = {}, onCancel = {}, onSource = { _, _, _ -> }
+                    onStart = { started = it }, onPause = {}, onResume = {}, onCancel = {}
                 )
             }
         }
+        roleNode("persona-start").assertIsEnabled()
         compose.onNodeWithTag("persona-copy-writing").assertDoesNotExist()
         compose.onNodeWithTag("persona-compose-writing").assertDoesNotExist()
-        compose.onNodeWithTag("persona-start").assertIsEnabled().performClick()
+        roleNode("persona-start").performClick()
         compose.runOnIdle { assertEquals(false, started) }
     }
 
@@ -151,15 +154,15 @@ class CreativePersonaUiTest {
         var edited: Pair<String, String>? = null
         compose.setContent {
             MaterialTheme {
-                CreativePersonaDetailContent(
+                CreativePersonaDetailContent(initialTab = PersonaTab.Overview,
                     details = CreativePersonaDetails(profile = profile.copy(status = "COMPLETED"), analysis = report), busy = false,
-                    onStart = {}, onPause = {}, onResume = {}, onCancel = {}, onSource = { _, _, _ -> },
+                    onStart = {}, onPause = {}, onResume = {}, onCancel = {},
                     onEditWritingPersona = { text, raw -> edited = text to raw }, onCopyWritingPersona = { copied = it }
                 )
             }
         }
-        compose.onNodeWithTag("persona-copy-writing").assertIsEnabled().performClick()
-        compose.onNodeWithTag("persona-edit-writing").performClick()
+        roleNode("persona-copy-writing").assertIsEnabled().performClick()
+        roleNode("persona-edit-writing").assertIsEnabled().performClick()
         compose.onNodeWithText(analysis.profileSummary).assertDoesNotExist()
         compose.onNodeWithText("置信度", substring = true).assertDoesNotExist()
         compose.runOnIdle {
@@ -176,43 +179,47 @@ class CreativePersonaUiTest {
         var restoredRaw: String? = null
         compose.setContent {
             MaterialTheme {
-                CreativePersonaDetailContent(
+                CreativePersonaDetailContent(initialTab = PersonaTab.Overview,
                     details = details.value, busy = false, onStart = {}, onPause = {}, onResume = {}, onCancel = {},
-                    onSource = { _, _, _ -> }, onRestoreWritingPersona = { restoredRaw = it }
+                    onRestoreWritingPersona = { restoredRaw = it }
                 )
             }
         }
-        compose.onNodeWithTag("persona-writing-edited").assertIsDisplayed()
-        compose.onNodeWithTag("persona-restore-writing").performClick()
+        roleNode("persona-writing-edited").assertIsDisplayed()
+        roleNode("persona-restore-writing").assertIsEnabled().performClick()
+        compose.onNode(hasText("恢复 AI 人格原稿") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        compose.onNode(hasText("此更改影响绑定模型后续请求", substring = true) and hasAnyAncestor(isDialog()))
+            .performScrollTo().assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(null, restoredRaw)
             details.value = details.value.copy(analysis = writingReport(editedText = "并发更新"))
         }
-        compose.onNodeWithText("恢复原稿").performClick()
+        compose.onNode(hasText("恢复原稿") and hasClickAction() and hasAnyAncestor(isDialog()))
+            .assertIsDisplayed().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(report.rawResultJson, restoredRaw) }
     }
 
     @Test
-    fun unfinishedFullTaskCannotBeReplacedByStandaloneComposition() {
+    fun savedReportCanComposeWhileTheSourceTaskIsUnfinished() {
         val details = mutableStateOf(CreativePersonaDetails(profile = profile.copy(status = "PAUSED", analysisStage = "作品素材未完成"), analysis = writingReport()))
         var requested = 0
         compose.setContent {
             MaterialTheme {
-                CreativePersonaDetailContent(
-                    details = details.value, busy = false, onStart = {}, onPause = {}, onResume = {}, onCancel = {}, onSource = { _, _, _ -> },
+                CreativePersonaDetailContent(initialTab = PersonaTab.Overview,
+                    details = details.value, busy = false, onStart = {}, onPause = {}, onResume = {}, onCancel = {},
                     onComposePersona = { requested++ }
                 )
             }
         }
         listOf("PAUSED", "FAILED", "CANCELLED").forEach { status ->
             compose.runOnIdle { details.value = details.value.copy(profile = profile.copy(status = status, analysisStage = "作品素材未完成")) }
-            showWritingCard()
-            compose.onNodeWithTag("persona-compose-writing").assertIsNotEnabled()
-            compose.onNodeWithTag("persona-compose-blocked").assertIsDisplayed()
-            compose.onNodeWithTag("persona-copy-writing").assertIsEnabled()
-            compose.onNodeWithTag("persona-edit-writing").assertIsEnabled()
+            // V3 saves exploration independently: an existing report can compile without rerunning source extraction.
+            roleNode("persona-compose-writing").assertIsEnabled().performClick()
+            compose.onNodeWithTag("persona-compose-blocked").assertDoesNotExist()
+            roleNode("persona-copy-writing").assertIsEnabled()
+            roleNode("persona-edit-writing").assertIsEnabled()
         }
-        compose.runOnIdle { assertEquals(0, requested) }
+        compose.runOnIdle { assertEquals(3, requested) }
     }
 
     @Test
@@ -222,29 +229,27 @@ class CreativePersonaUiTest {
         var pauses = 0
         compose.setContent {
             MaterialTheme {
-                CreativePersonaDetailContent(
+                CreativePersonaDetailContent(initialTab = PersonaTab.Overview,
                     details = details.value, busy = false, onStart = {}, onPause = { pauses++ }, onResume = {}, onCancel = {},
-                    onSource = { _, _, _ -> }, onComposePersona = { requested++ }
+                    onComposePersona = { requested++ }
                 )
             }
         }
         listOf("PAUSED", "FAILED", "CANCELLED").forEach { status ->
             compose.runOnIdle { details.value = details.value.copy(profile = profile.copy(status = status, analysisStage = "创作人格提炼：可继续")) }
-            showWritingCard()
+            roleNode("persona-compose-writing").assertIsEnabled()
             compose.onNodeWithTag("persona-compose-blocked").assertDoesNotExist()
-            compose.onNodeWithTag("persona-compose-writing").assertIsEnabled().performClick()
+            roleNode("persona-compose-writing").performClick()
         }
         compose.runOnIdle {
             assertEquals(3, requested)
             details.value = details.value.copy(profile = profile.copy(status = "COMPOSING_PERSONA", analysisStage = "创作人格提炼：生成中"))
         }
-        showWritingCard()
-        compose.onNodeWithTag("persona-copy-writing").assertIsEnabled()
-        compose.onNodeWithTag("persona-edit-writing").assertIsNotEnabled()
-        compose.onNodeWithTag("persona-restore-writing").assertIsNotEnabled()
-        compose.onNodeWithTag("persona-compose-writing").assertIsNotEnabled()
-        compose.onNodeWithTag("persona-detail-Overview").performScrollToNode(hasTestTag("persona-progress"))
-        compose.onNodeWithTag("persona-pause").performClick()
+        roleNode("persona-copy-writing").assertIsEnabled()
+        roleNode("persona-edit-writing").assertIsNotEnabled()
+        roleNode("persona-restore-writing").assertIsNotEnabled()
+        roleNode("persona-compose-writing").assertIsNotEnabled()
+        roleNode("persona-pause").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(1, pauses) }
     }
 
@@ -252,14 +257,13 @@ class CreativePersonaUiTest {
     fun compositionDialogSelectsConfiguredModelAndExplainsCostsAndReplacement() {
         var requested: Long? = null
         val models = listOf(AiModel(id = 2, providerId = 1, name = "writing-model"))
-        compose.setContent { MaterialTheme { PersonaComposeDialog(profile, models, emptyList(), true, false, {}, { requested = it }) } }
-        compose.onNodeWithTag("persona-confirm-compose").assertIsNotEnabled()
-        compose.onNodeWithText("消耗模型额度", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("包括人工修订", substring = true).performScrollTo().assertIsDisplayed()
+        compose.setContent { MaterialTheme { PersonaComposeDialog(profile.copy(analysisModelId = 2), models, emptyList(), true, false, {}, { requested = it }) } }
+        val dialog = isDialog() and hasAnyDescendant(hasTestTag("persona-confirm-compose"))
+        compose.onNode(hasText("消耗模型额度", substring = true) and hasAnyAncestor(dialog)).performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText("当前人工修订会保留", substring = true) and hasAnyAncestor(dialog)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("persona-model-scene").assertDoesNotExist()
-        compose.onNodeWithTag("persona-model-compose").performScrollTo().performClick()
-        compose.onNodeWithTag("persona-model-compose-2").performClick()
-        compose.onNodeWithTag("persona-confirm-compose").assertIsEnabled().performClick()
+        compose.onNodeWithTag("persona-model-compose").assertDoesNotExist()
+        compose.onNodeWithTag("persona-confirm-compose").assertIsDisplayed().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(2L, requested) }
     }
 
@@ -296,8 +300,12 @@ class CreativePersonaUiTest {
         assertTrue(text.contains("旧报告正文"))
     }
 
-    private fun showWritingCard() {
-        compose.onNodeWithTag("persona-detail-Overview").performScrollToNode(hasTestTag("persona-writing-report"))
+    private fun roleNode(tag: String): SemanticsNodeInteraction = lazyNode("persona-detail-Overview", tag)
+
+    private fun lazyNode(listTag: String, tag: String): SemanticsNodeInteraction {
+        // First compose the target item, then bring the actual control into view inside a tall card.
+        compose.onNodeWithTag(listTag).performScrollToNode(hasTestTag(tag))
+        return compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
     }
 
     private fun writingReport(text: String = "你让人物面对自己选择的后果。", editedText: String? = null): CreativePersonaAnalysis =

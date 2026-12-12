@@ -30,6 +30,13 @@ import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Settings
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -63,7 +70,7 @@ import java.util.Locale
 @Composable
 fun CreativePersonaScreen(onBack: () -> Unit, onOpenProfile: (Long) -> Unit) {
     val vm = appViewModel { container ->
-        CreativePersonaViewModel(container.creativePersonaRepository, container.personaCommands(), container.configRepository, container.context)
+        CreativePersonaViewModel(container.creativePersonaRepository, container.personaCommands(), container.configRepository, container.context, prefs = container.prefs)
     }
     val profiles by vm.profiles.collectAsState()
     val loading by vm.profilesLoading.collectAsState()
@@ -72,18 +79,64 @@ fun CreativePersonaScreen(onBack: () -> Unit, onOpenProfile: (Long) -> Unit) {
     val error by vm.error.collectAsState()
     val imported by vm.imported.collectAsState()
     var showNew by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    val models by vm.models.collectAsState()
+    val providers by vm.providers.collectAsState()
+    val prefs by vm.preferences.collectAsState()
+    var configure by rememberSaveable { mutableStateOf(false) }
+    val scene = models.find { it.id == prefs.sceneModelId }
+    val work = models.find { it.id == prefs.workModelId }
+    if (configure) {
+        var first by rememberSaveable { mutableStateOf(prefs.sceneModelId) }
+        var second by rememberSaveable { mutableStateOf(prefs.workModelId) }
+        PersonaDialog("配置分析模型", { configure = false }, busy = busy, confirmText = "保存配置",
+            confirmEnabled = models.any { it.id == first } && models.any { it.id == second },
+            confirmTag = "persona-save-models", onConfirm = { vm.saveAnalysisModels(first, second) { configure = false } }) {
+            PersonaSectionHeading("所有档案共用", "场景模型阅读作品，综合模型分析画像、深层心理和六价值，并提炼最终人格。可以选同一个模型。")
+            PersonaModelSelector("场景模型", "scene", first, models, providers, !busy) {
+                first = it
+                if (second == 0L) second = it
+            }
+            PersonaModelSelector("综合模型", "work", second, models, providers, !busy) { second = it }
+            if (models.isEmpty()) PersonaNotice("请先到设置 → 模型与供应商添加模型。")
+            else PersonaNotice("新配置用于下次分析。已启动的任务和写作模型绑定不变。")
+        }
+    }
+    var cancelling by remember { mutableStateOf<CreativePersonaProfile?>(null) }
     var renaming by remember { mutableStateOf<CreativePersonaProfile?>(null) }
     var deleting by remember { mutableStateOf<CreativePersonaProfile?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importFile(uri)
     }
     val palette = rememberStyleSettingsPalette()
-    Scaffold(containerColor = palette.page, topBar = { PersonaHeader("创作人格分析", onBack) }) { padding ->
+    if (showSettings) PersonaGlobalSettingsScreen(vm, { showSettings = false }, onOpenProfile)
+    else Scaffold(containerColor = palette.page, topBar = {
+        PersonaHeader("创作人格", onBack) {
+            IconButton({ showSettings = true }, modifier = Modifier.testTag("persona-global-settings-entry")) { Icon(Icons.Outlined.Settings, "全局设置", tint = palette.accent) }
+            IconButton({ vm.clearImport(); showNew = true }, enabled = !busy, modifier = Modifier.testTag("persona-create")) { Icon(Icons.Default.Add, "新建创作人格档案", tint = palette.accent) }
+        }
+    }) { padding ->
         CreativePersonaListContent(
             profiles = profiles, busy = busy, modifier = Modifier.padding(padding),
             onCreate = { vm.clearImport(); showNew = true }, onOpen = onOpenProfile,
             onRename = { renaming = it }, onDelete = { deleting = it },
-            loading = loading, readError = readError, onRetry = vm::retryRead
+            loading = loading, readError = readError, onRetry = vm::retryRead,
+            bindingCounts = models.mapNotNull { it.creativePersonaProfileId }.groupingBy { it }.eachCount(),
+            modelPanel = {
+                PersonaCard(Modifier.testTag("persona-analysis-models")) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        PersonaSectionHeading("分析模型", modifier = Modifier.weight(1f))
+                        PersonaTextAction(if (scene == null || work == null) "配置模型" else "更改配置",
+                            { configure = true }, Modifier.testTag("persona-configure-models"), enabled = !busy)
+                    }
+                    val summary = when {
+                        scene == null || work == null -> "请先配置可用模型，保存后所有档案共用。"
+                        scene.id == work.id -> "场景与综合分析  ·  " + scene.displayName
+                        else -> "场景  ·  " + scene.displayName + "\n综合  ·  " + work.displayName
+                    }
+                    Text(summary, color = palette.secondary, fontSize = 13.sp, lineHeight = 22.sp)
+                }
+            }, onCancel = { cancelling = it }
         )
     }
     if (showNew) PersonaCreateDialog(
@@ -99,11 +152,13 @@ fun CreativePersonaScreen(onBack: () -> Unit, onOpenProfile: (Long) -> Unit) {
     }
     deleting?.let { profile ->
         PersonaConfirmation(
-            title = "删除创作人格档案", message = "确定删除“${profile.name}”？原文、章节、分析结果和人工修订将一并删除，进行中的任务也会取消。",
+            title = "删除创作人格档案", message = "确定删除“${profile.name}”？原文、章节、分析结果和人工修订将一并删除，进行中的任务也会取消。将解除 ${models.count { it.creativePersonaProfileId == profile.id }} 个模型绑定。",
             confirmText = "删除档案", busy = busy, onDismiss = { deleting = null },
             onConfirm = { vm.delete(profile.id) { deleting = null } }, destructive = true
         )
     }
+    cancelling?.let { profile -> PersonaConfirmation("取消分析任务", "将停止“${profile.name}”的本次任务，保留已完成素材与旧稿。", "取消任务", busy,
+        { cancelling = null }, { vm.cancel(profile.id) { cancelling = null } }) }
     PersonaErrorDialog(error, vm::dismissError)
 }
 
@@ -112,7 +167,10 @@ internal fun CreativePersonaListContent(
     profiles: List<CreativePersonaProfile>, busy: Boolean, modifier: Modifier = Modifier,
     onCreate: () -> Unit, onOpen: (Long) -> Unit,
     onRename: (CreativePersonaProfile) -> Unit, onDelete: (CreativePersonaProfile) -> Unit,
-    loading: Boolean = false, readError: String? = null, onRetry: () -> Unit = {}
+    loading: Boolean = false, readError: String? = null, onRetry: () -> Unit = {},
+    bindingCounts: Map<Long, Int> = emptyMap(),
+    modelPanel: (@Composable () -> Unit)? = null,
+    onCancel: (CreativePersonaProfile) -> Unit = {}
 ) {
     val palette = rememberStyleSettingsPalette()
     LazyColumn(
@@ -120,24 +178,7 @@ internal fun CreativePersonaListContent(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item {
-            PersonaCard {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PersonaIconTile(Icons.Default.AutoAwesome)
-                    PersonaSectionHeading("让作品成为创作的起点", "从故事、人物与情节中，提炼你的创作人格。", Modifier.weight(1f))
-                }
-                Text("每部作品独立保存原文、分析进度与人格正文，随时查看、修订和复制。",
-                    color = palette.secondary, fontSize = 13.sp, lineHeight = 21.sp)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("01 导入作品", "02 整理素材", "03 提炼人格").forEach { step ->
-                        Text(step, color = palette.accent, fontSize = 10.sp, lineHeight = 16.sp,
-                            modifier = Modifier.weight(1f).background(palette.tile, RoundedCornerShape(7.dp)).padding(horizontal = 6.dp, vertical = 8.dp))
-                    }
-                }
-                PersonaActionButton("新建创作人格档案", onCreate, Modifier.fillMaxWidth().testTag("persona-create"),
-                    enabled = !busy, icon = Icons.Default.Add)
-            }
-        }
+        if (modelPanel != null) item(key = "models") { modelPanel() }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 PersonaSectionHeading("我的档案")
@@ -153,22 +194,26 @@ internal fun CreativePersonaListContent(
             }
             loading && profiles.isEmpty() -> item { PersonaLoading("正在读取创作人格档案…") }
             profiles.isEmpty() -> item {
-                PersonaEmptyState("还没有创作人格档案", "导入一部 TXT、EPUB 或 DOCX 作品，\n开始整理属于这部作品的创作方式。", Icons.AutoMirrored.Outlined.MenuBook)
+                PersonaEmptyState("还没有创作人格档案", "导入一部 TXT、EPUB 或 DOCX 作品，\n创建后进入总览，点击「开始分析」。", Icons.AutoMirrored.Outlined.MenuBook)
+                PersonaActionButton("导入作品并新建", onCreate, Modifier.fillMaxWidth().padding(top = 12.dp).testTag("persona-empty-create"), enabled = !busy, icon = Icons.Default.Add)
             }
         }
         items(profiles, key = { it.id }) { profile ->
-            PersonaCard {
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(enabled = !busy, role = Role.Button) { onOpen(profile.id) }
-                        .testTag("persona-profile-${profile.id}"),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
-                ) {
+            var more by rememberSaveable(profile.id) { mutableStateOf(false) }
+            PersonaCard(Modifier.clickable(enabled = !busy, role = Role.Button) { onOpen(profile.id) }.testTag("persona-profile-${profile.id}")) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     PersonaIconTile(Icons.AutoMirrored.Outlined.MenuBook)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(profile.name, color = palette.title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(profile.workTitle, color = palette.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Icon(Icons.Default.ChevronRight, null, Modifier.size(20.dp), tint = palette.secondary)
+                    Box {
+                        IconButton({ more = true }, enabled = !busy, modifier = Modifier.testTag("persona-more-${profile.id}")) { Icon(Icons.Default.MoreVert, "更多档案操作", tint = palette.secondary) }
+                        DropdownMenu(more, { more = false }) {
+                            DropdownMenuItem(text = { Text("重命名") }, onClick = { more = false; onRename(profile) }, modifier = Modifier.testTag("persona-rename-${profile.id}"))
+                            DropdownMenuItem(text = { Text("删除档案") }, onClick = { more = false; onDelete(profile) }, modifier = Modifier.testTag("persona-delete-${profile.id}"))
+                        }
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("${personaWorkType(profile.workType)} · ${personaNumber(profile.wordCount)} 字 · ${profile.chapterCount} 章",
@@ -179,15 +224,10 @@ internal fun CreativePersonaListContent(
                     LinearProgressIndicator(progress = { profile.progress.coerceIn(0, 100) / 100f }, modifier = Modifier.fillMaxWidth(),
                         color = palette.accent, trackColor = palette.tile)
                 }
-                Text("创建于 ${personaDate(profile.createdAt)}", color = palette.secondary, fontSize = 11.sp)
-                HorizontalDivider(color = palette.border)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    PersonaTextAction("查看档案", { onOpen(profile.id) }, Modifier.weight(1f), enabled = !busy)
-                    PersonaTextAction("重命名", { onRename(profile) }, Modifier.weight(1f).testTag("persona-rename-${profile.id}"),
-                        enabled = !busy, icon = Icons.Outlined.DriveFileRenameOutline)
-                    PersonaTextAction("删除", { onDelete(profile) }, Modifier.weight(1f).testTag("persona-delete-${profile.id}"),
-                        enabled = !busy, icon = Icons.Outlined.DeleteOutline, destructive = true)
-                }
+                if (profile.description.isNotBlank()) Text(profile.description, color = palette.secondary, fontSize = 14.sp, lineHeight = 23.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text("绑定 ${bindingCounts[profile.id] ?: 0} 个模型", color = palette.secondary, fontSize = 12.sp)
+                if (personaIsRunning(profile.status)) Text("${profile.analysisStage.ifBlank { personaStatus(profile.status) }} · ${profile.progress.coerceIn(0, 100)}%", color = palette.accent, fontSize = 12.sp)
+                if (personaIsRunning(profile.status)) PersonaTextAction("取消任务", { onCancel(profile) }, enabled = !busy)
             }
         }
     }

@@ -157,7 +157,7 @@ print('metadata OK:', element)
 ## 7. 版本与提交
 
 - 版本号以 `app/build.gradle.kts` 为准，不要只根据旧 APK 或旧文档判断版本。
-- 当前发布版本约定为 `versionName 4.9.8 / versionCode 114`；版本变化时，必须同步检查 README、CHANGELOG 和验证记录。
+- 当前发布版本约定为 `versionName 4.9.9 / versionCode 115`；版本变化时，必须同步检查 README、CHANGELOG 和验证记录。
 - 提交前执行 `git diff --check`、`git status --short --branch`。
 - 不移动或覆盖已有 `v4.9.0` 标签；旧标签指向历史正式发布提交。
 - 提交范围只包含源码、测试和文档；不要提交 `local.properties`、`keystore/`、`app/build/`、`dist/`、`.local-backups/`、截图或设备数据。

@@ -14,9 +14,9 @@ import org.junit.Test
 
 class CreativePersonaPresentationTest {
     @Test
-    fun onlyPersonaWorkAndHistoryRemainInNavigation() {
-        assertEquals(listOf("人格", "作品", "历史"), PersonaTab.entries.map { it.title })
-        assertEquals(listOf("Overview", "Work", "History"), PersonaTab.entries.map { it.name })
+    fun fourTabsLeadWithOverviewAndSeparatePortrait() {
+        assertEquals(listOf("总览", "画像", "深层心理", "六价值"), PersonaTab.entries.map { it.title })
+        assertEquals(listOf("Overview", "Portrait", "Psychology", "Values"), PersonaTab.entries.map { it.name })
     }
 
     @Test

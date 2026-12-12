@@ -2,6 +2,9 @@ package com.lianwenqi.app.creativepersona.data
 
 import androidx.room.withTransaction
 import com.lianwenqi.app.creativepersona.service.CreativePersonaWritingPersona
+import com.lianwenqi.app.creativepersona.service.PersonaDocuments
+import com.lianwenqi.app.creativepersona.service.PersonaAnalysisDocument
+import com.lianwenqi.app.creativepersona.service.PersonaInsight
 import com.lianwenqi.app.creativepersona.service.PERSONA_RUNNING_STATES
 import com.lianwenqi.app.creativepersona.text.CreativePersonaTextParser
 import com.lianwenqi.app.data.AppDatabase
@@ -25,14 +28,39 @@ class CreativePersonaRepository(
     fun observeProfiles(): Flow<List<CreativePersonaProfile>> = dao.observeProfiles()
     fun observeProfile(id: Long): Flow<CreativePersonaProfile?> = dao.observeProfile(id)
     fun observeHistory(profileId: Long): Flow<List<CreativePersonaHistory>> = dao.observeHistory(profileId)
-    fun observeDetails(id: Long): Flow<CreativePersonaDetails> = combine(dao.observeDetails(id), dao.observeHistory(id)) { details, history ->
-        (details?.copy(
-            chapters = details.chapters.sortedWith(compareBy({ it.chapterIndex }, { it.id })),
-            scenes = details.scenes.sortedWith(compareBy({ it.sceneIndex }, { it.id })),
-            traits = details.traits.sortedBy { it.id }, rules = details.rules.sortedBy { it.id },
-            evidence = details.evidence.sortedWith(compareBy({ it.startOffset }, { it.id })),
-            characters = details.characters.sortedBy { it.id }
-        ) ?: CreativePersonaDetails()).also { it.history = if (it.profile == null) emptyList() else history }
+    fun observeDetails(id: Long): Flow<CreativePersonaDetails> = combine(dao.observeDetailsSnapshot(id), dao.observeHistory(id)) { snapshot, history ->
+        detailsFrom(snapshot, id).also { it.history = if (it.profile == null) emptyList() else history }
+    }
+
+    suspend fun snapshot(id: Long): CreativePersonaDetails? = db.withTransaction {
+        dao.getDetailsSnapshot(id)?.let { detailsFrom(it, id) }
+    }
+
+    private suspend fun detailsFrom(snapshot: CreativePersonaDetailsSnapshot?, id: Long): CreativePersonaDetails =
+        if (snapshot == null) CreativePersonaDetails() else CreativePersonaDetails(
+            profile = snapshot.profile,
+            chapters = snapshot.chapters.sortedWith(compareBy({ it.chapterIndex }, { it.id })),
+            scenes = snapshot.scenes.sortedWith(compareBy({ it.sceneIndex }, { it.id })),
+            analysis = readAnalysis(id), traits = snapshot.traits.sortedBy { it.id }, rules = snapshot.rules.sortedBy { it.id },
+            evidence = snapshot.evidence.sortedWith(compareBy({ it.startOffset }, { it.id })),
+            characters = snapshot.characters.sortedBy { it.id }
+        )
+
+    suspend fun readAnalysis(profileId: Long): CreativePersonaAnalysis? = db.withTransaction {
+        val metadata = dao.getAnalysisMetadata(profileId) ?: return@withTransaction null
+        val sql = db.openHelper.writableDatabase
+        fun text(column: String) = CreativePersonaHistoryStorage.readText(sql, "creative_persona_analysis", column, "id", metadata.id)
+        metadata.copy(profileSummary = text("profileSummary"), dimensionsJson = text("dimensionsJson"),
+            motifsJson = text("motifsJson"), contradictionsJson = text("contradictionsJson"), emotionalTone = text("emotionalTone"),
+            limitationsJson = text("limitationsJson"), uncertaintiesJson = text("uncertaintiesJson"), rawResultJson = text("rawResultJson"))
+    }
+
+    suspend fun readCheckpoint(profileId: Long, key: String): String? = db.withTransaction {
+        val sql = db.openHelper.writableDatabase
+        val rowId = sql.query("SELECT rowid FROM creative_persona_checkpoint WHERE profileId = ? AND `key` = ?",
+            arrayOf(profileId, key)).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null }
+            ?: return@withTransaction null
+        CreativePersonaHistoryStorage.readText(sql, "creative_persona_checkpoint", "contentJson", "rowid", rowId)
     }
 
     suspend fun getHistory(historyId: Long): CreativePersonaHistory? = withContext(Dispatchers.IO) {
@@ -121,6 +149,10 @@ class CreativePersonaRepository(
                     output.fd.sync()
                 }
             }
+            db.aiModelDao().getAll().filter { it.creativePersonaProfileId == id }.forEach {
+                db.aiModelDao().update(it.copy(creativePersonaProfileId = null))
+            }
+            db.aiModelDao().clearCreativePersona(id)
             dao.deleteProfile(id)
         }
         // A caller may wrap deletion in a larger transaction which can still roll back.
@@ -178,28 +210,158 @@ class CreativePersonaRepository(
     suspend fun editWritingPersona(profileId: Long, text: String, expectedRawResult: String) = db.withTransaction {
         require(text.isNotBlank()) { "人格正文不能为空" }
         requireEditable(profileId)
-        val analysis = requireNotNull(dao.getAnalysis(profileId)) { "当前没有人格正文" }
+        val analysis = requireNotNull(readAnalysis(profileId)) { "当前没有人格正文" }
         require(analysis.rawResultJson == expectedRawResult) { "报告已更新，请重新打开编辑，当前修改不会覆盖新报告" }
         val value = requireNotNull(CreativePersonaWritingPersona.read(analysis.rawResultJson)) { "请先提炼创作人格" }
         archiveCurrent(profileId)
-        dao.updateAnalysis(analysis.copy(rawResultJson = CreativePersonaWritingPersona.put(
-            analysis.rawResultJson, value.copy(editedText = text.trim()))))
+        val document = PersonaDocuments.read(analysis.rawResultJson)
+        val role = value.copy(editedText = text.trim(), draft = false,
+            sourceRevision = document?.revision ?: value.sourceRevision,
+            enabledFingerprint = document?.enabledFingerprint() ?: value.enabledFingerprint)
+        var raw = CreativePersonaWritingPersona.put(analysis.rawResultJson, role)
+        if (document != null) raw = PersonaDocuments.put(raw, document.copy(
+            roleInvalidated = false, roleSourceRevision = document.revision, roleCandidate = null, roleCandidateIsDraft = false, roleError = ""))
+        dao.updateAnalysis(analysis.copy(rawResultJson = raw))
     }
 
     suspend fun restoreWritingPersona(profileId: Long, expectedRawResult: String) = db.withTransaction {
         requireEditable(profileId)
-        val analysis = requireNotNull(dao.getAnalysis(profileId)) { "当前没有人格正文" }
+        val analysis = requireNotNull(readAnalysis(profileId)) { "当前没有人格正文" }
         require(analysis.rawResultJson == expectedRawResult) { "报告已更新，请重新打开后恢复" }
         val value = requireNotNull(CreativePersonaWritingPersona.read(analysis.rawResultJson)) { "人格原稿不存在" }
-        if (value.editedText == null) return@withTransaction
+        val document = PersonaDocuments.read(analysis.rawResultJson)
+        if (value.editedText == null && document?.roleInvalidated != true) return@withTransaction
         archiveCurrent(profileId)
-        dao.updateAnalysis(analysis.copy(rawResultJson = CreativePersonaWritingPersona.put(
-            analysis.rawResultJson, value.copy(editedText = null))))
+        var raw = CreativePersonaWritingPersona.put(analysis.rawResultJson, value.copy(editedText = null, draft = false,
+            sourceRevision = document?.revision ?: value.sourceRevision,
+            enabledFingerprint = document?.enabledFingerprint() ?: value.enabledFingerprint))
+        if (document != null) raw = PersonaDocuments.put(raw, document.copy(
+            roleInvalidated = false, roleSourceRevision = document.revision, roleCandidate = null, roleCandidateIsDraft = false, roleError = ""))
+        dao.updateAnalysis(analysis.copy(rawResultJson = raw))
+    }
+
+    /** Edits compare the exact revision seen by the editor. Late model responses cannot replace it. */
+    suspend fun editInsight(
+        profileId: Long, insightId: String, text: String? = null,
+        enabled: Boolean? = null, removed: Boolean? = null, expectedRawResult: String
+    ) = changeDocument(profileId, expectedRawResult) { document ->
+        require(document.insights.any { it.id == insightId }) { "观点已不存在，请重新打开" }
+        require(text == null || text.isNotBlank()) { "观点内容不能为空" }
+        document.copy(insights = document.insights.map {
+            if (it.id == insightId) it.copy(editedText = text?.trim() ?: it.editedText,
+                enabled = enabled ?: it.enabled, removed = removed ?: it.removed) else it
+        })
+    }
+
+    suspend fun addInsight(profileId: Long, category: String, title: String, text: String, expectedRawResult: String) =
+        changeDocument(profileId, expectedRawResult) { document ->
+            require(title.isNotBlank() && text.isNotBlank()) { "请填写观点标题和内容" }
+            document.copy(insights = document.insights + PersonaInsight(
+                id = java.util.UUID.randomUUID().toString(),
+                category = category.takeIf { it in PersonaDocuments.categoryNames } ?: "OTHER",
+                title = title.trim(), originalText = "", editedText = text.trim(), enabled = true))
+        }
+
+    suspend fun restoreInsight(profileId: Long, insightId: String, expectedRawResult: String) =
+        changeDocument(profileId, expectedRawResult) { document ->
+            require(document.insights.any { it.id == insightId }) { "观点已不存在" }
+            document.copy(insights = document.insights.map {
+                if (it.id == insightId) it.copy(editedText = null, removed = false,
+                    enabled = !it.hypothesis) else it
+            })
+        }
+
+    suspend fun editAnalysisReport(profileId: Long, text: String, expectedRawResult: String) =
+        changeDocument(profileId, expectedRawResult) { document ->
+            require(text.isNotBlank()) { "分析报告不能为空" }
+            // The previous document is archived by changeDocument before saving this replacement.
+            val revised = PersonaDocuments.parse(text.trim()).map { section ->
+                section.copy(id = java.util.UUID.randomUUID().toString(), originalText = "", editedText = section.text)
+            }
+            document.copy(editedReport = text.trim(), insights = revised)
+        }
+
+    private suspend fun changeDocument(
+        profileId: Long, expectedRawResult: String, change: (PersonaAnalysisDocument) -> PersonaAnalysisDocument
+    ) = db.withTransaction {
+        requireEditable(profileId)
+        val analysis = requireNotNull(readAnalysis(profileId)) { "请先完成作品分析" }
+        require(analysis.rawResultJson == expectedRawResult) { "报告已更新，请重新打开；当前编辑未覆盖新版本" }
+        val document = PersonaDocuments.read(analysis.rawResultJson) ?: PersonaAnalysisDocument(
+            originalReport = analysis.profileSummary,
+            insights = PersonaDocuments.parse(analysis.profileSummary),
+            coverage = com.lianwenqi.app.creativepersona.service.PersonaCoverage.from(dao.getScenes(profileId)))
+        val updated = change(document).copy(revision = document.revision + 1, roleInvalidated = true,
+            roleCandidate = null, roleCandidateIsDraft = false, roleError = "观点已变更，请从已启用观点更新最终创作人格，或直接修订正文后保存")
+        archiveCurrent(profileId)
+        dao.updateAnalysis(analysis.copy(rawResultJson = PersonaDocuments.put(analysis.rawResultJson, updated)))
+    }
+
+    /** Updates only the binding column; concurrent key/preset changes are retained. */
+    suspend fun bindModels(profileId: Long, modelIds: Set<Long>) = db.withTransaction {
+        requireNotNull(dao.getProfile(profileId)) { "档案已被删除" }
+        val models = db.aiModelDao().getAll()
+        require(modelIds.all { id -> models.any { it.id == id } }) { "所选模型已被删除，请重新选择" }
+        models.forEach { model ->
+            when {
+                model.id in modelIds && model.creativePersonaProfileId != profileId ->
+                    db.aiModelDao().setCreativePersona(model.id, profileId)
+                model.id !in modelIds && model.creativePersonaProfileId == profileId ->
+                    db.aiModelDao().setCreativePersona(model.id, null)
+            }
+        }
+    }
+
+    suspend fun resolveRoleCandidate(profileId: Long, expectedRawResult: String, accept: Boolean) = db.withTransaction {
+        requireEditable(profileId)
+        val analysis = requireNotNull(readAnalysis(profileId)) { "档案报告已不存在" }
+        require(analysis.rawResultJson == expectedRawResult) { "报告已更新，请重新查看候选" }
+        val document = requireNotNull(PersonaDocuments.read(analysis.rawResultJson)) { "当前没有候选版本" }
+        val candidate = requireNotNull(document.roleCandidate).takeIf(String::isNotBlank) ?: error("候选正文为空")
+        archiveCurrent(profileId)
+        var raw = analysis.rawResultJson
+        if (accept) {
+            require(!document.roleCandidateIsDraft) { "候选正文尚未完整，不能直接采用；请重新编译或人工补全正文" }
+            require(com.lianwenqi.app.creativepersona.service.PersonaAnalysisInputs.safeNotes(candidate) == candidate) { "候选含需要省略的内容，请人工修订后保存" }
+            raw = CreativePersonaWritingPersona.put(raw, com.lianwenqi.app.creativepersona.service.PersonaWritingPersona(
+                text = candidate, sourceRevision = document.revision, enabledFingerprint = document.enabledFingerprint()))
+        }
+        raw = PersonaDocuments.put(raw, document.copy(roleCandidate = null, roleCandidateIsDraft = false,
+            roleInvalidated = if (accept) false else document.roleInvalidated,
+            roleSourceRevision = if (accept) document.revision else document.roleSourceRevision, roleError = ""))
+        dao.updateAnalysis(analysis.copy(rawResultJson = raw))
+    }
+
+    suspend fun restoreHistory(profileId: Long, historyId: Long, expectedRawResult: String) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val profile = requireNotNull(dao.getProfile(profileId)) { "档案已被删除" }
+            val current = readAnalysis(profileId)
+            require(current?.rawResultJson.orEmpty() == expectedRawResult) { "报告已更新，请重新查看后恢复" }
+            val history = requireNotNull(getHistory(historyId)) { "历史记录已不存在" }
+            require(history.profileId == profileId) { "这条历史记录不属于当前档案" }
+            val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+            val root = json.parseToJsonElement(history.payloadJson) as? kotlinx.serialization.json.JsonObject
+                ?: error("历史记录无法读取，当前内容已保留")
+            val rows = root["creative_persona_analysis"] as? kotlinx.serialization.json.JsonArray
+            val row = rows?.singleOrNull() as? kotlinx.serialization.json.JsonObject
+                ?: error("该版本没有可恢复的报告，当前内容已保留")
+            val restored = json.decodeFromJsonElement(CreativePersonaAnalysis.serializer(), row)
+            archiveCurrent(profileId)
+            dao.deleteAnalysis(profileId)
+            dao.insertAnalysis(restored.copy(id = 0, profileId = profileId))
+            // Source offsets, checkpoints and model ids are never restored from historical IDs.
+            dao.deleteCheckpoint(profileId, "v${com.lianwenqi.app.creativepersona.service.PERSONA_PROMPT_VERSION}:${com.lianwenqi.app.creativepersona.service.PersonaAnalysisInputs.REPORT_STAMP_KEY}")
+            dao.deleteCheckpoint(profileId, com.lianwenqi.app.creativepersona.service.PersonaAnalysisInputs.REPORT_STAMP_KEY)
+            dao.deleteCheckpoint(profileId, com.lianwenqi.app.creativepersona.service.PERSONA_WRITING_TASK_KEY)
+            dao.deleteCheckpoint(profileId, com.lianwenqi.app.creativepersona.service.PERSONA_REBUILD_TASK_KEY)
+            dao.updateProfile(profile.copy(generation = profile.generation + 1, status = "COMPLETED",
+                analysisStage = "已恢复历史报告与扮演版本", progress = 100, errorMessage = "",
+                updatedAt = System.currentTimeMillis()))
+        }
     }
 
     private suspend fun requireEditable(profileId: Long) {
-        val profile = requireNotNull(dao.getProfile(profileId)) { "档案已被删除" }
-        require(profile.status !in PERSONA_RUNNING_STATES) { "任务正在进行，请先暂停再编辑人格" }
+        requireNotNull(dao.getProfile(profileId)) { "档案已被删除" }
     }
 
     companion object {

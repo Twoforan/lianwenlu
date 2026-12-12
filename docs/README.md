@@ -10,12 +10,15 @@
 | 每次实际执行的验证结果及未验证范围 | [验证记录](VALIDATION.md) |
 | App 内置使用说明书的维护源 | [assets/manual.txt](../app/src/main/assets/manual.txt) |
 | 版本改动 | [更新日志](../CHANGELOG.md) |
+| v4.9.9 用户更新说明 | [创作人格、阅读书签与生成恢复](releases/v4.9.9.md) |
 | v4.9.8 用户更新说明 | [备份恢复、阶段文风与 Agent 拆书规则](releases/v4.9.8.md) |
 | v4.9.7 用户更新说明 | [梗概标签标注模型与待确认弹窗](releases/v4.9.7.md) |
 | v4.9.6 用户更新说明 | [下载弹窗与正文尾部参考](releases/v4.9.6.md) |
 | v4.9.5 用户更新说明 | [临时文件与旧安装包清理](releases/v4.9.5.md) |
 | v4.9.4 用户更新说明 | [存储管理、Agent 草稿与导出](releases/v4.9.4.md) |
 | 最初需求与旧说明书 | [历史资料](archive/README.md) |
+| 创作人格 V3 当前实现、调用表与手工验收路径 | [V3 实现与验收](CREATIVE_PERSONA_V3_IMPLEMENTATION.md) |
+| 创作人格 V3 原始产品规格 | [V3 实施任务书](CREATIVE_PERSONA_V3_AGENT.md) |
 | 原生工具调用导入的历史设计 | [AI 导入工具方案](plans/ai-import-tools.md) |
 
 ## 维护约定
