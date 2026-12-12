@@ -248,6 +248,9 @@ interface ChatGateway {
 interface ModelGateway {
     suspend fun getModel(id: Long): AiModel?
 
+    suspend fun effectiveSystemPrompt(modelId: Long, fallback: String = ""): String =
+        getModel(modelId)?.systemPrompt?.takeIf { it.isNotBlank() } ?: fallback
+
     suspend fun sendToModel(
         modelId: Long,
         request: AiRequest,
@@ -485,11 +488,8 @@ class SendChatMessageUseCase(
             .filter { it.isNotBlank() }
             .joinToString("\n")
         // 只取该用户消息之前的上下文，避免把同组的其他回答版本带进历史。
-        val model = configRepository.getModel(request.modelId)
-        // 实际生效的系统提示词：模型配置里的「预设提示词」优先（真正随请求发出），
-        // 仅当模型未配置预设时才回退到请求里带的自定义系统提示词。
-        // 日志必须记录这个「实际值」，否则「预设提示词」一栏会永远为空。
-        val effectiveSystemPrompt = model?.systemPrompt?.takeIf { it.isNotBlank() } ?: request.systemPrompt
+        // 在发送前固定预设与人格正文，日志和网络请求共用同一份快照。
+        val effectiveSystemPrompt = configRepository.effectiveSystemPrompt(request.modelId, request.systemPrompt)
         // 历史不再自动注入：仅保留「本轮」这条消息作为最后一轮真实输入；
         // 之前的历史统一由「历史对话前缀」按开关渲染成 System 块。
         val lastMessage = allMessages
@@ -556,7 +556,8 @@ class SendChatMessageUseCase(
                     model = "",
                     temperature = 0f,
                     maxTokens = 0,
-                    systemPrompt = request.systemPrompt,
+                    systemPrompt = effectiveSystemPrompt,
+                    systemPromptResolved = true,
                     tools = tools,
                     webSearch = request.webSearch
                 )

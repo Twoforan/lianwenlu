@@ -48,12 +48,13 @@ class ProviderKeyApiTypeTest {
                 AppDatabase.MIGRATION_40_41,
                 AppDatabase.MIGRATION_41_42,
                 AppDatabase.MIGRATION_42_43,
-                AppDatabase.MIGRATION_43_44
+                AppDatabase.MIGRATION_43_44,
+                AppDatabase.MIGRATION_44_45
             )
             .allowMainThreadQueries()
             .build()
         try {
-            assertEquals(44, db.openHelper.writableDatabase.version)
+            assertEquals(45, db.openHelper.writableDatabase.version)
             ApiType.entries.forEachIndexed { index, apiType ->
                 val providerId = index.toLong() + 1
                 val keys = db.providerKeyDao().getByProvider(providerId)
@@ -246,6 +247,7 @@ class ProviderKeyApiTypeTest {
                         )
                     }
                 }
+                AgentMigrationFixture.removeAiModelCreativePersonaColumn(db)
                 db.version = 36
                 db.setTransactionSuccessful()
             } finally {

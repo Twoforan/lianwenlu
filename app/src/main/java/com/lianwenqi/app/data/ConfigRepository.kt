@@ -8,6 +8,9 @@ import com.lianwenqi.app.ai.AiRequest
 import com.lianwenqi.app.ai.AiResult
 import com.lianwenqi.app.ai.ModelEndpoint
 import com.lianwenqi.app.ai.RemoteModelInfo
+import com.lianwenqi.app.creativepersona.data.CreativePersonaHistoryStorage
+import com.lianwenqi.app.creativepersona.prompt.CreativePersonaModelPrompt
+import com.lianwenqi.app.creativepersona.prompt.CreativePersonaPromptProfile
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.Prompt
 import com.lianwenqi.app.data.entity.PromptType
@@ -15,6 +18,7 @@ import com.lianwenqi.app.data.entity.Provider
 import com.lianwenqi.app.data.entity.ProviderKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 /** 配置领域：提示词、供应商、模型，以及模型请求转发 */
 class ConfigRepository(
@@ -106,6 +110,31 @@ class ConfigRepository(
 
     override suspend fun getModel(id: Long): AiModel? = modelDao.getById(id)
 
+    fun observeCreativePersonaProfiles(): Flow<List<CreativePersonaPromptProfile>> =
+        db.creativePersonaDao().observePromptProfiles().map { profiles ->
+            db.withTransaction { profiles.mapNotNull { promptProfileFor(it.id) } }
+        }
+
+    private suspend fun promptProfileFor(id: Long): CreativePersonaPromptProfile? = db.withTransaction {
+        val profile = db.creativePersonaDao().getPromptProfile(id) ?: return@withTransaction null
+        val raw = profile.analysisId?.let { analysisId ->
+            CreativePersonaHistoryStorage.readText(db.openHelper.writableDatabase,
+                "creative_persona_analysis", "rawResultJson", "id", analysisId)
+        }
+        CreativePersonaModelPrompt.profile(profile.id, profile.name, raw)
+    }
+
+    override suspend fun effectiveSystemPrompt(modelId: Long, fallback: String): String {
+        val model = modelDao.getById(modelId) ?: return fallback
+        return systemPromptFor(model, fallback)
+    }
+
+    private suspend fun systemPromptFor(model: AiModel, fallback: String = ""): String =
+        CreativePersonaModelPrompt.append(
+            model.systemPrompt.takeIf { it.isNotBlank() } ?: fallback,
+            model.creativePersonaProfileId?.let { promptProfileFor(it) }
+        )
+
     suspend fun saveModel(model: AiModel): Long {
         // 兜底：历史/异常数据没有密钥归属时，挂到该供应商的第一个密钥上
         val resolved = if (model.providerKeyId == 0L) {
@@ -181,7 +210,11 @@ class ConfigRepository(
     }
 
     /** 组装可用于发请求的模型配置；密钥缺失 / 禁用 / 为空时通过 [ModelEndpoint.blockedReason] 返回原因 */
-    suspend fun endpointFor(modelId: Long): ModelEndpoint? {
+    suspend fun endpointFor(
+        modelId: Long,
+        fallbackSystemPrompt: String = "",
+        resolvedSystemPrompt: String? = null
+    ): ModelEndpoint? {
         val model = modelDao.getById(modelId) ?: return null
         val provider = providerDao.getById(model.providerId) ?: return null
         val key = if (model.providerKeyId != 0L) providerKeyDao.getById(model.providerKeyId) else null
@@ -200,7 +233,7 @@ class ConfigRepository(
             maxTokens = model.maxTokens,
             maxContext = model.maxContext,
             contextWindow = model.contextWindow,
-            systemPrompt = model.systemPrompt,
+            systemPrompt = resolvedSystemPrompt ?: systemPromptFor(model, fallbackSystemPrompt),
             reasoningEnabled = model.reasoningEnabled,
             reasoningLevel = model.reasoningLevel,
             forceEnglishThinking = prefs.genForceEnglishThinking.first()
@@ -212,12 +245,11 @@ class ConfigRepository(
         request: AiRequest,
         onDelta: ((String, String) -> Unit)?
     ): AiResult {
-        val endpoint = endpointFor(modelId) ?: return AiResult.fail("未找到模型配置，请先在设置中添加")
-        val merged = if (request.systemPrompt.isNotBlank() && endpoint.systemPrompt.isBlank()) {
-            endpoint.copy(systemPrompt = request.systemPrompt)
-        } else {
-            endpoint
-        }
-        return ai.chat(merged, request.turns, request.tools, onDelta, request.webSearch)
+        val endpoint = endpointFor(
+            modelId,
+            fallbackSystemPrompt = request.systemPrompt,
+            resolvedSystemPrompt = request.systemPrompt.takeIf { request.systemPromptResolved }
+        ) ?: return AiResult.fail("未找到模型配置，请先在设置中添加")
+        return ai.chat(endpoint, request.turns, request.tools, onDelta, request.webSearch)
     }
 }

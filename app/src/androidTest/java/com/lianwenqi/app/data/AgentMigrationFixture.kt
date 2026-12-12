@@ -225,6 +225,64 @@ internal object AgentMigrationFixture {
         sequence?.let { execSql("INSERT INTO sqlite_sequence (name, seq) VALUES ('agent_preference_rule', $it)") }
     }
 
+    /** 还原 v44 及更早版本的模型表，避免从当前 Room 建库的夹具重复添加人格列。 */
+    fun removeAiModelCreativePersonaColumn(db: SQLiteDatabase) {
+        db.beginTransaction()
+        try {
+            removeAiModelCreativePersonaColumn(
+                query = { db.rawQuery(it, null) },
+                execSql = { db.execSQL(it) }
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun removeAiModelCreativePersonaColumn(db: SupportSQLiteDatabase) {
+        db.beginTransaction()
+        try {
+            removeAiModelCreativePersonaColumn(
+                query = { db.query(it) },
+                execSql = { db.execSQL(it) }
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun removeAiModelCreativePersonaColumn(query: (String) -> Cursor, execSql: (String) -> Unit) {
+        val columns = query("PRAGMA table_info(`ai_model`)").use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name")))
+            }
+        }
+        if ("creativePersonaProfileId" !in columns) return
+        val sequence = query("SELECT seq FROM sqlite_sequence WHERE name = 'ai_model'").use { cursor ->
+            if (cursor.moveToFirst()) cursor.getLong(0) else null
+        }
+        val currentSql = query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ai_model'").use { cursor ->
+            check(cursor.moveToFirst())
+            cursor.getString(0)
+        }
+        val legacySql = currentSql.replace("`ai_model`", "`ai_model_v44`")
+            .replace(", `creativePersonaProfileId` INTEGER DEFAULT NULL", "")
+        check(legacySql.contains("`ai_model_v44`"))
+        check(!legacySql.contains("creativePersonaProfileId"))
+        val indices = query("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'ai_model' AND sql IS NOT NULL").use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }
+        val legacyColumns = columns.filterNot { it == "creativePersonaProfileId" }.joinToString(", ") { "`$it`" }
+        execSql(legacySql)
+        execSql("INSERT INTO `ai_model_v44` ($legacyColumns) SELECT $legacyColumns FROM `ai_model`")
+        execSql("DROP TABLE `ai_model`")
+        execSql("ALTER TABLE `ai_model_v44` RENAME TO `ai_model`")
+        indices.forEach(execSql)
+        execSql("DELETE FROM sqlite_sequence WHERE name IN ('ai_model', 'ai_model_v44')")
+        sequence?.let { execSql("INSERT INTO sqlite_sequence (name, seq) VALUES ('ai_model', $it)") }
+    }
+
     private fun createV19Database(context: Context, dbName: String) {
         val file = context.getDatabasePath(dbName)
         file.parentFile?.mkdirs()

@@ -325,7 +325,10 @@ data class AiModel(
      * 仅此标记为 true 时，聊天工具条才显示联网搜索按钮，并在请求中携带搜索参数。
      */
     @ColumnInfo(defaultValue = "0")
-    val webSearchEnabled: Boolean = false
+    val webSearchEnabled: Boolean = false,
+    /** 绑定的创作人格档案；null 表示不注入人格，删除或失效时按未绑定处理。 */
+    @ColumnInfo(defaultValue = "NULL")
+    val creativePersonaProfileId: Long? = null
 ) {
     /** 界面展示用名称 */
     val displayName: String get() = alias.ifBlank { name }

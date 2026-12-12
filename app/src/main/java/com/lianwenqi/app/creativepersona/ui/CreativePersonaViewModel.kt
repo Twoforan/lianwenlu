@@ -13,12 +13,16 @@ import com.lianwenqi.app.data.ConfigRepository
 import com.lianwenqi.app.data.style.StyleExtractResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,6 +57,7 @@ internal data class PersonaSourceLocation(
     val endOffset: Int
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class CreativePersonaViewModel(
     private val repository: CreativePersonaRepository,
     private val commands: CreativePersonaCommands,
@@ -71,10 +76,31 @@ internal class CreativePersonaViewModel(
     val location = _location.asStateFlow()
     private val _history = MutableStateFlow<CreativePersonaHistory?>(null)
     val history = _history.asStateFlow()
+    // Reports include unrestricted work material: keep editing state out of the saved-state Bundle.
+    private val _writingEdit = MutableStateFlow<PersonaWritingEditSnapshot?>(null)
+    val writingEdit = _writingEdit.asStateFlow()
+    private val _writingDraft = MutableStateFlow("")
+    val writingDraft = _writingDraft.asStateFlow()
 
-    val profiles = repository.observeProfiles()
-        .catch { _error.value = it.message ?: "读取创作人格档案失败" }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val reload = MutableStateFlow(0)
+    private val _profilesLoading = MutableStateFlow(true)
+    val profilesLoading = _profilesLoading.asStateFlow()
+    private val _profilesReadError = MutableStateFlow<String?>(null)
+    val profilesReadError = _profilesReadError.asStateFlow()
+    private val _detailsLoading = MutableStateFlow(profileId != null)
+    val detailsLoading = _detailsLoading.asStateFlow()
+    private val _detailsReadError = MutableStateFlow<String?>(null)
+    val detailsReadError = _detailsReadError.asStateFlow()
+
+    val profiles = reload.flatMapLatest {
+        repository.observeProfiles()
+            .onStart { _profilesLoading.value = true; _profilesReadError.value = null }
+            .onEach { _profilesLoading.value = false }
+            .catch {
+                _profilesReadError.value = it.message ?: "读取创作人格档案失败"
+                _profilesLoading.value = false
+            }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val models = configRepository.observeModels()
         .catch { _error.value = it.message ?: "读取已配置模型失败" }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -82,20 +108,37 @@ internal class CreativePersonaViewModel(
         .catch { _error.value = it.message ?: "读取供应商失败" }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val details: StateFlow<CreativePersonaDetails?> = profileId?.let { id ->
-        repository.observeDetails(id).map<CreativePersonaDetails, CreativePersonaDetails?> { it }
-            .catch { _error.value = it.message ?: "读取档案详情失败" }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        reload.flatMapLatest {
+            repository.observeDetails(id).map<CreativePersonaDetails, CreativePersonaDetails?> { it }
+                .onStart { _detailsLoading.value = true; _detailsReadError.value = null }
+                .onEach { _detailsLoading.value = false }
+                .catch {
+                    _detailsReadError.value = it.message ?: "读取档案详情失败"
+                    _detailsLoading.value = false
+                }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     } ?: MutableStateFlow(null)
     val historyEntries: StateFlow<List<CreativePersonaHistory>> = profileId?.let { id ->
-        repository.observeHistory(id)
-            .catch { _error.value = it.message ?: "读取历史记录失败" }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        reload.flatMapLatest {
+            repository.observeHistory(id)
+                .catch { _error.value = it.message ?: "读取历史记录失败" }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     } ?: MutableStateFlow(emptyList())
 
+    fun retryRead() { reload.value += 1 }
     fun dismissError() { _error.value = null }
     fun clearImport() { if (!_busy.value) _imported.value = null }
     fun closeSource() { _location.value = null }
     fun closeHistory() { _history.value = null }
+    fun openWritingEditor(text: String, expectedRaw: String) {
+        _writingDraft.value = text
+        _writingEdit.value = PersonaWritingEditSnapshot(text, expectedRaw)
+    }
+    fun updateWritingDraft(text: String) { _writingDraft.value = text }
+    fun closeWritingEditor() {
+        _writingEdit.value = null
+        _writingDraft.value = ""
+    }
 
     fun openHistory(historyId: Long) = command {
         val record = requireNotNull(withContext(Dispatchers.IO) { repository.getHistory(historyId) }) { "历史记录已不存在" }
@@ -122,6 +165,7 @@ internal class CreativePersonaViewModel(
     }
 
     fun importFile(uri: Uri) = command {
+        _imported.value = null
         val name = withContext(Dispatchers.IO) { extractor.displayName(uri) }
         when (val result = extractor.extract(uri, name)) {
             is StyleExtractResult.Success -> _imported.value = PersonaImportedWork(name, result.text)

@@ -298,12 +298,13 @@ class AiToolsViewModel(private val container: AppContainer) : ViewModel() {
             modelId,
             AiRequest(
                 turns = listOf(
-                    ChatTurn(ChatRole.SYSTEM, prompt),
                     ChatTurn(ChatRole.USER, "请把下面的内容转换成规定格式，只输出标记块：\n\n$text")
                 ),
                 model = "",
                 temperature = 0f,
-                maxTokens = 0
+                maxTokens = 0,
+                systemPrompt = prompt,
+                systemPromptResolved = true
             )
         )
         return if (result.success) result.content else null

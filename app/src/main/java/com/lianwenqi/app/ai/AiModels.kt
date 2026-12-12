@@ -55,7 +55,9 @@ data class AiRequest(
     /** 强制关闭 SSE，等待完整响应后再落库。 */
     val nonStreaming: Boolean = false,
     /** 检测到输出上限时允许有限续写。 */
-    val antiTruncation: Boolean = false
+    val antiTruncation: Boolean = false,
+    /** 已合并模型预设与人格的请求快照，发送时原样使用，避免再次注入。 */
+    val systemPromptResolved: Boolean = false
 )
 
 /** 由猫爪菜单控制的全局生成策略；请求时从 Prefs 读取最新值。 */

@@ -222,12 +222,13 @@ class AppContainer(val app: Application) {
     /** 章节梗概 / 正文生成的共享服务：普通 AI 助手与 Agent 生成工具共用 */
     val chapterGenerationService: ChapterGenerationService = ChapterGenerationService(
         prepareRequest = { modelId, request ->
-            val endpoint = configRepository.endpointFor(modelId)
+            val endpoint = configRepository.endpointFor(modelId, fallbackSystemPrompt = request.systemPrompt)
             request.copy(
                 model = endpoint?.modelName.orEmpty(),
                 temperature = endpoint?.temperature ?: request.temperature,
                 maxTokens = endpoint?.maxTokens ?: request.maxTokens,
-                systemPrompt = endpoint?.systemPrompt?.takeIf { it.isNotBlank() } ?: request.systemPrompt,
+                systemPrompt = endpoint?.systemPrompt ?: request.systemPrompt,
+                systemPromptResolved = true,
                 nonStreaming = prefs.generationNonStreaming.first(),
                 antiTruncation = prefs.generationAntiTruncation.first()
             )

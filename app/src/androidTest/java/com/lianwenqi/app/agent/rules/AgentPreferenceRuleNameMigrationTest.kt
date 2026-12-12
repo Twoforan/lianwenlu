@@ -49,12 +49,13 @@ class AgentPreferenceRuleNameMigrationTest {
         }
         SQLiteDatabase.openDatabase(context.getDatabasePath(databaseName).path, null, SQLiteDatabase.OPEN_READWRITE).use {
             AgentMigrationFixture.removePreferenceRuleNameColumn(it)
+            AgentMigrationFixture.removeAiModelCreativePersonaColumn(it)
             it.version = 43
         }
 
         var addedId = 0L
         withDatabase { db ->
-            assertEquals(44, db.openHelper.writableDatabase.version)
+            assertEquals(45, db.openHelper.writableDatabase.version)
             val repository = AgentPreferenceRuleRepository(db)
             assertEquals(legacy, repository.all())
             assertEquals("规则 #3", repository.get(3)!!.displayName)
@@ -82,7 +83,7 @@ class AgentPreferenceRuleNameMigrationTest {
 
     private suspend fun withDatabase(block: suspend (AppDatabase) -> Unit) {
         val db = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-            .addMigrations(AppDatabase.MIGRATION_43_44).build()
+            .addMigrations(AppDatabase.MIGRATION_43_44, AppDatabase.MIGRATION_44_45).build()
         try { block(db) } finally { db.close() }
     }
 }

@@ -161,17 +161,18 @@ class BookAiModelBindingTest {
             )
             raw.execSQL("DROP TABLE `book`")
             raw.execSQL("ALTER TABLE `book_v37` RENAME TO `book`")
+            AgentMigrationFixture.removeAiModelCreativePersonaColumn(raw)
             raw.version = 37
         } finally {
             raw.close()
         }
 
         current = Room.databaseBuilder(context, AppDatabase::class.java, migrationDbName)
-            .addMigrations(AppDatabase.MIGRATION_37_38, AppDatabase.MIGRATION_38_39, AppDatabase.MIGRATION_39_40, AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44)
+            .addMigrations(AppDatabase.MIGRATION_37_38, AppDatabase.MIGRATION_38_39, AppDatabase.MIGRATION_39_40, AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44, AppDatabase.MIGRATION_44_45)
             .allowMainThreadQueries()
             .build()
         try {
-            assertEquals(44, current.openHelper.writableDatabase.version)
+            assertEquals(45, current.openHelper.writableDatabase.version)
             val migrated = current.bookDao().getById(bookId)
             assertNotNull(migrated)
             assertEquals("legacy-book", migrated!!.title)

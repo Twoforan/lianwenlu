@@ -18,6 +18,32 @@ class ChapterGenerationServiceTest {
     }
 
     @Test
+    fun 生成结果在成功失败与异常时都保留发送时的人格快照() = runBlocking {
+        val snapshot = "预设\n\n【你将扮演的人格档案】\n修订后人格"
+        for (outcome in listOf("success", "failure", "exception", "empty")) {
+            var configuration = snapshot
+            val service = ChapterGenerationService(
+                prepareRequest = { _, request ->
+                    request.copy(systemPrompt = configuration, systemPromptResolved = true)
+                },
+                sendToModel = { _, request, _ ->
+                    assertEquals(snapshot, request.systemPrompt)
+                    assertTrue(request.systemPromptResolved)
+                    configuration = "请求期间已切换另一人格"
+                    when (outcome) {
+                        "exception" -> throw IOException("connection interrupted")
+                        "failure" -> AiResult.fail("生成失败")
+                        "empty" -> AiResult.ok("   ")
+                        else -> AiResult.ok("生成的正文")
+                    }
+                }
+            )
+            val result = service.complete(1, emptyList())
+            assertEquals(snapshot, result.systemPrompt)
+        }
+    }
+
+    @Test
     fun 梗概生成复用提示词并执行字数兜底() = runBlocking {
         val result = service("第一句。".repeat(20)).generateSynopsis(
             modelId = 1L,

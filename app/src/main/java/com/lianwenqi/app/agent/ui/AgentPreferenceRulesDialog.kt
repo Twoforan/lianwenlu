@@ -219,8 +219,6 @@ internal fun AgentPreferenceRulesDialog(
         return
     }
 
-    val selectedRules = state.rules.filter { it.id in selectedIds }
-    val batchTargetEnabled = selectedRules.isEmpty() || selectedRules.any { !it.enabled }
     val interactive = !state.loading && !state.saving
     CenteredDialog(onDismissRequest = dismiss, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
         Surface(
@@ -239,6 +237,10 @@ internal fun AgentPreferenceRulesDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("已选择 ${selectedIds.size} 条", Modifier.weight(1f), color = colors.muted, fontSize = 11.sp)
+                        RuleTextAction(
+                            "退出多选", leaveBatch, Modifier.testTag("agent-preference-rules-batch-exit"),
+                            enabled = !state.saving
+                        )
                         RuleTextAction(
                             if (selectedIds.size == state.rules.size) "取消全选" else "全选",
                             {
@@ -296,11 +298,13 @@ internal fun AgentPreferenceRulesDialog(
                             destructive = true, enabled = interactive && selectedIds.isNotEmpty()
                         )
                         RuleFooterButton(
-                            "关闭", leaveBatch, Modifier.weight(1f).testTag("agent-preference-rules-batch-close"), enabled = !state.saving
+                            "关闭", { onClearError(); onSetEnabled(selectedIds.sorted(), false, leaveBatch) },
+                            Modifier.weight(1f).testTag("agent-preference-rules-batch-close"),
+                            enabled = interactive && selectedIds.isNotEmpty()
                         )
                         RuleFooterButton(
-                            if (state.saving) "保存中…" else if (batchTargetEnabled) "启用" else "停用",
-                            { onClearError(); onSetEnabled(selectedIds.sorted(), batchTargetEnabled, leaveBatch) },
+                            if (state.saving) "保存中…" else "启用",
+                            { onClearError(); onSetEnabled(selectedIds.sorted(), true, leaveBatch) },
                             Modifier.weight(1f).testTag("agent-preference-rules-batch-enable"),
                             primary = true, enabled = interactive && selectedIds.isNotEmpty()
                         )

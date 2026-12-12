@@ -103,11 +103,15 @@ class SendChatMessageUseCaseTest {
         var result: AiResult = AiResult.fail("未设置结果"),
         var throwOnSend: Throwable? = null,
         var reasoningChunks: List<String> = emptyList(),
-        var throwAfterChunks: Throwable? = null
+        var throwAfterChunks: Throwable? = null,
+        var resolvedSystemPrompt: String? = null
     ) : ModelGateway {
         var lastRequest: AiRequest? = null
 
         override suspend fun getModel(id: Long): AiModel? = model
+
+        override suspend fun effectiveSystemPrompt(modelId: Long, fallback: String): String =
+            resolvedSystemPrompt ?: (model?.systemPrompt?.takeIf { it.isNotBlank() } ?: fallback)
 
         override suspend fun sendToModel(
             modelId: Long,
@@ -160,6 +164,24 @@ class SendChatMessageUseCaseTest {
         logContext = PromptLogContext(rounds = rounds),
         promptExtraOverride = promptExtraOverride
     )
+
+    @Test
+    fun resolvedPersonaSnapshotIsSharedByRequestAndSuccessOrInterruptedLog() = runTest {
+        val snapshot = "预设提示词\n\n【你将扮演的人格档案】\n当前人工修订的人格正文"
+        for (succeeds in listOf(true, false)) {
+            val chat = FakeChatGateway(messages = listOf(userMessage()))
+            val model = FakeModelGateway(
+                model = AiModel(providerId = 1, name = "fixture", systemPrompt = "模型旧预设"),
+                result = if (succeeds) AiResult.ok("回答") else AiResult.fail("连接中断"),
+                chunks = if (succeeds) emptyList() else listOf("未完成回答"),
+                resolvedSystemPrompt = snapshot
+            )
+            SendChatMessageUseCase(chat, model)(request().copy(systemPrompt = "备用预设")).toList()
+            assertEquals(snapshot, model.lastRequest!!.systemPrompt)
+            assertTrue(model.lastRequest!!.systemPromptResolved)
+            assertEquals(snapshot, PromptLog.decode(chat.savedMessages.single().promptLog)!!.systemPrompt)
+        }
+    }
 
     // ---------------- 场景 1：正常发送 ----------------
 

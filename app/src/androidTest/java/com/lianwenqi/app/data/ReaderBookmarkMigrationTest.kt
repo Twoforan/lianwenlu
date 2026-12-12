@@ -62,15 +62,16 @@ class ReaderBookmarkMigrationTest {
                 arrayOf<Any>(persona.id, "旧协议归档保持原样")
             )
         }
-        // Restore the v42 shape before Room validates the complete migration to v44.
+        // Restore the v42 shape before Room validates the complete migration to v45.
         SQLiteDatabase.openDatabase(context.getDatabasePath(databaseName).path, null, SQLiteDatabase.OPEN_READWRITE).use { legacy ->
             legacy.execSQL("DROP TABLE reader_bookmark")
             AgentMigrationFixture.removePreferenceRuleNameColumn(legacy)
+            AgentMigrationFixture.removeAiModelCreativePersonaColumn(legacy)
             legacy.version = 42
         }
 
         val bookmark = withDatabase { migrated ->
-            assertEquals(44, migrated.openHelper.writableDatabase.version)
+            assertEquals(45, migrated.openHelper.writableDatabase.version)
             assertEquals(book, migrated.bookDao().getById(book.id))
             assertEquals(chapter, migrated.chapterDao().getById(chapter.id))
             assertEquals(style, migrated.styleProfileDao().getById(style.id))
@@ -103,7 +104,7 @@ class ReaderBookmarkMigrationTest {
     }
 
     @Test
-    fun legacy30DatabaseCanMigrateThroughCreativePersonaVersionsTo44AndStoreBookmarks() = runBlocking {
+    fun legacy30DatabaseCanMigrateThroughCreativePersonaVersionsTo45AndStoreBookmarks() = runBlocking {
         AgentMigrationFixture.createV30Database(context, databaseName)
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
             .addMigrations(
@@ -120,10 +121,11 @@ class ReaderBookmarkMigrationTest {
                 AppDatabase.MIGRATION_40_41,
                 AppDatabase.MIGRATION_41_42,
                 AppDatabase.MIGRATION_42_43,
-                AppDatabase.MIGRATION_43_44
+                AppDatabase.MIGRATION_43_44,
+                AppDatabase.MIGRATION_44_45
             ).allowMainThreadQueries().build()
         try {
-            assertEquals(44, migrated.openHelper.writableDatabase.version)
+            assertEquals(45, migrated.openHelper.writableDatabase.version)
             assertEquals("旧书", migrated.bookDao().getById(1)!!.title)
             assertEquals("旧正文", migrated.chapterDao().getById(1)!!.content)
             assertEquals("旧任务", migrated.agentTaskDao().getTask(1)!!.title)
@@ -161,7 +163,7 @@ class ReaderBookmarkMigrationTest {
 
     private suspend fun <T> withDatabase(block: suspend (AppDatabase) -> T): T {
         val db = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-            .addMigrations(AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44).allowMainThreadQueries().build()
+            .addMigrations(AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44, AppDatabase.MIGRATION_44_45).allowMainThreadQueries().build()
         return try { block(db) } finally { db.close() }
     }
 }

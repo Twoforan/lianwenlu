@@ -46,10 +46,11 @@ class CreativePersonaMigrationTest {
             legacy.execSQL("DROP TABLE IF EXISTS reader_bookmark")
             AgentMigrationFixture.removePreferenceRuleNameColumn(legacy)
             PERSONA_TABLES.forEach { legacy.execSQL("DROP TABLE $it") }
+            AgentMigrationFixture.removeAiModelCreativePersonaColumn(legacy)
             legacy.version = 40
         }
         val (id, sceneId) = withDatabase { migrated ->
-            assertEquals(44, migrated.openHelper.writableDatabase.version)
+            assertEquals(45, migrated.openHelper.writableDatabase.version)
             assertEquals(originalBook, migrated.bookDao().getById(originalBook.id))
             assertEquals(originalStyle, migrated.styleProfileDao().getById(originalStyle.id))
             val dao = migrated.creativePersonaDao()
@@ -91,7 +92,7 @@ class CreativePersonaMigrationTest {
             val dao = migrated.creativePersonaDao()
             val repository = CreativePersonaRepository(migrated, sourceDir)
             val profile = requireNotNull(dao.getProfile(91))
-            assertEquals(44, migrated.openHelper.writableDatabase.version)
+            assertEquals(45, migrated.openHelper.writableDatabase.version)
             assertEquals(8L, profile.generation)
             assertEquals(1, profile.promptVersion)
             assertEquals("PAUSED", profile.status)
@@ -170,7 +171,7 @@ class CreativePersonaMigrationTest {
             }
             legacy.execSQL("DROP TRIGGER reject_history")
         }
-        withDatabase { migrated -> assertEquals(44, migrated.openHelper.writableDatabase.version); assertForeignKeys(migrated) }
+        withDatabase { migrated -> assertEquals(45, migrated.openHelper.writableDatabase.version); assertForeignKeys(migrated) }
     }
 
     private fun installLegacy41(sqlite: SupportSQLiteDatabase, sceneJson: String, checkpoint: String, backup: String) {
@@ -200,6 +201,7 @@ class CreativePersonaMigrationTest {
             "startOffset" to 4, "endOffset" to source.length))
         insertLegacy(sqlite, "character", mapOf("id" to 701L, "profileId" to 91L, "name" to "旧人物"))
         insertLegacy(sqlite, "checkpoint", mapOf("profileId" to 91L, "key" to "work", "contentJson" to checkpoint))
+        AgentMigrationFixture.removeAiModelCreativePersonaColumn(sqlite)
         sqlite.version = 41
     }
 
@@ -226,7 +228,7 @@ class CreativePersonaMigrationTest {
         return try { block(db) } finally { db.close() }
     }
     private fun openDatabase(): AppDatabase = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-        .addMigrations(AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44).allowMainThreadQueries().build()
+        .addMigrations(AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44, AppDatabase.MIGRATION_44_45).allowMainThreadQueries().build()
 
     companion object {
         private val PERSONA_TABLES = listOf(

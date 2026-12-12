@@ -18,6 +18,13 @@ interface CreativePersonaDao {
     @Query("SELECT * FROM creative_persona_profile ORDER BY updatedAt DESC, id DESC")
     fun observeProfiles(): Flow<List<CreativePersonaProfile>>
 
+    /** Only profile identity and published persona prose are needed by model settings. */
+    @Query("SELECT p.id, p.name, a.id AS analysisId FROM creative_persona_profile p LEFT JOIN creative_persona_analysis a ON a.profileId = p.id ORDER BY p.updatedAt DESC, p.id DESC")
+    fun observePromptProfiles(): Flow<List<CreativePersonaPromptSource>>
+
+    @Query("SELECT p.id, p.name, a.id AS analysisId FROM creative_persona_profile p LEFT JOIN creative_persona_analysis a ON a.profileId = p.id WHERE p.id = :id")
+    suspend fun getPromptProfile(id: Long): CreativePersonaPromptSource?
+
     @Query("SELECT * FROM creative_persona_profile WHERE id = :id")
     fun observeProfile(id: Long): Flow<CreativePersonaProfile?>
 

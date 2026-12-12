@@ -218,6 +218,7 @@ class AgentPreferenceRulesUiTest {
         longPressRule(41)
         assertBatchMode(1)
         assertRuleSelection(41, selected = true)
+        assertBatchExitBeforeSelectAll()
         screenshot("rules-batch-light")
         assertRuleSelection(7, selected = false)
         scrollTo(hasTestTag(ruleTag(7)))
@@ -230,7 +231,7 @@ class AgentPreferenceRulesUiTest {
         selectRule(41)
         assertBatchMode(2)
         assertRuleSelection(41, selected = false)
-        compose.onNodeWithTag(BATCH_CLOSE).assertTextContains("关闭").performClick()
+        compose.onNodeWithTag(BATCH_EXIT).assertTextContains("退出多选").performClick()
         assertNormalMode()
         compose.runOnIdle {
             assertEquals(originals, fixture.state.rules)
@@ -245,8 +246,9 @@ class AgentPreferenceRulesUiTest {
     }
 
     @Test
-    fun selectAllAndCancelAllKeepBatchModeAndDisableWritesForEmptySelection() {
-        val fixture = showDialog(listOf(rule(41, false), rule(7, true), rule(93, false)))
+    fun selectAllAndCancelAllDisableWritesButExitRemainsAvailableForEmptySelectionAndLoading() {
+        val originals = listOf(rule(41, false), rule(7, true), rule(93, false))
+        val fixture = showDialog(originals)
         longPressRule(7)
         compose.onNodeWithText("全选").performClick()
         assertBatchMode(3)
@@ -255,19 +257,49 @@ class AgentPreferenceRulesUiTest {
         assertBatchMode(0)
         compose.onNodeWithTag(BATCH_DELETE).assertIsNotEnabled()
         compose.onNodeWithTag(BATCH_ENABLE).assertTextContains("启用").assertIsNotEnabled()
-        compose.onNodeWithTag(BATCH_CLOSE).assertIsEnabled()
+        compose.onNodeWithTag(BATCH_CLOSE).assertTextContains("关闭").assertIsNotEnabled()
         listOf(41L, 7L, 93L).forEach { assertRuleSelection(it, selected = false) }
-        selectRule(93)
+        compose.onNodeWithTag(BATCH_EXIT).assertIsEnabled().performClick()
+        assertNormalMode()
+        compose.runOnIdle {
+            assertEquals(originals, fixture.state.rules)
+            fixture.assertNoWrites()
+            assertEquals(0, fixture.dismissed)
+        }
+
+        longPressRule(93)
         assertBatchMode(1)
+        assertRuleSelection(41, selected = false)
+        assertRuleSelection(7, selected = false)
+        assertRuleSelection(93, selected = true)
         compose.onNodeWithTag(BATCH_ENABLE).assertIsEnabled()
-        compose.onNodeWithTag(BATCH_CLOSE).performClick()
+        compose.onNodeWithTag(BATCH_CLOSE).assertIsEnabled()
+        compose.runOnIdle { fixture.state = fixture.state.copy(loading = true) }
+        compose.onNodeWithTag(BATCH_DELETE).assertIsNotEnabled()
+        compose.onNodeWithTag(BATCH_ENABLE).assertIsNotEnabled()
+        compose.onNodeWithTag(BATCH_CLOSE).assertIsNotEnabled()
+        compose.onNodeWithTag(BATCH_EXIT).assertIsEnabled().performClick()
+        assertNormalMode()
+        compose.runOnIdle {
+            assertEquals(originals, fixture.state.rules)
+            fixture.assertNoWrites()
+            assertEquals(0, fixture.dismissed)
+            fixture.state = fixture.state.copy(loading = false)
+        }
+        longPressRule(7)
+        assertBatchMode(1)
+        assertRuleSelection(41, selected = false)
+        assertRuleSelection(7, selected = true)
+        assertRuleSelection(93, selected = false)
+        compose.onNodeWithTag(BATCH_EXIT).performClick()
         assertNormalMode()
         compose.runOnIdle { fixture.assertNoWrites(); assertEquals(0, fixture.dismissed) }
     }
 
     @Test
-    fun mixedBatchEnablesAndAllEnabledBatchDisablesExactIdsWithoutConfirmation() {
-        val fixture = showDialog(listOf(rule(41, false), rule(7, true), rule(93, false)))
+    fun batchEnableStaysEnabledForAllEnabledSelectionAndCloseDisablesOnlyExactIdsWithoutConfirmation() {
+        val originals = listOf(rule(41, false), rule(7, true), rule(93, true))
+        val fixture = showDialog(originals)
         longPressRule(41)
         selectRule(7)
         compose.onNodeWithTag(BATCH_ENABLE).assertTextContains("启用").assertIsEnabled().performClick()
@@ -275,21 +307,29 @@ class AgentPreferenceRulesUiTest {
         assertNormalMode()
         compose.runOnIdle {
             assertEquals(listOf(listOf(7L, 41L) to true), fixture.enabledChanges)
-            assertTrue(fixture.state.rules.single { it.id == 7L }.enabled)
-            assertTrue(fixture.state.rules.single { it.id == 41L }.enabled)
-            assertFalse(fixture.state.rules.single { it.id == 93L }.enabled)
+            assertEquals(listOf(originals[0].copy(enabled = true), originals[1], originals[2]), fixture.state.rules)
         }
         longPressRule(7)
         selectRule(41)
-        compose.onNodeWithTag(BATCH_ENABLE).assertTextContains("停用").performClick()
+        compose.onNodeWithTag(BATCH_ENABLE).assertTextContains("启用").assertIsEnabled().performClick()
         assertNoEnableConfirmation()
         assertNormalMode()
         compose.runOnIdle {
-            assertEquals(listOf(listOf(7L, 41L) to true, listOf(7L, 41L) to false), fixture.enabledChanges)
-            assertTrue(fixture.state.rules.none { it.enabled })
+            assertEquals(List(2) { listOf(7L, 41L) to true }, fixture.enabledChanges)
+            assertEquals(listOf(originals[0].copy(enabled = true), originals[1], originals[2]), fixture.state.rules)
+        }
+        longPressRule(41)
+        selectRule(7)
+        compose.onNodeWithTag(BATCH_CLOSE).assertTextContains("关闭").assertIsEnabled().performClick()
+        assertNoEnableConfirmation()
+        assertNormalMode()
+        compose.runOnIdle {
+            assertEquals(List(2) { listOf(7L, 41L) to true } + (listOf(7L, 41L) to false), fixture.enabledChanges)
+            assertEquals(listOf(originals[0], originals[1].copy(enabled = false), originals[2]), fixture.state.rules)
             assertTrue(fixture.created.isEmpty())
             assertTrue(fixture.updated.isEmpty())
             assertTrue(fixture.deleted.isEmpty())
+            assertEquals(0, fixture.dismissed)
         }
         longPressRule(93)
         assertBatchMode(1)
@@ -372,24 +412,26 @@ class AgentPreferenceRulesUiTest {
     }
 
     @Test
-    fun batchFailureKeepsExactSelectionAndSavingDisablesControlsUntilRetrySucceeds() {
-        val originals = listOf(rule(41, false), rule(7, true), rule(93, false))
+    fun batchCloseFailureKeepsMixedSelectionAndSavingDisablesExitUntilRetrySucceeds() {
+        val originals = listOf(rule(41, true), rule(7, true), rule(93, false))
         val fixture = showDialog(originals)
         compose.runOnIdle { fixture.holdEnabled = true; fixture.failEnabled = true }
         longPressRule(93)
         selectRule(7)
-        compose.onNodeWithTag(BATCH_ENABLE).assertTextContains("启用").performClick()
+        compose.onNodeWithTag(BATCH_CLOSE).assertTextContains("关闭").performClick()
         assertNoEnableConfirmation()
-        compose.onNodeWithTag(BATCH_ENABLE).assertIsNotEnabled()
+        compose.onNodeWithTag(BATCH_ENABLE).assertTextContains("保存中…").assertIsNotEnabled()
         compose.onNodeWithTag(BATCH_DELETE).assertIsNotEnabled()
         compose.onNodeWithTag(BATCH_CLOSE).assertIsNotEnabled()
+        compose.onNodeWithTag(BATCH_EXIT).assertIsNotEnabled()
         compose.onNodeWithText("全选").assertIsNotEnabled()
         scrollTo(hasTestTag(ruleTag(93)))
         compose.onNodeWithContentDescription("选择规则 #93").assertIsOn().assertIsNotEnabled()
         compose.onNodeWithTag(toggleTag(93)).assertIsNotEnabled()
         compose.runOnIdle {
-            assertEquals(listOf(listOf(7L, 93L) to true), fixture.enabledChanges)
+            assertEquals(listOf(listOf(7L, 93L) to false), fixture.enabledChanges)
             assertEquals(originals, fixture.state.rules)
+            assertEquals(0, fixture.dismissed)
             fixture.completeEnabled()
         }
         assertBatchMode(2)
@@ -400,17 +442,27 @@ class AgentPreferenceRulesUiTest {
         compose.onNodeWithText(TOGGLE_ERROR).assertIsDisplayed()
         compose.onNodeWithTag(BATCH_ENABLE).assertTextContains("启用").assertIsEnabled()
         compose.onNodeWithTag(BATCH_DELETE).assertIsEnabled()
-        compose.onNodeWithTag(BATCH_CLOSE).assertIsEnabled()
-        compose.runOnIdle { fixture.failEnabled = false }
-        compose.onNodeWithTag(BATCH_ENABLE).performClick()
-        compose.runOnIdle { fixture.completeEnabled() }
-        assertNormalMode()
+        compose.onNodeWithTag(BATCH_CLOSE).assertTextContains("关闭").assertIsEnabled()
+        compose.onNodeWithTag(BATCH_EXIT).assertIsEnabled()
         compose.runOnIdle {
-            assertEquals(List(2) { listOf(7L, 93L) to true }, fixture.enabledChanges)
-            assertFalse(fixture.state.rules.single { it.id == 41L }.enabled)
-            assertTrue(fixture.state.rules.single { it.id == 7L }.enabled)
-            assertTrue(fixture.state.rules.single { it.id == 93L }.enabled)
+            assertEquals(originals, fixture.state.rules)
+            fixture.failEnabled = false
+        }
+        compose.onNodeWithTag(BATCH_CLOSE).performClick()
+        compose.onNodeWithTag(BATCH_EXIT).assertIsNotEnabled()
+        compose.runOnIdle { fixture.completeEnabled() }
+        assertNoEnableConfirmation()
+        assertNormalMode()
+        compose.onNodeWithText(TOGGLE_ERROR).assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(List(2) { listOf(7L, 93L) to false }, fixture.enabledChanges)
+            assertEquals(listOf(originals[0], originals[1].copy(enabled = false), originals[2]), fixture.state.rules)
+            assertFalse(fixture.state.saving)
             assertEquals(null, fixture.state.error)
+            assertTrue(fixture.created.isEmpty())
+            assertTrue(fixture.updated.isEmpty())
+            assertTrue(fixture.deleted.isEmpty())
+            assertEquals(0, fixture.dismissed)
         }
     }
 
@@ -734,7 +786,9 @@ class AgentPreferenceRulesUiTest {
         assertEquals(batchFooter, compose.onNodeWithTag(FOOTER).getUnclippedBoundsInRoot())
         compose.onNodeWithTag(BATCH_ENABLE).assertTextContains("启用").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithTag(BATCH_DELETE).assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithTag(BATCH_CLOSE).assertIsDisplayed().performClick()
+        compose.onNodeWithTag(BATCH_CLOSE).assertTextContains("关闭").assertIsDisplayed().assertIsEnabled()
+        assertBatchExitBeforeSelectAll()
+        compose.onNodeWithTag(BATCH_EXIT).assertIsDisplayed().assertIsEnabled().performClick()
         assertNormalMode()
         assertEquals(normalFooter, compose.onNodeWithTag(FOOTER).getUnclippedBoundsInRoot())
         compose.runOnIdle { fixture.assertNoWrites() }
@@ -782,7 +836,7 @@ class AgentPreferenceRulesUiTest {
         scrollTo(edit)
         compose.onNode(edit).assertIsDisplayed()
         screenshot("rules-list-dark-large-font")
-        compose.onNodeWithTag(BATCH_CLOSE).performClick()
+        compose.onNodeWithTag(BATCH_EXIT).performClick()
         clickRuleAction(1, "编辑")
         compose.onNodeWithTag(CONTENT).assertTextContains(content)
         compose.onNodeWithText("确认保存").assertIsDisplayed().assertIsNotEnabled()
@@ -885,6 +939,7 @@ class AgentPreferenceRulesUiTest {
         compose.onNodeWithTag(BATCH_DELETE).assertDoesNotExist()
         compose.onNodeWithTag(BATCH_CLOSE).assertDoesNotExist()
         compose.onNodeWithTag(BATCH_ENABLE).assertDoesNotExist()
+        compose.onNodeWithTag(BATCH_EXIT).assertDoesNotExist()
         compose.onAllNodes(
             SemanticsMatcher("批量选择框") { node ->
                 node.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it.startsWith("选择规则 #") } == true
@@ -900,7 +955,15 @@ class AgentPreferenceRulesUiTest {
         compose.onNodeWithTag(BATCH_DELETE).assertIsDisplayed().assertTextContains("删除")
         compose.onNodeWithTag(BATCH_CLOSE).assertIsDisplayed().assertTextContains("关闭")
         compose.onNodeWithTag(BATCH_ENABLE).assertIsDisplayed()
+        compose.onNodeWithTag(BATCH_EXIT).assertIsDisplayed().assertTextContains("退出多选")
         compose.onNodeWithText("已选择 $selectedCount 条").assertIsDisplayed()
+    }
+
+    private fun assertBatchExitBeforeSelectAll() {
+        val exitBounds = compose.onNodeWithTag(BATCH_EXIT).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val selectAllBounds = compose.onNodeWithText("全选").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("退出多选应位于全选左侧，且两者不可重叠", exitBounds.right <= selectAllBounds.left)
+        assertTrue("退出多选应与全选处于同一行", exitBounds.top < selectAllBounds.bottom && exitBounds.bottom > selectAllBounds.top)
     }
 
     private fun assertRuleSelection(id: Long, selected: Boolean) {
@@ -1063,6 +1126,7 @@ class AgentPreferenceRulesUiTest {
         const val BATCH_DELETE = "agent-preference-rules-batch-delete"
         const val BATCH_CLOSE = "agent-preference-rules-batch-close"
         const val BATCH_ENABLE = "agent-preference-rules-batch-enable"
+        const val BATCH_EXIT = "agent-preference-rules-batch-exit"
         const val NAME = "agent-preference-rule-name"
         const val CONTENT = "agent-preference-rule-content"
         const val ENABLE = "agent-preference-rule-enable"

@@ -127,11 +127,13 @@ import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.R
 import com.lianwenqi.app.ui.components.CenteredDialog
 import com.lianwenqi.app.ui.components.DeleteConfirmDialog
+import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.ai.AiError
 import com.lianwenqi.app.ai.AiException
 import com.lianwenqi.app.ai.AiResult
 import com.lianwenqi.app.ai.ReasoningLevel
 import com.lianwenqi.app.ai.RemoteModelInfo
+import com.lianwenqi.app.creativepersona.prompt.CreativePersonaPromptProfile
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.ApiType
 import com.lianwenqi.app.data.entity.Prompt
@@ -167,6 +169,9 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     /** 模型配置页「从提示词库选择」只看模型提示词，不会混入快捷提示词 */
     val modelPrompts: StateFlow<List<Prompt>> =
         configRepository.observePrompts(PromptType.MODEL)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val creativePersonaProfiles: StateFlow<List<CreativePersonaPromptProfile>> =
+        configRepository.observeCreativePersonaProfiles()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val nightMode: StateFlow<Boolean> =
         prefs.nightMode.stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -328,6 +333,7 @@ fun SettingsScreen(
     val models by vm.models.collectAsState()
     val prompts by vm.prompts.collectAsState()
     val modelPrompts by vm.modelPrompts.collectAsState()
+    val creativePersonaProfiles by vm.creativePersonaProfiles.collectAsState()
     val activeModelId by vm.activeModelId.collectAsState()
     val expandedProviderIds by vm.expandedProviderIds.collectAsState()
     val nightMode by vm.nightMode.collectAsState()
@@ -813,6 +819,7 @@ fun SettingsScreen(
                 key = key,
                 existing = models.filter { it.providerKeyId == key.id },
                 modelPrompts = modelPrompts,
+                creativePersonaProfiles = creativePersonaProfiles,
                 onDismiss = { addModelFor = null },
                 onFetch = { cb -> vm.fetchModels(provider, key, cb) },
                 onSaveList = { list -> vm.saveModels(list); addModelFor = null }
@@ -823,6 +830,7 @@ fun SettingsScreen(
             ModelDetailDialog(
                 model = model,
                 modelPrompts = modelPrompts,
+                creativePersonaProfiles = creativePersonaProfiles,
                 onDismiss = { editModel = null },
                 onDelete = { vm.deleteModel(model.id); editModel = null },
                 onSave = { vm.saveModel(it); editModel = null }
@@ -2329,6 +2337,7 @@ private fun AddModelDialog(
     key: ProviderKey,
     existing: List<AiModel>,
     modelPrompts: List<Prompt>,
+    creativePersonaProfiles: List<CreativePersonaPromptProfile>,
     onDismiss: () -> Unit,
     onFetch: ((List<RemoteModelInfo>, String?) -> Unit) -> Unit,
     onSaveList: (List<AiModel>) -> Unit
@@ -2340,6 +2349,7 @@ private fun AddModelDialog(
     var maxContext by remember { mutableStateOf(20) }
     var contextWindow by remember { mutableStateOf(0) }
     var systemPrompt by remember { mutableStateOf("") }
+    var creativePersonaProfileId by remember { mutableStateOf<Long?>(null) }
     var reasoningEnabled by remember { mutableStateOf(true) }
     var reasoningLevel by remember { mutableStateOf(ReasoningLevel.DEFAULT.storage) }
     var webSearchEnabled by remember { mutableStateOf(false) }
@@ -2362,6 +2372,7 @@ private fun AddModelDialog(
         maxContext = maxContext,
         contextWindow = ctx,
         systemPrompt = systemPrompt,
+        creativePersonaProfileId = creativePersonaProfileId,
         reasoningEnabled = reasoningEnabled,
         reasoningLevel = reasoningLevel,
         webSearchEnabled = webSearchEnabled,
@@ -2395,10 +2406,7 @@ private fun AddModelDialog(
                 .fillMaxWidth()
                 .heightIn(max = maxHeight * 0.9f)
                 .padding(horizontal = 14.dp, vertical = 16.dp)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { },
+                .dialogContentTouchShield(),
             shape = RoundedCornerShape(24.dp),
             color = Color.White,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
@@ -2593,7 +2601,10 @@ private fun AddModelDialog(
                     DialogSystemPrompt(
                         value = systemPrompt,
                         prompts = modelPrompts,
-                        onValueChange = { systemPrompt = it }
+                        onValueChange = { systemPrompt = it },
+                        personaProfiles = creativePersonaProfiles,
+                        selectedPersonaId = creativePersonaProfileId,
+                        onPersonaChange = { creativePersonaProfileId = it }
                     )
                 }
 
@@ -2685,12 +2696,15 @@ private fun DialogEffortSegments(current: ReasoningLevel, onPick: (ReasoningLeve
     }
 }
 
-/** 预设提示词：标题行 + 提示词库入口 + 多行输入；逻辑与 SystemPromptEditor 一致 */
+/** 预设提示词与人格档案共用模型表单的输入和下拉样式。 */
 @Composable
-private fun DialogSystemPrompt(
+internal fun DialogSystemPrompt(
     value: String,
     prompts: List<Prompt>,
-    onValueChange: (String) -> Unit
+    onValueChange: (String) -> Unit,
+    personaProfiles: List<CreativePersonaPromptProfile>,
+    selectedPersonaId: Long?,
+    onPersonaChange: (Long?) -> Unit
 ) {
     var showPicker by remember { mutableStateOf(false) }
     var pendingTemplate by remember { mutableStateOf<Prompt?>(null) }
@@ -2713,8 +2727,13 @@ private fun DialogSystemPrompt(
         DialogField(
             value = value,
             onValueChange = onValueChange,
-            placeholder = "留空则不注入系统提示词",
+            placeholder = "留空则不注入预设提示词",
             singleLine = false
+        )
+        DialogCreativePersonaPicker(
+            profiles = personaProfiles,
+            selectedId = selectedPersonaId,
+            onPick = onPersonaChange
         )
     }
 
@@ -2754,12 +2773,77 @@ private fun DialogSystemPrompt(
     }
 }
 
+@Composable
+private fun DialogCreativePersonaPicker(
+    profiles: List<CreativePersonaPromptProfile>,
+    selectedId: Long?,
+    onPick: (Long?) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selected = profiles.firstOrNull { it.id == selectedId }
+    DialogFieldLabel("人格档案")
+    DialogDropdownField(
+        value = when {
+            selectedId == null -> "不使用人格档案"
+            selected == null -> "人格档案不可用"
+            else -> selected.name
+        },
+        placeholder = "请选择人格档案…",
+        expanded = expanded,
+        onToggle = { expanded = !expanded }
+    )
+    if (expanded) {
+        Column(
+            Modifier.fillMaxWidth()
+                .heightIn(max = 220.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White)
+                .border(1.dp, DialogFieldBorder, RoundedCornerShape(10.dp))
+                .verticalScroll(rememberScrollState())
+        ) {
+            DialogDropdownRow(
+                title = "不使用人格档案",
+                contextWindow = 0,
+                selected = selectedId == null,
+                already = false,
+                onClick = { onPick(null); expanded = false }
+            )
+            profiles.forEach { profile ->
+                HorizontalDivider(color = Color(0xFFEFF1F6))
+                DialogDropdownRow(
+                    title = profile.name + if (profile.available) "" else "（尚未提炼人格）",
+                    contextWindow = 0,
+                    selected = selectedId == profile.id,
+                    already = false,
+                    enabled = profile.available,
+                    onClick = { onPick(profile.id); expanded = false }
+                )
+            }
+            if (profiles.isEmpty()) {
+                HorizontalDivider(color = Color(0xFFEFF1F6))
+                DropdownHintRow("暂无人格档案，请先在「创作人格」中创建并提炼人格。")
+            }
+        }
+    }
+    Text(
+        when {
+            selectedId != null && selected == null -> "所选档案当前不可用，本次仅注入预设提示词。"
+            selected != null && !selected.available -> "该档案尚未提炼人格，暂不注入；提炼完成后会自动生效。"
+            else -> "选择后，将在预设提示词之外注入该档案当前生效的人格正文。"
+        },
+        fontSize = 10.sp,
+        lineHeight = 16.sp,
+        color = DialogInkHint
+    )
+}
+
 /** 模型详情：布局与「添加模型」保持一致，可修改显示名称、生成参数、能力与预设提示词 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ModelDetailDialog(
+internal fun ModelDetailDialog(
     model: AiModel,
     modelPrompts: List<Prompt>,
+    creativePersonaProfiles: List<CreativePersonaPromptProfile>,
     onDismiss: () -> Unit,
     onDelete: () -> Unit,
     onSave: (AiModel) -> Unit
@@ -2772,6 +2856,7 @@ private fun ModelDetailDialog(
     var maxContext by remember { mutableStateOf(model.maxContext) }
     var contextWindow by remember { mutableStateOf(model.contextWindow) }
     var systemPrompt by remember { mutableStateOf(model.systemPrompt) }
+    var creativePersonaProfileId by remember { mutableStateOf(model.creativePersonaProfileId) }
     var reasoningEnabled by remember { mutableStateOf(model.reasoningEnabled) }
     var reasoningLevel by remember { mutableStateOf(model.reasoningLevel) }
     var webSearchEnabled by remember { mutableStateOf(model.webSearchEnabled) }
@@ -2788,6 +2873,7 @@ private fun ModelDetailDialog(
                 maxContext = maxContext,
                 contextWindow = contextWindow,
                 systemPrompt = systemPrompt,
+                creativePersonaProfileId = creativePersonaProfileId,
                 reasoningEnabled = reasoningEnabled,
                 reasoningLevel = reasoningLevel,
                 webSearchEnabled = webSearchEnabled
@@ -2802,10 +2888,7 @@ private fun ModelDetailDialog(
                 .fillMaxWidth()
                 .heightIn(max = maxHeight * 0.9f)
                 .padding(horizontal = 14.dp, vertical = 16.dp)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { },
+                .dialogContentTouchShield(),
             shape = RoundedCornerShape(14.dp),
             color = Color.White,
             border = BorderStroke(1.dp, Color(0xFFEBEEF4)),
@@ -2972,7 +3055,10 @@ private fun ModelDetailDialog(
                     DialogSystemPrompt(
                         value = systemPrompt,
                         prompts = modelPrompts,
-                        onValueChange = { systemPrompt = it }
+                        onValueChange = { systemPrompt = it },
+                        personaProfiles = creativePersonaProfiles,
+                        selectedPersonaId = creativePersonaProfileId,
+                        onPersonaChange = { creativePersonaProfileId = it }
                     )
                 }
 
@@ -3168,12 +3254,13 @@ private fun DialogDropdownRow(
     contextWindow: Int,
     selected: Boolean,
     already: Boolean,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -3181,7 +3268,11 @@ private fun DialogDropdownRow(
             title,
             Modifier.weight(1f),
             fontSize = 12.sp,
-            color = if (selected) DialogPurple else DialogInkTitle,
+            color = when {
+                !enabled -> DialogInkHint
+                selected -> DialogPurple
+                else -> DialogInkTitle
+            },
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

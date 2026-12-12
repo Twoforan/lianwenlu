@@ -17,7 +17,9 @@ data class ChapterCompletion(
     val cachedTokens: Int? = null,
     val errorMessage: String = "",
     /** 已收到的思考内容；请求失败时仍保留，供调用方保存中断草稿。 */
-    val reasoning: String = ""
+    val reasoning: String = "",
+    /** 请求准备时固定的预设与人格正文，日志无需在响应后重新读取配置。 */
+    val systemPrompt: String = ""
 ) {
     val success: Boolean get() = errorMessage.isBlank() && text.isNotBlank()
 }
@@ -73,8 +75,10 @@ class ChapterGenerationService(
                 callback(text, thought)
             }
         }
+        var systemPrompt = ""
         val result = try {
             val request = prepareRequest(modelId, AiRequest(turns = turns, model = "", temperature = 0f, maxTokens = 0))
+            systemPrompt = request.systemPrompt
             onRequestPrepared?.invoke(ChapterGenerationRequestSnapshot(modelId, request))
             sendToModel(
                 modelId,
@@ -85,6 +89,7 @@ class ChapterGenerationService(
             throw e
         } catch (e: Throwable) {
             return ChapterCompletion(
+                systemPrompt = systemPrompt,
                 text = content.toString(),
                 errorMessage = e.message?.takeIf { it.isNotBlank() } ?: "生成失败",
                 reasoning = reasoning.toString()
@@ -94,6 +99,7 @@ class ChapterGenerationService(
             // 抗截断续写可能将部分正文放在 content；普通断流放在 partialContent。
             // 使用最终结果，只有结果未携带片段时才回退到本次请求累积的增量，避免重复拼接。
             return ChapterCompletion(
+                systemPrompt = systemPrompt,
                 text = result.content.ifEmpty { result.partialContent }.ifEmpty { content.toString() },
                 promptTokens = result.storedPromptTokens,
                 completionTokens = result.completionTokens,
@@ -105,11 +111,13 @@ class ChapterGenerationService(
         val text = result.content.trim()
         if (text.isBlank()) {
             return ChapterCompletion(
+                systemPrompt = systemPrompt,
                 errorMessage = "模型返回空内容",
                 reasoning = result.reasoning.ifEmpty { reasoning.toString() }
             )
         }
         return ChapterCompletion(
+            systemPrompt = systemPrompt,
             text = text,
             promptTokens = result.storedPromptTokens,
             completionTokens = result.completionTokens,

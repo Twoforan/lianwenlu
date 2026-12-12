@@ -740,7 +740,8 @@ class AiChatViewModel(
             val cachedTokens: Int? = null,
             /** 本次同时生成并已落库的章节标签（未开启 / 未解析出来时为空） */
             val tags: List<ChapterSummaryTag> = emptyList(),
-            val reasoning: String = ""
+            val reasoning: String = "",
+            val systemPrompt: String = ""
         ) : SummaryCall
 
         data class Failed(
@@ -850,7 +851,7 @@ class AiChatViewModel(
                     cachedTokens = r.cachedTokens,
                     chapterId = chapterId,
                     promptLog = buildGenerationLog(
-                        modelId = modelId,
+                        systemPrompt = r.systemPrompt,
                         prefix = prefix,
                         rounds = history.rounds,
                         historyDialogue = history.text,
@@ -871,7 +872,7 @@ class AiChatViewModel(
                     completion = r.completion,
                     chapterId = chapterId,
                     promptLog = buildGenerationLog(
-                        modelId = modelId,
+                        systemPrompt = r.completion.systemPrompt,
                         prefix = prefix,
                         rounds = history.rounds,
                         historyDialogue = history.text,
@@ -1222,7 +1223,7 @@ class AiChatViewModel(
                 completion = completion,
                 chapterId = chapterId,
                 promptLog = buildGenerationLog(
-                    modelId = modelId,
+                    systemPrompt = completion.systemPrompt,
                     prefix = prefix,
                     rounds = history.rounds,
                     historyDialogue = history.text,
@@ -1263,7 +1264,7 @@ class AiChatViewModel(
             cachedTokens = completion.cachedTokens,
             chapterId = chapterId,
             promptLog = buildGenerationLog(
-                modelId = modelId,
+                systemPrompt = completion.systemPrompt,
                 prefix = prefix,
                 rounds = history.rounds,
                 historyDialogue = history.text,
@@ -1760,7 +1761,8 @@ class AiChatViewModel(
             completionTokens = completion.completionTokens,
             cachedTokens = completion.cachedTokens,
             tags = tags,
-            reasoning = completion.reasoning
+            reasoning = completion.reasoning,
+            systemPrompt = completion.systemPrompt
         )
     }
 
@@ -2359,8 +2361,8 @@ class AiChatViewModel(
      * 供「查看日志 / 查看本轮提示词」回显。[rounds] / [historyDialogue] 为本次请求实际注入的历史对话，
      * 历史梗概与历史正文直接取 [prefix] 里本次实际注入的块（空内容不显示节点）。
      */
-    private suspend fun buildGenerationLog(
-        modelId: Long,
+    private fun buildGenerationLog(
+        systemPrompt: String,
         prefix: PreparedPrefix,
         rounds: List<PromptLogRound>,
         genKind: String,
@@ -2378,8 +2380,7 @@ class AiChatViewModel(
         /** 本轮实际注入的历史对话正文（含「【历史对话】」抬头），为空表示未注入 */
         historyDialogue: String = ""
     ): PromptLog = PromptLog(
-        // 实际生效的预设提示词：模型配置里的 systemPrompt（真正随请求发出）
-        systemPrompt = configRepository.getModel(modelId)?.systemPrompt.orEmpty(),
+        systemPrompt = systemPrompt,
         customPrefix = prefix.custom,
         outlines = prefix.outlineEntries.map { PromptLogNode(outlineLogTitle(it.text), it.text) },
         context = context,
@@ -2552,12 +2553,12 @@ class AiChatViewModel(
 
             suspend fun convert(prompt: String): String? {
                 val turns = listOf(
-                    ChatTurn(ChatRole.SYSTEM, prompt),
                     ChatTurn(ChatRole.USER, "请把下面的内容转换成规定格式，只输出标记块：\n\n" + message.content)
                 )
                 val result = configRepository.sendToModel(
                     modelId,
-                    AiRequest(turns = turns, model = "", temperature = 0f, maxTokens = 0)
+                    AiRequest(turns = turns, model = "", temperature = 0f, maxTokens = 0,
+                        systemPrompt = prompt, systemPromptResolved = true)
                 )
                 if (!result.success) {
                     importToast.value = result.error?.userMessage ?: "解析失败，请重试"
