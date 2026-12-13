@@ -15,10 +15,12 @@ data class CreativePersonaParsedChapter(
 /**
  * Structural splitting of the immutable imported text. Normalize only at import, persist that exact
  * string, then call [parse] on it without any further trimming/normalization when resuming a run.
+ * Default scenes target 50,000 UTF-16 characters; analysis further splits them when the model
+ * context budget cannot fit a complete scene.
  */
 class CreativePersonaTextParser(
-    val targetSceneChars: Int = 3_500,
-    val maxSceneChars: Int = 6_500
+    val targetSceneChars: Int = 50_000,
+    val maxSceneChars: Int = 50_000
 ) {
     init {
         require(targetSceneChars >= 2)

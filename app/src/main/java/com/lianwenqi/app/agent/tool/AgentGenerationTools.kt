@@ -6,6 +6,7 @@ import com.lianwenqi.app.agent.rules.AgentPreferenceRule
 import com.lianwenqi.app.agent.rules.AgentPreferenceRuleLoadException
 import com.lianwenqi.app.agent.rules.AgentPreferenceRulePrompt
 import com.lianwenqi.app.ai.ChapterGenerationRequestSnapshot
+import com.lianwenqi.app.ai.ChapterGenerationResult
 import com.lianwenqi.app.ai.ChapterGenerationService
 import com.lianwenqi.app.data.outlineFieldsForDisplay
 import com.lianwenqi.app.data.entity.Book
@@ -119,8 +120,7 @@ class AgentGenerationTools(
                 context = context,
                 generationType = "SYNOPSIS",
                 chapter = chapter,
-                text = result.text,
-                reasoning = result.reasoning,
+                result = result,
                 message = result.errorMessage.ifBlank { "梗概生成失败" },
                 generationRequestJson = generationRequestJson
             )
@@ -128,12 +128,9 @@ class AgentGenerationTools(
         generationOk(
             generationType = "SYNOPSIS",
             chapter = chapter,
-            text = result.text,
-            reasoning = result.reasoning,
-            over = result.over,
-            under = result.under,
+            result = result,
             generationRequestJson = generationRequestJson
-        )
+        ).also { persistGenerationOutput(context, it.contentJson) }
     }
 
     private fun generateChapterContent(): AgentTool = AgentTool(
@@ -203,24 +200,21 @@ class AgentGenerationTools(
                 context = context,
                 generationType = "CONTENT",
                 chapter = chapter,
-                text = result.text,
-                reasoning = result.reasoning,
+                result = result,
                 message = result.errorMessage.ifBlank { "正文生成失败" },
                 generationRequestJson = generationRequestJson
             )
         }
 
         fun unsavedResult(message: String): AgentToolResult = generationOk(
-            generationType = "CONTENT", chapter = chapter, text = result.text,
-            reasoning = result.reasoning,
-            over = result.over, under = result.under, generationRequestJson = generationRequestJson
+            generationType = "CONTENT", chapter = chapter, result = result,
+            generationRequestJson = generationRequestJson
         ).copy(success = false, errorMessage = message, summary = message)
         // 先留存完整产出，再响应暂停；取消工具状态时不会清除 resultJson。
         // 不改变章节，也不把尚未保存的预览标成成功。
         persistGenerationOutput(context, generationOk(
-            generationType = "CONTENT", chapter = chapter, text = result.text,
-            reasoning = result.reasoning,
-            over = result.over, under = result.under, generationRequestJson = generationRequestJson
+            generationType = "CONTENT", chapter = chapter, result = result,
+            generationRequestJson = generationRequestJson
         ).contentJson)
         val previewMessageId = if (saveGeneratedContentPreview != null) {
             currentCoroutineContext().ensureActive()
@@ -237,10 +231,7 @@ class AgentGenerationTools(
         generationOk(
             generationType = "CONTENT",
             chapter = chapter,
-            text = result.text,
-            reasoning = result.reasoning,
-            over = result.over,
-            under = result.under,
+            result = result,
             generationRequestJson = generationRequestJson,
             previewMessageId = previewMessageId
         )
@@ -255,10 +246,7 @@ class AgentGenerationTools(
     private fun generationOk(
         generationType: String,
         chapter: Chapter,
-        text: String,
-        reasoning: String,
-        over: Boolean,
-        under: Boolean,
+        result: ChapterGenerationResult,
         generationRequestJson: String = "{}",
         previewMessageId: Long? = null
     ): AgentToolResult {
@@ -273,11 +261,12 @@ class AgentGenerationTools(
                 put("generationType", generationType)
                 put("chapterId", chapter.id)
                 put("chapterTitle", chapter.title)
-                put("wordCount", text.length)
-                put("text", text)
-                put("reasoning", reasoning)
-                put("wordRangeExceeded", over)
-                put("wordRangeUnder", under)
+                put("wordCount", result.text.length)
+                put("text", result.text)
+                put("reasoning", result.reasoning)
+                put("wordRangeExceeded", result.over)
+                put("wordRangeUnder", result.under)
+                put("generationUsage", AgentGenerationUsage.toJson(result))
                 put("truncated", false)
                 put("written", false)
                 put("previewSaved", previewMessageId != null)
@@ -285,7 +274,7 @@ class AgentGenerationTools(
                 put("generationRequest", Json.parseToJsonElement(generationRequestJson))
                 put("note", note)
             },
-            summary = "已生成《${chapter.title}》$label ${text.length} 字（草稿，未写入章节）",
+            summary = "已生成《${chapter.title}》$label ${result.text.length} 字（草稿，未写入章节）",
             truncated = false
         )
     }
@@ -295,35 +284,39 @@ class AgentGenerationTools(
         context: AgentExecutionContext,
         generationType: String,
         chapter: Chapter,
-        text: String,
-        reasoning: String,
+        result: ChapterGenerationResult,
         message: String,
         generationRequestJson: String
     ): AgentToolResult {
-        if (text.isBlank() && reasoning.isBlank()) return AgentToolResult.fail(message)
+        val hasUsage = result.promptTokens >= 0 || result.completionTokens > 0 || result.cachedTokens != null
+        val hasOutput = result.text.isNotBlank() || result.reasoning.isNotBlank()
+        if (!hasOutput && !hasUsage) return AgentToolResult.fail(message)
         val label = if (generationType == "SYNOPSIS") "梗概" else "正文"
-        val result = AgentToolResult(
+        val failure = AgentToolResult(
             success = false,
             contentJson = jsonPayload {
                 put("generationType", generationType)
                 put("chapterId", chapter.id)
                 put("chapterTitle", chapter.title)
-                put("wordCount", text.length)
-                put("text", text)
-                put("reasoning", reasoning)
+                put("wordCount", result.text.length)
+                put("text", result.text)
+                put("reasoning", result.reasoning)
+                put("generationUsage", AgentGenerationUsage.toJson(result))
                 put("interrupted", true)
                 put("truncated", true)
                 put("written", false)
                 put("previewSaved", false)
                 put("errorMessage", message)
                 put("generationRequest", Json.parseToJsonElement(generationRequestJson))
-                put("note", "生成中断，仅保留已收到的部分产出，尚未保存预览或写入章节")
+                put("note", if (hasOutput) "生成中断，仅保留已收到的部分产出，尚未保存预览或写入章节"
+                    else "未收到可用产出，仅保留本次用量，尚未保存预览或写入章节")
             },
-            summary = "$message；已保留《${chapter.title}》${label}的部分产出（未写入章节）",
+            summary = if (hasOutput) "$message；已保留《${chapter.title}》${label}的部分产出（未写入章节）"
+                else "$message；已保留本次用量（未写入章节）",
             errorMessage = message
         )
-        persistGenerationOutput(context, result.contentJson)
-        return result
+        persistGenerationOutput(context, failure.contentJson)
+        return failure
     }
 
     /** 先保存产出再响应取消；更新详情不会把失败 / 中断的工具标为成功。 */

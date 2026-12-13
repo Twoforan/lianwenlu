@@ -42,11 +42,13 @@ import com.lianwenqi.app.agent.model.AgentPlanParseResult
 import com.lianwenqi.app.agent.model.AgentPlanStep
 import com.lianwenqi.app.agent.planning.AgentModelClient
 import com.lianwenqi.app.agent.planning.AgentModelResponse
+import com.lianwenqi.app.agent.planning.AgentModelUsage
 import com.lianwenqi.app.agent.planning.AgentPlanParser
 import com.lianwenqi.app.agent.planning.AgentPlanValidator
 import com.lianwenqi.app.agent.rules.AgentPreferenceRule
 import com.lianwenqi.app.agent.rules.AgentPreferenceRuleLoadException
 import com.lianwenqi.app.agent.tool.AgentExecutionContext
+import com.lianwenqi.app.agent.tool.AgentGenerationUsage
 import com.lianwenqi.app.agent.tool.AgentToolExecutionOutcome
 import com.lianwenqi.app.agent.tool.AgentToolExecutor
 import com.lianwenqi.app.agent.tool.AgentToolRegistry
@@ -884,6 +886,16 @@ class AgentExecutionEngine(
                     (if (rejected > 0) "，用户拒绝 $rejected 项" else "") +
                     (if (skipped > 0) "，用户跳过 $skipped 批" else "") + "。可在绑定书籍中查看。"
             }
+            // 生文工具在内部独立调用模型；从完整持久化记录汇总，不能从限长后的工具回显取数。
+            // 同一 run 恢复或幂等复用只保留一条 execution，不会再次累计相同子请求。
+            val finalUsage = AgentGenerationUsage.add(
+                AgentModelUsage(
+                    promptTokens = if (usagePromptKnown) totalPromptTokens else -1,
+                    completionTokens = totalCompletionTokens,
+                    cachedTokens = if (usageCacheKnown) totalCachedTokens else -1
+                ),
+                AgentGenerationUsage.aggregate(toolExecutions.executionsOfTask(taskId), taskId, runNodeIds)
+            )
             // 只有数据库提交使用 NonCancellable；网络请求与摘要构造仍允许中断。
             // 回复、完成节点、任务终态与事件同事务保存，失败必须进入现有错误 / 重试处理。
             checkControl(taskId, options)
@@ -901,17 +913,13 @@ class AgentExecutionEngine(
                     finalAnswer = if (autoMode || sessions.hasContentPreview(sessionId, taskId)) {
                         AgentFinalAnswerSaveRequest(
                             content = if (autoMode) summary else "已生成，可点预览查看和编辑。",
-                            promptTokens = if (usagePromptKnown && totalPromptTokens > 0) {
-                                totalPromptTokens
+                            promptTokens = if (finalUsage.promptTokens > 0) {
+                                finalUsage.promptTokens
                             } else {
                                 AgentMessage.PROMPT_TOKENS_UNKNOWN
                             },
-                            completionTokens = totalCompletionTokens,
-                            cachedTokens = if (usageCacheKnown) {
-                                totalCachedTokens
-                            } else {
-                                AgentMessage.CACHE_TOKENS_UNKNOWN
-                            },
+                            completionTokens = finalUsage.completionTokens,
+                            cachedTokens = finalUsage.cachedTokens,
                             promptLog = executionLog.toString().take(MAX_EXECUTION_LOG_CHARS)
                         )
                     } else {

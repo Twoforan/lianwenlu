@@ -6,6 +6,7 @@ import com.lianwenqi.app.ai.AiResult
 import com.lianwenqi.app.ai.ChapterGenerationRequestSnapshot
 import com.lianwenqi.app.ai.ChapterGenerationService
 import com.lianwenqi.app.ai.ChatTurn
+import com.lianwenqi.app.ai.CacheUsage
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.data.entity.ChatRole
@@ -44,6 +45,67 @@ class AgentGenerationTraceRegressionTest {
         saveGeneratedContentPreview = preview,
         updateToolExecutionResult = traceWriter
     ).create().single { it.name == toolName }
+
+    @Test fun generationUsageSurvivesSuccessUnknownAndExplicitZeroForBothTools() = runBlocking {
+        for (toolName in listOf("generate_chapter_synopsis", "generate_chapter_content")) {
+            for (cached in listOf(800, 0, null)) {
+                val updates = mutableListOf<String>()
+                val result = generation(toolName = toolName,
+                    send = { AiResult.ok("完整正文", completionTokens = 200,
+                        cacheUsage = CacheUsage(promptTokens = 1000, cachedTokens = cached, usageReported = true)) },
+                    traceWriter = { _, json -> updates += json }
+                ).execute(args, context.copy(toolExecutionId = 77))
+                val payload = Json.parseToJsonElement(result.contentJson).jsonObject
+                val usage = payload.getValue("generationUsage").jsonObject
+                assertEquals(1000, usage.getValue("promptTokens").jsonPrimitive.int)
+                assertEquals(200, usage.getValue("completionTokens").jsonPrimitive.int)
+                assertEquals(cached ?: -1, usage.getValue("cachedTokens").jsonPrimitive.int)
+                assertEquals(usage, Json.parseToJsonElement(updates.last()).jsonObject.getValue("generationUsage"))
+            }
+        }
+    }
+
+    @Test fun emptyGenerationWithReportedUsageKeepsStatsWithoutCreatingPreview() = runBlocking {
+        for (toolName in listOf("generate_chapter_synopsis", "generate_chapter_content")) {
+            val updates = mutableListOf<String>()
+            val result = generation(toolName = toolName,
+                send = { AiResult.ok("   ", completionTokens = 20,
+                    cacheUsage = CacheUsage(promptTokens = 1000, cachedTokens = 800, usageReported = true)) },
+                preview = { _, _, _ -> fail("Empty output must not create a preview"); 99 },
+                traceWriter = { _, json -> updates += json }
+            ).execute(args, context.copy(toolExecutionId = 77))
+            assertFalse(result.success)
+            val payload = Json.parseToJsonElement(result.contentJson).jsonObject
+            assertEquals("", payload.getValue("text").jsonPrimitive.content)
+            assertEquals(800, payload.getValue("generationUsage").jsonObject.getValue("cachedTokens").jsonPrimitive.int)
+            assertFalse(payload.getValue("previewSaved").jsonPrimitive.boolean)
+            assertEquals(result.contentJson, updates.last())
+        }
+    }
+
+    @Test fun failedAndCancelledPreviewSaveKeepsGeneratedUsage() = runBlocking {
+        for (cancelled in listOf(false, true)) {
+            val updates = mutableListOf<String>()
+            val tool = generation(
+                send = { AiResult.ok("完整正文", completionTokens = 200,
+                    cacheUsage = CacheUsage(promptTokens = 1000, cachedTokens = 800, usageReported = true)) },
+                preview = { _, _, _ ->
+                    if (cancelled) throw CancellationException("暂停")
+                    else throw IllegalStateException("保存失败")
+                },
+                traceWriter = { _, json -> updates += json }
+            )
+            try {
+                assertFalse(tool.execute(args, context.copy(toolExecutionId = 77)).success)
+                assertFalse(cancelled)
+            } catch (_: CancellationException) {
+                assertTrue(cancelled)
+            }
+            val payload = Json.parseToJsonElement(updates.last()).jsonObject
+            assertEquals(1000, payload.getValue("generationUsage").jsonObject.getValue("promptTokens").jsonPrimitive.int)
+            assertEquals(800, payload.getValue("generationUsage").jsonObject.getValue("cachedTokens").jsonPrimitive.int)
+        }
+    }
 
     @Test fun fullContentIsSavedOnceAsDraftAndNeverReportedAsWritten() = runBlocking {
         val text = "正文。".repeat(20_000)

@@ -116,6 +116,9 @@ class ChapterGenerationService(
             return ChapterCompletion(
                 systemPrompt = systemPrompt,
                 errorMessage = "模型返回空内容",
+                promptTokens = result.storedPromptTokens,
+                completionTokens = result.completionTokens,
+                cachedTokens = result.cachedTokens,
                 reasoning = result.reasoning.ifEmpty { reasoning.toString() }
             )
         }

@@ -10,6 +10,7 @@
 | 每次实际执行的验证结果及未验证范围 | [验证记录](VALIDATION.md) |
 | App 内置使用说明书的维护源 | [assets/manual.txt](../app/src/main/assets/manual.txt) |
 | 版本改动 | [更新日志](../CHANGELOG.md) |
+| v5.0.0 用户更新说明 | [阅读加载、人格分批与 Agent 用量](releases/v5.0.0.md) |
 | v4.9.9 用户更新说明 | [创作人格、阅读书签与生成恢复](releases/v4.9.9.md) |
 | v4.9.8 用户更新说明 | [备份恢复、阶段文风与 Agent 拆书规则](releases/v4.9.8.md) |
 | v4.9.7 用户更新说明 | [梗概标签标注模型与待确认弹窗](releases/v4.9.7.md) |

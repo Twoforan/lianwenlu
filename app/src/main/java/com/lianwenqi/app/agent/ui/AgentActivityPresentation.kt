@@ -1,6 +1,9 @@
 package com.lianwenqi.app.agent.ui
 
 import com.lianwenqi.app.agent.data.agentJson
+import com.lianwenqi.app.agent.tool.AgentGenerationUsage
+import com.lianwenqi.app.ai.CacheRateCalculator
+import com.lianwenqi.app.ai.describe
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -425,6 +428,13 @@ private fun toolItem(tool: AgentToolExecution, task: AgentTask?, recovering: Boo
     val details = buildList {
         add("工具" to tool.toolName)
         add("参数" to tool.argumentsJson.ifBlank { "{}" })
+        resultObject?.let(AgentGenerationUsage::fromJson)?.let { usage ->
+            add("生文模型用量" to buildString {
+                append("输入 ${if (usage.promptTokens >= 0) usage.promptTokens else "未知"} / 输出 ${usage.completionTokens} tokens · ")
+                append(CacheRateCalculator.of(usage.promptTokens, usage.cachedTokens)
+                    .describe(usage.promptTokens, usage.cachedTokens))
+            })
+        }
         if (request != null) {
             add("生文模型配置" to JsonObject(request.filterKeys { it != "turns" && it != "systemPrompt" }).toString())
             (request["systemPrompt"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }?.let {

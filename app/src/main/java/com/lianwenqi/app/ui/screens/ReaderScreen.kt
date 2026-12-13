@@ -240,22 +240,23 @@ class ReaderViewModel(container: AppContainer, private val bookId: Long) : ViewM
 
     val book: StateFlow<Book?> =
         bookRepository.observeBook(bookId).stateIn(viewModelScope, SharingStarted.Eagerly, null)
-    val chapters: StateFlow<List<Chapter>> =
-        bookRepository.observeChapters(bookId).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    // null 区分尚未加载与书籍确实没有章节，恢复进度前不能使用空列表占位值。
+    val chapters: StateFlow<List<Chapter>?> =
+        bookRepository.observeChapters(bookId).stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val volumes: StateFlow<List<Volume>> =
         bookRepository.observeVolumes(bookId).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     // 字数在章节快照变化时后台计算，目录折叠、排序和阅读翻页直接复用。
     val chapterWordCounts: StateFlow<Map<Long, Int>> = chapters
-        .map { items -> items.associate { it.id to TextTool.countWords(it.content) } }
+        .map { items -> items.orEmpty().associate { it.id to TextTool.countWords(it.content) } }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
     // 阅读页样式与排版独立于编辑页，互不影响
-    val style: StateFlow<StyleSettings> =
-        prefs.readerStyle.stateIn(viewModelScope, SharingStarted.Eagerly, StyleSettings())
-    val format: StateFlow<FormatSettings> =
-        prefs.readerFormat.stateIn(viewModelScope, SharingStarted.Eagerly, FormatSettings())
-    val settings: StateFlow<ReaderSettings> =
-        prefs.readerSettings.stateIn(viewModelScope, SharingStarted.Eagerly, ReaderSettings())
+    val style: StateFlow<StyleSettings?> =
+        prefs.readerStyle.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val format: StateFlow<FormatSettings?> =
+        prefs.readerFormat.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val settings: StateFlow<ReaderSettings?> =
+        prefs.readerSettings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     // null 表示尚未读到持久化设置，避免用默认值决定菜单初始状态。
     val immersive: StateFlow<Boolean?> =
         prefs.readerImmersive.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -314,6 +315,8 @@ fun ReaderScreen(
     resume: Boolean = false,
     agentPreviewSessionId: Long? = null,
     agentPreviewMessageId: Long? = null,
+    entering: Boolean = false,
+    onReady: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val vm = appViewModel(key = "reader-$bookId") { ReaderViewModel(it, bookId) }
@@ -323,9 +326,9 @@ fun ReaderScreen(
     val chapterWordCounts by vm.chapterWordCounts.collectAsState()
     val savedBookmarks by vm.bookmarks.collectAsState()
     val bookmarks = savedBookmarks.orEmpty()
-    val rawStyle by vm.style.collectAsState()
-    val format by vm.format.collectAsState()
-    val settings by vm.settings.collectAsState()
+    val savedStyle by vm.style.collectAsState()
+    val savedFormat by vm.format.collectAsState()
+    val savedSettings by vm.settings.collectAsState()
     val savedImmersive by vm.immersive.collectAsState()
     val savedHideMenuBar by vm.hideMenuBar.collectAsState()
     val isAgentDraftPreview = agentPreviewSessionId != null || agentPreviewMessageId != null
@@ -360,6 +363,9 @@ fun ReaderScreen(
     // 设置加载完成后才创建阅读界面，首次进入也按已保存的全屏选项初始化。
     val immersive = savedImmersive ?: return
     val hideMenuBar = savedHideMenuBar ?: return
+    val rawStyle = savedStyle ?: return
+    val format = savedFormat ?: return
+    val settings = savedSettings ?: return
     if (isAgentDraftPreview && agentPreviewLoading) {
         Column(Modifier.fillMaxSize().background(Color.White).padding(24.dp),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -369,7 +375,7 @@ fun ReaderScreen(
         return
     }
     if (isAgentDraftPreview && !agentPreviewError.isNullOrBlank()) {
-        Column(Modifier.fillMaxSize().background(Color.White).padding(24.dp),
+        Column(Modifier.fillMaxSize().background(Color.White).padding(24.dp).readerFirstFrame(true, onReady),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text(agentPreviewError.orEmpty(), color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyMedium)
@@ -379,7 +385,7 @@ fun ReaderScreen(
     }
     // 阅读顺序按「分卷顺序 + 卷内顺序」重排；草稿只替换内存中的目标章节内容。
     val chapters = remember(rawChapters, volumes, agentPreviewTarget) {
-        val ordered = readerOrderedChapters(rawChapters, volumes)
+        val ordered = readerOrderedChapters(rawChapters.orEmpty(), volumes)
         val target = agentPreviewTarget
         if (target == null) ordered else ordered.map { chapter ->
             if (chapter.id == target.chapterId) chapter.copy(
@@ -421,18 +427,15 @@ fun ReaderScreen(
     }
     // 章内定位请求执行后即清空，避免切章或重新分页时重放旧进度。
     var seekRequest by remember { mutableStateOf<ReaderSeekRequest?>(null) }
-    // 全书预览的进度恢复：只在 resume=true 时读取上次章节与章内比例
+    // 入口只读取一次保存快照，避免本次阅读的自动保存反过来改写恢复目标。
     var savedProgress by remember(bookId) { mutableStateOf<ReaderProgress?>(null) }
     var savedLoaded by remember(bookId) { mutableStateOf(false) }
     var startChapterId by remember { mutableStateOf(chapterId) }
-    var startProgress by remember { mutableFloatStateOf(0f) }
-    var progressRestored by remember { mutableStateOf(false) }
-    var initialSeekApplied by remember { mutableStateOf(false) }
-    LaunchedEffect(bookId) {
-        vm.readerProgress().collect {
-            savedProgress = it
-            savedLoaded = true
-        }
+    var entryResolved by remember { mutableStateOf(false) }
+    var initialPositionReady by remember { mutableStateOf(false) }
+    LaunchedEffect(bookId, resume, isAgentDraftPreview) {
+        savedProgress = if (resume && !isAgentDraftPreview) vm.readerProgress().first() else null
+        savedLoaded = true
     }
     // 连续滚动模式下的外部跳转请求（上一章 / 下一章 / 目录）
     var jumpIndex by remember { mutableIntStateOf(0) }
@@ -522,28 +525,40 @@ fun ReaderScreen(
     var entryViewportSize by remember { mutableStateOf(IntSize.Zero) }
     val entryReady = rememberReaderEntryReady(immersive, entryViewportSize)
 
-    LaunchedEffect(currentId) {
-        chapterProgress = 0f
-        if (!isAgentDraftPreview) vm.rememberProgress(currentId)
+    LaunchedEffect(currentId, entryResolved) {
+        if (entryResolved && !isAgentDraftPreview) vm.rememberProgress(currentId)
     }
 
-    // 全书预览：章节数据就绪后恢复上次阅读的章节
-    LaunchedEffect(savedProgress, chapters, resume, isAgentDraftPreview) {
-        if (isAgentDraftPreview || !resume || progressRestored) return@LaunchedEffect
-        val saved = savedProgress ?: return@LaunchedEffect
-        if (chapters.none { it.id == saved.chapterId }) return@LaunchedEffect
-        progressRestored = true
-        startChapterId = saved.chapterId
-        startProgress = saved.fraction
-        currentId = saved.chapterId
+    // 章节与保存快照都就绪后一次性确定落点，正文首次布局直接消费定位请求。
+    LaunchedEffect(savedLoaded, rawChapters, chapters, resume, isAgentDraftPreview) {
+        if (!savedLoaded || rawChapters == null || initialPositionReady) return@LaunchedEffect
+        val pendingChapter = seekRequest?.chapterId
+        if (entryResolved && (pendingChapter == null || chapters.any { it.id == pendingChapter })) {
+            return@LaunchedEffect
+        }
+        val target = resolveReaderEntryProgress(
+            chapters, chapterId, savedProgress.takeIf { resume && !isAgentDraftPreview }
+        )
+        if (target != null) {
+            currentId = target.chapterId
+            startChapterId = target.chapterId
+            chapterProgress = target.fraction
+            seekRequest = ReaderSeekRequest(target.chapterId, target.fraction)
+        } else {
+            seekRequest = null
+            initialPositionReady = true
+        }
+        entryResolved = true
     }
 
     // 菜单 / 面板开合后重新拿回按键焦点，保证音量键翻页一直可用
-    LaunchedEffect(entryReady, menuVisible, panel, catalogOpen, bookmarkEditor, bookmarkToDelete) {
-        if (entryReady && bookmarkEditor == null && bookmarkToDelete == null) focusRequester.requestFocus()
+    LaunchedEffect(entryReady, initialPositionReady, menuVisible, panel, catalogOpen, bookmarkEditor, bookmarkToDelete) {
+        if (entryReady && initialPositionReady && bookmarkEditor == null && bookmarkToDelete == null) {
+            focusRequester.requestFocus()
+        }
     }
 
-    BackHandler(enabled = isAgentDraftPreview || menuVisible || panel != null || catalogOpen) {
+    BackHandler(enabled = !entering && (isAgentDraftPreview || menuVisible || panel != null || catalogOpen)) {
         when {
             catalogOpen -> catalogOpen = false
             panel != null -> panel = null
@@ -557,6 +572,8 @@ fun ReaderScreen(
         if (target in chapters.indices) {
             if (!isAgentDraftPreview && resume && currentId > 0L) vm.saveReaderProgress(currentId, chapterProgress)
             seekRequest = null
+            chapterProgress = 0f
+            visiblePage = null
             jumpIndex = target
             jumpTick++
             currentId = chapters[target].id
@@ -588,8 +605,6 @@ fun ReaderScreen(
             Toast.makeText(context, "书签所在章节已不存在", Toast.LENGTH_SHORT).show()
             return
         }
-        progressRestored = true
-        initialSeekApplied = true
         jumpTo(target)
         chapterProgress = bookmark.fraction
         seekRequest = ReaderSeekRequest(bookmark.chapterId, bookmark.fraction, bookmark.characterOffset)
@@ -598,19 +613,11 @@ fun ReaderScreen(
         catalogOpen = false
     }
 
-    // 全书预览：等阅读器完成首次布局后恢复到上次章内位置（只执行一次）
-    LaunchedEffect(entryReady, startProgress, startChapterId, chapters, resume, isAgentDraftPreview) {
-        if (!entryReady || isAgentDraftPreview || !resume || startProgress <= 0.01f || initialSeekApplied) return@LaunchedEffect
-        initialSeekApplied = true
-        val restoreChapterId = startChapterId
-        val restoreJumpTick = jumpTick
-        delay(600)
-        if (currentId == restoreChapterId && jumpTick == restoreJumpTick) seekTo(startProgress)
-    }
-
-    // 全书预览：阅读位置变化后节流保存，退出前 0.7 秒内无变化即可落盘
-    LaunchedEffect(entryReady, resume, savedLoaded, currentId, chapterProgress) {
-        if (!entryReady || isAgentDraftPreview || !resume || !savedLoaded || currentId <= 0L) return@LaunchedEffect
+    // 只保存已完成定位的有效页面，加载中的章首页不能覆盖持久化进度。
+    LaunchedEffect(entryReady, initialPositionReady, resume, currentId, chapterProgress, visiblePage, seekRequest) {
+        if (!entryReady || !initialPositionReady || isAgentDraftPreview || !resume ||
+            seekRequest != null || visiblePage?.chapterId != currentId || chapter == null
+        ) return@LaunchedEffect
         delay(700)
         vm.saveReaderProgress(currentId, chapterProgress)
     }
@@ -667,16 +674,22 @@ fun ReaderScreen(
         }
     }
 
+    var backgroundReady by remember(style.backgroundColor, settings.pageStyle, settings.backgroundType, settings.backgroundImage, settings.importedImages) {
+        mutableStateOf(settings.backgroundType != ReaderBackgroundType.IMAGE)
+    }
     Box(
         Modifier.fillMaxSize().background(Color(style.backgroundColor))
             .onSizeChanged { entryViewportSize = it }
+            .readerFirstFrame(entryReady && entryResolved && initialPositionReady && backgroundReady, onReady)
     ) {
-    if (!entryReady) return@Box
+    if (!entryReady || !entryResolved) return@Box
+    // 定位期间保留正文测量与布局，由最上层背景遮住过渡页面。
     Box(
         Modifier
             .fillMaxSize()
             .focusRequester(focusRequester)
             .onPreviewKeyEvent { event ->
+                if (!initialPositionReady) return@onPreviewKeyEvent true
                 if (!settings.volumeKeys) return@onPreviewKeyEvent false
                 val keyCode = event.nativeKeyEvent.keyCode
                 // 产品口径：音量加键 = 上一页（-1），音量减键 = 下一页（+1）
@@ -695,7 +708,11 @@ fun ReaderScreen(
             }
             .focusable()
     ) {
-        ReaderBackgroundLayer(style, settings)
+        ReaderBackgroundLayer(style, settings, onReady = {
+            if (settings.pageStyle != ReaderPageStyle.SIMULATION && settings.pageStyle != ReaderPageStyle.COVER) {
+                backgroundReady = true
+            }
+        })
 
         // 菜单 / 面板只覆盖书页，不改变正文视口，避免开合时重新分页或改变阅读位置。
         Box(
@@ -721,7 +738,10 @@ fun ReaderScreen(
                     navDir = navDir,
                     seekRequest = seekRequest,
                     onSeekApplied = { applied ->
-                        if (seekRequest === applied) seekRequest = null
+                        if (seekRequest === applied) {
+                            seekRequest = null
+                            initialPositionReady = true
+                        }
                     },
                     style = style,
                     format = format,
@@ -749,13 +769,17 @@ fun ReaderScreen(
                     navDir = navDir,
                     seekRequest = seekRequest,
                     onSeekApplied = { applied ->
-                        if (seekRequest === applied) seekRequest = null
+                        if (seekRequest === applied) {
+                            seekRequest = null
+                            initialPositionReady = true
+                        }
                     },
                     previousChapterData = if (index > 0) chapters.getOrNull(index - 1) else null,
                     nextChapterData = if (index >= 0 && index < chapters.lastIndex) chapters.getOrNull(index + 1) else null,
                     onToggleMenu = { toggleMenu() },
                     onPrevChapter = { goChapter(-1) },
                     onNextChapter = { goChapter(1) },
+                    onBackgroundReady = { backgroundReady = true },
                     onProgress = { fraction, pageCount ->
                         chapterProgress = fraction
                         chapterPageCount = pageCount
@@ -1016,6 +1040,19 @@ fun ReaderScreen(
                 }
             )
         }
+        if (!initialPositionReady) {
+            Box(
+                Modifier.fillMaxSize().zIndex(3f)
+                    .background(Color(style.backgroundColor))
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                            }
+                        }
+                    }
+            )
+        }
     }
 }
 
@@ -1044,7 +1081,7 @@ internal fun ScrollReader(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
     ) {
-    val listState = rememberLazyListState()
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex.coerceAtLeast(0))
     val textStyle = readerTextStyle(style, format)
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -1072,10 +1109,7 @@ internal fun ScrollReader(
     val precedingSpacePx = with(density) { 28.dp.toPx() }
     var preferredBookmark by remember { mutableStateOf<ReaderSeekRequest?>(null) }
 
-    // 首次拿到章节数据时定位到进入时的章节
-    LaunchedEffect(initialIndex) {
-        if (initialIndex in chapters.indices) listState.scrollToItem(initialIndex)
-    }
+    // 初始章节由 LazyListState 直接初始化；后续章节重排不能重放入口定位。
 
     // 外部跳转（上一章 / 下一章 / 目录）直接定位，不播放长距离滚动动画
     LaunchedEffect(jumpTick) {
@@ -1157,11 +1191,17 @@ internal fun ScrollReader(
     val currentProgress by rememberUpdatedState(onProgress)
     val reportVisiblePage by rememberUpdatedState(onVisiblePage)
     // 消费定位请求后重报同一有效章，解除父层对过渡中旧章节回调的过滤。
-    LaunchedEffect(displayIndex, seekRequest) { if (displayIndex >= 0) currentIndex(displayIndex) }
-    LaunchedEffect(displayIndex, readingPosition) {
-        currentProgress(readingPosition.first, readingPosition.second)
+    LaunchedEffect(displayIndex, seekRequest) {
+        if (displayIndex >= 0 && seekRequest == null) currentIndex(displayIndex)
     }
-    LaunchedEffect(currentVisiblePage) { currentVisiblePage?.let { reportVisiblePage(it) } }
+    LaunchedEffect(displayIndex, readingPosition, seekRequest) {
+        if (displayIndex >= 0 && seekRequest == null) {
+            currentProgress(readingPosition.first, readingPosition.second)
+        }
+    }
+    LaunchedEffect(currentVisiblePage, seekRequest) {
+        if (seekRequest == null) currentVisiblePage?.let { reportVisiblePage(it) }
+    }
 
     // 书签可跨章定位；等待目标正文完成布局后再按源字符定位，不复用旧章的屏幕比例。
     LaunchedEffect(seekRequest, chapters, format, style, textWidth, density) {
@@ -1170,16 +1210,20 @@ internal fun ScrollReader(
         if (targetIndex < 0 || textWidth <= 0) return@LaunchedEffect
         preferredBookmark = null
         val targetChapter = chapters[targetIndex]
-        if (listState.layoutInfo.visibleItemsInfo.none { it.index == targetIndex }) {
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == targetIndex && it.key == request.chapterId }) {
             listState.scrollToItem(targetIndex)
         }
         val layout = snapshotFlow {
             matchingLayout(targetChapter)?.takeIf {
-                listState.layoutInfo.visibleItemsInfo.any { item -> item.index == targetIndex }
+                listState.layoutInfo.visibleItemsInfo.any { item ->
+                    item.index == targetIndex && item.key == request.chapterId
+                }
             }
         }.first { it != null } ?: return@LaunchedEffect
         val info = listState.layoutInfo
-        val item = info.visibleItemsInfo.firstOrNull { it.index == targetIndex } ?: return@LaunchedEffect
+        val item = info.visibleItemsInfo.firstOrNull {
+            it.index == targetIndex && it.key == request.chapterId
+        } ?: return@LaunchedEffect
         val offset = request.characterOffset
         if (offset != null) {
             val sourceMap = sourceMaps.getOrPut(targetChapter.id) {
@@ -1189,6 +1233,8 @@ internal fun ScrollReader(
             val line = layout.getLineForOffset(renderedOffset)
             val target = item.offset + (if (targetIndex > 0) precedingSpacePx else 0f) + layout.getLineTop(line)
             listState.scrollBy(target - info.viewportStartOffset)
+        } else if (request.fraction <= 0f) {
+            listState.scrollToItem(targetIndex)
         } else {
             val center = (info.viewportStartOffset + info.viewportEndOffset) / 2f
             val target = item.offset + item.size * request.fraction.coerceIn(0f, 0.98f)
@@ -1248,7 +1294,8 @@ internal fun PagedReader(
     onPrevChapter: () -> Unit,
     onNextChapter: () -> Unit,
     onProgress: (Float, Int) -> Unit,
-    onVisiblePage: (ReaderVisiblePage) -> Unit = {}
+    onVisiblePage: (ReaderVisiblePage) -> Unit = {},
+    onBackgroundReady: () -> Unit = {}
 ) {
     val measurer = rememberTextMeasurer()
     val textStyle = readerTextStyle(style, format)
@@ -1376,19 +1423,26 @@ internal fun PagedReader(
             }
         }
 
+        fun seekPage(request: ReaderSeekRequest): Int = request.characterOffset?.let { offset ->
+            val renderedOffset = sourceMap.renderedOffset(offset)
+            pages.indexOfLast { it.startChar <= renderedOffset }.coerceAtLeast(0)
+        } ?: (request.fraction.coerceIn(0f, 1f) * pages.lastIndex).roundToInt()
+            .coerceIn(0, pages.lastIndex)
+
+        // 初始请求在首次 composition 就决定页码，不等 effect 从首页跳转。
+        val initialPage = remember(chapter?.id) {
+            seekRequest?.takeIf { it.chapterId == chapter?.id }?.let(::seekPage)
+                ?: if (enterAtEnd) pages.lastIndex.coerceAtLeast(0) else 0
+        }
         // 排版变化前所在页的起始字符，用于重新分页后回到同一定位
         var anchorChar by remember(chapter?.id) {
-            mutableIntStateOf(if (enterAtEnd) pages.lastOrNull()?.startChar ?: 0 else 0)
+            mutableIntStateOf(pages.getOrNull(initialPage)?.startChar ?: 0)
         }
-        var simplePage by remember(chapter?.id) {
-            mutableIntStateOf(if (enterAtEnd) pages.lastIndex.coerceAtLeast(0) else 0)
-        }
-        val pagerState = rememberPagerState(pageCount = { pages.size })
+        var simplePage by remember(chapter?.id) { mutableIntStateOf(initialPage) }
+        val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { pages.size })
 
         // 仿真 / 覆盖翻页：手势直接驱动翻页进度，targetPage 为 -1 表示当前没有进行中的翻页
-        var turnIndex by remember(chapter?.id) {
-            mutableIntStateOf(if (enterAtEnd) pages.lastIndex.coerceAtLeast(0) else 0)
-        }
+        var turnIndex by remember(chapter?.id) { mutableIntStateOf(initialPage) }
         var targetPage by remember { mutableIntStateOf(-1) }
         var forward by remember { mutableStateOf(true) }
         var turnProgress by remember { mutableFloatStateOf(0f) }
@@ -1453,7 +1507,7 @@ internal fun PagedReader(
 
         // 换章后定位到该章首屏；从章首往回翻时定位到上一章末尾
         LaunchedEffect(chapter?.id) {
-            val target = if (enterAtEnd) pages.lastIndex.coerceAtLeast(0) else 0
+            val target = initialPage
             anchorChar = pages.getOrNull(target)?.startChar ?: 0
             simplePage = target
             turnJob?.cancel()
@@ -1479,17 +1533,20 @@ internal fun PagedReader(
         }
 
         if (pageStyle == ReaderPageStyle.NONE) {
-            LaunchedEffect(chapter?.id, simplePage, pages) {
+            LaunchedEffect(chapter?.id, simplePage, pages, seekRequest) {
+                if (chapter == null || seekRequest?.chapterId == chapter.id) return@LaunchedEffect
                 pages.getOrNull(simplePage)?.let { anchorChar = it.startChar }
                 reportPage(simplePage)
             }
         } else if (pageStyle == ReaderPageStyle.SLIDE) {
-            LaunchedEffect(chapter?.id, pagerState.currentPage, pages) {
+            LaunchedEffect(chapter?.id, pagerState.currentPage, pages, seekRequest) {
+                if (chapter == null || seekRequest?.chapterId == chapter.id) return@LaunchedEffect
                 pages.getOrNull(pagerState.currentPage)?.let { anchorChar = it.startChar }
                 reportPage(pagerState.currentPage)
             }
         } else {
-            LaunchedEffect(chapter?.id, turnIndex, pages) {
+            LaunchedEffect(chapter?.id, turnIndex, pages, seekRequest) {
+                if (chapter == null || seekRequest?.chapterId == chapter.id) return@LaunchedEffect
                 pages.getOrNull(turnIndex)?.let { anchorChar = it.startChar }
                 reportPage(turnIndex)
             }
@@ -1501,11 +1558,7 @@ internal fun PagedReader(
             if (chapter?.id != request.chapterId || pages.isEmpty() || widthPx <= 0 || heightPx <= 0) {
                 return@LaunchedEffect
             }
-            val target = request.characterOffset?.let { offset ->
-                val renderedOffset = sourceMap.renderedOffset(offset)
-                pages.indexOfLast { it.startChar <= renderedOffset }.coerceAtLeast(0)
-            } ?: (request.fraction.coerceIn(0f, 1f) * pages.lastIndex).roundToInt()
-                .coerceIn(0, pages.lastIndex)
+            val target = seekPage(request)
             turnJob?.cancel()
             targetPage = -1
             turnProgress = 0f
@@ -1515,6 +1568,7 @@ internal fun PagedReader(
                 else -> turnIndex = target
             }
             pages.getOrNull(target)?.let { anchorChar = it.startChar }
+            reportPage(target)
             onSeekApplied(request)
         }
 
@@ -1559,7 +1613,9 @@ internal fun PagedReader(
         fun pageSurface(index: Int) {
             Box(Modifier.fillMaxSize()) {
                 // 纸张背景随页面一起翻动，否则只有文字在动
-                ReaderBackgroundLayer(style, reader)
+                ReaderBackgroundLayer(style, reader, onReady = {
+                    if (index == flipIndex()) onBackgroundReady()
+                })
                 Box(Modifier.fillMaxSize().padding(pagePadding)) {
                     Text(
                         text = flipPages.getOrNull(index)?.text ?: AnnotatedString(""),

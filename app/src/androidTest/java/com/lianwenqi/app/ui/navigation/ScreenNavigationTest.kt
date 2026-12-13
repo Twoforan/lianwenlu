@@ -4,6 +4,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -185,6 +186,117 @@ class ScreenNavigationTest {
     }
 
     @Test
+    fun delayedReaderCommitWaitsForCaptureAndNavigatesFromTheCurrentTab() {
+        fixture.deferReaderEntries()
+        start()
+        composeRule.runOnUiThread {
+            fixture.tabActions.getValue("bookshelf").navigateInParent("reader/41")
+            assertEquals("shell", fixture.root.currentDestination?.route)
+            assertEquals(1, fixture.readerRequests.size)
+            val request = fixture.readerRequests.single()
+            assertEquals("reader/41", request.route)
+            request.commit()
+            assertEquals("reader/{bookId}", fixture.root.currentDestination?.route)
+            assertEquals("41", fixture.root.currentBackStackEntry?.arguments?.getString("bookId"))
+        }
+        settle()
+        assertRoot("reader/{bookId}")
+    }
+
+    @Test
+    fun delayedReaderCommitCannotReplaceANewRootPage() {
+        fixture.deferReaderEntries()
+        start()
+        composeRule.runOnUiThread {
+            fixture.tabActions.getValue("bookshelf").navigateInParent("reader/42")
+            fixture.shell.navigate("manual")
+        }
+        settle()
+        composeRule.runOnUiThread {
+            fixture.readerRequests.single().commit()
+            assertEquals("manual", fixture.root.currentDestination?.route)
+            assertEquals("shell", fixture.root.previousBackStackEntry?.destination?.route)
+        }
+        settle()
+        assertRoot("manual")
+    }
+
+    @Test
+    fun delayedReaderCommitKeepsTheOriginTabGuardAfterDelegatingToTheRoot() {
+        fixture.deferReaderEntries()
+        start()
+        composeRule.runOnUiThread {
+            fixture.tabActions.getValue("bookshelf").navigateInParent("reader/43")
+            fixture.tabs.selectTab("settings", fixture.shell)
+        }
+        settle()
+        composeRule.runOnUiThread {
+            // The shell is still current, so checking only the root source would be insufficient.
+            assertTrue(fixture.shell.isCurrent)
+            assertEquals("settings", fixture.tabs.currentDestination?.route)
+            fixture.readerRequests.single().commit()
+            assertEquals("shell", fixture.root.currentDestination?.route)
+            fixture.tabs.selectTab("bookshelf", fixture.shell)
+        }
+        settle()
+        composeRule.runOnUiThread {
+            // A rejected callback remains consumed even if its original tab becomes visible again.
+            fixture.readerRequests.single().commit()
+            assertEquals("bookshelf", fixture.tabs.currentDestination?.route)
+            assertEquals("shell", fixture.root.currentDestination?.route)
+        }
+    }
+
+    @Test
+    fun successfulReaderCommitCannotRunTwiceOrReopenAfterReturning() {
+        fixture.deferReaderEntries()
+        start()
+        openBook()
+        composeRule.runOnUiThread {
+            fixture.rootActions.getValue("book").navigate("reader/44")
+            val request = fixture.readerRequests.single()
+            request.commit()
+            val readerEntry = fixture.root.currentBackStackEntry
+            request.commit()
+            assertTrue(readerEntry === fixture.root.currentBackStackEntry)
+        }
+        settle()
+        composeRule.runOnUiThread { fixture.rootActions.getValue("reader/{bookId}").popBackStack() }
+        settle()
+        composeRule.runOnUiThread {
+            assertTrue(fixture.rootActions.getValue("book").isCurrent)
+            fixture.readerRequests.single().commit()
+            assertEquals("book", fixture.root.currentDestination?.route)
+            assertEquals("shell", fixture.root.previousBackStackEntry?.destination?.route)
+        }
+    }
+
+    @Test
+    fun rejectedReaderCommitStaysConsumedWhenTheSameRootEntryReturns() {
+        fixture.deferReaderEntries()
+        start()
+        openBook()
+        lateinit var originalBook: ScreenNavigation
+        composeRule.runOnUiThread {
+            originalBook = fixture.rootActions.getValue("book")
+            originalBook.navigate("reader/45")
+            originalBook.navigate("editor")
+        }
+        settle()
+        composeRule.runOnUiThread {
+            fixture.readerRequests.single().commit()
+            assertEquals("editor", fixture.root.currentDestination?.route)
+            fixture.rootActions.getValue("editor").popBackStack()
+        }
+        settle()
+        composeRule.runOnUiThread {
+            assertTrue(originalBook.isCurrent)
+            fixture.readerRequests.single().commit()
+            assertEquals("book", fixture.root.currentDestination?.route)
+        }
+    }
+
+    @Test
     fun switchingTabsRestoresStateAndRepeatedSelectionDoesNotDuplicateTheTab() {
         start()
         composeRule.runOnUiThread { fixture.tabs.selectTab("settings", fixture.shell) }
@@ -237,42 +349,52 @@ class ScreenNavigationTest {
         lateinit var shell: ScreenNavigation
         val rootActions = mutableMapOf<String, ScreenNavigation>()
         val tabActions = mutableMapOf<String, ScreenNavigation>()
+        val readerRequests = mutableListOf<ReaderRequest>()
+        private var readerEntry: ((String, () -> Unit) -> Unit)? = null
+
+        fun deferReaderEntries() {
+            readerEntry = { route, commit -> readerRequests += ReaderRequest(route, commit) }
+        }
 
         @Composable
         fun Content() {
             val rootController = rememberNavController()
             SideEffect { root = rootController }
-            NavHost(rootController, startDestination = "shell") {
-                guardedComposable(rootController, "shell") { _, shellNavigation ->
-                    val tabController = rememberNavController()
-                    SideEffect {
-                        shell = shellNavigation
-                        tabs = tabController
-                    }
-                    NavHost(
-                        tabController,
-                        startDestination = "bookshelf",
-                        enterTransition = { EnterTransition.None },
-                        exitTransition = { ExitTransition.None },
-                        popEnterTransition = { EnterTransition.None },
-                        popExitTransition = { ExitTransition.None }
-                    ) {
-                        listOf("bookshelf", "settings", "ai").forEach { route ->
-                            guardedComposable(tabController, route, parent = shellNavigation) { _, navigation ->
-                                SideEffect { tabActions[route] = navigation }
-                                var count by rememberSaveable { mutableStateOf(0) }
-                                Text("$route:$count", Modifier.clickable { count++ })
+            CompositionLocalProvider(LocalReaderEntry provides readerEntry) {
+                NavHost(rootController, startDestination = "shell") {
+                    guardedComposable(rootController, "shell") { _, shellNavigation ->
+                        val tabController = rememberNavController()
+                        SideEffect {
+                            shell = shellNavigation
+                            tabs = tabController
+                        }
+                        NavHost(
+                            tabController,
+                            startDestination = "bookshelf",
+                            enterTransition = { EnterTransition.None },
+                            exitTransition = { ExitTransition.None },
+                            popEnterTransition = { EnterTransition.None },
+                            popExitTransition = { ExitTransition.None }
+                        ) {
+                            listOf("bookshelf", "settings", "ai").forEach { route ->
+                                guardedComposable(tabController, route, parent = shellNavigation) { _, navigation ->
+                                    SideEffect { tabActions[route] = navigation }
+                                    var count by rememberSaveable { mutableStateOf(0) }
+                                    Text("$route:$count", Modifier.clickable { count++ })
+                                }
                             }
                         }
                     }
-                }
-                listOf("book", "editor", "manual", "reader").forEach { route ->
-                    guardedComposable(rootController, route) { _, navigation ->
-                        SideEffect { rootActions[route] = navigation }
-                        Text(route)
+                    listOf("book", "editor", "manual", "reader", "reader/{bookId}").forEach { route ->
+                        guardedComposable(rootController, route) { _, navigation ->
+                            SideEffect { rootActions[route] = navigation }
+                            Text(route)
+                        }
                     }
                 }
             }
         }
+
+        class ReaderRequest(val route: String, val commit: () -> Unit)
     }
 }

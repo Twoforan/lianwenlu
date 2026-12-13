@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -29,6 +30,40 @@ import org.junit.Test
 /** 实际滚动布局中的短章与同帧重排回归，不读取或修改用户书籍和偏好。 */
 class ReaderBookmarkScrollBoundaryUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun initialSavedSeekReportsOnlyTheRestoredPosition() {
+        val state = State(listOf(chapter(1, longText), chapter(2, longText)), initialIndex = 1)
+        state.seek = ReaderSeekRequest(2L, .7f)
+        show(state)
+        compose.waitUntil(10_000) { state.seek == null && state.firstProgress != null && state.page?.chapterId == 2L }
+        compose.runOnIdle {
+            assertEquals(.7f, requireNotNull(state.firstProgress), .03f)
+            assertEquals(1, state.index)
+        }
+    }
+
+    @Test
+    fun initialZeroSeekKeepsTheRequestedChapterAtTheTop() {
+        val state = State(listOf(chapter(1, longText), chapter(2, longText)), initialIndex = 1)
+        state.seek = ReaderSeekRequest(2L, 0f)
+        show(state)
+        compose.waitUntil(10_000) { state.seek == null && state.page?.chapterId == 2L }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(1, state.index)
+            assertEquals(0, requireNotNull(state.page).startOffset)
+        }
+        val target = compose.onAllNodesWithText("Chapter 2", substring = true, useUnmergedTree = true)
+            .fetchSemanticsNodes().single()
+        val expectedTop = with(compose.density) { 40.dp.toPx() } // 12dp 上边距 + 28dp 章间距
+        assertEquals(expectedTop, target.boundsInRoot.top, 1f)
+        val contentTop = with(compose.density) { 12.dp.toPx() }
+        compose.onAllNodesWithText("Chapter 1", substring = true, useUnmergedTree = true)
+            .fetchSemanticsNodes().forEach { previous ->
+                org.junit.Assert.assertTrue(previous.boundsInRoot.bottom <= contentTop + 1f)
+            }
+    }
 
     @Test
     fun shortBookmarkedChapterRemainsCurrentAndSelectedAfterSeekingFromFollowingChapter() {
@@ -132,7 +167,9 @@ class ReaderBookmarkScrollBoundaryUiTest {
                         onCurrentIndex = { index ->
                             if (state.seek == null || state.seek?.chapterId == state.chapters[index].id) state.index = index
                         },
-                        onProgress = { _, _ -> }, onVisiblePage = { state.page = it }
+                        onProgress = { fraction, _ ->
+                            if (state.firstProgress == null) state.firstProgress = fraction
+                        }, onVisiblePage = { state.page = it }
                     )
                     ReaderTopBar(
                         bookTitle = "Boundary tests", chapterTitle = state.chapters[state.index].title,
@@ -155,6 +192,7 @@ class ReaderBookmarkScrollBoundaryUiTest {
         var fontSize by mutableFloatStateOf(16f)
         var blankLines by mutableIntStateOf(0)
         var page by mutableStateOf<ReaderVisiblePage?>(null)
+        @Volatile var firstProgress: Float? = null
         var seek by mutableStateOf<ReaderSeekRequest?>(null)
         var anchor by mutableStateOf<Int?>(null)
         var anchorChapter by mutableStateOf<Long?>(null)

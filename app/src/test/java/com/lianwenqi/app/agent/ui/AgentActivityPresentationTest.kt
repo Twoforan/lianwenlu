@@ -18,6 +18,30 @@ import org.junit.Test
 
 class AgentActivityPresentationTest {
     @Test
+    fun generationDetailsShowOwnUsageWithoutDependingOnMainAgentStats() {
+        for ((cached, expected) in listOf("800" to "80%", "0" to "0%", "null" to "暂无供应商数据")) {
+            val generation = tool(id = 2, taskId = 1, nodeId = 10, status = AgentToolStatus.FAILED,
+                result = """{"generationType":"CONTENT","text":"草稿","generationUsage":{"promptTokens":1000,"completionTokens":200,"cachedTokens":$cached}}""")
+                .copy(toolName = "generate_chapter_content")
+            val item = buildAgentActivityPresentation(task = task(status = AgentTaskStatus.FAILED),
+                tools = listOf(generation)).items.single { it.id == "tool:2" }
+            val usage = item.details.single { it.first == "生文模型用量" }.second
+            assertTrue(usage.contains("输入 1000 / 输出 200"))
+            assertTrue(usage.contains("缓存命中率：$expected"))
+        }
+    }
+
+    @Test
+    fun legacyGenerationDetailsDoNotInventUsage() {
+        val generation = tool(id = 2, taskId = 1, nodeId = 10, status = AgentToolStatus.SUCCEEDED,
+            result = """{"generationType":"CONTENT","text":"旧草稿"}""")
+            .copy(toolName = "generate_chapter_content")
+        val item = buildAgentActivityPresentation(task = task(status = AgentTaskStatus.COMPLETED),
+            tools = listOf(generation)).items.single { it.id == "tool:2" }
+        assertTrue(item.details.none { it.first == "生文模型用量" })
+    }
+
+    @Test
     fun failedModelRequestDetailsKeepAllReceivedTextAfterRetry() {
         val task = task(status = AgentTaskStatus.COMPLETED)
         val partial = "失败请求的正文".repeat(600)

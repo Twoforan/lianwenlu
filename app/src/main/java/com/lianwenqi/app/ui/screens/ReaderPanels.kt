@@ -22,6 +22,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,7 +57,7 @@ const val READER_PANEL_STYLE = "style"
 
 /** 阅读区背景：纯色或图片（图片上覆盖极淡白纱保证正文可读，不遮挡文字） */
 @Composable
-fun ReaderBackgroundLayer(style: StyleSettings, reader: ReaderSettings) {
+fun ReaderBackgroundLayer(style: StyleSettings, reader: ReaderSettings, onReady: () -> Unit = {}) {
     Box(Modifier.fillMaxSize()) {
         val model = if (reader.backgroundType == ReaderBackgroundType.IMAGE) {
             readerBackgroundModel(reader.backgroundImage, reader.importedImages)
@@ -76,6 +77,8 @@ fun ReaderBackgroundLayer(style: StyleSettings, reader: ReaderSettings) {
                 model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                onSuccess = { onReady() },
+                onError = { onReady() },
                 modifier = Modifier.fillMaxSize()
             )
             Box(
@@ -84,6 +87,7 @@ fun ReaderBackgroundLayer(style: StyleSettings, reader: ReaderSettings) {
                     .background(Color.White.copy(alpha = 0.22f))
             )
         } else {
+            SideEffect { onReady() }
             Box(
                 Modifier
                     .fillMaxSize()

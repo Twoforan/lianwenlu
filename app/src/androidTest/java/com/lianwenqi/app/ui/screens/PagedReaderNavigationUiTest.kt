@@ -153,7 +153,16 @@ class PagedReaderNavigationUiTest(private val pageStyle: String) {
         assertNull(state.seekRequest)
     }
 
-    private fun showReader(equalLengths: Boolean = false): ReaderState {
+    @Test
+    fun savedPositionIsTheFirstReportedPage() {
+        val state = showReader(initialFraction = 0.75f)
+        val expectedPage = (0.75f * (state.firstPageCount - 1)).roundToInt()
+        assertEquals(expectedPage, state.firstReportedPage)
+        assertEquals(1, state.appliedSeeks)
+        assertNull(state.seekRequest)
+    }
+
+    private fun showReader(equalLengths: Boolean = false, initialFraction: Float? = null): ReaderState {
         val lineCounts = if (equalLengths) listOf(72, 72, 72, 72) else listOf(48, 72, 108, 48)
         val chapters = lineCounts.mapIndexed { index, lines ->
             val label = ('A'.code + index).toChar()
@@ -165,7 +174,9 @@ class PagedReaderNavigationUiTest(private val pageStyle: String) {
                 sortOrder = index
             )
         }
-        val state = ReaderState(chapters)
+        val state = ReaderState(chapters).also { state ->
+            state.seekRequest = initialFraction?.let { ReaderSeekRequest(chapters[1].id, it) }
+        }
         compose.setContent {
             MaterialTheme {
                 Box(Modifier.size(320.dp, 480.dp).testTag(READER)) {
@@ -192,6 +203,10 @@ class PagedReaderNavigationUiTest(private val pageStyle: String) {
                             onPrevChapter = { state.index-- },
                             onNextChapter = { state.index++ },
                             onProgress = { fraction, count ->
+                                if (state.firstReportedPage < 0) {
+                                    state.firstPageCount = count
+                                    state.firstReportedPage = (fraction * (count - 1)).roundToInt()
+                                }
                                 state.fraction = fraction
                                 if (state.pageCount != count) state.paginationChangedAt = System.nanoTime()
                                 state.pageCount = count
@@ -256,6 +271,8 @@ class PagedReaderNavigationUiTest(private val pageStyle: String) {
         @Volatile var paginationChangedAt = System.nanoTime()
         @Volatile var reportedChapterId = -1L
         @Volatile var appliedSeeks = 0
+        @Volatile var firstReportedPage = -1
+        @Volatile var firstPageCount = 1
         val page: Int get() = (fraction * (pageCount - 1)).roundToInt()
     }
 

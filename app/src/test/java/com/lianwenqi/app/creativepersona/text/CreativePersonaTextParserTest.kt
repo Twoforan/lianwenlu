@@ -121,6 +121,25 @@ class CreativePersonaTextParserTest {
         assertExactCoverage(source, chapters)
     }
 
+    @Test
+    fun defaultBatchKeepsFiftyThousandCharactersAndPreservesSupplementaryBoundary() {
+        val source = "甲".repeat(49_999) + "😀" + "乙".repeat(50_001)
+        val chapters = CreativePersonaTextParser().parse(source)
+        val scenes = chapters.single().scenes
+        assertEquals(listOf(49_999, 50_000, 3), scenes.map { it.endOffset - it.startOffset })
+        assertExactCoverage(source, chapters)
+    }
+
+    @Test
+    fun defaultBatchStillHonorsChapterAndSemanticBoundaries() {
+        val source = "第一章 初见\n" + "甲".repeat(8_000) + "\n***\n" + "乙".repeat(8_000) +
+            "\n第二章 归来\n" + "丙".repeat(8_000)
+        val chapters = CreativePersonaTextParser().parse(source)
+        assertEquals(2, chapters.size)
+        assertEquals(listOf(2, 1), chapters.map { it.scenes.size })
+        assertExactCoverage(source, chapters)
+    }
+
     private fun assertExactCoverage(source: String, chapters: List<CreativePersonaParsedChapter>) {
         assertEquals(0, chapters.first().startOffset)
         assertEquals(source.length, chapters.last().endOffset)

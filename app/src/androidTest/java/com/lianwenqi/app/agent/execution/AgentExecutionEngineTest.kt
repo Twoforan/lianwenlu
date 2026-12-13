@@ -14,6 +14,7 @@ import com.lianwenqi.app.agent.data.AgentToolExecutionRepository
 import com.lianwenqi.app.agent.data.entity.AgentMessageKind
 import com.lianwenqi.app.agent.data.entity.AgentModelRequestStatus
 import com.lianwenqi.app.agent.data.entity.AgentNodeStatus
+import com.lianwenqi.app.agent.data.entity.AgentNodeType
 import com.lianwenqi.app.agent.data.entity.AgentTaskStatus
 import com.lianwenqi.app.agent.data.entity.AgentToolStatus
 import com.lianwenqi.app.agent.data.entity.AgentWorkMode
@@ -22,6 +23,7 @@ import com.lianwenqi.app.agent.planning.AgentPlanParser
 import com.lianwenqi.app.agent.planning.AgentPlanValidator
 import com.lianwenqi.app.agent.tool.AgentTool
 import com.lianwenqi.app.agent.tool.AgentToolExecutor
+import com.lianwenqi.app.agent.tool.AgentToolPermission
 import com.lianwenqi.app.agent.tool.AgentToolRegistry
 import com.lianwenqi.app.agent.tool.AgentToolResult
 import com.lianwenqi.app.agent.tool.AgentToolValidator
@@ -38,6 +40,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -200,11 +203,163 @@ class AgentExecutionEngineTest {
             cacheUsage = CacheUsage()
         )
 
+    private fun generatedResult(text: String = "生成的正文"): String = """
+        {"generationType":"CONTENT","text":"$text","written":false,"previewSaved":false,
+         "generationUsage":{"promptTokens":1000,"completionTokens":200,"cachedTokens":800}}
+    """.trimIndent()
+
+    private fun generationRegistry(
+        resultJson: String,
+        counter: AtomicInteger
+    ): AgentToolRegistry = AgentToolRegistry().apply {
+        register(
+            AgentTool(
+                toolKey = "generate_chapter_content",
+                name = "generate_chapter_content",
+                description = "生成正文草稿",
+                capabilityKey = "GENERATE_CONTENT",
+                permissionLevel = AgentToolPermission.GENERATE,
+                execute = { _, _ ->
+                    counter.incrementAndGet()
+                    AgentToolResult.ok(resultJson)
+                }
+            )
+        )
+    }
+
+    private fun AiResult.withKnownUsage(): AiResult = copy(
+        promptTokens = 100,
+        completionTokens = 10,
+        cacheUsage = CacheUsage(
+            promptTokens = 100,
+            completionTokens = 10,
+            cachedTokens = 60,
+            usageReported = true
+        )
+    )
+
     private fun finalText(text: String) = AiResult(
         success = true,
         content = text,
         cacheUsage = CacheUsage()
     )
+
+    @Test
+    fun 超长生文结果从完整持久记录汇总而非限长模型回显() = runBlocking {
+        val (sessionId, taskId) = createConfirmedTask(
+            plan = planJson("GENERATE_CONTENT"), legacyPlan = false
+        )
+        val counter = AtomicInteger(0)
+        val fullResult = generatedResult("完整生成正文".repeat(12_000) + "不能丢失的末尾")
+        val registry = generationRegistry(fullResult, counter)
+        val outcome = engine(
+            registry,
+            mutableListOf(
+                toolCall("generation-1", "generate_chapter_content").withKnownUsage(),
+                finalText("正文草稿生成完成。").withKnownUsage()
+            )
+        ).execute(taskId, sessionId)
+
+        assertTrue(outcome is AgentExecutionResult.Completed)
+        assertEquals(1, counter.get())
+        val stored = tools.executionsOfTask(taskId).single()
+        assertEquals(AgentToolStatus.SUCCEEDED, stored.status)
+        assertTrue(stored.resultJson.length > 32 * 1024)
+        assertEquals(Json.parseToJsonElement(fullResult), Json.parseToJsonElement(stored.resultJson))
+        val finalAnswer = sessions.getMessages(sessionId).single { it.kind == AgentMessageKind.FINAL_ANSWER }
+        assertEquals(1200, finalAnswer.promptTokens)
+        assertEquals(220, finalAnswer.completionTokens)
+        assertEquals(920, finalAnswer.cachedTokens)
+        // 工具模型回显已经过 capResult；其中没有 generationUsage 仍必须完成正确汇总。
+        assertTrue(finalAnswer.promptLog.contains("仅模型上下文已限长"))
+        assertFalse(finalAnswer.promptLog.contains("generationUsage"))
+    }
+
+    @Test
+    fun 重复生文调用复用同一执行记录且子请求用量只汇总一次() = runBlocking {
+        val (sessionId, taskId) = createConfirmedTask(
+            plan = planJson("GENERATE_CONTENT"), legacyPlan = false
+        )
+        val counter = AtomicInteger(0)
+        val registry = generationRegistry(generatedResult(), counter)
+        val outcome = engine(
+            registry,
+            mutableListOf(
+                toolCall("same-generation", "generate_chapter_content").withKnownUsage(),
+                toolCall("same-generation", "generate_chapter_content").withKnownUsage(),
+                finalText("正文草稿生成完成。").withKnownUsage()
+            )
+        ).execute(taskId, sessionId)
+
+        assertTrue(outcome is AgentExecutionResult.Completed)
+        assertEquals(1, counter.get())
+        assertEquals(1, tools.executionsOfTask(taskId).size)
+        val finalAnswer = sessions.getMessages(sessionId).single { it.kind == AgentMessageKind.FINAL_ANSWER }
+        assertEquals(1300, finalAnswer.promptTokens)
+        assertEquals(230, finalAnswer.completionTokens)
+        assertEquals(980, finalAnswer.cachedTokens)
+        assertTrue(finalAnswer.promptLog.contains("复用已保存的成功结果，未重复执行"))
+    }
+
+    @Test
+    fun 全部节点完成后恢复提交仍计生文用量且排除旧批次和无节点记录() = runBlocking {
+        val (sessionId, taskId) = createConfirmedTask(
+            plan = planJson("GENERATE_CONTENT"), legacyPlan = false
+        )
+        assertTrue(tasks.tryStartExecution(taskId, sessionId))
+        val runId = "generation-current-run"
+        tasks.beginExecutionRun(taskId, runId, 1)
+        val currentNode = nodes.createNode(
+            taskId = taskId,
+            nodeType = AgentNodeType.GENERATE_CONTENT,
+            title = "本批已生成",
+            nodeKey = "$runId:step_001",
+            inputJson = """{"stepId":"step_001","runId":"$runId"}"""
+        )
+        nodes.updateStatus(currentNode, AgentNodeStatus.RUNNING)
+        nodes.updateStatus(
+            currentNode, AgentNodeStatus.COMPLETED,
+            outputJson = """{"stepId":"step_001","result":"本批正文草稿已生成"}"""
+        )
+        val previousNode = nodes.createNode(
+            taskId = taskId,
+            nodeType = AgentNodeType.GENERATE_CONTENT,
+            title = "旧批生成",
+            nodeKey = "generation-old-run:step_001",
+            inputJson = """{"stepId":"step_001","runId":"generation-old-run"}"""
+        )
+        for (nodeId in listOf(currentNode, previousNode, null)) {
+            val executionId = tools.createExecution(
+                taskId = taskId,
+                toolName = "generate_chapter_content",
+                nodeId = nodeId,
+                idempotencyKey = "stored-generation-$nodeId"
+            )
+            tools.start(executionId)
+            tools.succeed(executionId, generatedResult())
+        }
+        tasks.updateExecutionCursor(taskId, 1, null)
+        val generatedAgain = AtomicInteger(0)
+        val newModelCalls = AtomicInteger(0)
+        val registry = generationRegistry(generatedResult(), generatedAgain)
+        val outcome = engine(
+            registry,
+            script = mutableListOf(),
+            onStream = { _ ->
+                newModelCalls.incrementAndGet()
+                finalText("不应重新请求已完成的节点").withKnownUsage()
+            }
+        ).execute(taskId, sessionId, AgentExecutionOptions(recovery = true))
+
+        assertTrue(outcome is AgentExecutionResult.Completed)
+        assertEquals(0, generatedAgain.get())
+        assertEquals(0, newModelCalls.get())
+        assertEquals(3, tools.executionsOfTask(taskId).size)
+        val finalAnswer = sessions.getMessages(sessionId).single { it.kind == AgentMessageKind.FINAL_ANSWER }
+        assertEquals(1000, finalAnswer.promptTokens)
+        assertEquals(200, finalAnswer.completionTokens)
+        assertEquals(800, finalAnswer.cachedTokens)
+    }
 
     @Test
     fun 失败片段先落库再重试且清空实时正文后仍可读取() = runBlocking {

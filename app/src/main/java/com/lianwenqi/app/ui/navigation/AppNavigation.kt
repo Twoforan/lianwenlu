@@ -1,6 +1,17 @@
 package com.lianwenqi.app.ui.navigation
 
 import androidx.compose.animation.EnterTransition
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.invisibleToUser
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.navigation.NavBackStackEntry
+import kotlinx.coroutines.Job
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -28,6 +39,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -160,6 +182,69 @@ private val tabs = listOf(
 fun RootNavHost(openDistillationRequest: Long = 0L) {
     UpdateInstallationEffect()
     val rootNav = rememberNavController()
+    val sourceView = androidx.compose.ui.platform.LocalView.current
+    val entryScope = rememberCoroutineScope()
+    var entryImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    var sourcePosition by remember { mutableStateOf(Offset.Zero) }
+    var capturedPosition by remember { mutableStateOf(Offset.Zero) }
+    var preparingEntry by remember { mutableStateOf(false) }
+    var readerReady by remember { mutableStateOf(false) }
+    var entryTarget by remember { mutableStateOf<NavBackStackEntry?>(null) }
+    var entryToken by remember { mutableIntStateOf(0) }
+    var captureJob by remember { mutableStateOf<Job?>(null) }
+    val currentEntry by rootNav.currentBackStackEntryAsState()
+    val configuration = LocalConfiguration.current
+    val sourceBackground = androidx.compose.material3.MaterialTheme.colorScheme.background
+    val beginReaderEntry: (String, () -> Unit) -> Unit = remember(sourceView, rootNav) {
+        { _, commit ->
+            if (!preparingEntry && entryImage == null) {
+                preparingEntry = true
+                val token = ++entryToken
+                val source = rootNav.currentBackStackEntry
+                val position = sourcePosition
+                captureJob = entryScope.launch {
+                    try {
+                        val image = try {
+                            withTimeoutOrNull(500) { captureReaderSource(sourceView) }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            null
+                        } catch (_: OutOfMemoryError) {
+                            null
+                        }
+                        if (token == entryToken && rootNav.currentBackStackEntry === source) {
+                            readerReady = false
+                            capturedPosition = position
+                            entryImage = image
+                            commit()
+                            entryTarget = rootNav.currentBackStackEntry.takeIf {
+                                it !== source && it?.destination?.route == Routes.READER
+                            }
+                            if (entryTarget == null) entryImage = null
+                        }
+                    } finally {
+                        if (token == entryToken) preparingEntry = false
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(currentEntry) {
+        if (entryTarget != null && currentEntry !== entryTarget) {
+            entryToken++
+            entryImage = null
+            entryTarget = null
+        }
+    }
+    LaunchedEffect(configuration.orientation, configuration.screenWidthDp, configuration.densityDpi) {
+        // 旋转、宽度或显示密度变化时放弃旧坐标系；系统栏收起会改变可用高度。
+        entryToken++
+        captureJob?.cancel()
+        preparingEntry = false
+        entryImage = null
+        entryTarget = null
+    }
     LaunchedEffect(openDistillationRequest) {
         if (openDistillationRequest > 0 && rootNav.currentDestination?.route != Routes.STYLE_NEW) {
             // Reuse an existing task page when possible; otherwise give notification navigation a useful back target.
@@ -171,7 +256,15 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
             }
         }
     }
-    NavHost(navController = rootNav, startDestination = Routes.SHELL) {
+    CompositionLocalProvider(LocalReaderEntry provides beginReaderEntry) {
+    Box(Modifier.fillMaxSize().onGloballyPositioned { sourcePosition = it.positionInWindow() }) {
+    NavHost(
+        navController = rootNav,
+        startDestination = Routes.SHELL,
+        modifier = Modifier.fillMaxSize()
+            .onPreviewKeyEvent { entryImage != null }
+            .then(if (entryImage != null) Modifier.clearAndSetSemantics { } else Modifier)
+    ) {
         guardedComposable(rootNav, Routes.SHELL) { _, navigation -> MainShell(navigation) }
 
         guardedComposable(rootNav, Routes.AI_TOOLS) { _, navigation ->
@@ -420,9 +513,34 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
                 resume = entry.arguments?.getBoolean("resume") ?: false,
                 agentPreviewSessionId = entry.arguments?.getLong("agentSessionId")?.takeIf { it > 0L },
                 agentPreviewMessageId = entry.arguments?.getLong("agentPreviewMessageId")?.takeIf { it > 0L },
+                entering = entryImage != null && entryTarget === entry,
+                onReady = { if (rootNav.currentBackStackEntry === entry && entryTarget === entry) readerReady = true },
                 onBack = { navigation.popBackStack() }
             )
         }
+    }
+    entryImage?.let { image ->
+        val target = entryTarget
+        ReaderEntryOverlay(
+            image = image,
+            offset = capturedPosition - sourcePosition,
+            background = sourceBackground,
+            ready = readerReady,
+            onDismiss = { if (entryImage === image) entryImage = null },
+            onBack = {
+                entryToken++
+                entryImage = null
+                entryTarget = null
+                if (target != null && rootNav.currentBackStackEntry === target) rootNav.popBackStack()
+            }
+        )
+    }
+    BackHandler(enabled = preparingEntry) {
+        entryToken++
+        captureJob?.cancel()
+        preparingEntry = false
+    }
+    }
     }
 }
 
