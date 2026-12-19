@@ -16,6 +16,7 @@ import com.lianwenqi.app.background.style.StyleDistillationNotifications
 import com.lianwenqi.app.ui.navigation.RootNavHost
 import com.lianwenqi.app.ui.screens.UpdateAnnouncementDialog
 import com.lianwenqi.app.ui.theme.LianWenQiTheme
+import com.lianwenqi.app.ui.theme.ThemeAccent
 import com.lianwenqi.app.update.UpdateAnnouncementStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -84,7 +85,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val prefs = applicationContext.appContainer.prefs
             val night by prefs.nightMode.collectAsState(initial = false)
-            LianWenQiTheme(darkTheme = night) {
+            val accentId by prefs.themeAccentId.collectAsState(initial = null)
+            LianWenQiTheme(darkTheme = night, theme = ThemeAccent.fromId(accentId)) {
                 RootNavHost(openDistillationRequest = openDistillationRequest)
                 if (showUpdateAnnouncement) {
                     UpdateAnnouncementDialog {

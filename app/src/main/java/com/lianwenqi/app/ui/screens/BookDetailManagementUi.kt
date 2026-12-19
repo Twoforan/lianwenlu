@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.ui.components.CenteredDialog
 import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
@@ -141,7 +142,7 @@ internal fun BookDetailManagementHint(title: String, detail: String, count: Stri
     val colors = bookDetailColors()
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)
-            .clip(RoundedCornerShape(14.dp)).background(colors.accent.copy(alpha = 0.065f)).padding(14.dp),
+            .clip(RoundedCornerShape(14.dp)).background(appColors.accentSoft).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -184,7 +185,7 @@ internal fun BookDetailActionMenu(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Icon(headerIcon, null, Modifier.clip(RoundedCornerShape(12.dp))
-                        .background(colors.accent.copy(alpha = 0.09f)).padding(10.dp).size(22.dp), tint = colors.accent)
+                        .background(appColors.accentSoft).padding(10.dp).size(22.dp), tint = colors.accent)
                     Column(Modifier.weight(1f)) {
                         Text(title, color = colors.text, fontSize = 18.sp, lineHeight = 26.sp,
                             fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)

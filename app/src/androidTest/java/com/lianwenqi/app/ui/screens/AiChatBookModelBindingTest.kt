@@ -12,6 +12,7 @@ import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.ChatSession
 import com.lianwenqi.app.data.entity.Provider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -161,6 +162,29 @@ class AiChatBookModelBindingTest {
         assertEquals(boundModelA, reopened.modelId)
         assertNotNull(container.bookRepository.getBook(unboundBook))
         assertTrue(container.bookRepository.getBook(bookB)!!.aiModelId == boundModelB)
+    }
+
+    @Test
+    fun switchingToABookSessionInAiChatPageMakesTheSidePanelBindIt() = runBlocking {
+        val now = System.currentTimeMillis()
+        val session2 = container.database.chatDao().insertSession(
+            ChatSession(title = "会话2", bookId = bookA, updatedAt = now - 60_000)
+        ).also { ownedSessions += it }
+        val session1 = container.database.chatDao().insertSession(
+            ChatSession(title = "会话1", bookId = bookA, updatedAt = now - 120_000)
+        ).also { ownedSessions += it }
+        val pageVm = createViewModel()
+
+        withContext(Dispatchers.Main) { pageVm.openSession(session1) }
+        withTimeout(10_000) {
+            while (container.chatRepository.getBookSession(bookA)?.id != session1) delay(20)
+        }
+
+        val sideVm = createViewModel(defaultBookId = bookA, fixedChapterId = chapterA, enableAiTools = false)
+        val boundId = withTimeout(10_000) { sideVm.sessionId.first { it != null } }
+        assertEquals(session1, boundId)
+        assertEquals(session1, container.chatRepository.getBookSession(bookA)?.id)
+        assertTrue(container.chatRepository.getSession(session2) != null)
     }
 
     private suspend fun createModel(providerId: Long, name: String): Long =

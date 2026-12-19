@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -66,13 +69,14 @@ internal fun AgentRenameSessionDialog(
         }
         HorizontalDivider(color = colors.line)
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp),
+            Modifier.weight(1f, fill = false).fillMaxWidth()
+                .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             OutlinedTextField(
                 value = title,
                 onValueChange = onTitleChange,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "任务标题" },
+                modifier = Modifier.revealOnIme().fillMaxWidth().semantics { contentDescription = "任务标题" },
                 label = { Text("任务标题") },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),

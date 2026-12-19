@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -39,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.data.entity.StyleProfile
 import com.lianwenqi.app.data.style.StyleDistillationTask
 import com.lianwenqi.app.ui.components.CenteredDialog
@@ -143,7 +144,7 @@ internal fun StyleDistillationSnapshotDialog(
             value = name, onValueChange = { name = it },
             enabled = !busy && updateExisting != true,
             label = { Text("档案名称") }, singleLine = false, minLines = 1, maxLines = 3,
-            modifier = Modifier.fillMaxWidth().testTag("style-snapshot-name"),
+            modifier = Modifier.revealOnIme().fillMaxWidth().testTag("style-snapshot-name"),
             shape = RoundedCornerShape(12.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = palette.title, unfocusedTextColor = palette.title,
@@ -276,7 +277,7 @@ private fun DistillationCommandDialog(
                                 .testTag("$tag-confirm"),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = palette.accent,
-                                contentColor = if (palette.card.luminance() < 0.5f) palette.card else Color.White),
+                                contentColor = appColors.onAccent),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                         ) { Text(confirmLabel, Modifier.fillMaxWidth(), fontSize = 13.sp, lineHeight = 20.sp,
                             fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }

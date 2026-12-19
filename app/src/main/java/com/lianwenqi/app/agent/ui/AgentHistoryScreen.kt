@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -236,7 +237,7 @@ fun AgentHistoryScreen(
                 OutlinedTextField(
                     value = title, onValueChange = { title = it }, singleLine = true,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().padding(16.dp)
+                    modifier = Modifier.revealOnIme().fillMaxWidth().padding(16.dp)
                         .semantics { contentDescription = "会话标题" },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = colors.ink,

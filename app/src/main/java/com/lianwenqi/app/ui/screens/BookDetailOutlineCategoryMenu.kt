@@ -10,13 +10,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,11 +35,7 @@ internal fun OutlineCategoryMenu(
     onDelete: () -> Unit
 ) {
     val colors = bookDetailColors()
-    val borderColor = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
-        Color(0xFF34313F)
-    } else {
-        Color(0xFFE3E6EE)
-    }
+    val borderColor = colors.divider
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,

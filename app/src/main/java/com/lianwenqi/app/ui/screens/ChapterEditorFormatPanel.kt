@@ -27,7 +27,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -36,13 +35,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.util.FormatSettings
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val FormatAccent = Color(0xFF6658E8)
-private val FormatMuted = Color(0xFF9299AB)
-private val FormatTrack = Color(0xFFE1DDEA)
 
 /** 排版上拉面板：标题由 EditorPanelSheet 固定，设置内容在剩余空间内滚动。 */
 @Composable
@@ -104,9 +101,9 @@ fun FormatPanel(
         }
         HorizontalDivider(
             modifier = Modifier.padding(top = 18.dp, bottom = 16.dp),
-            color = Color(0xFFEAECF2)
+            color = appColors.divider
         )
-        Text("编辑辅助", color = FormatMuted, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+        Text("编辑辅助", color = appColors.muted, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             FormatToggle("快速定位上次光标", format.quickLocate, Modifier.weight(1f)) { checked ->
@@ -142,10 +139,10 @@ private fun FormatSlider(
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                label, modifier = Modifier.weight(1f), color = FormatMuted,
+                label, modifier = Modifier.weight(1f), color = appColors.muted,
                 fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium
             )
-            Text(valueText, color = FormatAccent, fontSize = 12.sp, lineHeight = 18.sp)
+            Text(valueText, color = appColors.accent, fontSize = 12.sp, lineHeight = 18.sp)
         }
         Spacer(Modifier.height(4.dp))
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
@@ -159,14 +156,14 @@ private fun FormatSlider(
                 thumb = {
                     Box(
                         Modifier.size(19.dp)
-                            .background(Color.White, CircleShape)
-                            .border(3.dp, FormatAccent, CircleShape)
+                            .background(appColors.surface, CircleShape)
+                            .border(3.dp, appColors.accent, CircleShape)
                     )
                 },
                 track = { state ->
                     val fraction = ((state.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
-                    Box(Modifier.fillMaxWidth().height(4.dp).background(FormatTrack, CircleShape)) {
-                        Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(FormatAccent, CircleShape))
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(appColors.divider, CircleShape)) {
+                        Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(appColors.accent, CircleShape))
                     }
                 }
             )
@@ -179,14 +176,14 @@ private fun FormatToggle(label: String, checked: Boolean, modifier: Modifier, on
     val shape = RoundedCornerShape(10.dp)
     Box(
         modifier.heightIn(min = 48.dp).clip(shape)
-            .background(if (checked) Color(0xFFF0EDFF) else Color.White)
-            .border(1.dp, if (checked) FormatAccent else Color(0xFFEAECF2), shape)
+            .background(if (checked) appColors.accentSoft else appColors.surface)
+            .border(1.dp, if (checked) appColors.accent else appColors.divider, shape)
             .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            label, color = if (checked) FormatAccent else FormatMuted,
+            label, color = if (checked) appColors.accent else appColors.muted,
             fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center
         )

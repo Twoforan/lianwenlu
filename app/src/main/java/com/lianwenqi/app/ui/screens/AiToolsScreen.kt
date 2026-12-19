@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -56,6 +56,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.ui.window.Dialog
+import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import androidx.compose.ui.window.DialogProperties
 import com.lianwenqi.app.ui.components.CenteredDialogLayout
@@ -322,15 +324,16 @@ private data class AiToolsPalette(
     val switchTrack: Color
 )
 
+@Composable
 private fun aiToolsPalette(nightMode: Boolean) = AiToolsPalette(
     page = settingsPageBackground(nightMode),
-    card = if (nightMode) Color(0xFF201F28) else Color.White,
-    title = if (nightMode) Color(0xFFF2EFF7) else Color(0xFF202133),
-    body = if (nightMode) Color(0xFFA6A1B3) else Color(0xFF70798C),
-    accent = if (nightMode) Color(0xFF9F94FF) else Color(0xFF6658E8),
-    accentSoft = if (nightMode) Color(0xFF302A4D) else Color(0xFFF0EFFF),
-    border = if (nightMode) Color(0xFF34313F) else Color(0xFFE8EAF0),
-    switchTrack = if (nightMode) Color(0xFF4A4657) else Color(0xFFD9DCE5)
+    card = appPalette(nightMode).surface,
+    title = appPalette(nightMode).text,
+    body = appPalette(nightMode).muted,
+    accent = appPalette(nightMode).accent,
+    accentSoft = appPalette(nightMode).accentSoft,
+    border = appPalette(nightMode).divider,
+    switchTrack = appPalette(nightMode).divider
 )
 
 @Composable
@@ -1340,7 +1343,7 @@ private fun WordRangeFields(
             shape = RoundedCornerShape(10.dp),
             colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                 containerColor = palette.accent,
-                contentColor = Color.White
+                contentColor = appColors.onAccent
             )
         ) {
             Text("保存字数范围", fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -1370,7 +1373,7 @@ private fun WordNumberField(
             keyboardType = KeyboardType.Number,
             imeAction = ImeAction.Done
         ),
-        modifier = modifier,
+        modifier = modifier.revealOnIme(),
         shape = RoundedCornerShape(10.dp),
         colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
             focusedBorderColor = palette.accent,
@@ -1512,7 +1515,7 @@ private fun AiTextImportDialog(vm: AiToolsViewModel, isChapter: Boolean, onDismi
                         OutlinedTextField(
                             value = text,
                             onValueChange = { text = it; errorMessage = null },
-                            modifier = Modifier.fillMaxWidth().height(184.dp),
+                            modifier = Modifier.revealOnIme().fillMaxWidth().height(184.dp),
                             placeholder = {
                                 Text(
                                     if (isChapter) "粘贴章节标题与梗概，或直接粘贴自由文本…"
@@ -1602,9 +1605,9 @@ private fun AiTextImportDialog(vm: AiToolsViewModel, isChapter: Boolean, onDismi
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = palette.accent,
-                                contentColor = Color.White,
+                                contentColor = appColors.onAccent,
                                 disabledContainerColor = palette.accent.copy(alpha = 0.4f),
-                                disabledContentColor = Color.White.copy(alpha = 0.8f)
+                                disabledContentColor = appColors.onAccent.copy(alpha = 0.8f)
                             ),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 11.dp)
                         ) {

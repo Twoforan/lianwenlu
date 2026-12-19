@@ -30,7 +30,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,8 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -51,18 +48,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.AppPalette
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.data.style.StyleLibraryState
 
 /** 与书架和文风样本弹窗保持一致的白色浮卡、细边框和紫色强调。 */
-private class StylePickerColors(dark: Boolean) {
-    val surface = if (dark) Color(0xFF201F28) else Color.White
-    val canvas = if (dark) Color(0xFF292733) else Color(0xFFF7F7FB)
-    val border = if (dark) Color(0xFF383543) else Color(0xFFEBEEF4)
-    val title = if (dark) Color(0xFFF2EFF7) else Color(0xFF202126)
-    val body = if (dark) Color(0xFFB1ACBD) else Color(0xFF70788A)
-    val accent = if (dark) Color(0xFFB0A7FF) else Color(0xFF6658E8)
-    val accentSoft = if (dark) Color(0xFF37304F) else Color(0xFFF3F1FF)
-    val onAccent = if (dark) Color(0xFF231A54) else Color.White
+private class StylePickerColors(palette: AppPalette) {
+    val surface = palette.surface
+    val canvas = palette.page
+    val border = palette.divider
+    val title = palette.text
+    val body = palette.muted
+    val accent = palette.accent
+    val accentSoft = palette.accentSoft
+    val onAccent = palette.onAccent
 }
 
 /**
@@ -81,7 +80,7 @@ fun StyleProfilePickerDialog(
 ) {
     // 只暂存本次选择；读取完成前不把尚未核验的档案当作有效选择。
     var pending by remember(selectedId) { mutableStateOf(selectedId) }
-    val colors = StylePickerColors(MaterialTheme.colorScheme.surface.luminance() < 0.5f)
+    val colors = StylePickerColors(appColors)
     val profilesReady = !state.loading && state.error == null
     val pendingProfile = state.rows.firstOrNull { it.profile.id == pending }
     val missingProfile = profilesReady && pending != 0L && pendingProfile == null

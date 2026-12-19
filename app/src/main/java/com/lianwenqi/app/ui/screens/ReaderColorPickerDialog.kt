@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.ui.components.CenteredDialog
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import kotlin.math.abs
@@ -98,7 +99,7 @@ fun ReaderColorPickerDialog(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Box(
-                        Modifier.size(42.dp).background(colors.accent.copy(alpha = 0.08f), actionShape),
+                        Modifier.size(42.dp).background(appColors.accentSoft, actionShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Outlined.Palette, null, Modifier.size(22.dp), tint = colors.accent)

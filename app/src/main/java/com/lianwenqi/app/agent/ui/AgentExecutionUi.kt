@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.agent.data.agentJson
 import com.lianwenqi.app.agent.data.entity.AgentExecutionNode
 import com.lianwenqi.app.agent.data.entity.AgentClarification
@@ -443,12 +444,13 @@ private fun nodeStatusSymbol(status: String): String = when (status) {
     else -> "○"
 }
 
+@Composable
 private fun nodeStatusColor(status: String): Color = when (status) {
-    AgentNodeStatus.COMPLETED -> Color(0xFF2E7D32)
-    AgentNodeStatus.RUNNING -> Color(0xFF1565C0)
-    AgentNodeStatus.FAILED -> Color(0xFFC62828)
-    AgentNodeStatus.CANCELLED, AgentNodeStatus.SKIPPED -> Color(0xFF757575)
-    else -> Color(0xFF9E9E9E)
+    AgentNodeStatus.COMPLETED -> appColors.success
+    AgentNodeStatus.RUNNING -> appColors.info
+    AgentNodeStatus.FAILED -> appColors.danger
+    AgentNodeStatus.CANCELLED, AgentNodeStatus.SKIPPED -> appColors.muted
+    else -> appColors.muted
 }
 
 private fun nodeStatusLabel(status: String): String = when (status) {
@@ -472,12 +474,13 @@ private fun toolStatusSymbol(status: String): String = when (status) {
     else -> "○"
 }
 
+@Composable
 private fun toolStatusColor(status: String): Color = when (status) {
-    AgentToolStatus.SUCCEEDED -> Color(0xFF2E7D32)
-    AgentToolStatus.RUNNING -> Color(0xFF1565C0)
-    AgentToolStatus.FAILED, AgentToolStatus.UNCERTAIN -> Color(0xFFC62828)
-    AgentToolStatus.CANCELLED, AgentToolStatus.SKIPPED -> Color(0xFF757575)
-    else -> Color(0xFF9E9E9E)
+    AgentToolStatus.SUCCEEDED -> appColors.success
+    AgentToolStatus.RUNNING -> appColors.info
+    AgentToolStatus.FAILED, AgentToolStatus.UNCERTAIN -> appColors.danger
+    AgentToolStatus.CANCELLED, AgentToolStatus.SKIPPED -> appColors.muted
+    else -> appColors.muted
 }
 
 private fun toolStatusLabel(status: String): String = when (status) {

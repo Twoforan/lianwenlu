@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -46,8 +47,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -63,25 +62,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.AppPalette
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.data.entity.Prompt
 import com.lianwenqi.app.data.entity.PromptType
 import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 
-private class ModelPromptColors(dark: Boolean) {
-    val surface = if (dark) Color(0xFF201F28) else Color.White
-    val card = if (dark) Color(0xFF292733) else Color(0xFFF7F7FB)
-    val line = if (dark) Color(0xFF383543) else Color(0xFFEBEEF4)
-    val title = if (dark) Color(0xFFF2EFF7) else Color(0xFF202126)
-    val body = if (dark) Color(0xFFB1ACBD) else Color(0xFF70788A)
-    val hint = if (dark) Color(0xFF9C97A8) else Color(0xFF8B93A5)
-    val accent = if (dark) Color(0xFFB0A7FF) else Color(0xFF6658E8)
-    val soft = if (dark) Color(0xFF37304F) else Color(0xFFF3F1FF)
-    val onAccent = if (dark) Color(0xFF231A54) else Color.White
+private class ModelPromptColors(palette: AppPalette) {
+    val surface = palette.surface
+    val card = palette.page
+    val line = palette.divider
+    val title = palette.text
+    val body = palette.muted
+    val hint = palette.muted
+    val accent = palette.accent
+    val soft = palette.accentSoft
+    val onAccent = palette.onAccent
 }
 
 @Composable
-private fun modelPromptColors() = ModelPromptColors(MaterialTheme.colorScheme.surface.luminance() < 0.5f)
+private fun modelPromptColors() = ModelPromptColors(appColors)
 
 /** MODEL 类型防御过滤位于组件内部，避免其他入口传入快捷提示词后被误套用。 */
 @Composable
@@ -121,7 +122,7 @@ internal fun ModelPromptPickerDialog(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    modifier = Modifier.revealOnIme().fillMaxWidth().padding(horizontal = 16.dp)
                         .testTag("model-prompt-search")
                         .semantics { contentDescription = "搜索模型提示词标题或正文" },
                     singleLine = true,

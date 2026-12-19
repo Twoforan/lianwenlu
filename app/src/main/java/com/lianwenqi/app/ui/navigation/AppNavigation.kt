@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,7 +54,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -63,6 +63,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.R
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -82,6 +84,7 @@ import com.lianwenqi.app.ui.screens.ChapterEditorScreen
 import com.lianwenqi.app.ui.screens.CheckUpdateScreen
 import com.lianwenqi.app.ui.screens.DataBackupScreen
 import com.lianwenqi.app.ui.screens.DataRecoveryScreen
+import com.lianwenqi.app.ui.screens.LanSyncScreen
 import com.lianwenqi.app.ui.screens.ManualGuideScreen
 import com.lianwenqi.app.ui.screens.MemoryProgressScreen
 import com.lianwenqi.app.ui.screens.MemorySettingsScreen
@@ -138,6 +141,7 @@ object Routes {
     const val STORAGE_MANAGEMENT = "storage-management"
     /** 独立数据备份页 */
     const val DATA_BACKUP = "data-backup"
+    const val LAN_SYNC = "lan-sync"
     /** 独立数据恢复页 */
     const val DATA_RECOVERY = "data-recovery"
 
@@ -261,7 +265,8 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
     NavHost(
         navController = rootNav,
         startDestination = Routes.SHELL,
-        modifier = Modifier.fillMaxSize()
+        // Consume IME space once, before screens measure their scrollable content.
+        modifier = Modifier.fillMaxSize().imePadding()
             .onPreviewKeyEvent { entryImage != null }
             .then(if (entryImage != null) Modifier.clearAndSetSemantics { } else Modifier)
     ) {
@@ -432,6 +437,10 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
 
         guardedComposable(rootNav, Routes.STORAGE_MANAGEMENT) { _, navigation ->
             StorageManagementScreen(onBack = { navigation.popBackStack() })
+        }
+
+        guardedComposable(rootNav, Routes.LAN_SYNC) { _, navigation ->
+            LanSyncScreen(onBack = { navigation.popBackStack() })
         }
 
         guardedComposable(rootNav, Routes.DATA_BACKUP) { _, navigation ->
@@ -617,6 +626,7 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
                     onOpenPersonalization = { navigation.navigateInParent(Routes.PERSONALIZATION) },
                     onOpenBackgroundRunning = { navigation.navigateInParent(Routes.BACKGROUND_RUNNING) },
                     onOpenStorage = { navigation.navigateInParent(Routes.STORAGE_MANAGEMENT) },
+                    onOpenLanSync = { navigation.navigateInParent(Routes.LAN_SYNC) },
                     onOpenBackup = { navigation.navigateInParent(Routes.DATA_BACKUP) },
                     onOpenRestore = { navigation.navigateInParent(Routes.DATA_RECOVERY) }
                 )
@@ -635,10 +645,10 @@ private fun ShelfBottomBar(
     night: Boolean,
     onSelect: (String) -> Unit
 ) {
-    val background = if (night) Color(0xFF17161C) else Color.White
-    val borderColor = if (night) Color(0xFF2C2A34) else Color(0xFFEAECF2)
-    val selectedColor = if (night) Color(0xFF9F94FF) else Color(0xFF6658E8)
-    val normalColor = if (night) Color(0xFF8C8899) else Color(0xFF959DAF)
+    val background = if (night) appColors.page else appColors.surface
+    val borderColor = appPalette(night).divider
+    val selectedColor = appPalette(night).accent
+    val normalColor = appPalette(night).muted
 
     Column(
         modifier = Modifier

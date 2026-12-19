@@ -35,10 +35,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.R
 
+@Composable
 internal fun settingsPageBackground(nightMode: Boolean): Color =
-    if (nightMode) Color(0xFF17161C) else Color(0xFFF5F6FA)
+    appPalette(nightMode).page
 
 /** 设置页顶部：标题与快捷入口，以及设计稿中的三段圆角切换栏。 */
 @Composable
@@ -49,12 +52,12 @@ internal fun SettingsPageHeader(
     onOpenPersonalization: () -> Unit,
     onOpenUpdate: () -> Unit
 ) {
-    val cardColor = if (nightMode) Color(0xFF201F28) else Color.White
-    val borderColor = if (nightMode) Color(0xFF34313F) else Color(0xFFE3E6EE)
-    val titleColor = if (nightMode) Color(0xFFF2EFF7) else Color.Black
-    val mutedColor = if (nightMode) Color(0xFF9C97A8) else Color(0xFF70798C)
-    val accentColor = if (nightMode) Color(0xFF9F94FF) else Color(0xFF6658E8)
-    val selectedColor = if (nightMode) Color(0xFF302A4D) else Color(0xFFF0EFFF)
+    val cardColor = appPalette(nightMode).surface
+    val borderColor = appPalette(nightMode).divider
+    val titleColor = appPalette(nightMode).text
+    val mutedColor = appPalette(nightMode).muted
+    val accentColor = appPalette(nightMode).accent
+    val selectedColor = appPalette(nightMode).accentSoft
 
     Column(
         Modifier
@@ -78,23 +81,25 @@ internal fun SettingsPageHeader(
                 lineHeight = 36.sp,
                 fontWeight = FontWeight.Bold
             )
-            SettingsHeaderAction(
-                iconRes = R.drawable.ic_settings_personalization,
-                description = "个性化设置",
-                iconWidth = 16.dp,
-                iconHeight = 16.dp,
-                background = cardColor,
-                tint = titleColor,
-                borderColor = borderColor,
-                onClick = onOpenPersonalization
-            )
+            val shape = RoundedCornerShape(10.dp)
+            Row(
+                Modifier.clip(shape).background(cardColor).border(1.dp, borderColor, shape)
+                    .clickable(role = Role.Button, onClick = onOpenPersonalization)
+                    .heightIn(min = 36.dp).padding(horizontal = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(painterResource(R.drawable.ic_settings_personalization), "个性化设置",
+                    Modifier.size(17.dp), tint = accentColor)
+                Text("主题", color = titleColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
             SettingsHeaderAction(
                 iconRes = R.drawable.ic_settings_update,
                 description = "检查更新",
                 iconWidth = 20.dp,
                 iconHeight = 20.dp,
-                background = Color(0xFF6658E8),
-                tint = Color.White,
+                background = appColors.accent,
+                tint = appColors.onAccent,
                 onClick = onOpenUpdate
             )
         }

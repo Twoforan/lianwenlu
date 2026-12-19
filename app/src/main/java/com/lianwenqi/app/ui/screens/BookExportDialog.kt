@@ -38,7 +38,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
@@ -48,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.AppPalette
+import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 
@@ -59,15 +60,15 @@ internal enum class BookExportAction {
     OUTLINE_TAG_ZIP
 }
 
-private class ExportDialogColors(night: Boolean) {
-    val surface = if (night) Color(0xFF201F28) else Color.White
-    val card = if (night) Color(0xFF292733) else Color(0xFFF7F7FB)
-    val border = if (night) Color(0xFF383543) else Color(0xFFEBEEF4)
-    val title = if (night) Color(0xFFF2EFF7) else Color(0xFF202126)
-    val body = if (night) Color(0xFFB1ACBD) else Color(0xFF70788A)
-    val hint = if (night) Color(0xFF9C97A8) else Color(0xFF8B93A5)
-    val accent = if (night) Color(0xFF9F94FF) else Color(0xFF6658E8)
-    val accentSoft = if (night) Color(0xFF37304F) else Color(0xFFF3F1FF)
+private class ExportDialogColors(palette: AppPalette) {
+    val surface = palette.surface
+    val card = palette.page
+    val border = palette.divider
+    val title = palette.text
+    val body = palette.muted
+    val hint = palette.muted
+    val accent = palette.accent
+    val accentSoft = palette.accentSoft
 }
 
 @Composable
@@ -77,7 +78,7 @@ internal fun BookExportDialog(
     onDismiss: () -> Unit,
     onExport: (BookExportAction) -> Unit
 ) {
-    val colors = ExportDialogColors(night)
+    val colors = ExportDialogColors(appPalette(night))
     val actionShape = RoundedCornerShape(12.dp)
     Dialog(
         onDismissRequest = onDismiss,

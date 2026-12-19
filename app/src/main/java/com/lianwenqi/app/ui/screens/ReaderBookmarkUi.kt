@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -50,7 +51,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -76,6 +76,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.data.entity.ReaderBookmark
 import com.lianwenqi.app.data.entity.Volume
@@ -98,8 +100,8 @@ internal fun ReaderBookmarkDialog(
     }
     val title = if (bookmark == null) "添加书签" else "编辑书签"
     val canSave = !saving && content.isNotBlank()
-    val fieldBorder = if (dark) colors.divider else Color(0xFFE6E9F0)
-    val fieldLabel = if (dark) colors.secondary else Color(0xFF70798C)
+    val fieldBorder = if (dark) colors.divider else appColors.divider
+    val fieldLabel = if (dark) colors.secondary else appColors.muted
     Dialog(
         onDismissRequest = { if (!saving) onDismiss() },
         properties = DialogProperties(
@@ -128,7 +130,7 @@ internal fun ReaderBookmarkDialog(
                     ) {
                         Box(
                             Modifier.size(48.dp).background(
-                                if (dark) colors.accent.copy(alpha = 0.16f) else Color(0xFFE9E6FF),
+                                appColors.accentSoft,
                                 RoundedCornerShape(15.dp)
                             ),
                             contentAlignment = Alignment.Center
@@ -164,7 +166,7 @@ internal fun ReaderBookmarkDialog(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             Box(Modifier.size(3.dp, 12.dp).background(colors.accent, RoundedCornerShape(2.dp)))
                             Text(
-                                "书签内容", color = if (dark) colors.text else Color(0xFF24283A),
+                                "书签内容", color = if (dark) colors.text else appColors.text,
                                 fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium
                             )
                         }
@@ -188,7 +190,7 @@ internal fun ReaderBookmarkDialog(
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 error, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                                color = if (dark) Color(0xFFFFA8A8) else Color(0xFFC63E4C),
+                                color = appPalette(dark).danger,
                                 fontSize = 11.sp, lineHeight = 17.sp
                             )
                         }
@@ -212,10 +214,7 @@ internal fun ReaderBookmarkDialog(
                                 .shadow(if (canSave) 7.dp else 0.dp, buttonShape)
                                 .clip(buttonShape)
                                 .background(
-                                    Brush.horizontalGradient(
-                                        if (canSave || saving) listOf(colors.accent, if (dark) Color(0xFFBAADFF) else Color(0xFF8376F1))
-                                        else listOf(colors.divider, colors.divider)
-                                    )
+                                    if (canSave || saving) colors.accent else colors.divider
                                 )
                                 .clickable(enabled = canSave, role = Role.Button, onClick = {
                                     if (!saving && content.isNotBlank()) onSave(note.trim(), content.trim())
@@ -224,7 +223,7 @@ internal fun ReaderBookmarkDialog(
                         ) {
                             Text(
                                 if (saving) "保存中…" else if (bookmark == null) "添加书签" else "保存修改",
-                                color = if (canSave || saving) Color.White else colors.secondary,
+                                color = if (canSave || saving) appColors.onAccent else colors.secondary,
                                 fontFamily = FontFamily.Serif, fontSize = 12.sp
                             )
                         }
@@ -257,7 +256,7 @@ private fun ReaderBookmarkField(
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+        modifier = Modifier.revealOnIme().fillMaxWidth().semantics { contentDescription = label },
         enabled = enabled,
         textStyle = inputStyle,
         singleLine = singleLine,
@@ -380,7 +379,7 @@ private fun ReaderBookmarkCard(
             ),
             shape = RoundedCornerShape(10.dp),
             border = androidx.compose.foundation.BorderStroke(
-                1.dp, if (colors.surface.luminance() < 0.5f) colors.divider else Color(0xFFE8E8E8)
+                1.dp, if (colors.surface.luminance() < 0.5f) colors.divider else appColors.divider
             ),
             color = colors.surface,
             contentColor = colors.text
@@ -397,7 +396,7 @@ private fun ReaderBookmarkCard(
                     )
                 }
                 if (hasNote) {
-                    HorizontalDivider(color = if (colors.surface.luminance() < 0.5f) colors.divider else Color(0xFFE8E8E8))
+                    HorizontalDivider(color = if (colors.surface.luminance() < 0.5f) colors.divider else appColors.divider)
                     Text(
                         bookmark.note, Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 4.dp, bottom = 9.dp),
                         color = colors.secondary, fontSize = 9.sp, lineHeight = 14.sp,
@@ -420,7 +419,7 @@ private fun ReaderBookmarkCard(
                     onClick = { menuOpen = false; onEdit() }
                 )
                 DropdownMenuItem(
-                    text = { Text("删除书签", color = if (colors.surface.luminance() < 0.5f) Color(0xFFFFA8A8) else Color(0xFFC63E4C), fontSize = 13.sp) },
+                    text = { Text("删除书签", color = appColors.danger, fontSize = 13.sp) },
                     onClick = { menuOpen = false; onDelete() }
                 )
             }

@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.util.ReaderBackgroundType
 import com.lianwenqi.app.util.ReaderSettings
 import com.lianwenqi.app.util.StyleSettings
@@ -84,7 +85,7 @@ fun ReaderBackgroundLayer(style: StyleSettings, reader: ReaderSettings, onReady:
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.White.copy(alpha = 0.22f))
+                    .background(appColors.surface.copy(alpha = 0.22f))
             )
         } else {
             SideEffect { onReady() }
@@ -117,14 +118,14 @@ fun ReaderProgressPanel(
     val shown = (draggingValue ?: progress).coerceIn(0f, 1f)
     val pageCount = totalPages.coerceAtLeast(1)
     val currentPage = (shown * (pageCount - 1)).roundToInt() + 1
-    val accent = Color(0xFF6658E8)
-    val muted = Color(0xFF9299AB)
-    val cardColor = Color(0xFFF5F6FA)
-    val trackColor = Color(0xFFE1DDEA)
+    val accent = appColors.accent
+    val muted = appColors.muted
+    val cardColor = appColors.page
+    val trackColor = appColors.divider
 
     Surface(
         shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-        color = Color.White,
+        color = appColors.surface,
         tonalElevation = 4.dp
     ) {
         Column(
@@ -138,7 +139,7 @@ fun ReaderProgressPanel(
                     .align(Alignment.CenterHorizontally)
                     .padding(bottom = 12.dp)
                     .size(width = 34.dp, height = 4.dp)
-                    .background(Color(0xFFD8D9E0), RoundedCornerShape(50))
+                    .background(appColors.divider, RoundedCornerShape(50))
             )
             Row(
                 Modifier
@@ -149,7 +150,7 @@ fun ReaderProgressPanel(
                 Box(
                     Modifier
                         .size(36.dp)
-                        .background(Color(0xFFF0EDFF), RoundedCornerShape(12.dp)),
+                        .background(appColors.accentSoft, RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(Modifier.size(17.dp)) {
@@ -169,7 +170,7 @@ fun ReaderProgressPanel(
                 Text(
                     "阅读进度",
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color(0xFF202126),
+                    color = appColors.text,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.weight(1f))
@@ -180,7 +181,7 @@ fun ReaderProgressPanel(
                 Modifier
                     .fillMaxWidth()
                     .background(cardColor, RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0xFFECEAF0), RoundedCornerShape(16.dp))
+                    .border(1.dp, appColors.divider, RoundedCornerShape(16.dp))
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -207,7 +208,7 @@ fun ReaderProgressPanel(
                     Text(
                         chapterTitle.ifBlank { "未命名章节" },
                         modifier = Modifier.weight(1f),
-                        color = Color(0xFF202126),
+                        color = appColors.text,
                         fontSize = 14.sp,
                         lineHeight = 21.sp,
                         fontWeight = FontWeight.Medium,
@@ -225,7 +226,7 @@ fun ReaderProgressPanel(
                     Text(
                         currentPage.toString(),
                         modifier = Modifier.alignByBaseline(),
-                        color = Color(0xFF202126),
+                        color = appColors.text,
                         fontSize = 36.sp,
                         lineHeight = 42.sp,
                         fontWeight = FontWeight.Medium
@@ -303,11 +304,11 @@ private fun ProgressSeekButton(label: String, enabled: Boolean, onClick: () -> U
     Text(
         text = label,
         modifier = Modifier
-            .background(Color.White, RoundedCornerShape(9.dp))
-            .border(1.dp, Color(0xFFECEAF0), RoundedCornerShape(9.dp))
+            .background(appColors.surface, RoundedCornerShape(9.dp))
+            .border(1.dp, appColors.divider, RoundedCornerShape(9.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
-        color = if (enabled) Color(0xFF9299AB) else Color(0xFFC5C7CF),
+        color = appColors.muted.copy(alpha = if (enabled) 1f else 0.5f),
         fontSize = 11.sp,
         lineHeight = 16.sp
     )
@@ -327,7 +328,7 @@ private fun ProgressSummary(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(label, modifier = Modifier.weight(1f), color = Color(0xFF9299AB), fontSize = 11.sp, maxLines = 1)
+            Text(label, modifier = Modifier.weight(1f), color = appColors.muted, fontSize = 11.sp, maxLines = 1)
             Text(String.format(java.util.Locale.US, "%.1f%%", fraction * 100f), color = accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         }
         Spacer(Modifier.height(7.dp))

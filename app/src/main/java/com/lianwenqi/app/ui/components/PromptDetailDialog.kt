@@ -33,7 +33,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,8 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -56,21 +53,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.AppPalette
+import com.lianwenqi.app.ui.theme.appColors
 
 /** 与模型提示词等现有弹窗保持一致的浅色 / 深色卡片配色。 */
-private class PromptDetailColors(dark: Boolean) {
-    val surface = if (dark) Color(0xFF201F28) else Color.White
-    val canvas = if (dark) Color(0xFF24222E) else Color(0xFFF7F7FB)
-    val line = if (dark) Color(0xFF383543) else Color(0xFFEBEEF4)
-    val text = if (dark) Color(0xFFF2EFF7) else Color(0xFF202126)
-    val secondary = if (dark) Color(0xFFB1ACBD) else Color(0xFF70788A)
-    val accent = if (dark) Color(0xFFB0A7FF) else Color(0xFF6658E8)
-    val soft = if (dark) Color(0xFF37304F) else Color(0xFFF3F1FF)
-    val onAccent = if (dark) Color(0xFF231A54) else Color.White
+private class PromptDetailColors(palette: AppPalette) {
+    val surface = palette.surface
+    val canvas = palette.page
+    val line = palette.divider
+    val text = palette.text
+    val secondary = palette.muted
+    val accent = palette.accent
+    val soft = palette.accentSoft
+    val onAccent = palette.onAccent
 }
 
 @Composable
-private fun promptDetailColors() = PromptDetailColors(MaterialTheme.colorScheme.surface.luminance() < 0.5f)
+private fun promptDetailColors() = PromptDetailColors(appColors)
 
 /** 普通聊天与 Agent 共用的日志 / 提示词窗口；正文独立滚动，操作固定在底部。 */
 @Composable

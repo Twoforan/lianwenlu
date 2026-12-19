@@ -1,6 +1,30 @@
 # 炼文炉
 
-一款把 **AI 对话（Chatbox 式体验）深度集成进码字软件** 的安卓写作应用。
+一款把 **AI 对话融入写作流程** 的本地写作应用，提供 Android 版和 Windows 桌面版。
+
+## Windows 1.0.0 与 Android 5.1.0（2026-12-20）
+
+| 下载 | 使用方式 |
+| --- | --- |
+| [Windows 1.0.0 安装包](https://github.com/Twoforan/lianwenlu/releases/download/v5.1.0/Lianwenlu-1.0.0-Windows.exe) | 双击 EXE，为当前用户安装 |
+| [Windows 1.0.0 便携版](https://github.com/Twoforan/lianwenlu/releases/download/v5.1.0/Lianwenlu-1.0.0-Windows.zip) | 完整解压，运行 Lianwenlu.exe |
+| [Android 5.1.0](https://github.com/Twoforan/lianwenlu/releases/download/v5.1.0/lianwenlu-release5.1.0.apk) | Android 8.0 及以上，arm64-v8a，版本码 117 |
+
+## Windows 桌面版与局域网同步
+
+在「设置 → 检查更新」手动查询新版，确认后可打开 GitHub 下载。Windows 独立编号，联合发布标签沿用 Android 版本。安装版与便携版的书库各自位于启动器旁。
+
+写作页支持拖动调整目录与大纲侧栏宽度，按 Ctrl+B 收起或展开，右键卷章打开管理菜单。
+
+完整解压 Windows 1.0.0 压缩包，双击 `Lianwenlu.exe` 即可使用，无需另装 Java。书稿和备份固定保存在启动器旁的 `LianwenluData` 文件夹。左下角点「查看书库」可以复制完整路径。更新前请备份并保留此文件夹，换电脑时可复制整个程序目录。
+
+左侧可切换书架、AI 聊天和设置。书架支持列表与图墙、搜索分组、排序置顶、批量管理、封面设计和只读预览。右键单击作品可复制、分享或导出正文与大纲。编辑器保留分卷、章节、梗概、结构化大纲、自动保存、查找替换和单轮 AI 写作助手。用 JDK 17 从源码运行可执行 `./gradlew -PdesktopOnly :desktop:run`。
+
+手机和电脑接入同一可信局域网。两端打开「局域网同步」，设置名称，勾选要共享的内容，再点「开启可见并搜索」。任一端选择设备发起连接，首次核对双方显示的身份指纹后点允许，以后可直接连接。发起端选择手机或电脑为主数据库，再点「立即同步」或打开自动同步。双方独有的书都会保留，冲突时优先采用主库版本。首次使用前请先备份。
+
+[桌面使用、配对、备份和构建指南](docs/DESKTOP_LAN.md) · [更新日志](CHANGELOG.md) · [验证记录](docs/VALIDATION.md)
+
+## Android 版
 
 写正文的地方直接挂着 AI 助手；选几章正文、几段大纲，一键塞进上下文；AI 生成的人设、世界观、故事线可以直接**解析并写回大纲库**。作者不用在「写作软件」和「AI 聊天工具」之间来回搬运文本。
 
@@ -13,7 +37,7 @@
 - **后台运行**：开启后通过常驻状态通知保持后台写作会话，切出应用后可继续 AI 请求；需允许通知、后台运行通知渠道及电池不受限制，空闲时不持有唤醒锁，可从通知直接关闭
 - **创作人格**：设置 → 通用 → 创作人格分析，导入 TXT / EPUB / DOCX，配置场景与综合模型，分层生成画像、深层心理、六价值及最终创作人格。报告和观点可修订、补写、启停，只根据已采纳观点重新提炼；支持后台暂停续跑、外发预览、补充概要、历史恢复与多模型绑定。全局分别控制梗概、正文、Agent 聊天和普通聊天，内部分析与协议任务不携带人格。当前界面为总览、画像、深层心理、六价值四页，详细实现和边界见 [V3 实现与验收](docs/CREATIVE_PERSONA_V3_IMPLEMENTATION.md)。
 - **后台文风蒸馏**：按约 50,000 字符逐批提炼，可离开页面继续写作或切换应用；支持中途保存累计文风、更新已保存档案或另存，失败批次可核对范围后手动跳过继续。成功、跳过与剩余批次分别统计，任务保留检查点供恢复。
-- 当前版本：**v5.0.0**（versionName 5.0.0 / versionCode 116，minSdk 26 / targetSdk 35，Room v45），改善阅读加载与保存位置恢复，扩大新导入人格原文的场景批次上限至 50,000 字符，补齐 Agent 生文子请求用量统计，并更新内置使用说明书。章节与语义边界保留，模型容量不足时仍会拆分，已有档案不自动重切。本次更新见 [5.0.0 版本说明](docs/releases/v5.0.0.md) 与 [更新日志](CHANGELOG.md)。正式安装包见 [Releases](https://github.com/Twoforan/lianwenlu/releases/latest)。
+- 当前源码为 **v5.1.0**（versionName 5.1.0 / versionCode 117，minSdk 26 / targetSdk 35，Room v46），新增与 Windows 端的全书库局域网同步。Room 45 → 46 仅新增同步标识和指纹表。见[配对与恢复指南](docs/DESKTOP_LAN.md)和[更新日志](CHANGELOG.md)。已发布的安装包见 [Releases](https://github.com/Twoforan/lianwenlu/releases/latest)。
 - 文风管理的“标签”页可指定“梗概标签标注模型”：独立打标签请求使用所选模型，正文仍用当前写作模型；默认跟随，已有有效标签复用。适合选用不同额度池的模型分担标注消耗，共用额度池仍按供应商规则计次。
 - 压缩完成后的“待确认”弹窗统一浅深色卡片样式，固定标题及操作、长内容滚动；编辑完成先返回预览，确认后才使候选生效。
 - 检查更新开始下载后保留弹窗显示进度；点击“后台下载”收起弹窗并继续下载，右上角 X 取消本次下载并关闭，再次进入时重新检查。下载期间点击外部或系统返回不会误关闭。
@@ -279,6 +303,10 @@
 | 架构 | MVVM + Repository，单 Activity + Navigation |
 
 ## 构建
+
+桌面端使用 JDK 17。执行 `./gradlew -PdesktopOnly :sync-core:test :desktop:test` 运行测试，在 Windows 上执行 `./gradlew -PdesktopOnly :desktop:windowsZip` 生成自带运行时的压缩包。
+
+### Android 构建
 
 ```bash
 git clone --recurse-submodules https://github.com/Twoforan/lianwenlu.git

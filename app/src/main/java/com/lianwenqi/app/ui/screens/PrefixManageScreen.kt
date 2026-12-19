@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.ui.appViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -126,16 +128,17 @@ private data class PrefixManagePalette(
     val disabled: Color
 )
 
+@Composable
 private fun prefixManagePalette(nightMode: Boolean) = PrefixManagePalette(
     page = settingsPageBackground(nightMode),
-    card = if (nightMode) Color(0xFF201F28) else Color.White,
-    title = if (nightMode) Color(0xFFF2EFF7) else Color(0xFF202133),
-    body = if (nightMode) Color(0xFFA6A1B3) else Color(0xFF70798C),
-    accent = if (nightMode) Color(0xFF9F94FF) else Color(0xFF6658E8),
-    accentSoft = if (nightMode) Color(0xFF302A4D) else Color(0xFFF0EFFF),
-    border = if (nightMode) Color(0xFF34313F) else Color(0xFFE8EAF0),
-    field = if (nightMode) Color(0xFF191820) else Color(0xFFFAFAFC),
-    disabled = if (nightMode) Color(0xFF777382) else Color(0xFFAFB3BF)
+    card = appPalette(nightMode).surface,
+    title = appPalette(nightMode).text,
+    body = appPalette(nightMode).muted,
+    accent = appPalette(nightMode).accent,
+    accentSoft = appPalette(nightMode).accentSoft,
+    border = appPalette(nightMode).divider,
+    field = appPalette(nightMode).page,
+    disabled = appPalette(nightMode).muted
 )
 
 /**
@@ -395,7 +398,7 @@ fun PrefixManageScreen(onBack: () -> Unit) {
                                 )
                             },
                             minLines = 5,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.revealOnIme().fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                             colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = palette.accent,

@@ -58,6 +58,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.agent.preview.AgentContentPreview
 import com.lianwenqi.app.agent.preview.AgentPreviewOutlineItem
 import com.lianwenqi.app.data.entity.OutlineCategory
@@ -112,7 +114,7 @@ internal fun AgentOutlinePreviewDialog(
     }
     val dismiss = { if (!saving) onDismiss() }
     val canWrite = !saving && draftItems.isNotEmpty()
-    val onAccent = if (dark) colors.page else Color.White
+    val onAccent = appColors.onAccent
     val buttonShape = RoundedCornerShape(13.dp)
 
     CenteredDialog(
@@ -139,10 +141,7 @@ internal fun AgentOutlinePreviewDialog(
                 ) {
                     Box(
                         Modifier.size(if (compact) 40.dp else 48.dp).background(
-                            Brush.linearGradient(
-                                if (dark) listOf(Color(0xFF38304E), Color(0xFF302A4D))
-                                else listOf(Color(0xFFEEEAFF), Color(0xFFE5E2FF))
-                            ),
+                            appColors.accentSoft,
                             RoundedCornerShape(15.dp)
                         ),
                         contentAlignment = Alignment.Center
@@ -154,7 +153,7 @@ internal fun AgentOutlinePreviewDialog(
                         Text("大纲预览", color = colors.text, fontSize = 21.sp, lineHeight = 30.sp,
                             fontWeight = FontWeight.Bold)
                         Text(preview.title, Modifier.padding(top = 3.dp),
-                            color = if (dark) colors.secondary else Color(0xFF8B93A5),
+                            color = if (dark) colors.secondary else appColors.muted,
                             fontSize = 10.sp, lineHeight = 16.sp, maxLines = 2,
                             overflow = TextOverflow.Ellipsis)
                     }
@@ -243,7 +242,7 @@ internal fun AgentOutlinePreviewDialog(
                                 shape = buttonShape,
                                 border = BorderStroke(1.dp, colors.divider),
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = if (dark) colors.secondary else Color(0xFF70788A)
+                                    contentColor = if (dark) colors.secondary else appColors.muted
                                 ),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
                             ) { Text("取消", fontSize = 12.sp, lineHeight = 18.sp) }
@@ -256,7 +255,7 @@ internal fun AgentOutlinePreviewDialog(
                                     .clip(buttonShape)
                                     .background(
                                         Brush.linearGradient(listOf(colors.accent,
-                                            if (dark) Color(0xFFB3A9FF) else Color(0xFF8376F1))),
+                                            appPalette(dark).accent)),
                                         alpha = if (canWrite) 1f else 0.45f
                                     ).testTag("agent_preview_save"),
                                 shape = buttonShape,
@@ -375,10 +374,10 @@ private fun AgentOutlinePreviewCategory(
         Row(
             Modifier.widthIn(min = 62.dp, max = 180.dp).heightIn(min = 34.dp)
                 .background(if (selected) {
-                    if (dark) Color(0xFF302A4D) else Color(0xFFF0EFFF)
+                    appPalette(dark).accentSoft
                 } else Color.Transparent, shape)
                 .border(1.dp, if (selected) {
-                    if (dark) colors.accent.copy(alpha = 0.3f) else Color(0xFFE6E3FF)
+                    colors.accent
                 } else Color.Transparent, shape)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp),

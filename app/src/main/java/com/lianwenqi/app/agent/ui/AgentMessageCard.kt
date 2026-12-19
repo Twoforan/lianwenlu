@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import com.lianwenqi.app.ui.theme.appColors
 
 /** Agent 对话原型：整宽圆角卡片，正文 / 模型统计 / 内缩分隔线 / 原有操作栏。 */
 @Composable
@@ -35,18 +36,9 @@ internal fun AgentMessageCard(
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val shape = RoundedCornerShape(15.dp)
-    val background = when {
-        dark && ai -> MaterialTheme.colorScheme.primaryContainer
-        dark -> MaterialTheme.colorScheme.surface
-        ai -> Color(0xFFF6F4FF)
-        else -> Color.White
-    }
-    val borderColor = when {
-        dark -> MaterialTheme.colorScheme.outlineVariant
-        ai -> Color(0xFFEAECF2)
-        else -> Color(0xFFE3E6EE)
-    }
-    val dividerColor = if (dark) MaterialTheme.colorScheme.outlineVariant else Color(0xFFE3E6EE)
+    val background = if (ai) appColors.accentSoft else appColors.surface
+    val borderColor = appColors.divider
+    val dividerColor = borderColor
     Column(
         modifier
             .fillMaxWidth()

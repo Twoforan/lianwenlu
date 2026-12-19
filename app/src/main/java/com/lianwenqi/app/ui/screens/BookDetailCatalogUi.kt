@@ -31,7 +31,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import android.app.Activity
@@ -56,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.ui.components.BookCover
@@ -63,7 +63,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** 浅色取自目录设计稿，深色沿用书架的夜间配色。 */
+/** 目录与书架共用日夜色板。 */
 internal data class BookDetailColors(
     val page: Color,
     val statusBar: Color,
@@ -75,17 +75,7 @@ internal data class BookDetailColors(
 
 @Composable
 internal fun bookDetailColors(): BookDetailColors =
-    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
-        BookDetailColors(
-            Color(0xFF201F28), Color(0xFF17161C), Color(0xFFF2EFF7),
-            Color(0xFF9C97A8), Color(0xFF34313F), Color(0xFF9F94FF)
-        )
-    } else {
-        BookDetailColors(
-            Color.White, Color(0xFFF5F6FA), Color.Black,
-            Color(0xFF939BAD), Color(0xFFEAECF2), Color(0xFF6658E8)
-        )
-    }
+    with(appColors) { BookDetailColors(surface, page, text, muted, divider, accent) }
 
 @Composable
 internal fun BookDetailHeader(
@@ -249,7 +239,7 @@ private fun BookDetailActions(
                 else Modifier
             ),
             shape = shape,
-            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = appColors.onAccent),
             contentPadding = PaddingValues(horizontal = 2.dp, vertical = 5.dp)
         ) { Text("继续上次", fontSize = 12.sp, maxLines = 1) }
     }

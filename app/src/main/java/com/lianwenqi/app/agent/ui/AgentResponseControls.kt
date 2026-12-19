@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.lianwenqi.app.ui.theme.appColors
 
 /** 输入区上方的紧凑任务操作，运行与暂停使用同一尺寸和图标文字结构。 */
 @Composable
@@ -37,7 +38,7 @@ internal fun AgentResponseControls(
         if (paused) {
             AgentResponseAction(
                 text = "继续", icon = Icons.Filled.PlayArrow,
-                background = Color(0xFFE4F3EB), foreground = Color(0xFF217549),
+                background = appColors.success.copy(alpha = 0.12f), foreground = appColors.success,
                 tag = "agent_continue_task", onClick = onContinue
             )
             AgentResponseAction(

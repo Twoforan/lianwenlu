@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +51,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.agent.preview.AgentContentPreview
 import com.lianwenqi.app.agent.preview.AgentContentPreviewType
 import com.lianwenqi.app.ui.components.DeleteConfirmDialog
@@ -120,10 +123,10 @@ internal fun AgentContentPreviewButton(
                     )
                     .testTag("agent_preview_button_$messageId"),
                 shape = shape,
-                border = BorderStroke(1.dp, if (dark) Color(0xFF34313F) else Color(0xFFEAECF2)),
+                border = BorderStroke(1.dp, appPalette(dark).divider),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = if (dark) Color(0xFF302A4D) else Color(0xFFF0EFFF),
-                    contentColor = if (dark) Color(0xFF9F94FF) else Color(0xFF8376F1)
+                    containerColor = appPalette(dark).accentSoft,
+                    contentColor = appPalette(dark).accent
                 ),
                 contentPadding = PaddingValues(horizontal = 12.dp)
             ) {
@@ -218,8 +221,8 @@ internal fun AgentContentPreviewDialog(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accent,
-                            contentColor = if (colors.page.luminance() < 0.5f) colors.page else Color.White,
-                            disabledContainerColor = colors.accent.copy(alpha = 0.1f),
+                            contentColor = appColors.onAccent,
+                            disabledContainerColor = appColors.accentSoft,
                             disabledContentColor = colors.secondary
                         ),
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp)
@@ -286,7 +289,7 @@ internal fun AgentContentPreviewDialog(
                         value = draft.text,
                         onValueChange = { draft = draft.copy(text = it) },
                         enabled = !saving,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp)
+                        modifier = Modifier.revealOnIme().fillMaxWidth().heightIn(min = 320.dp)
                             .padding(top = 10.dp).testTag("agent_preview_synopsis_text"),
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
                             color = colors.text,

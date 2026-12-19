@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,7 +56,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.Chapter
@@ -148,32 +149,8 @@ private data class SearchPalette(
 )
 
 @Composable
-private fun searchPalette(): SearchPalette {
-    val scheme = MaterialTheme.colorScheme
-    val dark = scheme.surface.luminance() < 0.5f
-    return if (dark) {
-        SearchPalette(
-            page = scheme.background,
-            surface = scheme.surface,
-            ink = scheme.onSurface,
-            muted = scheme.onSurfaceVariant,
-            line = scheme.outlineVariant,
-            soft = scheme.primary.copy(alpha = 0.14f),
-            accent = Color(0xFFB0A7FF),
-            onAccent = Color(0xFF171722)
-        )
-    } else {
-        SearchPalette(
-            page = Color(0xFFF5F6FA),
-            surface = Color.White,
-            ink = Color(0xFF171722),
-            muted = Color(0xFF70798C),
-            line = Color(0xFFE8EAF1),
-            soft = Color(0xFFF0EDFF),
-            accent = Color(0xFF6658E8),
-            onAccent = Color.White
-        )
-    }
+private fun searchPalette(): SearchPalette = with(appColors) {
+    SearchPalette(page, surface, text, muted, divider, accentSoft, accent, onAccent)
 }
 
 @Composable
@@ -207,7 +184,7 @@ private fun SearchField(
             singleLine = true,
             textStyle = textStyle,
             cursorBrush = SolidColor(colors.accent),
-            modifier = Modifier.weight(1f).padding(vertical = 15.dp),
+            modifier = Modifier.revealOnIme().weight(1f).padding(vertical = 15.dp),
             decorationBox = { input ->
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) {

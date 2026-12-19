@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -228,7 +229,7 @@ internal fun ChatHistoryDialog(
                 OutlinedTextField(
                     value = title, onValueChange = { title = it }, singleLine = true,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().padding(16.dp)
+                    modifier = Modifier.revealOnIme().fillMaxWidth().padding(16.dp)
                         .semantics { contentDescription = "会话名称" },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = colors.ink,

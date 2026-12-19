@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,7 +38,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.agent.data.entity.AgentSession
@@ -72,21 +73,8 @@ internal data class AgentHistoryPalette(
 )
 
 @Composable
-internal fun agentHistoryPalette(): AgentHistoryPalette {
-    val scheme = MaterialTheme.colorScheme
-    val dark = scheme.surface.luminance() < 0.5f
-    return if (dark) {
-        AgentHistoryPalette(
-            scheme.background, scheme.surface, scheme.onSurface, scheme.onSurfaceVariant,
-            scheme.outlineVariant, scheme.primary.copy(alpha = 0.12f), Color(0xFFB0A7FF),
-            Color(0xFFC6BDFF)
-        )
-    } else {
-        AgentHistoryPalette(
-            Color(0xFFF5F6FA), Color.White, Color(0xFF171722), Color(0xFF70798C),
-            Color(0xFFE8EAF1), Color(0xFFF0EDFF), Color(0xFF6658E8), Color(0xFF8376F1)
-        )
-    }
+internal fun agentHistoryPalette(): AgentHistoryPalette = with(appColors) {
+    AgentHistoryPalette(page, surface, text, muted, divider, accentSoft, accent, accent)
 }
 
 @Composable
@@ -162,7 +150,7 @@ internal fun AgentHistorySearch(value: String, onValueChange: (String) -> Unit, 
         BasicTextField(
             value = value, onValueChange = onValueChange, singleLine = true,
             textStyle = textStyle, cursorBrush = SolidColor(colors.accent),
-            modifier = Modifier.weight(1f).padding(vertical = 12.dp)
+            modifier = Modifier.revealOnIme().weight(1f).padding(vertical = 12.dp)
                 .semantics { contentDescription = placeholder },
             decorationBox = { input ->
                 Box(contentAlignment = Alignment.CenterStart) {
@@ -224,7 +212,7 @@ internal fun AgentHistoryAction(
     ) {
         Text(
             label,
-            color = (if (primary) Color(0xFF171722).takeIf { colors.surface.luminance() < 0.5f } ?: Color.White
+            color = (if (primary) appColors.onAccent
                 else if (destructive) accent else colors.muted).copy(alpha = if (enabled) 1f else 0.45f),
             fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center
         )
@@ -292,6 +280,6 @@ internal fun AgentHistoryCheck(checked: Boolean) {
             .border(1.4.dp, if (checked) colors.accent else colors.muted.copy(alpha = 0.4f), RoundedCornerShape(6.dp)),
         contentAlignment = Alignment.Center
     ) {
-        if (checked) Icon(Icons.Filled.Check, null, Modifier.size(15.dp), tint = if (colors.surface.luminance() < 0.5f) colors.ink.copy(red = 0.1f, green = 0.1f, blue = 0.15f) else Color.White)
+        if (checked) Icon(Icons.Filled.Check, null, Modifier.size(15.dp), tint = appColors.onAccent)
     }
 }

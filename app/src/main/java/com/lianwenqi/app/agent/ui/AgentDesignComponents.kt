@@ -29,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -39,12 +38,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.R
 import com.lianwenqi.app.agent.data.entity.AgentWritePermissionPolicy
 
-internal val AgentPageBackground = Color(0xFFF5F6FA)
-internal val AgentAccent = Color(0xFF6658E8)
-internal val AgentMuted = Color(0xFF70798C)
+internal val AgentPageBackground: Color @Composable get() = appColors.page
+internal val AgentAccent: Color @Composable get() = appColors.accent
+internal val AgentMuted: Color @Composable get() = appColors.muted
 
 /** 资料入口按可用宽度排列；窄屏或大字号时分行，保持四个入口同时可见。 */
 @Composable
@@ -66,7 +66,7 @@ internal fun AgentPageHeader(
         Modifier.fillMaxWidth()
             .background(AgentPageBackground)
             .windowInsetsPadding(WindowInsets.statusBars)
-            .background(Brush.verticalGradient(listOf(Color(0xFFEEEAFF), Color(0xFFF6F4FF))))
+            .background(appColors.accentSoft)
     ) {
         Row(
             Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp),
@@ -75,7 +75,7 @@ internal fun AgentPageHeader(
         ) {
             Text(
                 "自动化", fontSize = 24.sp, fontWeight = FontWeight.Bold,
-                color = Color(0xFF17171B), modifier = Modifier.weight(1f), maxLines = 1
+                color = appColors.text, modifier = Modifier.weight(1f), maxLines = 1
             )
             AgentHeaderAction(R.drawable.ic_agent_settings, "Agent 设置", onClick = onSettings)
             AgentHeaderAction(R.drawable.ic_chat_new, "新建 Agent 会话", 12.dp, onClick = onNewSession)
@@ -158,14 +158,14 @@ private fun AgentHeaderAction(
     val shape = RoundedCornerShape(10.dp)
     Box(
         Modifier.size(36.dp).clip(shape)
-            .background(if (selected) AgentAccent else Color.White)
-            .border(1.dp, if (selected) AgentAccent else Color(0xFFE3E6EE), shape)
+            .background(if (selected) AgentAccent else appColors.surface)
+            .border(1.dp, if (selected) AgentAccent else appColors.divider, shape)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             painterResource(iconRes), description, Modifier.size(iconSize),
-            tint = if (selected) Color.White else Color.Black
+            tint = if (selected) appColors.onAccent else appColors.text
         )
     }
 }
@@ -180,14 +180,14 @@ private fun AgentContextPill(
     compact: Boolean = false,
     onClick: () -> Unit
 ) {
-    val foreground = if (enabled) Color(0xFF22232A) else Color(0xFF9AA1B0)
+    val foreground = if (enabled) appColors.text else appColors.muted
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     Surface(
         modifier.height((34 * fontScale).dp).clip(RoundedCornerShape(20.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         shape = RoundedCornerShape(20.dp),
-        color = Color.White,
-        border = BorderStroke(1.dp, Color(0xFFE3E6EE))
+        color = appColors.surface,
+        border = BorderStroke(1.dp, appColors.divider)
     ) {
         Row(
             Modifier.fillMaxSize().padding(
@@ -216,7 +216,7 @@ private fun AgentContextPill(
                 Box(
                     Modifier.height((16 * fontScale).dp)
                         .widthIn(min = (16 * fontScale).dp)
-                        .background(Color(0xFFF0EFFF), CircleShape)
+                        .background(appColors.accentSoft, CircleShape)
                         .padding(horizontal = 3.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -243,5 +243,5 @@ internal fun AgentPermissionIcon(
         AgentWritePermissionPolicy.BATCH_CONFIRM -> R.drawable.ic_agent_permission_medium to "中权限"
         else -> R.drawable.ic_agent_permission_low to "低权限"
     }
-    Icon(painterResource(resource), label, modifier.size(iconSize), tint = Color.Unspecified)
+    Icon(painterResource(resource), label, modifier.size(iconSize), tint = appColors.muted)
 }

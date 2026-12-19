@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -50,8 +51,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -63,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.ai.CacheRateCalculator
 import com.lianwenqi.app.ai.CacheRateState
@@ -765,7 +765,7 @@ private fun CompressionConfigDialog(
                     val selected = source == value
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (selected) colors.accent.copy(alpha = 0.09f) else colors.page,
+                        color = if (selected) appColors.accentSoft else colors.page,
                         border = BorderStroke(1.dp, if (selected) colors.accent.copy(alpha = 0.35f) else colors.divider)
                     ) {
                         Row(
@@ -1046,7 +1046,7 @@ internal fun CompressionCandidateDialog(
                     OutlinedTextField(
                         value = text,
                         onValueChange = { text = it },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 320.dp),
+                        modifier = Modifier.revealOnIme().fillMaxWidth().heightIn(min = 180.dp, max = 320.dp),
                         minLines = 6,
                         maxLines = 12,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
@@ -1274,7 +1274,7 @@ internal fun CompressionSummaryDialog(
                     OutlinedTextField(
                         value = text,
                         onValueChange = { text = it },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 300.dp),
+                        modifier = Modifier.revealOnIme().fillMaxWidth().heightIn(min = 300.dp),
                         label = { Text("直接编辑生效内容") },
                         supportingText = { Text("点击「完成」保存本次编辑。", fontSize = 12.sp, lineHeight = 18.sp) },
                         minLines = 12,
@@ -1524,7 +1524,7 @@ private fun CompressionSummaryButton(
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = colors.accent,
-                contentColor = if (colors.page.luminance() < 0.5f) colors.page else Color.White
+                contentColor = appColors.onAccent
             ),
             contentPadding = padding
         ) {

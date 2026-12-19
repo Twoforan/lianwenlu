@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.R
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.Book
@@ -88,19 +89,6 @@ data class BookFormResult(
     val coverTitleMode: Int = 0
 )
 
-// ---- 设计稿配色 ----
-private val Ink = Color(0xFF24283A)
-private val LabelGray = Color(0xFF70798C)
-private val HintGray = Color(0xFF8B93A5)
-private val LineColor = Color(0xFFEBEEF4)
-private val FieldBorder = Color(0xFFE6E9F0)
-private val CardBg = Color(0xFFF8F8FC)
-private val CardBorder = Color(0xFFEEEFF5)
-private val Brand = Color(0xFF6658E8)
-private val BrandLight = Color(0xFF8376F1)
-private val BrandSoft = Color(0xFFF3F1FF)
-private val BrandSoftBorder = Color(0xFFDEDBFF)
-private val GlyphBorder = Color(0xFFE8EAF1)
 
 /** 可选封面图标 */
 private val CoverGlyphOptions = listOf("✦", "❖", "✵", "♛", "❀", "◇", "☯", "⌘", "☾")
@@ -193,8 +181,8 @@ fun BookFormDialog(
                     indication = null
                 ) { },
             shape = RoundedCornerShape(14.dp),
-            color = Color.White,
-            border = BorderStroke(1.dp, LineColor),
+            color = appColors.surface,
+            border = BorderStroke(1.dp, appColors.divider),
             shadowElevation = 16.dp
         ) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -205,10 +193,11 @@ fun BookFormDialog(
                         Image(
                             painter = painterResource(R.drawable.ic_addbook),
                             contentDescription = null,
+                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(appColors.accent),
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .offset(x = (15 * s).dp, y = (19 * s).dp)
-                                .size((48 * s).dp)
+                                .size((48 * s).dp).background(appColors.accentSoft, RoundedCornerShape(32))
                         )
                         Column(
                             Modifier
@@ -219,14 +208,14 @@ fun BookFormDialog(
                                 dialogTitle,
                                 fontSize = (21 * s).sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.Black,
+                                color = appColors.text,
                                 style = TextStyle(fontFeatureSettings = "locl")
                             )
                             Spacer(Modifier.height((4 * s).dp))
                             Text(
                                 if (initial == null) "创作一本新的作品" else "修改这本作品的信息",
                                 fontSize = (10 * s).sp,
-                                color = HintGray
+                                color = appColors.muted
                             )
                         }
                         Box(
@@ -234,7 +223,7 @@ fun BookFormDialog(
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
                                 .height(1.dp)
-                                .background(LineColor)
+                                .background(appColors.divider)
                         )
                     }
 
@@ -262,13 +251,13 @@ fun BookFormDialog(
                             onReset = { coverPath = null }
                         )
                         Spacer(Modifier.height((12 * s).dp))
-                        Box(Modifier.fillMaxWidth().height(1.dp).background(CardBorder))
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(appColors.divider))
                         CollapseRow(
                             s = s,
                             expanded = designExpanded,
                             onToggle = { designExpanded = !designExpanded }
                         )
-                        Box(Modifier.fillMaxWidth().height(1.dp).background(CardBorder))
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(appColors.divider))
                         if (designExpanded) {
                             Spacer(Modifier.height((15 * s).dp))
                             FieldLabel("封面配色", s)
@@ -349,7 +338,7 @@ fun BookFormDialog(
                                         text = groupName,
                                         s = s,
                                         expanded = showGroupMenu,
-                                        valueColor = if (groupId == null) LabelGray else Ink
+                                        valueColor = if (groupId == null) appColors.muted else appColors.text
                                     ) { showGroupMenu = true }
                                     // 沿用书架分组筛选的紧凑白底菜单，宽度与当前字段对齐。
                                     DropdownMenu(
@@ -360,8 +349,8 @@ fun BookFormDialog(
                                             .heightIn(max = (240 * s).dp),
                                         offset = DpOffset(0.dp, (8 * s).dp),
                                         shape = RoundedCornerShape((10 * s).dp),
-                                        border = BorderStroke(1.dp, Color(0xFFE3E6EE)),
-                                        containerColor = Color.White,
+                                        border = BorderStroke(1.dp, appColors.divider),
+                                        containerColor = appColors.surface,
                                         tonalElevation = 0.dp,
                                         shadowElevation = 8.dp
                                     ) {
@@ -375,7 +364,7 @@ fun BookFormDialog(
                                             }
                                         )
                                         groups.forEach { g ->
-                                            HorizontalDivider(color = Color(0xFFE3E6EE))
+                                            HorizontalDivider(color = appColors.divider)
                                             GroupMenuItem(
                                                 text = g.name,
                                                 selected = groupId == g.id,
@@ -386,7 +375,7 @@ fun BookFormDialog(
                                                 }
                                             )
                                         }
-                                        HorizontalDivider(color = Color(0xFFE3E6EE))
+                                        HorizontalDivider(color = appColors.divider)
                                         GroupMenuItem(
                                             text = "＋ 新建分组",
                                             action = true,
@@ -407,7 +396,7 @@ fun BookFormDialog(
                                         text = styleName,
                                         s = s,
                                         expanded = showStylePicker,
-                                        valueColor = if (selectedStyle == null) LabelGray else Ink
+                                        valueColor = if (selectedStyle == null) appColors.muted else appColors.text
                                     ) { showStylePicker = true }
                                 }
                             }
@@ -423,8 +412,8 @@ fun BookFormDialog(
                                     .fillMaxWidth()
                                     .heightIn(max = (220 * s).dp)
                                     .clip(RoundedCornerShape((10 * s).dp))
-                                    .background(Color.White)
-                                    .border(1.dp, FieldBorder, RoundedCornerShape((10 * s).dp))
+                                    .background(appColors.surface)
+                                    .border(1.dp, appColors.divider, RoundedCornerShape((10 * s).dp))
                                     .verticalScroll(rememberScrollState())
                             ) {
                                 ModelOptionRow(
@@ -438,16 +427,16 @@ fun BookFormDialog(
                                     }
                                 )
                                 if (sortedAiModels.isEmpty()) {
-                                    HorizontalDivider(color = CardBorder)
+                                    HorizontalDivider(color = appColors.divider)
                                     Text(
                                         "暂无可用模型，请先在设置中添加模型",
                                         modifier = Modifier.padding(horizontal = (12 * s).dp, vertical = (12 * s).dp),
                                         fontSize = (10 * s).sp,
-                                        color = HintGray
+                                        color = appColors.muted
                                     )
                                 } else {
                                     sortedAiModels.forEach { model ->
-                                        HorizontalDivider(color = CardBorder)
+                                        HorizontalDivider(color = appColors.divider)
                                         val providerName = aiProviders.firstOrNull { it.id == model.providerId }?.name
                                             ?: "未知供应商"
                                         val keyName = aiProviderKeys.firstOrNull { it.id == model.providerKeyId }?.name
@@ -497,7 +486,7 @@ fun BookFormDialog(
                         Text(
                             "新建分卷/章节时自动顺延编号；%n阿拉伯数字，%N中文数字",
                             fontSize = (11 * s).sp,
-                            color = LabelGray,
+                            color = appColors.muted,
                             lineHeight = (16 * s).sp
                         )
                         Spacer(Modifier.height((24 * s).dp))
@@ -520,15 +509,15 @@ fun BookFormDialog(
                                 .weight(1f)
                                 .height((43 * s).dp)
                                 .clip(RoundedCornerShape((13 * s).dp))
-                                .background(Color.White)
-                                .border(1.dp, Color(0xFFE5E8EF), RoundedCornerShape((13 * s).dp))
+                                .background(appColors.surface)
+                                .border(1.dp, appColors.divider, RoundedCornerShape((13 * s).dp))
                                 .clickable { onDismiss() },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 "取消",
                                 fontSize = (12 * s).sp,
-                                color = Color(0xFF70788A)
+                                color = appColors.muted
                             )
                         }
                         val confirmShape = RoundedCornerShape((13 * s).dp)
@@ -539,11 +528,11 @@ fun BookFormDialog(
                                 .shadow(
                                     elevation = (7 * s).dp,
                                     shape = confirmShape,
-                                    ambientColor = Brand.copy(alpha = 0.5f),
-                                    spotColor = Brand.copy(alpha = 0.5f)
+                                    ambientColor = appColors.accent.copy(alpha = 0.5f),
+                                    spotColor = appColors.accent.copy(alpha = 0.5f)
                                 )
                                 .clip(confirmShape)
-                                .background(Brush.linearGradient(listOf(Brand, BrandLight)))
+                                .background(appColors.accent)
                                 .clickable(enabled = title.isNotBlank()) {
                                     if (title.isNotBlank()) {
                                         onConfirm(
@@ -570,13 +559,13 @@ fun BookFormDialog(
                             Text(
                                 if (initial == null) "添加书籍" else "保存",
                                 fontSize = (12 * s).sp,
-                                color = Color.White
+                                color = appColors.onAccent
                             )
                             Spacer(Modifier.width((10 * s).dp))
                             Text(
                                 "→",
                                 fontSize = (14 * s).sp,
-                                color = Color.White
+                                color = appColors.onAccent
                             )
                         }
                     }
@@ -621,14 +610,14 @@ private fun SectionHeader(text: String, s: Float) {
             Modifier
                 .size(width = (3 * s).dp, height = (12 * s).dp)
                 .clip(RoundedCornerShape((2 * s).dp))
-                .background(Brand)
+                .background(appColors.accent)
         )
         Spacer(Modifier.width((7 * s).dp))
         Text(
             text,
             fontSize = (12 * s).sp,
             fontWeight = FontWeight.Medium,
-            color = Ink
+            color = appColors.text
         )
     }
 }
@@ -636,7 +625,7 @@ private fun SectionHeader(text: String, s: Float) {
 /** 表单字段标签 */
 @Composable
 private fun FieldLabel(text: String, s: Float) {
-    Text(text, fontSize = (11 * s).sp, color = LabelGray)
+    Text(text, fontSize = (11 * s).sp, color = appColors.muted)
 }
 
 /** 封面卡片：预览、说明、选择封面、恢复默认 */
@@ -652,8 +641,8 @@ private fun CoverCard(
             .fillMaxWidth()
             .height((165 * s).dp)
             .clip(RoundedCornerShape((15 * s).dp))
-            .background(CardBg)
-            .border(1.dp, CardBorder, RoundedCornerShape((15 * s).dp))
+            .background(appColors.page)
+            .border(1.dp, appColors.divider, RoundedCornerShape((15 * s).dp))
             .padding(horizontal = (14 * s).dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -670,13 +659,13 @@ private fun CoverCard(
             Text(
                 "为您的作品选择封面",
                 fontSize = (12 * s).sp,
-                color = Color.Black
+                color = appColors.text
             )
             Spacer(Modifier.height((8 * s).dp))
             Text(
                 "上传一张图片作为封面，或者使用下方设计工具，打造专属书籍封面",
                 fontSize = (11 * s).sp,
-                color = LabelGray,
+                color = appColors.muted,
                 lineHeight = (16 * s).sp
             )
             Spacer(Modifier.weight(1f))
@@ -686,18 +675,18 @@ private fun CoverCard(
                         .width((82 * s).dp)
                         .height((33 * s).dp)
                         .clip(RoundedCornerShape((10 * s).dp))
-                        .background(BrandSoft)
-                        .border(1.dp, BrandSoftBorder, RoundedCornerShape((10 * s).dp))
+                        .background(appColors.accentSoft)
+                        .border(1.dp, appColors.accentSoft, RoundedCornerShape((10 * s).dp))
                         .clickable { onPick() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("+ 选择封面", fontSize = (11 * s).sp, color = Brand)
+                    Text("+ 选择封面", fontSize = (11 * s).sp, color = appColors.accent)
                 }
                 Spacer(Modifier.width((18 * s).dp))
                 Text(
                     "恢复默认",
                     fontSize = (10 * s).sp,
-                    color = LabelGray,
+                    color = appColors.muted,
                     modifier = Modifier.clickable { onReset() }
                 )
             }
@@ -715,12 +704,12 @@ private fun CollapseRow(s: Float, expanded: Boolean, onToggle: () -> Unit) {
             .clickable { onToggle() },
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("✦", fontSize = (10 * s).sp, color = LabelGray)
+        Text("✦", fontSize = (10 * s).sp, color = appColors.muted)
         Spacer(Modifier.width((10 * s).dp))
         Text(
             if (expanded) "收起封面设计" else "展开封面设计",
             fontSize = (11 * s).sp,
-            color = LabelGray
+            color = appColors.muted
         )
     }
 }
@@ -740,7 +729,7 @@ private fun CoverSwatch(color: Int, selected: Boolean, s: Float, onClick: () -> 
             )
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) Brand else Color(0xFFE5E6ED),
+                color = if (selected) appColors.accent else appColors.divider,
                 shape = CircleShape
             )
             .clickable { onClick() }
@@ -758,16 +747,16 @@ private fun GlyphGrid(s: Float, selected: String?, onSelect: (String) -> Unit) {
                         Modifier
                             .size((37 * s).dp)
                             .clip(RoundedCornerShape((10 * s).dp))
-                            .background(Color.White)
+                            .background(appColors.surface)
                             .border(
                                 width = 1.dp,
-                                color = if (g == selected) Color(0xFFAAA2FF) else GlyphBorder,
+                                color = if (g == selected) appColors.accent else appColors.divider,
                                 shape = RoundedCornerShape((10 * s).dp)
                             )
                             .clickable { onSelect(g) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(g, fontSize = (20 * s).sp, color = Color.Black)
+                        Text(g, fontSize = (20 * s).sp, color = appColors.text)
                     }
                 }
             }
@@ -788,10 +777,10 @@ private fun SegmentButton(
         modifier
             .height((33 * s).dp)
             .clip(RoundedCornerShape((10 * s).dp))
-            .background(if (selected) BrandSoft else Color.White)
+            .background(if (selected) appColors.accentSoft else appColors.surface)
             .border(
                 width = 1.dp,
-                color = if (selected) BrandSoftBorder else FieldBorder,
+                color = if (selected) appColors.accentSoft else appColors.divider,
                 shape = RoundedCornerShape((10 * s).dp)
             )
             .clickable { onClick() },
@@ -800,7 +789,7 @@ private fun SegmentButton(
         Text(
             text,
             fontSize = (11 * s).sp,
-            color = if (selected) Brand else LabelGray
+            color = if (selected) appColors.accent else appColors.muted
         )
     }
 }
@@ -823,7 +812,7 @@ private fun FormInput(
             alignment = LineHeightStyle.Alignment.Center,
             trim = LineHeightStyle.Trim.None
         ),
-        color = Ink,
+        color = appColors.text,
         platformStyle = PlatformTextStyle(includeFontPadding = false)
     )
     val textAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart
@@ -832,8 +821,8 @@ private fun FormInput(
             .fillMaxWidth()
             .height((heightDp * s).dp)
             .clip(shape)
-            .background(Color.White)
-            .border(1.dp, FieldBorder, shape)
+            .background(appColors.surface)
+            .border(1.dp, appColors.divider, shape)
             .padding(horizontal = (14 * s).dp, vertical = (10 * s).dp),
         contentAlignment = textAlignment
     ) {
@@ -842,15 +831,15 @@ private fun FormInput(
             onValueChange = onValueChange,
             singleLine = singleLine,
             textStyle = inputTextStyle,
-            cursorBrush = SolidColor(Brand),
-            modifier = Modifier.fillMaxWidth(),
+            cursorBrush = SolidColor(appColors.accent),
+            modifier = Modifier.revealOnIme().fillMaxWidth(),
             decorationBox = { inner ->
                 // 提示与编辑内容共用行高、字体度量和对齐容器。
                 Box(Modifier.fillMaxWidth(), contentAlignment = textAlignment) {
                     if (value.isEmpty()) {
                         Text(
                             placeholder,
-                            style = inputTextStyle.copy(color = LabelGray),
+                            style = inputTextStyle.copy(color = appColors.muted),
                             maxLines = if (singleLine) 1 else 4
                         )
                     }
@@ -881,7 +870,7 @@ private fun ModelOptionRow(
             Text(
                 title,
                 fontSize = (11 * s).sp,
-                color = if (selected) Brand else Ink,
+                color = if (selected) appColors.accent else appColors.text,
                 fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
@@ -889,13 +878,13 @@ private fun ModelOptionRow(
             Text(
                 subtitle,
                 fontSize = (9 * s).sp,
-                color = HintGray,
+                color = appColors.muted,
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
         }
         if (selected) {
-            Icon(Icons.Filled.Check, "已选择", Modifier.size((14 * s).dp), tint = Brand)
+            Icon(Icons.Filled.Check, "已选择", Modifier.size((14 * s).dp), tint = appColors.accent)
         }
     }
 }
@@ -920,14 +909,14 @@ private fun GroupMenuItem(
         Text(
             text = text,
             modifier = Modifier.weight(1f),
-            color = if (selected || action) Brand else Color.Black,
+            color = if (selected || action) appColors.accent else appColors.text,
             fontSize = (12 * s).sp,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
         if (selected) {
             Spacer(Modifier.width((6 * s).dp))
-            Icon(Icons.Filled.Check, "已选择", Modifier.size((14 * s).dp), tint = Brand)
+            Icon(Icons.Filled.Check, "已选择", Modifier.size((14 * s).dp), tint = appColors.accent)
         }
     }
 }
@@ -938,7 +927,7 @@ private fun SelectBox(
     text: String,
     s: Float,
     expanded: Boolean = false,
-    valueColor: Color = LabelGray,
+    valueColor: Color = appColors.muted,
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape((10 * s).dp)
@@ -947,8 +936,8 @@ private fun SelectBox(
             .fillMaxWidth()
             .height((39 * s).dp)
             .clip(shape)
-            .background(Color.White)
-            .border(1.dp, if (expanded) BrandSoftBorder else FieldBorder, shape)
+            .background(appColors.surface)
+            .border(1.dp, if (expanded) appColors.accentSoft else appColors.divider, shape)
             .clickable { onClick() }
             .padding(horizontal = (14 * s).dp),
         verticalAlignment = Alignment.CenterVertically
@@ -965,7 +954,7 @@ private fun SelectBox(
         Text(
             if (expanded) "▴" else "▾",
             fontSize = (10 * s).sp,
-            color = if (expanded) Brand else LabelGray
+            color = if (expanded) appColors.accent else appColors.muted
         )
     }
 }

@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -87,7 +88,7 @@ internal fun GenerationDraftRecovery(vm: AiChatViewModel) {
                         value = content,
                         onValueChange = { content = it },
                         label = { Text("正文（可编辑）") },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 240.dp)
+                        modifier = Modifier.revealOnIme().fillMaxWidth().heightIn(min = 120.dp, max = 240.dp)
                     )
                     if (selected.reasoning.isNotBlank()) {
                         Text("思考内容", style = MaterialTheme.typography.labelMedium)

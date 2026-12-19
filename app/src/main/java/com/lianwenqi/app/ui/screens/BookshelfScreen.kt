@@ -105,6 +105,8 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.R
 import com.lianwenqi.app.data.BookSummary
 import com.lianwenqi.app.data.SortMode
@@ -126,7 +128,7 @@ import java.util.Locale
 private val timeFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA)
 
 /**
- * 书架配色：浅色值与设计稿完全一致；夜间模式使用对应深色值，避免硬编码浅色在深色主题下不可读。
+ * 书架与设置页共用应用日夜色板。
  */
 private data class ShelfPalette(
     val page: Color,
@@ -144,37 +146,15 @@ private data class ShelfPalette(
     val pinText: Color
 )
 
-private val LightShelfPalette = ShelfPalette(
-    page = Color(0xFFF5F6FA),
-    card = Color.White,
-    cardBorder = Color(0xFFEAECF2),
-    mainText = Color(0xFF000000),
-    secondaryText = Color(0xFF939BAD),
-    chipBg = Color.White,
-    chipBorder = Color(0xFFE3E6EE),
-    chipText = Color(0xFF000000),
-    headerIcon = Color(0xFF000000),
-    iconButtonBg = Color.White,
-    iconButtonBorder = Color(0xFFE3E6EE),
-    accent = Color(0xFF6658E8),
-    pinText = Color(0xFF6658E8)
-)
+@Composable
+private fun shelfPalette(night: Boolean) = with(appPalette(night)) {
+    ShelfPalette(
+        page = page, card = surface, cardBorder = divider, mainText = text, secondaryText = muted,
+        chipBg = surface, chipBorder = divider, chipText = text, headerIcon = text,
+        iconButtonBg = surface, iconButtonBorder = divider, accent = accent, pinText = accent
+    )
+}
 
-private val DarkShelfPalette = ShelfPalette(
-    page = Color(0xFF17161C),
-    card = Color(0xFF201F28),
-    cardBorder = Color(0xFF2E2C38),
-    mainText = Color(0xFFF2EFF7),
-    secondaryText = Color(0xFF9C97A8),
-    chipBg = Color(0xFF201F28),
-    chipBorder = Color(0xFF34313F),
-    chipText = Color(0xFFF2EFF7),
-    headerIcon = Color(0xFFE4E0EC),
-    iconButtonBg = Color(0xFF201F28),
-    iconButtonBorder = Color(0xFF34313F),
-    accent = Color(0xFF8677F0),
-    pinText = Color(0xFF9F94FF)
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -209,7 +189,7 @@ fun BookshelfScreen(
     val aiModels by vm.aiModels.collectAsState()
     val aiProviders by vm.aiProviders.collectAsState()
     val aiProviderKeys by vm.aiProviderKeys.collectAsState()
-    val palette = if (night) DarkShelfPalette else LightShelfPalette
+    val palette = shelfPalette(night)
 
     var showCreate by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -351,7 +331,7 @@ fun BookshelfScreen(
                             description = "新建书籍",
                             iconWidth = 12.dp,
                             iconHeight = 12.dp,
-                            tint = Color.White,
+                            tint = appColors.onAccent,
                             background = palette.accent,
                             borderColor = null,
                             shape = RoundedCornerShape(13.dp),
@@ -1049,7 +1029,7 @@ private fun ShelfModeButton(previewMode: Boolean, palette: ShelfPalette, onClick
                     if (previewMode) R.drawable.ic_shelf_preview_mode else R.drawable.ic_shelf_edit_mode
                 ),
                 contentDescription = if (previewMode) "切换到编辑模式" else "切换到预览模式",
-                colorFilter = ColorFilter.tint(Color.White),
+                colorFilter = ColorFilter.tint(appColors.onAccent),
                 modifier = if (previewMode) Modifier.size(17.dp)
                     else Modifier.size(width = 14.dp, height = 13.dp)
             )
@@ -1106,10 +1086,10 @@ private fun ShelfBookRow(
                                 .padding(4.dp)
                                 .size(22.dp)
                                 .clip(CircleShape)
-                                .background(if (checked) palette.accent else Color.White.copy(alpha = 0.92f))
+                                .background(if (checked) palette.accent else appColors.surface.copy(alpha = 0.92f))
                                 .border(
                                     1.dp,
-                                    if (checked) palette.accent else Color.Gray.copy(alpha = 0.45f),
+                                    if (checked) palette.accent else appColors.muted.copy(alpha = 0.45f),
                                     CircleShape
                                 )
                                 .toggleable(
@@ -1124,7 +1104,7 @@ private fun ShelfBookRow(
                                 Icon(
                                     Icons.Filled.Check,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = appColors.onAccent,
                                     modifier = Modifier.size(14.dp)
                                 )
                             }

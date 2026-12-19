@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,7 +52,6 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -62,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.agent.rules.AgentPreferenceRuleLimits
 import com.lianwenqi.app.ui.components.CenteredDialog
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
@@ -159,7 +160,7 @@ internal fun AgentPreferenceRuleEditor(
                                         .background(if (enabled) colors.accent else colors.line, CircleShape).padding(4.dp),
                                     contentAlignment = if (enabled) Alignment.CenterEnd else Alignment.CenterStart
                                 ) {
-                                    Box(Modifier.size(16.dp).background(if (colors.surface.luminance() < 0.5f) colors.ink else Color.White, CircleShape))
+                                    Box(Modifier.size(16.dp).background(appColors.onAccent, CircleShape))
                                 }
                             }
                         }
@@ -214,7 +215,7 @@ private fun RuleEditorField(
                 textStyle = textStyle, cursorBrush = SolidColor(colors.accent), interactionSource = interactionSource,
                 keyboardOptions = KeyboardOptions(imeAction = if (singleLine) ImeAction.Next else ImeAction.Default),
                 keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                modifier = Modifier.revealOnIme().fillMaxWidth().heightIn(min = 40.dp)
                     .clip(shape).background(colors.surface)
                     .border(1.dp, if (invalid) MaterialTheme.colorScheme.error else if (focused) colors.accent else colors.line, shape)
                     .padding(horizontal = 14.dp, vertical = 10.dp).testTag(tag)
@@ -238,7 +239,7 @@ private fun RuleEditorField(
 private fun RuleEditorAction(label: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean, primary: Boolean = false) {
     val colors = agentHistoryPalette()
     val shape = RoundedCornerShape(13.dp)
-    val primaryInk = if (colors.surface.luminance() < .5f) Color(0xFF171722) else Color.White
+    val primaryInk = appColors.onAccent
     Box(
         modifier.heightIn(min = 48.dp)
             .then(if (primary && enabled) Modifier.shadow(7.dp, shape, ambientColor = colors.accent.copy(alpha = .23f), spotColor = colors.accent.copy(alpha = .23f)) else Modifier)

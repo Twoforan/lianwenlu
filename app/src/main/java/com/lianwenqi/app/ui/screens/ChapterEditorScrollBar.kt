@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -23,6 +22,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
+import com.lianwenqi.app.ui.theme.appColors
 
 /** 稿件中的 10dp 箭头、8 × 85dp 圆角滑块；高度由编辑区约束提供。 */
 @Composable
@@ -38,7 +38,7 @@ internal fun ChapterEditorScrollBar(
     val currentOnDrag by rememberUpdatedState(onDrag)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
     val density = LocalDensity.current
-    val color = Color(0xFFDCD8EE)
+    val color = appColors.divider
 
     Box(
         modifier

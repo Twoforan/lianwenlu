@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -64,8 +65,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.window.DialogWindowProvider
@@ -74,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.ui.components.CenteredDialog
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.agent.data.entity.AgentBranchSource
@@ -385,7 +385,7 @@ private fun StructuredPlanEditor(
             onValueChange = { onChange(plan.copy(taskTitle = it)) },
             label = { Text("任务标题") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.revealOnIme().fillMaxWidth()
         )
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(
@@ -394,7 +394,7 @@ private fun StructuredPlanEditor(
             label = { Text("目标概括") },
             minLines = 1,
             maxLines = 3,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.revealOnIme().fillMaxWidth()
         )
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(
@@ -403,7 +403,7 @@ private fun StructuredPlanEditor(
             label = { Text("思考摘要") },
             minLines = 2,
             maxLines = 4,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.revealOnIme().fillMaxWidth()
         )
 
         plan.steps.forEachIndexed { index, step ->
@@ -500,7 +500,7 @@ private fun PlanStepEditor(
             onValueChange = { onChange(step.copy(title = it)) },
             label = { Text("步骤标题") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.revealOnIme().fillMaxWidth()
         )
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(
@@ -509,7 +509,7 @@ private fun PlanStepEditor(
             label = { Text("步骤说明") },
             minLines = 2,
             maxLines = 4,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.revealOnIme().fillMaxWidth()
         )
         Spacer(Modifier.height(6.dp))
         CapabilityPicker(
@@ -522,7 +522,7 @@ private fun PlanStepEditor(
             onValueChange = { onChange(step.copy(expectedOutput = it)) },
             label = { Text("预期产出") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.revealOnIme().fillMaxWidth()
         )
         Spacer(Modifier.height(6.dp))
         Text(
@@ -672,9 +672,9 @@ private fun AgentPlanStepRow(index: Int, step: AgentPlanStep) {
 @Composable
 private fun RiskBadge(risk: String) {
     val color = when (risk) {
-        AgentRiskLevel.CRITICAL, AgentRiskLevel.HIGH -> Color(0xFFE53935)
-        AgentRiskLevel.MEDIUM -> Color(0xFFF57C00)
-        else -> Color(0xFF2E7D32)
+        AgentRiskLevel.CRITICAL, AgentRiskLevel.HIGH -> appColors.danger
+        AgentRiskLevel.MEDIUM -> appColors.warning
+        else -> appColors.success
     }
     Surface(shape = RoundedCornerShape(6.dp), color = color.copy(alpha = 0.12f)) {
         Text(
@@ -988,7 +988,7 @@ fun AgentClarificationSheet(
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
-                    modifier = Modifier.fillMaxWidth().testTag("agent-clarification-input"),
+                    modifier = Modifier.revealOnIme().fillMaxWidth().testTag("agent-clarification-input"),
                     placeholder = { Text("自行输入补充信息") },
                     minLines = 2,
                     maxLines = 5,
@@ -1031,8 +1031,8 @@ fun AgentClarificationSheet(
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
-                        contentColor = if (colors.surface.luminance() < 0.5f) Color(0xFF171722) else Color.White,
-                        disabledContainerColor = colors.accent.copy(alpha = 0.1f),
+                        contentColor = appColors.onAccent,
+                        disabledContainerColor = appColors.accentSoft,
                         disabledContentColor = colors.muted
                     ),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)

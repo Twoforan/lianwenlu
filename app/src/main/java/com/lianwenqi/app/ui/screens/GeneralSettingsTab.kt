@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.R
 
 /**
@@ -49,15 +50,16 @@ internal fun GeneralSettingsTab(
     onOpenStyle: () -> Unit,
     onOpenBackgroundRunning: () -> Unit,
     onOpenCreativePersona: () -> Unit = {},
-    onOpenStorage: () -> Unit = {}
+    onOpenStorage: () -> Unit = {},
+    onOpenLanSync: () -> Unit = {}
 ) {
     val background = settingsPageBackground(nightMode)
-    val card = if (nightMode) Color(0xFF201F28) else Color.White
-    val tile = if (nightMode) Color(0xFF302A4D) else Color(0xFFF0EFFF)
-    val title = if (nightMode) Color(0xFFF2EFF7) else Color.Black
-    val secondary = if (nightMode) Color(0xFFA6A1B3) else Color(0xFF70798C)
-    val accent = if (nightMode) Color(0xFF9F94FF) else Color(0xFF6658E8)
-    val border = if (nightMode) Color(0xFF34313F) else Color(0xFFF2F4F7)
+    val card = appPalette(nightMode).surface
+    val tile = appPalette(nightMode).accentSoft
+    val title = appPalette(nightMode).text
+    val secondary = appPalette(nightMode).muted
+    val accent = appPalette(nightMode).accent
+    val border = appPalette(nightMode).divider
     val shape = RoundedCornerShape(10.dp)
     val scroll = rememberScrollState()
 
@@ -66,6 +68,7 @@ internal fun GeneralSettingsTab(
         GeneralSettingItem("前缀词管理", "上下文前缀化、大纲前缀化与自定义前缀", R.drawable.ic_general_prefix, onOpenPrefix),
         GeneralSettingItem("数据备份", "多选书籍与已分析文风方案，按需备份提示词、设置、大纲、梗概与正文", R.drawable.ic_general_backup, onOpenBackup),
         GeneralSettingItem("数据恢复", "导入备份 ZIP，预览并勾选要恢复的书籍、文风方案与其他分区", R.drawable.ic_general_restore, onOpenRestore),
+        GeneralSettingItem("局域网同步", "发现局域网设备，同步书籍与分组、AI 对话和文风、厂商配置", R.drawable.ic_general_lan, onOpenLanSync),
         GeneralSettingItem("AI工具", "写入大纲等 AI 辅助工具", R.drawable.ic_general_ai, onOpenAiTools),
         GeneralSettingItem("分卷压缩", "整卷梗概的默认来源、完成后是否更新大纲，以及大纲更新范围", R.drawable.ic_general_compression, onOpenCompression),
         GeneralSettingItem("长期记忆（书本向量化）", "书籍正文向量化后，发送时按本章梗概与提示词语义检索相关片段，作为参考资料写入本轮对话", R.drawable.ic_general_memory, onOpenMemory),

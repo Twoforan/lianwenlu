@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,8 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,22 +53,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.AppPalette
+import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.data.entity.BookGroup
 import kotlinx.coroutines.launch
 
-private data class GroupDialogColors(val night: Boolean) {
-    val surface = if (night) Color(0xFF201F28) else Color.White
-    val card = if (night) Color(0xFF292733) else Color(0xFFF7F7FB)
-    val border = if (night) Color(0xFF383543) else Color(0xFFEBEEF4)
-    val title = if (night) Color(0xFFF2EFF7) else Color(0xFF202126)
-    val body = if (night) Color(0xFFB1ACBD) else Color(0xFF70788A)
-    val hint = if (night) Color(0xFF9C97A8) else Color(0xFF8B93A5)
-    val accent = if (night) Color(0xFF9F94FF) else Color(0xFF6658E8)
-    val accentSoft = if (night) Color(0xFF37304F) else Color(0xFFEEE9FF)
-    val danger = if (night) Color(0xFFFF9B9B) else Color(0xFFD95560)
-    val dangerSoft = if (night) Color(0xFF482C35) else Color(0xFFFFEEF0)
+private class GroupDialogColors(palette: AppPalette) {
+    val surface = palette.surface
+    val card = palette.page
+    val border = palette.divider
+    val title = palette.text
+    val body = palette.muted
+    val hint = palette.muted
+    val accent = palette.accent
+    val accentSoft = palette.accentSoft
+    val danger = palette.danger
+    val dangerSoft = palette.danger.copy(alpha = 0.12f)
 }
 
 @Composable
@@ -81,7 +83,7 @@ internal fun ShelfCreateGroupDialog(
 ) {
     var name by remember { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
-    val colors = GroupDialogColors(night)
+    val colors = GroupDialogColors(appPalette(night))
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     GroupDialogFrame(
         title = "新建分组", subtitle = "为书架创建一个新的分类，方便整理和查找。",
@@ -105,7 +107,7 @@ internal fun ShelfCreateGroupDialog(
         Text("分组名称", color = colors.title, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
-            value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(),
+            value = name, onValueChange = { name = it }, modifier = Modifier.revealOnIme().fillMaxWidth(),
             placeholder = { Text("例如：正在创作、灵感收藏", color = colors.hint, fontSize = 12.sp) },
             singleLine = true, shape = RoundedCornerShape(11.dp),
             colors = OutlinedTextFieldDefaults.colors(
@@ -125,7 +127,7 @@ internal fun ShelfMoveGroupDialog(
     night: Boolean, groups: List<BookGroup>, title: String, subtitle: String,
     initialGroupId: Long?, hasInitialSelection: Boolean, onDismiss: () -> Unit, onMove: (Long?) -> Unit
 ) {
-    val colors = GroupDialogColors(night)
+    val colors = GroupDialogColors(appPalette(night))
     var selectedId by remember(groups, initialGroupId, hasInitialSelection) { mutableStateOf(initialGroupId) }
     var hasSelection by remember(groups, initialGroupId, hasInitialSelection) { mutableStateOf(hasInitialSelection) }
     GroupDialogFrame(
@@ -157,7 +159,7 @@ internal fun ShelfGroupManagementDialog(
     night: Boolean, groups: List<BookGroup>, bookCounts: Map<Long, Int>, onDismiss: () -> Unit,
     onSelect: (BookGroup) -> Unit, onCreate: () -> Unit, onDelete: (BookGroup) -> Unit
 ) {
-    val colors = GroupDialogColors(night)
+    val colors = GroupDialogColors(appPalette(night))
     GroupDialogFrame(
         title = "分组管理", subtitle = "查看书籍数量，或删除不再需要的分组。",
         icon = Icons.Filled.LibraryBooks, colors = colors, onDismiss = onDismiss,
@@ -213,7 +215,7 @@ internal fun ShelfGroupManagementDialog(
 
 @Composable
 internal fun ShelfDeleteGroupDialog(night: Boolean, groupName: String, bookCount: Int, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    val colors = GroupDialogColors(night)
+    val colors = GroupDialogColors(appPalette(night))
     GroupDialogFrame(
         title = "删除分组", subtitle = "确认后将永久删除该分组。", icon = Icons.Filled.DeleteOutline,
         colors = colors, onDismiss = onDismiss,
@@ -313,10 +315,9 @@ private fun GroupDialogPrimaryAction(
     val shape = RoundedCornerShape(12.dp)
     Box(
         modifier.height(44.dp).clip(shape)
-            .background(if (danger) Brush.linearGradient(listOf(Color(0xFFD95560), Color(0xFFE97178))) else Brush.linearGradient(listOf(Color(0xFF6658E8), Color(0xFF8376F1)))
-            ).clickable(enabled = enabled, onClick = onClick),
+            .background(if (danger) colors.danger else colors.accent).clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = if (enabled) Color.White else Color.White.copy(alpha = 0.68f), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(label, color = if (enabled) appColors.onAccent else appColors.onAccent.copy(alpha = 0.68f), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }

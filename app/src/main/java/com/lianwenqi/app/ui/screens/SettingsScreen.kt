@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import android.net.Uri
 import android.widget.Toast
 
@@ -104,9 +105,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.SolidColor
@@ -123,6 +122,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.AppPalette
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.R
 import com.lianwenqi.app.ui.components.CenteredDialog
@@ -325,7 +326,8 @@ fun SettingsScreen(
     onOpenBackgroundRunning: () -> Unit = {},
     onOpenStorage: () -> Unit = {},
     onOpenBackup: () -> Unit = {},
-    onOpenRestore: () -> Unit = {}
+    onOpenRestore: () -> Unit = {},
+    onOpenLanSync: () -> Unit = {}
 ) {
     val vm = appViewModel { SettingsViewModel(it) }
     val providers by vm.providers.collectAsState()
@@ -490,6 +492,7 @@ fun SettingsScreen(
                             onOpenManual = onOpenManual,
                             onOpenPrefix = onOpenPrefix,
                             onOpenBackup = onOpenBackup,
+                            onOpenLanSync = onOpenLanSync,
                             onOpenRestore = onOpenRestore,
                             onOpenAiTools = onOpenAiTools,
                             onOpenCompression = onOpenCompression,
@@ -1021,21 +1024,21 @@ fun SettingsScreen(
     }
 }
 
-private class ProviderUiColors(dark: Boolean) {
-    val card = if (dark) Color(0xFF201F28) else Color.White
-    val text = if (dark) Color(0xFFF2EFF7) else Color(0xFF1C2030)
-    val muted = if (dark) Color(0xFFAAA5B8) else Color(0xFF70798C)
-    val border = if (dark) Color(0xFF373340) else Color(0xFFEAECF2)
-    val accent = if (dark) Color(0xFFB0A7FF) else Color(0xFF6658E8)
-    val onAccent = if (dark) Color(0xFF231A54) else Color.White
-    val accentSoft = if (dark) Color(0xFF302A4D) else Color(0xFFF0EFFF)
-    val row = if (dark) Color(0xFF292630) else Color(0xFFF8F8FB)
+private class ProviderUiColors(palette: AppPalette) {
+    val card = palette.surface
+    val text = palette.text
+    val muted = palette.muted
+    val border = palette.divider
+    val accent = palette.accent
+    val onAccent = palette.onAccent
+    val accentSoft = palette.accentSoft
+    val row = palette.page
 }
 
 @Composable
 private fun providerUiColors(): ProviderUiColors {
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    return remember(dark) { ProviderUiColors(dark) }
+    val palette = appColors
+    return remember(palette) { ProviderUiColors(palette) }
 }
 
 @Composable
@@ -1401,7 +1404,7 @@ internal fun ProvidersTab(
                                                     .fillMaxWidth()
                                                     .clip(RoundedCornerShape(8.dp))
                                                     .background(
-                                                        if (ok) scheme.primaryContainer.copy(alpha = 0.6f)
+                                                        if (ok) appColors.success.copy(alpha = 0.08f)
                                                         else scheme.errorContainer.copy(alpha = 0.6f)
                                                     )
                                                     .padding(8.dp)
@@ -1410,13 +1413,13 @@ internal fun ProvidersTab(
                                                     if (ok) Icons.Filled.CheckCircle else Icons.Filled.Error,
                                                     null,
                                                     Modifier.size(16.dp),
-                                                    tint = if (ok) scheme.primary else scheme.error
+                                                    tint = if (ok) appColors.success else scheme.error
                                                 )
                                                 Spacer(Modifier.width(6.dp))
                                                 Text(
                                                     msg,
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = if (ok) scheme.onPrimaryContainer else scheme.onErrorContainer
+                                                    color = if (ok) appColors.success else scheme.onErrorContainer
                                                 )
                                             }
                                         }
@@ -1518,7 +1521,7 @@ private fun ProviderKeyToggle(checked: Boolean, description: String, onCheckedCh
                     .size(14.dp)
                     .align(if (checked) Alignment.CenterEnd else Alignment.CenterStart)
                     .clip(CircleShape)
-                    .background(Color.White)
+                    .background(appColors.surface)
             )
         }
     }
@@ -1828,7 +1831,7 @@ private fun ProviderDialog(
                     indication = null
                 ) { },
             shape = RoundedCornerShape(24.dp),
-            color = Color.White,
+            color = appColors.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
             shadowElevation = 22.dp
         ) {
@@ -1843,7 +1846,8 @@ private fun ProviderDialog(
                     Image(
                         painter = painterResource(R.drawable.ic_provider_star),
                         contentDescription = null,
-                        modifier = Modifier.size(44.dp)
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(appColors.accent),
+                        modifier = Modifier.size(44.dp).background(appColors.accentSoft, RoundedCornerShape(32))
                     )
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
@@ -1851,15 +1855,15 @@ private fun ProviderDialog(
                             if (editing) "编辑供应商" else "添加供应商",
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.Black
+                            color = appColors.text
                         )
-                        Text("配置api服务供应商", fontSize = 10.sp, color = Color(0xFF8B93A5))
+                        Text("配置api服务供应商", fontSize = 10.sp, color = appColors.muted)
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, "关闭", Modifier.size(18.dp), tint = Color(0xFF9AA1AF))
+                        Icon(Icons.Filled.Close, "关闭", Modifier.size(18.dp), tint = appColors.muted)
                     }
                 }
-                HorizontalDivider(color = Color(0xFFEBEEF4))
+                HorizontalDivider(color = appColors.divider)
 
                 // ---------- 内容区 ----------
                 Column(
@@ -1886,19 +1890,19 @@ private fun ProviderDialog(
                                     .fillMaxWidth()
                                     .heightIn(max = 260.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.White)
-                                    .border(1.dp, DialogFieldBorder, RoundedCornerShape(10.dp))
+                                    .background(appColors.surface)
+                                    .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                                     .verticalScroll(rememberScrollState())
                             ) {
                                 vendorPresets.forEachIndexed { index, v ->
-                                    if (index > 0) HorizontalDivider(color = Color(0xFFEFF1F6))
+                                    if (index > 0) HorizontalDivider(color = appColors.divider)
                                     ProviderPresetRow(
                                         label = v.label,
                                         baseUrl = v.baseUrl,
                                         selected = vendorLabel == v.label
                                     ) { chooseVendor(v) }
                                 }
-                                HorizontalDivider(color = Color(0xFFEFF1F6))
+                                HorizontalDivider(color = appColors.divider)
                                 ProviderPresetRow(
                                     label = CustomVendorLabel,
                                     baseUrl = "手动填写名称与 BaseURL",
@@ -1933,11 +1937,11 @@ private fun ProviderDialog(
                                     Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(Color.White)
-                                        .border(1.dp, DialogFieldBorder, RoundedCornerShape(10.dp))
+                                        .background(appColors.surface)
+                                        .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                                 ) {
                                     ApiType.entries.forEachIndexed { index, t ->
-                                        if (index > 0) HorizontalDivider(color = Color(0xFFEFF1F6))
+                                        if (index > 0) HorizontalDivider(color = appColors.divider)
                                         Row(
                                             Modifier
                                                 .fillMaxWidth()
@@ -1949,7 +1953,7 @@ private fun ProviderDialog(
                                                 t.label,
                                                 Modifier.weight(1f),
                                                 fontSize = 12.sp,
-                                                color = if (apiType == t) DialogPurple else DialogInkTitle,
+                                                color = if (apiType == t) appColors.accent else appColors.text,
                                                 fontWeight = if (apiType == t) FontWeight.Medium else FontWeight.Normal
                                             )
                                             if (apiType == t) {
@@ -1957,7 +1961,7 @@ private fun ProviderDialog(
                                                     Icons.Filled.Check,
                                                     "已选择",
                                                     Modifier.size(14.dp),
-                                                    tint = DialogPurple
+                                                    tint = appColors.accent
                                                 )
                                             }
                                         }
@@ -1989,7 +1993,7 @@ private fun ProviderDialog(
                 }
 
                 // ---------- 底部按钮 ----------
-                HorizontalDivider(color = Color(0xFFEBEEF4))
+                HorizontalDivider(color = appColors.divider)
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -2003,17 +2007,15 @@ private fun ProviderDialog(
                             .weight(1f)
                             .height(44.dp),
                         shape = RoundedCornerShape(13.dp),
-                        border = BorderStroke(1.dp, Color(0xFFE5E8EF)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF70788A))
+                        border = BorderStroke(1.dp, appColors.divider),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = appColors.muted)
                     ) { Text("取消", fontSize = 12.sp) }
                     Box(
                         Modifier
                             .weight(1f)
                             .height(44.dp)
                             .clip(RoundedCornerShape(13.dp))
-                            .background(
-                                Brush.linearGradient(listOf(Color(0xFF6658E8), Color(0xFF8376F1)))
-                            )
+                            .background(appColors.accent)
                             .then(
                                 if (canSave) Modifier.clickable { doSave() }
                                 else Modifier.clickable(enabled = false) { }
@@ -2023,7 +2025,7 @@ private fun ProviderDialog(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 if (editing) "保存供应商" else "添加供应商",
-                                color = if (canSave) Color.White else Color.White.copy(alpha = 0.75f),
+                                color = if (canSave) appColors.onAccent else appColors.onAccent.copy(alpha = 0.75f),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -2032,7 +2034,7 @@ private fun ProviderDialog(
                                 Icons.AutoMirrored.Filled.ArrowForward,
                                 null,
                                 Modifier.size(14.dp),
-                                tint = if (canSave) Color.White else Color.White.copy(alpha = 0.75f)
+                                tint = if (canSave) appColors.onAccent else appColors.onAccent.copy(alpha = 0.75f)
                             )
                         }
                     }
@@ -2061,7 +2063,7 @@ private fun ProviderPresetRow(
             Text(
                 label,
                 fontSize = 12.sp,
-                color = if (selected) DialogPurple else DialogInkTitle,
+                color = if (selected) appColors.accent else appColors.text,
                 fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -2069,13 +2071,13 @@ private fun ProviderPresetRow(
             Text(
                 baseUrl,
                 fontSize = 9.sp,
-                color = DialogInkHint,
+                color = appColors.muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
         if (selected) {
-            Icon(Icons.Filled.Check, "已选择", Modifier.size(14.dp), tint = DialogPurple)
+            Icon(Icons.Filled.Check, "已选择", Modifier.size(14.dp), tint = appColors.accent)
         }
     }
 }
@@ -2132,7 +2134,7 @@ internal fun KeyDialog(
                     indication = null
                 ) { },
             shape = RoundedCornerShape(24.dp),
-            color = Color.White,
+            color = appColors.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
             shadowElevation = 22.dp
         ) {
@@ -2147,7 +2149,8 @@ internal fun KeyDialog(
                     Image(
                         painterResource(R.drawable.ic_key_svg),
                         contentDescription = null,
-                        modifier = Modifier.size(48.dp)
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(appColors.accent),
+                        modifier = Modifier.size(48.dp).background(appColors.accentSoft, RoundedCornerShape(32))
                     )
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
@@ -2155,21 +2158,21 @@ internal fun KeyDialog(
                             if (initial == null) "添加API秘钥" else "编辑API秘钥",
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
-                            color = DialogInkTitle
+                            color = appColors.text
                         )
                         Text(
                             provider.name,
                             fontSize = 10.sp,
-                            color = Color(0xFF8B93A5),
+                            color = appColors.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, "关闭", Modifier.size(18.dp), tint = Color(0xFF9AA1AF))
+                        Icon(Icons.Filled.Close, "关闭", Modifier.size(18.dp), tint = appColors.muted)
                     }
                 }
-                HorizontalDivider(color = Color(0xFFEBEEF4))
+                HorizontalDivider(color = appColors.divider)
 
                 // 内容区：接口列表展开或键盘弹出时滚动，保留底部操作按钮。
                 Column(
@@ -2202,11 +2205,11 @@ internal fun KeyDialog(
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.White)
-                                    .border(1.dp, DialogFieldBorder, RoundedCornerShape(10.dp))
+                                    .background(appColors.surface)
+                                    .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                             ) {
                                 ApiType.entries.forEachIndexed { index, type ->
-                                    if (index > 0) HorizontalDivider(color = Color(0xFFEFF1F6))
+                                    if (index > 0) HorizontalDivider(color = appColors.divider)
                                     Row(
                                         Modifier
                                             .fillMaxWidth()
@@ -2218,7 +2221,7 @@ internal fun KeyDialog(
                                             type.label,
                                             Modifier.weight(1f),
                                             fontSize = 12.sp,
-                                            color = if (apiType == type) DialogPurple else DialogInkTitle,
+                                            color = if (apiType == type) appColors.accent else appColors.text,
                                             fontWeight = if (apiType == type) FontWeight.Medium else FontWeight.Normal
                                         )
                                         if (apiType == type) {
@@ -2226,7 +2229,7 @@ internal fun KeyDialog(
                                                 Icons.Filled.Check,
                                                 "已选择",
                                                 Modifier.size(14.dp),
-                                                tint = DialogPurple
+                                                tint = appColors.accent
                                             )
                                         }
                                     }
@@ -2247,8 +2250,8 @@ internal fun KeyDialog(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White)
-                            .border(1.dp, DialogFieldBorder, RoundedCornerShape(10.dp))
+                            .background(appColors.surface)
+                            .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -2257,12 +2260,12 @@ internal fun KeyDialog(
                                 "启用该秘钥",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = DialogInkTitle
+                                color = appColors.text
                             )
                             Text(
                                 "启用后，该秘钥可用于API请求",
                                 fontSize = 10.sp,
-                                color = DialogInkHint
+                                color = appColors.muted
                             )
                         }
                         DialogSwitchBox(checked = enabled, onCheckedChange = { enabled = it })
@@ -2271,16 +2274,16 @@ internal fun KeyDialog(
                         Text(
                             "修改 API Key 后，建议重新测试该密钥并重新读取模型",
                             fontSize = 10.sp,
-                            color = DialogInkHint
+                            color = appColors.muted
                         )
                     }
                     error?.let {
-                        Text(it, fontSize = 11.sp, color = Color(0xFFE5484D))
+                        Text(it, fontSize = 11.sp, color = appColors.danger)
                     }
                 }
 
                 // 底部按钮
-                HorizontalDivider(color = Color(0xFFEBEEF4))
+                HorizontalDivider(color = appColors.divider)
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -2294,24 +2297,22 @@ internal fun KeyDialog(
                             .weight(1f)
                             .height(44.dp),
                         shape = RoundedCornerShape(13.dp),
-                        border = BorderStroke(1.dp, Color(0xFFE5E8EF)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF70788A))
+                        border = BorderStroke(1.dp, appColors.divider),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = appColors.muted)
                     ) { Text("取消", fontSize = 12.sp) }
                     Box(
                         Modifier
                             .weight(1f)
                             .height(44.dp)
                             .clip(RoundedCornerShape(13.dp))
-                            .background(
-                                Brush.linearGradient(listOf(Color(0xFF6658E8), Color(0xFF8376F1)))
-                            )
+                            .background(appColors.accent)
                             .clickable(enabled = canSave) { doSave() },
                         contentAlignment = Alignment.Center
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 if (initial == null) "添加秘钥" else "保存",
-                                color = if (canSave) Color.White else Color.White.copy(alpha = 0.75f),
+                                color = if (canSave) appColors.onAccent else appColors.onAccent.copy(alpha = 0.75f),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -2320,7 +2321,7 @@ internal fun KeyDialog(
                                 Icons.AutoMirrored.Filled.ArrowForward,
                                 null,
                                 Modifier.size(14.dp),
-                                tint = if (canSave) Color.White else Color.White.copy(alpha = 0.75f)
+                                tint = if (canSave) appColors.onAccent else appColors.onAccent.copy(alpha = 0.75f)
                             )
                         }
                     }
@@ -2408,7 +2409,7 @@ private fun AddModelDialog(
                 .padding(horizontal = 14.dp, vertical = 16.dp)
                 .dialogContentTouchShield(),
             shape = RoundedCornerShape(24.dp),
-            color = Color.White,
+            color = appColors.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
             shadowElevation = 22.dp
         ) {
@@ -2424,12 +2425,12 @@ private fun AddModelDialog(
                         Modifier
                             .size(44.dp)
                             .background(
-                                Brush.linearGradient(listOf(Color(0xFFEEE9FF), Color(0xFFE5E2FF))),
+                                appColors.accentSoft,
                                 RoundedCornerShape(14.dp)
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.AutoAwesome, null, Modifier.size(22.dp), tint = DialogPurple)
+                        Icon(Icons.Filled.AutoAwesome, null, Modifier.size(22.dp), tint = appColors.accent)
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
@@ -2437,14 +2438,14 @@ private fun AddModelDialog(
                         Text(
                             "${provider.name} · ${key.name}",
                             fontSize = 10.sp,
-                            color = Color(0xFF8B93A5)
+                            color = appColors.muted
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, "关闭", Modifier.size(18.dp), tint = Color(0xFF9AA1AF))
+                        Icon(Icons.Filled.Close, "关闭", Modifier.size(18.dp), tint = appColors.muted)
                     }
                 }
-                HorizontalDivider(color = Color(0xFFEBEEF4))
+                HorizontalDivider(color = appColors.divider)
 
                 // ---------- 内容区 ----------
                 Column(
@@ -2476,8 +2477,8 @@ private fun AddModelDialog(
                                     .fillMaxWidth()
                                     .heightIn(max = 260.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.White)
-                                    .border(1.dp, DialogFieldBorder, RoundedCornerShape(10.dp))
+                                    .background(appColors.surface)
+                                    .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                                     .verticalScroll(rememberScrollState())
                             ) {
                                 when {
@@ -2485,7 +2486,7 @@ private fun AddModelDialog(
                                     error != null -> DropdownHintRow(error!!, onClick = { doFetch() })
                                     remote.isEmpty() -> DropdownHintRow("没有读取到模型，请检查密钥或稍后重试")
                                     else -> remote.forEachIndexed { index, r ->
-                                        if (index > 0) HorizontalDivider(color = Color(0xFFEFF1F6))
+                                        if (index > 0) HorizontalDivider(color = appColors.divider)
                                         DialogDropdownRow(
                                             title = r.id,
                                             contextWindow = r.contextWindow,
@@ -2512,13 +2513,13 @@ private fun AddModelDialog(
                     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         DialogSectionTitle("生成参数")
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("温度", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = DialogInkLabel)
+                            Text("温度", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = appColors.muted)
                             Spacer(Modifier.weight(1f))
                             Text(
                                 "%.2f".format(temperature),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = DialogPurple
+                                color = appColors.accent
                             )
                         }
                         Slider(
@@ -2529,13 +2530,13 @@ private fun AddModelDialog(
                                 Box(
                                     Modifier
                                         .size(14.dp)
-                                        .background(DialogPurple, CircleShape)
+                                        .background(appColors.accent, CircleShape)
                                 )
                             },
                             colors = SliderDefaults.colors(
-                                thumbColor = DialogPurple,
-                                activeTrackColor = DialogPurple,
-                                inactiveTrackColor = Color(0xFFE8EAF1)
+                                thumbColor = appColors.accent,
+                                activeTrackColor = appColors.accent,
+                                inactiveTrackColor = appColors.divider
                             )
                         )
                         DialogFieldLabel("最大输出 token")
@@ -2583,12 +2584,12 @@ private fun AddModelDialog(
                             onCheckedChange = { reasoningEnabled = it }
                         )
                         if (reasoningEnabled) {
-                            Text("思考强度", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = DialogInkTitle)
+                            Text("思考强度", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = appColors.text)
                             DialogEffortSegments(ReasoningLevel.normalize(reasoningLevel)) {
                                 reasoningLevel = it.storage
                             }
                         }
-                        HorizontalDivider(color = Color(0xFFE8EAF1))
+                        HorizontalDivider(color = appColors.divider)
                         DialogToggleRow(
                             title = "联网搜索",
                             desc = "是否开启模型的联网搜索能力",
@@ -2609,7 +2610,7 @@ private fun AddModelDialog(
                 }
 
                 // ---------- 底部按钮 ----------
-                HorizontalDivider(color = Color(0xFFEBEEF4))
+                HorizontalDivider(color = appColors.divider)
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -2623,8 +2624,8 @@ private fun AddModelDialog(
                             .weight(1f)
                             .height(44.dp),
                         shape = RoundedCornerShape(13.dp),
-                        border = BorderStroke(1.dp, Color(0xFFE5E8EF)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF70788A))
+                        border = BorderStroke(1.dp, appColors.divider),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = appColors.muted)
                     ) { Text("取消", fontSize = 12.sp) }
                     val canSave = selected.isNotEmpty()
                     Box(
@@ -2632,9 +2633,7 @@ private fun AddModelDialog(
                             .weight(1f)
                             .height(44.dp)
                             .clip(RoundedCornerShape(13.dp))
-                            .background(
-                                Brush.linearGradient(listOf(Color(0xFF6658E8), Color(0xFF8376F1)))
-                            )
+                            .background(appColors.accent)
                             .then(
                                 if (canSave) Modifier.clickable { doSave() }
                                 else Modifier.clickable(enabled = false) { }
@@ -2644,7 +2643,7 @@ private fun AddModelDialog(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 if (selected.isNotEmpty()) "添加选中 ${selected.size} 个" else "添加模型",
-                                color = if (canSave) Color.White else Color.White.copy(alpha = 0.75f),
+                                color = if (canSave) appColors.onAccent else appColors.onAccent.copy(alpha = 0.75f),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -2653,7 +2652,7 @@ private fun AddModelDialog(
                                 Icons.AutoMirrored.Filled.ArrowForward,
                                 null,
                                 Modifier.size(14.dp),
-                                tint = if (canSave) Color.White else Color.White.copy(alpha = 0.75f)
+                                tint = if (canSave) appColors.onAccent else appColors.onAccent.copy(alpha = 0.75f)
                             )
                         }
                     }
@@ -2676,10 +2675,10 @@ private fun DialogEffortSegments(current: ReasoningLevel, onPick: (ReasoningLeve
                     .weight(1f)
                     .height(33.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (selected) DialogPurpleSoft else Color.White)
+                    .background(if (selected) appColors.accentSoft else appColors.surface)
                     .border(
                         1.dp,
-                        if (selected) DialogPurpleLine else Color(0xFFE8EAF1),
+                        if (selected) appColors.accentSoft else appColors.divider,
                         RoundedCornerShape(10.dp)
                     )
                     .clickable { onPick(lv) },
@@ -2689,7 +2688,7 @@ private fun DialogEffortSegments(current: ReasoningLevel, onPick: (ReasoningLeve
                     lv.label,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (selected) DialogPurple else DialogInkHint
+                    color = if (selected) appColors.accent else appColors.muted
                 )
             }
         }
@@ -2712,12 +2711,12 @@ internal fun DialogSystemPrompt(
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         DialogSectionTitle("预设提示词")
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("从提示词库中选填", fontSize = 11.sp, color = DialogInkHint)
+            Text("从提示词库中选填", fontSize = 11.sp, color = appColors.muted)
             Spacer(Modifier.weight(1f))
             Text(
                 "浏览提示词库",
                 fontSize = 11.sp,
-                color = DialogPurple,
+                color = appColors.accent,
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
                     .clickable { showPicker = true }
@@ -2797,8 +2796,8 @@ private fun DialogCreativePersonaPicker(
             Modifier.fillMaxWidth()
                 .heightIn(max = 220.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color.White)
-                .border(1.dp, DialogFieldBorder, RoundedCornerShape(10.dp))
+                .background(appColors.surface)
+                .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                 .verticalScroll(rememberScrollState())
         ) {
             DialogDropdownRow(
@@ -2809,7 +2808,7 @@ private fun DialogCreativePersonaPicker(
                 onClick = { onPick(null); expanded = false }
             )
             profiles.forEach { profile ->
-                HorizontalDivider(color = Color(0xFFEFF1F6))
+                HorizontalDivider(color = appColors.divider)
                 DialogDropdownRow(
                     title = profile.name + if (profile.available) "" else "（尚未提炼人格）",
                     contextWindow = 0,
@@ -2820,7 +2819,7 @@ private fun DialogCreativePersonaPicker(
                 )
             }
             if (profiles.isEmpty()) {
-                HorizontalDivider(color = Color(0xFFEFF1F6))
+                HorizontalDivider(color = appColors.divider)
                 DropdownHintRow("暂无人格档案，请先在「创作人格」中创建并提炼人格。")
             }
         }
@@ -2833,7 +2832,7 @@ private fun DialogCreativePersonaPicker(
         },
         fontSize = 10.sp,
         lineHeight = 16.sp,
-        color = DialogInkHint
+        color = appColors.muted
     )
 }
 
@@ -2890,8 +2889,8 @@ internal fun ModelDetailDialog(
                 .padding(horizontal = 14.dp, vertical = 16.dp)
                 .dialogContentTouchShield(),
             shape = RoundedCornerShape(14.dp),
-            color = Color.White,
-            border = BorderStroke(1.dp, Color(0xFFEBEEF4)),
+            color = appColors.surface,
+            border = BorderStroke(1.dp, appColors.divider),
             shadowElevation = 16.dp
         ) {
             Column(Modifier.fillMaxWidth()) {
@@ -2906,29 +2905,29 @@ internal fun ModelDetailDialog(
                         Modifier
                             .size(44.dp)
                             .background(
-                                Brush.linearGradient(listOf(Color(0xFFEEE9FF), Color(0xFFE5E2FF))),
+                                appColors.accentSoft,
                                 RoundedCornerShape(14.dp)
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.AutoAwesome, null, Modifier.size(22.dp), tint = DialogPurple)
+                        Icon(Icons.Filled.AutoAwesome, null, Modifier.size(22.dp), tint = appColors.accent)
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("模型设置", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                        Text("模型设置", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = appColors.text)
                         Text(
                             "${model.name} · ${if (model.custom) "自定义模型" else "厂商模型"}",
                             fontSize = 10.sp,
-                            color = Color(0xFF8B93A5),
+                            color = appColors.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, "关闭", Modifier.size(18.dp), tint = Color(0xFF9AA1AF))
+                        Icon(Icons.Filled.Close, "关闭", Modifier.size(18.dp), tint = appColors.muted)
                     }
                 }
-                HorizontalDivider(color = Color(0xFFEBEEF4))
+                HorizontalDivider(color = appColors.divider)
 
                 // 内容区
                 Column(
@@ -2966,13 +2965,13 @@ internal fun ModelDetailDialog(
                                 Modifier.weight(1f),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = DialogInkLabel
+                                color = appColors.muted
                             )
                             Text(
                                 "%.2f".format(temperature),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = DialogPurple
+                                color = appColors.accent
                             )
                         }
                         Slider(
@@ -2983,13 +2982,13 @@ internal fun ModelDetailDialog(
                                 Box(
                                     Modifier
                                         .size(14.dp)
-                                        .background(DialogPurple, CircleShape)
+                                        .background(appColors.accent, CircleShape)
                                 )
                             },
                             colors = SliderDefaults.colors(
-                                thumbColor = DialogPurple,
-                                activeTrackColor = DialogPurple,
-                                inactiveTrackColor = Color(0xFFE8EAF1)
+                                thumbColor = appColors.accent,
+                                activeTrackColor = appColors.accent,
+                                inactiveTrackColor = appColors.divider
                             )
                         )
                         DialogFieldLabel("最大输出 token")
@@ -3037,12 +3036,12 @@ internal fun ModelDetailDialog(
                             onCheckedChange = { reasoningEnabled = it }
                         )
                         if (reasoningEnabled) {
-                            Text("思考强度", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = DialogInkTitle)
+                            Text("思考强度", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = appColors.text)
                             DialogEffortSegments(ReasoningLevel.normalize(reasoningLevel)) {
                                 reasoningLevel = it.storage
                             }
                         }
-                        HorizontalDivider(color = Color(0xFFE8EAF1))
+                        HorizontalDivider(color = appColors.divider)
                         DialogToggleRow(
                             title = "联网搜索",
                             desc = "是否开启模型的联网搜索能力",
@@ -3063,7 +3062,7 @@ internal fun ModelDetailDialog(
                 }
 
                 // 底部按钮
-                HorizontalDivider(color = Color(0xFFEBEEF4))
+                HorizontalDivider(color = appColors.divider)
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -3077,7 +3076,7 @@ internal fun ModelDetailDialog(
                             .weight(1f)
                             .height(44.dp),
                         shape = RoundedCornerShape(13.dp),
-                        border = BorderStroke(1.dp, Color(0xFFE5E8EF)),
+                        border = BorderStroke(1.dp, appColors.divider),
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.error
                         )
@@ -3088,24 +3087,22 @@ internal fun ModelDetailDialog(
                             .weight(1f)
                             .height(44.dp),
                         shape = RoundedCornerShape(13.dp),
-                        border = BorderStroke(1.dp, Color(0xFFE5E8EF)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF70788A))
+                        border = BorderStroke(1.dp, appColors.divider),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = appColors.muted)
                     ) { Text("取消", fontSize = 12.sp) }
                     Box(
                         Modifier
                             .weight(1f)
                             .height(44.dp)
                             .clip(RoundedCornerShape(13.dp))
-                            .background(
-                                Brush.linearGradient(listOf(Color(0xFF6658E8), Color(0xFF8376F1)))
-                            )
+                            .background(appColors.accent)
                             .clickable(enabled = canSave) { doSave() },
                         contentAlignment = Alignment.Center
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 "保存",
-                                color = if (canSave) Color.White else Color.White.copy(alpha = 0.75f),
+                                color = if (canSave) appColors.onAccent else appColors.onAccent.copy(alpha = 0.75f),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -3114,7 +3111,7 @@ internal fun ModelDetailDialog(
                                 Icons.AutoMirrored.Filled.ArrowForward,
                                 null,
                                 Modifier.size(14.dp),
-                                tint = if (canSave) Color.White else Color.White.copy(alpha = 0.75f)
+                                tint = if (canSave) appColors.onAccent else appColors.onAccent.copy(alpha = 0.75f)
                             )
                         }
                     }
@@ -3124,13 +3121,6 @@ internal fun ModelDetailDialog(
     }
 }
 
-private val DialogPurple = Color(0xFF6658E8)
-private val DialogPurpleSoft = Color(0xFFF0EFFF)
-private val DialogPurpleLine = Color(0xFFC8C2FF)
-private val DialogInkTitle = Color(0xFF24283A)
-private val DialogInkLabel = Color(0xFF70798C)
-private val DialogInkHint = Color(0xFFA1A8B6)
-private val DialogFieldBorder = Color(0xFFE6E9F0)
 
 /** 分组标题：紫色小竖条 + 标题 */
 @Composable
@@ -3139,16 +3129,16 @@ private fun DialogSectionTitle(text: String) {
         Box(
             Modifier
                 .size(width = 3.dp, height = 12.dp)
-                .background(DialogPurple, RoundedCornerShape(2.dp))
+                .background(appColors.accent, RoundedCornerShape(2.dp))
         )
         Spacer(Modifier.width(6.dp))
-        Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = DialogInkTitle)
+        Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = appColors.text)
     }
 }
 
 @Composable
 private fun DialogFieldLabel(text: String) {
-    Text(text, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = DialogInkLabel)
+    Text(text, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = appColors.muted)
 }
 
 /** 设计稿风格的输入框：白底、10 圆角、1dp 描边，聚焦无额外描边 */
@@ -3170,19 +3160,19 @@ private fun DialogField(
         onValueChange = onValueChange,
         singleLine = singleLine,
         readOnly = readOnly,
-        textStyle = TextStyle(fontSize = 12.sp, color = DialogInkTitle),
-        cursorBrush = SolidColor(DialogPurple),
+        textStyle = TextStyle(fontSize = 12.sp, color = appColors.text),
+        cursorBrush = SolidColor(appColors.accent),
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        modifier = modifier,
+        modifier = modifier.revealOnIme(),
         decorationBox = { inner ->
             Row(
                 Modifier
                     .fillMaxWidth()
                     .then(if (singleLine) Modifier.height(39.dp) else Modifier.heightIn(min = multilineMinHeight))
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White)
-                    .border(1.dp, DialogFieldBorder, RoundedCornerShape(10.dp))
+                    .background(appColors.surface)
+                    .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                     .padding(horizontal = 12.dp, vertical = if (singleLine) 0.dp else 10.dp),
                 verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top
             ) {
@@ -3195,7 +3185,7 @@ private fun DialogField(
                         Text(
                             placeholder,
                             fontSize = 11.sp,
-                            color = DialogInkHint,
+                            color = appColors.muted,
                             // 显式行高：避免继承 Material 默认的 24sp 行高导致占位文字撑高容器、光标贴顶
                             lineHeight = 16.sp,
                             maxLines = if (singleLine) 1 else 2,
@@ -3223,8 +3213,8 @@ private fun DialogDropdownField(
             .fillMaxWidth()
             .height(39.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(Color.White)
-            .border(1.dp, DialogFieldBorder, RoundedCornerShape(10.dp))
+            .background(appColors.surface)
+            .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
             .clickable { onToggle() }
             .padding(start = 12.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -3233,7 +3223,7 @@ private fun DialogDropdownField(
             text = value.ifEmpty { placeholder },
             modifier = Modifier.weight(1f),
             fontSize = if (value.isEmpty()) 11.sp else 12.sp,
-            color = if (value.isEmpty()) DialogInkHint else DialogInkTitle,
+            color = if (value.isEmpty()) appColors.muted else appColors.text,
             lineHeight = 16.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -3242,7 +3232,7 @@ private fun DialogDropdownField(
             if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
             if (expanded) "收起列表" else "展开列表",
             Modifier.size(20.dp),
-            tint = DialogPurple
+            tint = appColors.accent
         )
     }
 }
@@ -3269,31 +3259,31 @@ private fun DialogDropdownRow(
             Modifier.weight(1f),
             fontSize = 12.sp,
             color = when {
-                !enabled -> DialogInkHint
-                selected -> DialogPurple
-                else -> DialogInkTitle
+                !enabled -> appColors.muted
+                selected -> appColors.accent
+                else -> appColors.text
             },
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         if (contextWindow > 0) {
-            Text("${contextWindow} token", fontSize = 9.sp, color = DialogInkHint)
+            Text("${contextWindow} token", fontSize = 9.sp, color = appColors.muted)
             Spacer(Modifier.width(6.dp))
         }
         if (already) {
             Text(
                 "已添加",
                 fontSize = 9.sp,
-                color = DialogPurple,
+                color = appColors.accent,
                 modifier = Modifier
-                    .background(DialogPurpleSoft, RoundedCornerShape(6.dp))
+                    .background(appColors.accentSoft, RoundedCornerShape(6.dp))
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             )
             Spacer(Modifier.width(6.dp))
         }
         if (selected) {
-            Icon(Icons.Filled.Check, "已选择", Modifier.size(14.dp), tint = DialogPurple)
+            Icon(Icons.Filled.Check, "已选择", Modifier.size(14.dp), tint = appColors.accent)
         }
     }
 }
@@ -3308,7 +3298,7 @@ private fun DropdownHintRow(text: String, onClick: (() -> Unit)? = null) {
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         fontSize = 11.sp,
-        color = DialogInkHint
+        color = appColors.muted
     )
 }
 
@@ -3326,10 +3316,10 @@ private fun DialogUnlimitedToggle(on: Boolean, onChange: (Boolean) -> Unit) {
             if (on) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
             null,
             Modifier.size(14.dp),
-            tint = DialogPurple
+            tint = appColors.accent
         )
         Spacer(Modifier.width(4.dp))
-        Text("不限", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = DialogPurple)
+        Text("不限", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = appColors.accent)
     }
 }
 
@@ -3343,26 +3333,17 @@ private fun DialogToggleRow(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = DialogInkTitle)
-            Text(desc, fontSize = 10.sp, color = DialogInkHint)
+            Text(title, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = appColors.text)
+            Text(desc, fontSize = 10.sp, color = appColors.muted)
         }
         DialogSwitchBox(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
-/** 设计稿风格开关：40×25 圆角轨道 + 白色圆点 */
 @Composable
 private fun DialogSwitchBox(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Box(
-        Modifier
-            .size(width = 40.dp, height = 25.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (checked) DialogPurple else Color(0xFFDFE3EB))
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 4.dp),
-        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
-    ) {
-        Box(Modifier.size(17.dp).background(Color.White, CircleShape))
+    Box(Modifier.clickable { onCheckedChange(!checked) }) {
+        SwitchIndicator(checked)
     }
 }
 
@@ -3415,7 +3396,8 @@ private fun PromptDialog(
                     Image(
                         painterResource(R.drawable.ic_prompt_pen),
                         contentDescription = null,
-                        modifier = Modifier.size(48.dp)
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(appColors.accent),
+                        modifier = Modifier.size(48.dp).background(appColors.accentSoft, RoundedCornerShape(32))
                     )
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
@@ -3423,16 +3405,16 @@ private fun PromptDialog(
                             if (initial == null) "新建$typeLabel" else "编辑$typeLabel",
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
-                            color = DialogInkTitle
+                            color = appColors.text
                         )
                         Text(
                             if (initial == null) "创建一条可重复使用的提示词内容" else "修改这条提示词的标题与内容",
                             fontSize = 10.sp,
-                            color = Color(0xFF8B93A5)
+                            color = appColors.muted
                         )
                     }
                 }
-                HorizontalDivider(color = Color(0xFFEBEEF4))
+                HorizontalDivider(color = appColors.divider)
 
                 // 内容区
                 Column(
@@ -3466,7 +3448,7 @@ private fun PromptDialog(
                 }
 
                 // 底部按钮
-                HorizontalDivider(color = Color(0xFFEBEEF4))
+                HorizontalDivider(color = appColors.divider)
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -3480,24 +3462,22 @@ private fun PromptDialog(
                             .weight(1f)
                             .height(44.dp),
                         shape = RoundedCornerShape(13.dp),
-                        border = BorderStroke(1.dp, Color(0xFFE5E8EF)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF70788A))
+                        border = BorderStroke(1.dp, appColors.divider),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = appColors.muted)
                     ) { Text("取消", fontSize = 12.sp) }
                     Box(
                         Modifier
                             .weight(1f)
                             .height(44.dp)
                             .clip(RoundedCornerShape(13.dp))
-                            .background(
-                                Brush.linearGradient(listOf(Color(0xFF6658E8), Color(0xFF8376F1)))
-                            )
+                            .background(appColors.accent)
                             .clickable(enabled = canSave) { doSave() },
                         contentAlignment = Alignment.Center
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 if (initial == null) "添加提示词" else "保存",
-                                color = if (canSave) Color.White else Color.White.copy(alpha = 0.75f),
+                                color = if (canSave) appColors.onAccent else appColors.onAccent.copy(alpha = 0.75f),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -3506,7 +3486,7 @@ private fun PromptDialog(
                                 Icons.AutoMirrored.Filled.ArrowForward,
                                 null,
                                 Modifier.size(14.dp),
-                                tint = if (canSave) Color.White else Color.White.copy(alpha = 0.75f)
+                                tint = if (canSave) appColors.onAccent else appColors.onAccent.copy(alpha = 0.75f)
                             )
                         }
                     }

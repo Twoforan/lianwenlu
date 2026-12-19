@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.data.decodeOutlineFields
 import com.lianwenqi.app.data.encodeOutlineFields
 import com.lianwenqi.app.data.entity.VolumeOutlineSuggestion
@@ -796,7 +798,7 @@ private fun OutlineSuggestedContent(
     val colors = bookDetailColors()
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = colors.accent.copy(alpha = 0.045f),
+        color = appColors.accentSoft,
         border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.28f)),
         shape = RoundedCornerShape(12.dp)
     ) {
@@ -811,7 +813,7 @@ private fun OutlineSuggestedContent(
                 OutlinedTextField(
                     value = value,
                     onValueChange = onValueChange,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.revealOnIme().fillMaxWidth(),
                     enabled = editable,
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(

@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -216,7 +217,7 @@ internal fun AgentMessageRow(
                 OutlinedTextField(
                     value = draft,
                     onValueChange = onDraftChange,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.revealOnIme().fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
                     minLines = 3,
                     maxLines = 12,
@@ -260,7 +261,7 @@ internal fun AgentMessageRow(
             OutlinedTextField(
                 value = draft,
                 onValueChange = onDraftChange,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.revealOnIme().fillMaxWidth(),
                 minLines = 2,
                 maxLines = 8,
                 textStyle = MaterialTheme.typography.bodyMedium

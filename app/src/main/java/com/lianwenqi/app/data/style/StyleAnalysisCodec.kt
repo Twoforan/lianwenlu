@@ -1,6 +1,5 @@
 package com.lianwenqi.app.data.style
 
-import com.lianwenqi.app.data.entity.StyleProfile
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -78,9 +77,9 @@ object StyleAnalysisCodec {
             val analysis = toAnalysis(obj)
             val json = encode(analysis)
             val bytes = json.toByteArray(Charsets.UTF_8).size
-            if (bytes > StyleProfile.MAX_ANALYSIS_JSON_BYTES) {
+            if (bytes > STYLE_ANALYSIS_MAX_BYTES) {
                 throw Invalid(
-                    "分析结果超过 ${StyleProfile.MAX_ANALYSIS_JSON_BYTES / 1024}KB 上限（当前 $bytes 字节），请重试"
+                    "分析结果超过 ${STYLE_ANALYSIS_MAX_BYTES / 1024}KB 上限（当前 $bytes 字节），请重试"
                 )
             }
             StyleAnalysisParseResult.Success(analysis, json)

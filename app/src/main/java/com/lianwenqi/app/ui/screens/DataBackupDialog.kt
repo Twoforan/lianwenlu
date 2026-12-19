@@ -33,7 +33,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,8 +42,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -53,21 +50,23 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.AppPalette
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.R
 import com.lianwenqi.app.data.BackupSections
 
-/** 沿用设置页与选择器弹窗的紫色、细边框和固定底部操作。 */
-private class BackupDialogColors(dark: Boolean) {
-    val surface = if (dark) Color(0xFF201F28) else Color.White
-    val text = if (dark) Color(0xFFF2EFF7) else Color(0xFF1C2030)
-    val muted = if (dark) Color(0xFFAAA5B8) else Color(0xFF70798C)
-    val line = if (dark) Color(0xFF373340) else Color(0xFFEAECF2)
-    val accent = if (dark) Color(0xFFB0A7FF) else Color(0xFF6658E8)
-    val onAccent = if (dark) Color(0xFF231A54) else Color.White
-    val soft = if (dark) Color(0xFF302A4D) else Color(0xFFF0EFFF)
-    val row = if (dark) Color(0xFF292630) else Color(0xFFF8F8FB)
+/** 沿用设置页与选择器弹窗的主题色、细边框和固定底部操作。 */
+private class BackupDialogColors(palette: AppPalette) {
+    val surface = palette.surface
+    val text = palette.text
+    val muted = palette.muted
+    val line = palette.divider
+    val accent = palette.accent
+    val onAccent = palette.onAccent
+    val soft = palette.accentSoft
+    val row = palette.page
 }
 
 @Composable
@@ -78,8 +77,8 @@ internal fun DataBackupDialog(
     onSave: () -> Unit,
     onShare: () -> Unit
 ) {
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val colors = remember(dark) { BackupDialogColors(dark) }
+    val palette = appColors
+    val colors = remember(palette) { BackupDialogColors(palette) }
     val selectedCount = BackupSections.all.count { it in selectedSections }
     val allSelected = selectedCount == BackupSections.all.size
     val canExport = selectedCount > 0

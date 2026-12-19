@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.R
 
 /** 首字头像和独立标题；右侧保留移动、删除入口。 */
@@ -47,7 +48,7 @@ internal fun OutlineItemHeader(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(30.dp).clip(RoundedCornerShape(10.dp))
-                .background(colors.accent.copy(alpha = 0.09f)),
+                .background(appColors.accentSoft),
             contentAlignment = Alignment.Center
         ) {
             // 头像是标题的装饰，不重复朗读，也不拆开补充平面的 Unicode 字符。
@@ -76,7 +77,7 @@ internal fun OutlineItemHeaderActions(
     onDelete: () -> Unit
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlineAction(R.drawable.ic_outline_move, "移动到其他分类", onMove, tint = Color(0xFF6A6A6A))
+        OutlineAction(R.drawable.ic_outline_move, "移动到其他分类", onMove, tint = appColors.muted)
         OutlineAction(R.drawable.ic_outline_delete, "删除大纲条目", onDelete, tint = MaterialTheme.colorScheme.error)
     }
 }
@@ -133,7 +134,7 @@ private fun OutlineStatusAction(
     ) {
         Row(
             Modifier.clip(RoundedCornerShape(5.dp))
-                .background(if (checked) colors.accent.copy(alpha = 0.09f) else Color.Transparent)
+                .background(if (checked) appColors.accentSoft else Color.Transparent)
                 .padding(horizontal = 7.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)

@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,12 +52,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.agent.context.AgentContextSource
 import com.lianwenqi.app.agent.context.ResolvedAgentReference
 import com.lianwenqi.app.agent.data.dao.AgentMaterialMessageRow
@@ -142,7 +143,7 @@ fun AgentReferenceScreen(
                             "整理本次任务的资料",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF17171B)
+                            color = appColors.text
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -210,7 +211,7 @@ private fun ReferencePageHeader(
     onDismiss: () -> Unit
 ) {
     Surface(
-        color = Color.White,
+        color = appColors.surface,
         shadowElevation = 2.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -222,7 +223,7 @@ private fun ReferencePageHeader(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                color = Color(0xFFF0EFFF),
+                color = appColors.accentSoft,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.size(38.dp)
             ) {
@@ -242,7 +243,7 @@ private fun ReferencePageHeader(
                     "已选资料",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF17171B)
+                    color = appColors.text
                 )
                 Text(
                     "$contextCount 项上下文 · $referenceCount 条引用",
@@ -300,9 +301,9 @@ private fun ReferenceSummaryCard(
 ) {
     Surface(
         modifier = modifier,
-        color = Color.White,
+        color = appColors.surface,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, Color(0xFFE3E6EE))
+        border = BorderStroke(1.dp, appColors.divider)
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Text(title, style = MaterialTheme.typography.labelMedium, color = AgentMuted)
@@ -437,9 +438,9 @@ internal fun SelectedTab(
 private fun EmptySelectedState() {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = Color.White,
+        color = appColors.surface,
         shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, Color(0xFFE3E6EE))
+        border = BorderStroke(1.dp, appColors.divider)
     ) {
         Column(
             Modifier
@@ -448,7 +449,7 @@ private fun EmptySelectedState() {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Surface(
-                color = Color(0xFFF0EFFF),
+                color = appColors.accentSoft,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.size(52.dp)
             ) {
@@ -489,16 +490,16 @@ private fun SelectedContextRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
-        color = Color.White,
+        color = appColors.surface,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, Color(0xFFE3E6EE))
+        border = BorderStroke(1.dp, appColors.divider)
     ) {
         Row(
             Modifier.padding(start = 14.dp, top = 13.dp, end = 6.dp, bottom = 13.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                color = Color(0xFFF0EFFF),
+                color = appColors.accentSoft,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.size(34.dp)
             ) {
@@ -549,7 +550,7 @@ private fun ReferenceModeChip(
     onClick: () -> Unit
 ) {
     val isContext = mode == AgentReferenceMode.CONTEXT
-    val chipColor = if (isContext) Color(0xFFF0EFFF) else Color(0xFFF2F3F6)
+    val chipColor = if (isContext) appColors.accentSoft else appColors.page
     val textColor = if (isContext) AgentAccent else AgentMuted
     Surface(
         modifier = Modifier
@@ -660,11 +661,11 @@ private fun SectionHeader(
             text,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
-            color = Color(0xFF292A33)
+            color = appColors.text
         )
         Spacer(Modifier.width(8.dp))
         Surface(
-            color = Color(0xFFF0EFFF),
+            color = appColors.accentSoft,
             shape = RoundedCornerShape(8.dp)
         ) {
             Text(
@@ -698,18 +699,18 @@ private fun SelectedReferenceRow(
     val isInvalid = status?.valid == false
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = Color.White,
+        color = appColors.surface,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(
             1.dp,
             if (isInvalid) MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
-            else Color(0xFFE3E6EE)
+            else appColors.divider
         )
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 13.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
-                    color = if (isInvalid) MaterialTheme.colorScheme.errorContainer else Color(0xFFF0EFFF),
+                    color = if (isInvalid) MaterialTheme.colorScheme.errorContainer else appColors.accentSoft,
                     shape = RoundedCornerShape(9.dp),
                     modifier = Modifier.size(30.dp)
                 ) {
@@ -739,7 +740,7 @@ private fun SelectedReferenceRow(
                 fontWeight = FontWeight.Medium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                color = Color(0xFF292A33)
+                color = appColors.text
             )
             val sourceLine = listOfNotNull(
                 status?.bookTitle?.takeIf { it.isNotBlank() },
@@ -780,14 +781,14 @@ private fun TaskReferenceRow(
     val invalid = reference.validated && !reference.valid
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = Color(0xFFF8F8FB),
+        color = appColors.page,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, Color(0xFFE3E6EE))
+        border = BorderStroke(1.dp, appColors.divider)
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 13.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
-                    color = Color(0xFFEFF0F5),
+                    color = appColors.page,
                     shape = RoundedCornerShape(9.dp),
                     modifier = Modifier.size(30.dp)
                 ) {
@@ -806,7 +807,7 @@ private fun TaskReferenceRow(
                     color = AgentMuted
                 )
                 Surface(
-                    color = Color(0xFFEFF0F5),
+                    color = appColors.page,
                     shape = RoundedCornerShape(9.dp)
                 ) {
                     Text(
@@ -824,7 +825,7 @@ private fun TaskReferenceRow(
                 fontWeight = FontWeight.Medium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                color = Color(0xFF292A33)
+                color = appColors.text
             )
             Text(
                 "${bookTitle ?: "未知书籍"} · ${reference.referenceMode}",
@@ -885,7 +886,7 @@ internal fun ChapterPickerTab(
             onValueChange = onSearchChange,
             placeholder = { Text("搜索章节标题或梗概") },
             singleLine = true,
-            modifier = Modifier
+            modifier = Modifier.revealOnIme()
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         )
@@ -1037,7 +1038,7 @@ internal fun AgentHistoryTab(
             onValueChange = onSearchChange,
             placeholder = { Text("搜索历史 Agent 会话") },
             singleLine = true,
-            modifier = Modifier
+            modifier = Modifier.revealOnIme()
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         )

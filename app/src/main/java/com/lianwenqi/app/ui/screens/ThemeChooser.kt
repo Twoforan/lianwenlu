@@ -1,0 +1,151 @@
+package com.lianwenqi.app.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.R
+import com.lianwenqi.app.ui.theme.LocalThemeAccent
+import com.lianwenqi.app.ui.theme.ThemeAccent
+import com.lianwenqi.app.ui.theme.appColors
+
+@Composable
+internal fun ThemeChooser(onSelectTheme: (ThemeAccent) -> Unit, onSelectNight: (Boolean) -> Unit) {
+    val current = LocalThemeAccent.current
+    val colors = appColors
+    ThemeLandscape(current)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("主题色", color = colors.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.semantics { heading() })
+            DayNightSelector(onSelectNight)
+        }
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ThemeAccent.entries.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { theme ->
+                        val selected = current == theme
+                        val sample = theme.palette(colors.night)
+                        val shape = RoundedCornerShape(14.dp)
+                        Column(
+                            Modifier.weight(1f).clip(shape)
+                                .background(if (selected) sample.accentSoft else colors.surface)
+                                .border(if (selected) 1.5.dp else 1.dp,
+                                    if (selected) sample.accent else colors.divider, shape)
+                                .testTag("theme_${theme.id}")
+                                .selectable(selected, role = Role.RadioButton) {
+                                    if (!selected) onSelectTheme(theme)
+                                }
+                                .padding(vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Box(Modifier.size(38.dp).background(sample.accent, CircleShape),
+                                contentAlignment = Alignment.Center) {
+                                if (selected) Icon(Icons.Filled.Check, null, tint = sample.onAccent,
+                                    modifier = Modifier.size(22.dp))
+                            }
+                            Text(theme.title, fontSize = 14.sp, lineHeight = 20.sp,
+                                color = if (selected) sample.accent else colors.text,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayNightSelector(onSelectNight: (Boolean) -> Unit) {
+    val colors = appColors
+    val showIcons = LocalDensity.current.fontScale < 1.45f
+    Row(
+        Modifier.selectableGroup().background(colors.surface, CircleShape)
+            .border(1.dp, colors.divider, CircleShape).padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        for (night in listOf(false, true)) {
+            val selected = colors.night == night
+            val tint = if (selected) colors.onAccent else colors.muted
+            Row(
+                Modifier.clip(CircleShape)
+                    .background(if (selected) colors.accent else colors.surface)
+                    .selectable(selected, role = Role.RadioButton) { if (!selected) onSelectNight(night) }
+                    .heightIn(min = 32.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                if (showIcons) Icon(if (night) Icons.Outlined.DarkMode else Icons.Outlined.LightMode,
+                    null, Modifier.size(16.dp), tint = tint)
+                Text(if (night) "夜间" else "日间", color = tint, fontSize = 13.sp, lineHeight = 19.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            }
+        }
+    }
+}
+
+private val titleFont = FontFamily(Font(R.font.reader_kaiti))
+private val verseFont = FontFamily(Font(R.font.reader_songti))
+
+@Composable
+private fun ThemeLandscape(theme: ThemeAccent) {
+    val colors = appColors
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 146.dp)
+            .clip(shape).background(colors.accentSoft)
+            .border(1.dp, colors.divider, shape)
+            .clearAndSetSemantics { contentDescription = "当前主题，${theme.title}。${theme.verse}" },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        InkLandscape(Modifier.matchParentSize())
+        Column(Modifier.padding(start = 22.dp, top = 24.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text(theme.title, color = colors.accent, fontSize = 32.sp, lineHeight = 40.sp,
+                    fontFamily = titleFont, letterSpacing = 3.sp)
+                Box(Modifier.background(colors.accent, RoundedCornerShape(3.dp)).padding(2.dp)
+                    .border(0.5.dp, colors.onAccent, RoundedCornerShape(2.dp)).padding(2.dp),
+                    contentAlignment = Alignment.Center) {
+                    Text("文", fontFamily = verseFont, color = colors.onAccent, fontSize = 11.sp, lineHeight = 12.sp)
+                }
+            }
+            Text(theme.verse, color = colors.text, fontSize = 14.sp, lineHeight = 21.sp,
+                fontFamily = verseFont, letterSpacing = 1.sp)
+        }
+    }
+}

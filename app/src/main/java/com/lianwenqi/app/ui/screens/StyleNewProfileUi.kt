@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.ui.components.CenteredDialog
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.data.entity.AiModel
@@ -926,7 +928,7 @@ private fun NewStyleResultCard(
                 focusedContainerColor = palette.page, unfocusedContainerColor = palette.page,
                 cursorColor = palette.accent
             ),
-            modifier = Modifier.fillMaxWidth().testTag("style-profile-name")
+            modifier = Modifier.revealOnIme().fillMaxWidth().testTag("style-profile-name")
         )
         if (error != null) {
             Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, lineHeight = 19.sp)
@@ -959,7 +961,7 @@ private fun NewStylePrimaryAction(
         onClick = onClick, enabled = enabled,
         shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(containerColor = palette.accent,
-            contentColor = androidx.compose.ui.graphics.Color.White,
+            contentColor = appColors.onAccent,
             disabledContainerColor = palette.tile, disabledContentColor = palette.secondary),
         contentPadding = PaddingValues(horizontal = if (stacked) 16.dp else 24.dp,
             vertical = if (stacked) 4.dp else 10.dp),

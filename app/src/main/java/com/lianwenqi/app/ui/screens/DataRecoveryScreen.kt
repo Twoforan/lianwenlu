@@ -57,6 +57,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import com.lianwenqi.app.ui.theme.appPalette
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,13 +67,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.data.BackupBook
 import com.lianwenqi.app.data.BackupBookContentSections
 import com.lianwenqi.app.data.BackupPayload
@@ -90,7 +91,8 @@ import java.util.Locale
 fun DataRecoveryScreen(onBack: () -> Unit) {
     val vm = appViewModel { BackupRestoreViewModel(it) }
     val nightMode by vm.nightMode.collectAsState()
-    val colors = remember(nightMode) { BackupPageColors(nightMode) }
+    val palette = appPalette(nightMode)
+    val colors = remember(palette) { BackupPageColors(palette) }
     val context = LocalContext.current
 
     val payload = vm.recoveryPayload
@@ -182,9 +184,9 @@ fun DataRecoveryScreen(onBack: () -> Unit) {
                         enabled = canRestore,
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         shape = RoundedCornerShape(13.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White)
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = appColors.onAccent)
                     ) {
-                        if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                        if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = appColors.onAccent, strokeWidth = 2.dp)
                         else Icon(Icons.Outlined.CloudDownload, contentDescription = null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(vm.busyText ?: "开始恢复", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -466,7 +468,7 @@ private fun RecoveryBookRow(
 
 @Composable
 private fun WarningCard(colors: BackupPageColors, message: String, warning: Boolean) {
-    val color = if (warning) Color(0xFFB35E16) else colors.muted
+    val color = if (warning) appColors.warning else colors.muted
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (warning) color.copy(alpha = 0.09f) else colors.surface)
             .padding(12.dp),

@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -72,14 +73,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.AppPalette
+import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.data.BackupBookContentSections
 import com.lianwenqi.app.data.BackupSections
 import com.lianwenqi.app.data.entity.Book
@@ -97,7 +99,8 @@ fun DataBackupScreen(onBack: () -> Unit) {
     val analyzedStyles by vm.analyzedStyleProfiles.collectAsState()
     val nightMode by vm.nightMode.collectAsState()
     val context = LocalContext.current
-    val colors = remember(nightMode) { BackupPageColors(nightMode) }
+    val palette = appPalette(nightMode)
+    val colors = remember(palette) { BackupPageColors(palette) }
 
     var sections by rememberSaveable { mutableStateOf(BackupSections.all.toSet()) }
     var contentSections by rememberSaveable { mutableStateOf(BackupBookContentSections.all) }
@@ -223,7 +226,7 @@ fun DataBackupScreen(onBack: () -> Unit) {
                             enabled = hasExportContent && !busy,
                             modifier = Modifier.weight(1.25f).height(48.dp),
                             shape = RoundedCornerShape(13.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White)
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = appColors.onAccent)
                         ) {
                             Icon(Icons.Outlined.FileDownload, contentDescription = null, Modifier.size(18.dp))
                             Spacer(Modifier.width(7.dp))
@@ -529,7 +532,7 @@ internal fun BackupSearchField(value: String, onValueChange: (String) -> Unit, c
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.revealOnIme().weight(1f),
             singleLine = true,
             textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.text, fontSize = 12.sp),
             decorationBox = { inner ->
@@ -584,13 +587,13 @@ private fun groupFilterLabel(filter: Long?, groups: List<BookGroup>): String = w
     else -> groups.firstOrNull { it.id == filter }?.name ?: "全部分组"
 }
 
-internal class BackupPageColors(night: Boolean) {
-    val canvas = if (night) Color(0xFF17161C) else Color(0xFFF5F6FA)
-    val surface = if (night) Color(0xFF201F28) else Color.White
-    val selected = if (night) Color(0xFF29253D) else Color(0xFFFAF9FF)
-    val soft = if (night) Color(0xFF302A4D) else Color(0xFFF0EFFF)
-    val text = if (night) Color(0xFFF2EFF7) else Color(0xFF1C2030)
-    val muted = if (night) Color(0xFFA6A1B3) else Color(0xFF70798C)
-    val accent = if (night) Color(0xFFA99FFF) else Color(0xFF6658E8)
-    val border = if (night) Color(0xFF373340) else Color(0xFFE8EAF1)
+internal class BackupPageColors(palette: AppPalette) {
+    val canvas = palette.page
+    val surface = palette.surface
+    val selected = palette.accentSoft
+    val soft = palette.accentSoft
+    val text = palette.text
+    val muted = palette.muted
+    val accent = palette.accent
+    val border = palette.divider
 }

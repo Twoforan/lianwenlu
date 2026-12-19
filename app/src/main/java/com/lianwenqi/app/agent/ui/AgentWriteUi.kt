@@ -44,6 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.agent.data.entity.AgentWriteOperation
 import com.lianwenqi.app.agent.data.entity.AgentWriteOperationStatus
 import com.lianwenqi.app.agent.data.entity.AgentWriteOperationType
@@ -540,8 +542,8 @@ internal fun AgentWriteDiffView(before: String, after: String, scrollable: Boole
     ) {
         lines.forEach { line ->
             val color = when (line.kind) {
-                DiffKind.ADDED -> if (dark) Color(0xFF81C784) else Color(0xFF2E7D32)
-                DiffKind.REMOVED -> if (dark) Color(0xFFEF9A9A) else Color(0xFFC62828)
+                DiffKind.ADDED -> appPalette(dark).success
+                DiffKind.REMOVED -> appPalette(dark).danger
                 DiffKind.SAME -> MaterialTheme.colorScheme.onSurfaceVariant
             }
             val prefix = when (line.kind) {
@@ -653,10 +655,10 @@ private fun lcsDiff(before: List<String>, after: List<String>): List<DiffLine> {
 @Composable
 private fun RiskBadge(risk: String) {
     val (label, color) = when (risk) {
-        AgentWriteRiskLevel.HIGH_RISK_WRITE -> "高风险" to Color(0xFFC62828)
-        AgentWriteRiskLevel.DESTRUCTIVE -> "破坏性" to Color(0xFFB71C1C)
-        AgentWriteRiskLevel.LOW_RISK_WRITE -> "低风险" to Color(0xFF2E7D32)
-        else -> "一般写入" to Color(0xFF2E7D32)
+        AgentWriteRiskLevel.HIGH_RISK_WRITE -> "高风险" to appColors.danger
+        AgentWriteRiskLevel.DESTRUCTIVE -> "破坏性" to appColors.danger
+        AgentWriteRiskLevel.LOW_RISK_WRITE -> "低风险" to appColors.success
+        else -> "一般写入" to appColors.success
     }
     Surface(color = color.copy(alpha = 0.12f)) {
         Text(
@@ -688,17 +690,18 @@ internal fun confirmLabel(operationType: String): String = when (operationType) 
     else -> "确认写入"
 }
 
+@Composable
 private fun statusColor(status: String): Color = when (status) {
-    AgentWriteOperationStatus.SUCCEEDED -> Color(0xFF2E7D32)
+    AgentWriteOperationStatus.SUCCEEDED -> appColors.success
     AgentWriteOperationStatus.FAILED,
     AgentWriteOperationStatus.CONFLICT,
-    AgentWriteOperationStatus.REJECTED -> Color(0xFFC62828)
+    AgentWriteOperationStatus.REJECTED -> appColors.danger
 
-    AgentWriteOperationStatus.EXECUTING -> Color(0xFF1565C0)
+    AgentWriteOperationStatus.EXECUTING -> appColors.info
     AgentWriteOperationStatus.ROLLED_BACK,
-    AgentWriteOperationStatus.CANCELLED -> Color(0xFF757575)
+    AgentWriteOperationStatus.CANCELLED -> appColors.muted
 
-    else -> Color(0xFFF57C00)
+    else -> appColors.warning
 }
 
 internal fun agentWriteFormatTime(time: Long): String = runCatching {

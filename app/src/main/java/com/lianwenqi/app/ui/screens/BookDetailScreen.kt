@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -111,6 +112,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.R
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.Chapter
@@ -1086,7 +1088,7 @@ internal fun OutlineCategoryTab(
     modifier: Modifier = Modifier
 ) {
     val colors = bookDetailColors()
-    val background = if (selected) colors.accent.copy(alpha = 0.09f) else colors.page
+    val background = if (selected) appColors.accentSoft else colors.page
     val foreground = if (selected) colors.accent else colors.secondary
     Row(
         modifier
@@ -1177,7 +1179,7 @@ internal fun OutlineRow(
                 ) else Modifier
             ),
         shape = RoundedCornerShape(10.dp),
-        color = if (selectionMode && selected) detailColors.accent.copy(alpha = 0.06f) else detailColors.page,
+        color = if (selectionMode && selected) appColors.accentSoft else detailColors.page,
         border = BorderStroke(1.dp, if (selectionMode && selected) detailColors.accent else detailColors.divider),
         shadowElevation = if (selectionMode) 0.dp else 2.dp
     ) {
@@ -1202,7 +1204,7 @@ internal fun OutlineRow(
                             contentAlignment = Alignment.Center
                         ) {
                             if (selected) {
-                                Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = Color.White)
+                                Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = appColors.onAccent)
                             }
                         }
                     }
@@ -1231,7 +1233,7 @@ internal fun OutlineRow(
                                 )
                                 Text(
                                     value, Modifier.weight(1f), fontSize = 12.sp, lineHeight = 18.sp,
-                                    color = Color(0xFF6A6A6A), maxLines = if (isExpanded) Int.MAX_VALUE else 1,
+                                    color = appColors.muted, maxLines = if (isExpanded) Int.MAX_VALUE else 1,
                                     overflow = TextOverflow.Ellipsis,
                                     onTextLayout = { if (it.hasVisualOverflow) overflowed = true }
                                 )
@@ -1330,7 +1332,7 @@ private fun OutlineContentBlockView(block: OutlineContentBlock) {
         is OutlineContentBlock.TextBlock -> Text(
             block.value,
             style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFF6A6A6A)
+            color = appColors.muted
         )
 
         is OutlineContentBlock.TableBlock -> {
@@ -1362,7 +1364,7 @@ private fun OutlineContentBlockView(block: OutlineContentBlock) {
                             Text(
                                 row.getOrElse(columnIndex) { "" },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (rowIndex == 0) Color.Unspecified else Color(0xFF6A6A6A),
+                                color = if (rowIndex == 0) Color.Unspecified else appColors.muted,
                                 fontWeight = if (rowIndex == 0) FontWeight.SemiBold else null,
                                 modifier = Modifier
                                     .weight(1f)
@@ -1539,7 +1541,7 @@ private fun SortPage(
         BookDetailManagementHeader(title = title, onBack = finish, subtitle = "共 ${order.size} 项 · 调整后即时保存") {
             Button(
                 onClick = finish, shape = RoundedCornerShape(20.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = appColors.onAccent),
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
             ) { Text("完成", fontSize = 13.sp) }
         }
@@ -1564,7 +1566,7 @@ private fun SortPage(
                             shape = RoundedCornerShape(14.dp)
                         }
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (index == draggingIndex) colors.accent.copy(alpha = 0.08f) else colors.page)
+                        .background(if (index == draggingIndex) appColors.accentSoft else colors.page)
                         .border(1.dp, if (index == draggingIndex) colors.accent.copy(alpha = 0.4f) else colors.divider,
                             RoundedCornerShape(14.dp))
                         .pointerInput(Unit) {
@@ -1605,7 +1607,7 @@ private fun SortPage(
                 ) {
                     Text(
                         "${index + 1}".padStart(2, '0'),
-                        Modifier.clip(RoundedCornerShape(9.dp)).background(colors.accent.copy(alpha = 0.08f))
+                        Modifier.clip(RoundedCornerShape(9.dp)).background(appColors.accentSoft)
                             .padding(horizontal = 10.dp, vertical = 7.dp),
                         color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
                     )
@@ -1716,7 +1718,7 @@ private fun BatchManagePage(
                         .zIndex(if (index == draggingIndex) 1f else 0f)
                         .graphicsLayer { translationY = if (index == draggingIndex) dragOffset else 0f }
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (checked || index == draggingIndex) colors.accent.copy(alpha = 0.065f) else colors.page)
+                        .background(if (checked || index == draggingIndex) appColors.accentSoft else colors.page)
                         .border(1.dp, if (checked) colors.accent.copy(alpha = 0.4f) else colors.divider, RoundedCornerShape(14.dp))
                         .selectable(selected = checked, role = Role.Checkbox, onClick = {
                             selected.value = if (checked) selected.value - chapter.id else selected.value + chapter.id
@@ -1731,7 +1733,7 @@ private fun BatchManagePage(
                             .border(1.5.dp, if (checked) colors.accent else colors.secondary.copy(alpha = 0.6f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (checked) Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = Color.White)
+                        if (checked) Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = appColors.onAccent)
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
@@ -1916,7 +1918,7 @@ private fun BatchActionRow(buttons: List<BatchAction>) {
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
                 colors = ButtonDefaults.textButtonColors(
                     contentColor = if (b.danger) MaterialTheme.colorScheme.error else colors.accent,
-                    containerColor = if (b.danger) MaterialTheme.colorScheme.error.copy(alpha = 0.05f) else colors.accent.copy(alpha = 0.045f),
+                    containerColor = if (b.danger) MaterialTheme.colorScheme.error.copy(alpha = 0.05f) else appColors.accentSoft,
                     disabledContentColor = colors.secondary.copy(alpha = 0.5f)
                 )
             ) {
@@ -2020,7 +2022,7 @@ private fun NameInputDialog(
                 onValueChange = { text = it },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.revealOnIme().fillMaxWidth()
             )
         },
         confirmButton = {

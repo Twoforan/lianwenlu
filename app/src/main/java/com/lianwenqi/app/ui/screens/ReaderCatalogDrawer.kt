@@ -65,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.R
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.Chapter
@@ -359,7 +360,7 @@ private fun ReaderCatalogVolumeRow(
 ) {
     val colors = readerChromeColors()
     val volumeColor = if (colors.surface.luminance() < 0.5f) colors.text.copy(alpha = 0.75f)
-        else Color(0xFF6A6A6A)
+        else appColors.muted
     Row(
         Modifier.fillMaxWidth().heightIn(min = 44.dp)
             .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
@@ -393,7 +394,7 @@ private fun ReaderCatalogChapterRow(
     onSelect: () -> Unit
 ) {
     val colors = readerChromeColors()
-    val highlight = if (colors.surface.luminance() < 0.5f) Color(0xFF38314F) else Color(0xFFF0EDFF)
+    val highlight = appColors.accentSoft
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 19.dp)
             .clip(RoundedCornerShape(10.dp))

@@ -82,6 +82,7 @@ class Prefs(private val context: Context) {
 
     private object K {
         val nightMode = booleanPreferencesKey("night_mode")
+        val themeAccentId = stringPreferencesKey("theme_accent_id")
         // 内置说明书的导入状态：上次导入时的 App 版本号 + 说明书书籍 id + 说明书内容签名
         val manualVersion = intPreferencesKey("manual_version")
         val manualBookId = longPreferencesKey("manual_book_id")
@@ -300,6 +301,7 @@ class Prefs(private val context: Context) {
     }
 
     val nightMode: Flow<Boolean> = context.dataStore.data.map { it[K.nightMode] ?: false }
+    val themeAccentId: Flow<String?> = context.dataStore.data.map { it[K.themeAccentId] }
 
     /** 内置说明书上次导入时的 App 版本号（0 表示从未导入） */
     val manualVersion: Flow<Int> = context.dataStore.data.map { it[K.manualVersion] ?: 0 }
@@ -721,6 +723,7 @@ class Prefs(private val context: Context) {
     }
 
     suspend fun setNightMode(v: Boolean) = writePrefs { it[K.nightMode] = v }
+    suspend fun setThemeAccentId(id: String) = writePrefs { it[K.themeAccentId] = id }
     /** 记录说明书导入/更新结果：书籍 id + 本次导入时的 App 版本号 + 说明书内容签名 */
     suspend fun setManualMeta(bookId: Long, version: Int, signature: String) = writePrefs {
         it[K.manualBookId] = bookId

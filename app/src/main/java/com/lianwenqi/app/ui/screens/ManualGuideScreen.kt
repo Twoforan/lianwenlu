@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.appPalette
 
 /**
  * 设置中的使用说明：以设置页现有的浅灰画布、圆角白卡与紫色强调色，
@@ -49,12 +51,12 @@ import androidx.compose.ui.unit.sp
 fun ManualGuideScreen(onBack: () -> Unit) {
     val nightMode = MaterialTheme.colorScheme.background.luminance() < 0.45f
     val page = settingsPageBackground(nightMode)
-    val card = if (nightMode) Color(0xFF201F28) else Color.White
-    val title = if (nightMode) Color(0xFFF2EFF7) else Color(0xFF24283A)
-    val body = if (nightMode) Color(0xFFB4B0BF) else Color(0xFF70798C)
-    val accent = if (nightMode) Color(0xFF9F94FF) else Color(0xFF6658E8)
-    val accentSoft = if (nightMode) Color(0xFF302A4D) else Color(0xFFF0EFFF)
-    val stroke = if (nightMode) Color(0xFF34313F) else Color(0xFFE9EAF1)
+    val card = appPalette(nightMode).surface
+    val title = appPalette(nightMode).text
+    val body = appPalette(nightMode).muted
+    val accent = appPalette(nightMode).accent
+    val accentSoft = appPalette(nightMode).accentSoft
+    val stroke = appPalette(nightMode).divider
     val shape = RoundedCornerShape(16.dp)
 
     Scaffold(
@@ -153,7 +155,7 @@ fun ManualGuideScreen(onBack: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (nightMode) Color(0xFF22202B) else Color(0xFFEDECFB))
+                    .background(if (nightMode) appColors.page else appColors.accentSoft)
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.Top

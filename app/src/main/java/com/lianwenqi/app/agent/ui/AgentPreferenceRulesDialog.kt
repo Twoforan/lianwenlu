@@ -54,7 +54,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -67,6 +66,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.agent.rules.AgentPreferenceRule
 import com.lianwenqi.app.agent.rules.AgentPreferenceRuleLimits
 import com.lianwenqi.app.agent.rules.displayName
@@ -433,7 +433,7 @@ private fun AgentPreferenceRuleItem(
                 RuleTextAction(
                     if (copied) "已复制" else "复制", { clipboard.setText(AnnotatedString(rule.content)); copied = true },
                     icon = Icons.Outlined.ContentCopy, enabled = enabled,
-                    tint = if (colors.surface.luminance() < .5f) Color(0xFF93C6B9) else Color(0xFF6D9B91)
+                    tint = appColors.success
                 )
                 RuleTextAction("删除", onDelete, icon = Icons.Outlined.DeleteOutline, enabled = enabled, tint = MaterialTheme.colorScheme.error)
             }
@@ -459,7 +459,7 @@ private fun RuleQuickSwitch(rule: AgentPreferenceRule, enabled: Boolean, onToggl
                 .padding(2.dp),
             contentAlignment = if (rule.enabled) Alignment.CenterEnd else Alignment.CenterStart
         ) {
-            Box(Modifier.size(14.dp).background(Color.White, CircleShape))
+            Box(Modifier.size(14.dp).background(appColors.surface, CircleShape))
         }
     }
 }
@@ -487,7 +487,7 @@ private fun RuleFooterButton(
 ) {
     val colors = agentHistoryPalette()
     val accent = if (destructive) MaterialTheme.colorScheme.error else colors.accent
-    val primaryInk = if (colors.surface.luminance() < .5f) Color(0xFF171722) else Color.White
+    val primaryInk = appColors.onAccent
     val shape = RoundedCornerShape(13.dp)
     Box(
         modifier.heightIn(min = 48.dp).clip(shape)

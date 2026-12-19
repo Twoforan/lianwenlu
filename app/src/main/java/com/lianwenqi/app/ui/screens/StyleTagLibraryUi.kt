@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,8 +62,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -77,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.data.StyleTagRules
 import com.lianwenqi.app.data.entity.StyleSampleChunk
 import com.lianwenqi.app.data.entity.StyleTag
@@ -156,7 +156,7 @@ internal fun StyleTagLibraryPage(
             item(key = "search") {
                 OutlinedTextField(
                     value = query, onValueChange = onQueryChange,
-                    modifier = Modifier.fillMaxWidth().testTag("style-tag-search"),
+                    modifier = Modifier.revealOnIme().fillMaxWidth().testTag("style-tag-search"),
                     placeholder = { Text("搜索标签名称或说明", fontSize = 12.sp) },
                     leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(20.dp)) },
                     trailingIcon = {
@@ -317,7 +317,7 @@ internal fun TagEditDialog(
                             OutlinedTextField(
                                 value = name, onValueChange = { name = it },
                                 placeholder = { Text("例如：短句叙事", fontSize = 12.sp) }, singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("style-tag-name")
+                                modifier = Modifier.revealOnIme().fillMaxWidth().testTag("style-tag-name")
                                     .semantics { contentDescription = "标签名称" },
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 20.sp),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -331,7 +331,7 @@ internal fun TagEditDialog(
                                 value = description, onValueChange = { description = it },
                                 placeholder = { Text("描述这个标签代表的写作特征", fontSize = 12.sp) },
                                 minLines = 3, maxLines = 5,
-                                modifier = Modifier.fillMaxWidth().testTag("style-tag-description")
+                                modifier = Modifier.revealOnIme().fillMaxWidth().testTag("style-tag-description")
                                     .semantics { contentDescription = "定义 / 说明（可选）" },
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 20.sp),
                                 shape = RoundedCornerShape(10.dp), colors = tagLibraryFieldColors(palette)
@@ -451,7 +451,7 @@ private fun TagLibraryPrimaryButton(
     Button(onClick = onClick, modifier = modifier.heightIn(min = 48.dp), enabled = enabled,
         shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         colors = ButtonDefaults.buttonColors(containerColor = palette.accent,
-            contentColor = if (palette.page.luminance() < 0.45f) Color(0xFF21194B) else Color.White,
+            contentColor = appColors.onAccent,
             disabledContainerColor = palette.tile, disabledContentColor = palette.secondary)) {
         if (showAddIcon) {
             Icon(Icons.Filled.Add, null, Modifier.size(16.dp))

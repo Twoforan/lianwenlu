@@ -26,7 +26,6 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.R
 
 internal val ReaderHeaderHeight = 73.dp
@@ -68,17 +68,7 @@ internal data class ReaderChromeColors(
 
 @Composable
 internal fun readerChromeColors(): ReaderChromeColors =
-    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
-        ReaderChromeColors(
-            Color(0xFF201F28), Color(0xFF17161C), Color(0xFFF2EFF7),
-            Color(0xFF9C97A8), Color(0xFF34313F), Color(0xFF9F94FF)
-        )
-    } else {
-        ReaderChromeColors(
-            Color.White, Color(0xFFF5F6FA), Color.Black,
-            Color(0xFF9299AB), Color(0xFFEEEFF4), Color(0xFF6658E8)
-        )
-    }
+    with(appColors) { ReaderChromeColors(surface, page, text, muted, divider, accent) }
 
 /** 系统栏随阅读菜单切换配色，离开预览后恢复进入前的状态。 */
 @Suppress("DEPRECATION")
@@ -265,7 +255,7 @@ private fun ReaderBottomEntry(
     }
     Column(
         modifier.padding(horizontal = 3.dp).clip(RoundedCornerShape(10.dp))
-            .background(if (selected) colors.accent.copy(alpha = 0.08f) else Color.Transparent)
+            .background(if (selected) appColors.accentSoft else Color.Transparent)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { this.selected = selected }
             .heightIn(min = 58.dp).padding(vertical = 5.dp),

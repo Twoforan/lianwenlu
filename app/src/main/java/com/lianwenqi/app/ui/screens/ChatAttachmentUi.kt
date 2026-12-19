@@ -49,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -61,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.SubcomposeAsyncImage
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.R
 import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
@@ -82,17 +82,8 @@ private data class AttachmentColors(
 )
 
 @Composable
-private fun attachmentColors(): AttachmentColors {
-    val colors = MaterialTheme.colorScheme
-    val dark = colors.surface.luminance() < 0.5f
-    return if (dark) {
-        AttachmentColors(colors.surface, colors.background, colors.onSurface,
-            colors.onSurfaceVariant, colors.outlineVariant, colors.primary,
-            colors.primary.copy(alpha = 0.12f))
-    } else {
-        AttachmentColors(Color.White, Color(0xFFF5F6FA), Color(0xFF22232A),
-            Color(0xFF70798C), Color(0xFFE3E6EE), Color(0xFF6658E8), Color(0xFFF0EDFF))
-    }
+private fun attachmentColors(): AttachmentColors = with(appColors) {
+    AttachmentColors(surface, page, text, muted, divider, accent, accentSoft)
 }
 
 /** 普通聊天和 Agent 共用；查看与移除是两个独立的点击区域。 */
@@ -342,7 +333,7 @@ internal fun AttachmentPreviewDialog(
                             onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = colors.accent,
-                                contentColor = if (colors.accent.luminance() > 0.5f) Color(0xFF20212A) else Color.White),
+                                contentColor = appColors.onAccent),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
                         ) { Text("完成", fontSize = 13.sp, fontWeight = FontWeight.Medium) }
                     }

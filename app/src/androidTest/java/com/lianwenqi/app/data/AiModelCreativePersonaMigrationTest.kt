@@ -70,7 +70,7 @@ class AiModelCreativePersonaMigrationTest {
         }
 
         withDatabase { migrated ->
-            assertEquals(45, migrated.openHelper.writableDatabase.version)
+            assertEquals(46, migrated.openHelper.writableDatabase.version)
             assertEquals(model, migrated.aiModelDao().getById(model.id))
             assertEquals(provider, migrated.providerDao().getById(provider.id))
             assertEquals(key, migrated.providerKeyDao().getById(key.id))
@@ -169,7 +169,7 @@ class AiModelCreativePersonaMigrationTest {
 
     private suspend fun <T> withDatabase(block: suspend (AppDatabase) -> T): T {
         val db = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-            .addMigrations(AppDatabase.MIGRATION_44_45).build()
+            .addMigrations(AppDatabase.MIGRATION_44_45, AppDatabase.MIGRATION_45_46).build()
         return try { block(db) } finally { db.close() }
     }
 }

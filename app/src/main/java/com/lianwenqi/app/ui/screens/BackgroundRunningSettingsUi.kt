@@ -59,6 +59,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.background.BackgroundRunningController
 import com.lianwenqi.app.background.BackgroundRunningPermissionState
@@ -102,14 +104,15 @@ private data class BackgroundPalette(
     val border: Color
 )
 
+@Composable
 private fun backgroundPalette(nightMode: Boolean) = BackgroundPalette(
     page = settingsPageBackground(nightMode),
-    card = if (nightMode) Color(0xFF201F28) else Color.White,
-    title = if (nightMode) Color(0xFFF2EFF7) else Color(0xFF202133),
-    body = if (nightMode) Color(0xFFA6A1B3) else Color(0xFF70798C),
-    accent = if (nightMode) Color(0xFF9F94FF) else Color(0xFF6658E8),
-    accentSoft = if (nightMode) Color(0xFF302A4D) else Color(0xFFF0EFFF),
-    border = if (nightMode) Color(0xFF34313F) else Color(0xFFE8EAF0)
+    card = appPalette(nightMode).surface,
+    title = appPalette(nightMode).text,
+    body = appPalette(nightMode).muted,
+    accent = appPalette(nightMode).accent,
+    accentSoft = appPalette(nightMode).accentSoft,
+    border = appPalette(nightMode).divider
 )
 
 /** 后台运行设置：展示系统实时授权状态，并在全部条件满足后才允许开启。 */
@@ -380,7 +383,7 @@ private fun BackgroundSwitchCard(
                 checked = enabled,
                 onCheckedChange = onCheckedChange,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
+                    checkedThumbColor = appColors.onAccent,
                     checkedTrackColor = palette.accent,
                     uncheckedTrackColor = palette.border,
                     uncheckedBorderColor = palette.border
@@ -432,7 +435,7 @@ private fun RunningStatusCard(
                     lineHeight = 18.sp
                 )
                 if (!error.isNullOrBlank()) {
-                    Text(error, color = Color(0xFFC62828), fontSize = 12.sp, lineHeight = 18.sp)
+                    Text(error, color = appColors.danger, fontSize = 12.sp, lineHeight = 18.sp)
                 }
             }
         }

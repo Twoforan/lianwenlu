@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -611,7 +612,7 @@ private fun StyleProfileHeader(
                             singleLine = true,
                             shape = RoundedCornerShape(10.dp),
                             colors = styleDetailFieldColors(palette),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.revealOnIme().fillMaxWidth()
                         )
                     } else {
                         Text(
@@ -904,7 +905,7 @@ private fun FormTextField(
         shape = RoundedCornerShape(10.dp),
         colors = styleDetailFieldColors(palette),
         textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 19.sp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.revealOnIme().fillMaxWidth()
     )
 }
 

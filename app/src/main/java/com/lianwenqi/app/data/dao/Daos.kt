@@ -521,6 +521,9 @@ interface AiModelDao {
 
 @Dao
 interface ChatDao {
+    @Query("SELECT * FROM chat_session ORDER BY id ASC")
+    suspend fun allForSync(): List<ChatSession>
+
     @Query("SELECT * FROM chat_session ORDER BY updatedAt DESC")
     fun observeSessions(): Flow<List<ChatSession>>
 
@@ -560,6 +563,10 @@ interface ChatDao {
 
     @Query("UPDATE chat_session SET title = :title WHERE id = :id")
     suspend fun updateSessionTitle(id: Long, title: String)
+
+    /** 只刷新会话最近使用时间，不覆盖标题 / 前缀等其他字段 */
+    @Query("UPDATE chat_session SET updatedAt = :updatedAt WHERE id = :id")
+    suspend fun touchSession(id: Long, updatedAt: Long)
 
     /** 更新会话级「前缀」（自定义前缀 + 已冻结条目） */
     @Query("UPDATE chat_session SET prefix = :prefix WHERE id = :id")

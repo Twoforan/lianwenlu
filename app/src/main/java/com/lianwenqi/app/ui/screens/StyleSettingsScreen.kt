@@ -57,6 +57,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import androidx.compose.runtime.Composable
@@ -722,13 +724,13 @@ fun rememberStyleSettingsPalette(): StyleSettingsPalette {
     val nightMode = MaterialTheme.colorScheme.background.luminance() < 0.45f
     return StyleSettingsPalette(
         page = settingsPageBackground(nightMode),
-        card = if (nightMode) Color(0xFF201F28) else Color.White,
-        tile = if (nightMode) Color(0xFF302A4D) else Color(0xFFF0EFFF),
-        title = if (nightMode) Color(0xFFF2EFF7) else Color(0xFF202133),
-        secondary = if (nightMode) Color(0xFFA6A1B3) else Color(0xFF70798C),
-        accent = if (nightMode) Color(0xFF9F94FF) else Color(0xFF6658E8),
-        border = if (nightMode) Color(0xFF34313F) else Color(0xFFE3E6EE),
-        selectedTab = if (nightMode) Color(0xFF302A4D) else Color(0xFFF0EFFF)
+        card = appPalette(nightMode).surface,
+        tile = appPalette(nightMode).accentSoft,
+        title = appPalette(nightMode).text,
+        secondary = appPalette(nightMode).muted,
+        accent = appPalette(nightMode).accent,
+        border = appPalette(nightMode).divider,
+        selectedTab = appPalette(nightMode).accentSoft
     )
 }
 
@@ -2064,7 +2066,7 @@ internal fun StyleAnalysisDetailDialog(analysis: StyleAnalysis, onDismiss: () ->
                         shape = RoundedCornerShape(11.dp),
                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                             containerColor = palette.accent,
-                            contentColor = if (palette.page.luminance() < 0.45f) Color(0xFF21194B) else Color.White
+                            contentColor = appColors.onAccent
                         )
                     ) { Text("关闭", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                 }

@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -33,8 +34,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -44,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 
@@ -85,7 +85,7 @@ internal fun BookTitleRenameDialog(
                             if (isVolume) Icons.Outlined.FolderOpen else Icons.Outlined.Edit,
                             contentDescription = null,
                             modifier = Modifier.clip(RoundedCornerShape(12.dp))
-                                .background(colors.accent.copy(alpha = 0.08f)).padding(10.dp).size(22.dp),
+                                .background(appColors.accentSoft).padding(10.dp).size(22.dp),
                             tint = colors.accent
                         )
                         Column(Modifier.weight(1f)) {
@@ -108,7 +108,7 @@ internal fun BookTitleRenameDialog(
                         OutlinedTextField(
                             value = text,
                             onValueChange = onTextChange,
-                            modifier = Modifier.fillMaxWidth().testTag("book-title-rename-input")
+                            modifier = Modifier.revealOnIme().fillMaxWidth().testTag("book-title-rename-input")
                                 .semantics { contentDescription = inputLabel },
                             placeholder = { Text("输入新的$inputLabel") },
                             singleLine = true,
@@ -144,8 +144,8 @@ internal fun BookTitleRenameDialog(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = colors.accent,
-                                contentColor = if (colors.page.luminance() < 0.5f) colors.page else Color.White,
-                                disabledContainerColor = colors.accent.copy(alpha = 0.1f),
+                                contentColor = appColors.onAccent,
+                                disabledContainerColor = appColors.accentSoft,
                                 disabledContentColor = colors.secondary
                             )
                         ) { Text("确定", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }

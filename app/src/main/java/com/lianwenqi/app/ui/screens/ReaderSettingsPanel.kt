@@ -35,7 +35,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -45,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.R
 import com.lianwenqi.app.util.FormatSettings
 import com.lianwenqi.app.util.ReaderSettings
@@ -52,9 +52,6 @@ import com.lianwenqi.app.util.StyleSettings
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val SettingsAccent = Color(0xFF6658E8)
-private val SettingsMuted = Color(0xFF9299AB)
-private val SettingsTrack = Color(0xFFE1DDEA)
 
 /** 阅读设置底部抽屉；标题固定，排版和阅读行为设置在下方滚动。 */
 @Composable
@@ -76,7 +73,7 @@ fun ReaderSettingsPanel(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp),
-        color = Color.White
+        color = appColors.surface
     ) {
         Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
             Box(
@@ -84,27 +81,27 @@ fun ReaderSettingsPanel(
                     .align(Alignment.CenterHorizontally)
                     .padding(top = 14.dp, bottom = 10.dp)
                     .size(width = 34.dp, height = 5.dp)
-                    .background(Color(0xFFD8D9E0), CircleShape)
+                    .background(appColors.divider, CircleShape)
             )
             Row(
                 Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
-                    Modifier.size(37.dp).background(Color(0xFFF0EDFF), RoundedCornerShape(15.dp)),
+                    Modifier.size(37.dp).background(appColors.accentSoft, RoundedCornerShape(15.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         painterResource(R.drawable.ic_reader_settings),
                         contentDescription = null,
-                        tint = SettingsAccent,
+                        tint = appColors.accent,
                         modifier = Modifier.size(width = 18.dp, height = 17.dp)
                     )
                 }
                 Spacer(Modifier.width(12.dp))
                 Text(
                     "阅读设置",
-                    color = Color.Black,
+                    color = appColors.text,
                     fontSize = 16.sp,
                     lineHeight = 24.sp,
                     fontWeight = FontWeight.Medium,
@@ -114,7 +111,7 @@ fun ReaderSettingsPanel(
                     Icon(
                         Icons.Rounded.Close,
                         contentDescription = "关闭阅读设置",
-                        tint = SettingsMuted,
+                        tint = appColors.muted,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -162,7 +159,7 @@ fun ReaderSettingsPanel(
                     steps = 3,
                     onChange = { value -> onFormat { it.copy(indent = value.roundToInt()) } }
                 )
-                HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 20.dp), color = Color(0xFFEEEFF4))
+                HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 20.dp), color = appColors.divider)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     SettingsLabel("页面边距", Modifier.weight(1f))
                     SettingsValue("四边独立调整")
@@ -189,7 +186,7 @@ fun ReaderSettingsPanel(
                         onChange = { value -> onFormat { it.copy(readerPadBottom = value) } }
                     )
                 }
-                HorizontalDivider(Modifier.padding(top = 20.dp, bottom = 4.dp), color = Color(0xFFEEEFF4))
+                HorizontalDivider(Modifier.padding(top = 20.dp, bottom = 4.dp), color = appColors.divider)
                 SettingsToggle(
                     title = "全屏阅读",
                     subtitle = "隐藏手机状态栏",
@@ -215,12 +212,12 @@ fun ReaderSettingsPanel(
 
 @Composable
 private fun SettingsLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier = modifier, color = SettingsMuted, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+    Text(text, modifier = modifier, color = appColors.muted, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
 }
 
 @Composable
 private fun SettingsValue(text: String) {
-    Text(text, color = SettingsAccent, fontSize = 12.sp, lineHeight = 18.sp)
+    Text(text, color = appColors.accent, fontSize = 12.sp, lineHeight = 18.sp)
 }
 
 @Composable
@@ -266,14 +263,14 @@ private fun SettingsSlider(
                     Box(
                         Modifier
                             .size(19.dp)
-                            .background(Color.White, CircleShape)
-                            .border(3.dp, SettingsAccent, CircleShape)
+                            .background(appColors.surface, CircleShape)
+                            .border(3.dp, appColors.accent, CircleShape)
                     )
                 },
                 track = { state ->
                     val fraction = ((state.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
-                    Box(Modifier.fillMaxWidth().height(4.dp).background(SettingsTrack, CircleShape)) {
-                        Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(SettingsAccent, CircleShape))
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(appColors.divider, CircleShape)) {
+                        Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(appColors.accent, CircleShape))
                     }
                 }
             )
@@ -293,17 +290,17 @@ private fun SettingsToggle(title: String, subtitle: String, checked: Boolean, on
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
-            Text(title, color = Color.Black, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+            Text(title, color = appColors.text, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(10.dp))
-            Text(subtitle, color = SettingsMuted, fontSize = 10.sp, lineHeight = 15.sp)
+            Text(subtitle, color = appColors.muted, fontSize = 10.sp, lineHeight = 15.sp)
         }
         Box(
             Modifier
                 .size(width = 39.dp, height = 22.dp)
-                .background(if (checked) SettingsAccent else SettingsTrack, CircleShape),
+                .background(if (checked) appColors.accent else appColors.divider, CircleShape),
             contentAlignment = Alignment.CenterStart
         ) {
-            Box(Modifier.offset(x = thumbOffset).size(16.dp).background(Color.White, CircleShape))
+            Box(Modifier.offset(x = thumbOffset).size(16.dp).background(appColors.surface, CircleShape))
         }
     }
 }

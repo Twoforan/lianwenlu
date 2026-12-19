@@ -52,12 +52,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import com.lianwenqi.app.ui.theme.appColors
 
-private val ToolboxAccent = Color(0xFF6658E8)
-private val ToolboxMuted = Color(0xFF9299AB)
-private val ToolboxOutline = Color(0xFFECEAF0)
-private val ToolboxText = Color(0xFF6A6A6A)
-private val ToolboxField = Color(0xFFF5F6FA)
 private val ToolboxShape = RoundedCornerShape(10.dp)
 
 /** 工具箱的标题与关闭入口由 EditorPanelSheet 固定，内容可在小屏中滚动。 */
@@ -97,7 +93,7 @@ fun ToolboxPanel(
             ToolboxButton("word", Modifier.weight(1f), onClick = onShareWord)
             ToolboxButton("pdf", Modifier.weight(1f), onClick = onSharePdf)
         }
-        HorizontalDivider(Modifier.padding(vertical = 16.dp), color = ToolboxOutline)
+        HorizontalDivider(Modifier.padding(vertical = 16.dp), color = appColors.divider)
         ToolboxSectionTitle("随机取名")
         Spacer(Modifier.height(14.dp))
         ToolboxCountSlider(count = count, onCount = { count = it })
@@ -112,7 +108,7 @@ fun ToolboxPanel(
         Spacer(Modifier.height(6.dp))
         Row(
             Modifier.fillMaxWidth().clip(ToolboxShape)
-                .background(ToolboxField).border(1.dp, ToolboxOutline, ToolboxShape)
+                .background(appColors.page).border(1.dp, appColors.divider, ToolboxShape)
                 .padding(5.dp)
         ) {
             ToolboxType("地名生成", selected = placeNames, Modifier.weight(1f)) { placeNames = true }
@@ -133,15 +129,15 @@ fun ToolboxPanel(
         Spacer(Modifier.height(8.dp))
         Box(
             Modifier.fillMaxWidth().heightIn(min = 42.dp)
-                .clip(ToolboxShape).background(ToolboxField)
-                .border(1.dp, ToolboxOutline, ToolboxShape)
+                .clip(ToolboxShape).background(appColors.page)
+                .border(1.dp, appColors.divider, ToolboxShape)
                 .padding(horizontal = 12.dp, vertical = 10.dp)
                 .testTag("chapter-toolbox-result")
         ) {
             SelectionContainer {
                 Text(
                     output.ifBlank { "点击「生成」获取随机名字" },
-                    color = ToolboxText, fontSize = 12.sp, lineHeight = 22.sp,
+                    color = appColors.muted, fontSize = 12.sp, lineHeight = 22.sp,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -161,7 +157,7 @@ fun ToolboxPanel(
             ToolboxLabel("更多工具", Modifier.weight(1f))
             Icon(
                 if (moreExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                contentDescription = null, tint = ToolboxMuted, modifier = Modifier.size(18.dp)
+                contentDescription = null, tint = appColors.muted, modifier = Modifier.size(18.dp)
             )
         }
         if (moreExpanded) {
@@ -186,12 +182,12 @@ fun ToolboxPanel(
 
 @Composable
 private fun ToolboxSectionTitle(text: String) {
-    Text(text, color = ToolboxMuted, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+    Text(text, color = appColors.muted, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
 }
 
 @Composable
 private fun ToolboxLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier, color = ToolboxMuted, fontSize = 12.sp, lineHeight = 18.sp)
+    Text(text, modifier, color = appColors.muted, fontSize = 12.sp, lineHeight = 18.sp)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -200,7 +196,7 @@ private fun ToolboxCountSlider(count: Int, onCount: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             ToolboxLabel("取名数量", Modifier.weight(1f))
-            Text("${count}个", color = ToolboxAccent, fontSize = 12.sp, lineHeight = 18.sp)
+            Text("${count}个", color = appColors.accent, fontSize = 12.sp, lineHeight = 18.sp)
         }
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
             Slider(
@@ -209,14 +205,14 @@ private fun ToolboxCountSlider(count: Int, onCount: (Int) -> Unit) {
                 modifier = Modifier.fillMaxWidth().height(36.dp).semantics { contentDescription = "取名数量" },
                 thumb = {
                     Box(
-                        Modifier.size(19.dp).background(Color.White, RoundedCornerShape(50))
-                            .border(3.dp, ToolboxAccent, RoundedCornerShape(50))
+                        Modifier.size(19.dp).background(appColors.surface, RoundedCornerShape(50))
+                            .border(3.dp, appColors.accent, RoundedCornerShape(50))
                     )
                 },
                 track = { state ->
                     val fraction = ((state.value - 1f) / 19f).coerceIn(0f, 1f)
-                    Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0xFFE1DDEA), RoundedCornerShape(50))) {
-                        Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(ToolboxAccent, RoundedCornerShape(50)))
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(appColors.divider, RoundedCornerShape(50))) {
+                        Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(appColors.accent, RoundedCornerShape(50)))
                     }
                 }
             )
@@ -228,12 +224,12 @@ private fun ToolboxCountSlider(count: Int, onCount: (Int) -> Unit) {
 private fun ToolboxType(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box(
         modifier.heightIn(min = 32.dp).clip(ToolboxShape)
-            .background(if (selected) Color.White else Color.Transparent)
+            .background(if (selected) appColors.surface else Color.Transparent)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = if (selected) ToolboxAccent else ToolboxMuted, fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
+        Text(text, color = if (selected) appColors.accent else appColors.muted, fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
     }
 }
 
@@ -247,14 +243,14 @@ private fun ToolboxOption(text: String, selected: Boolean, modifier: Modifier, o
     ) {
         Box(
             Modifier.size(17.dp).clip(RoundedCornerShape(5.dp))
-                .background(if (selected) ToolboxAccent else Color.Transparent)
-                .border(1.dp, if (selected) ToolboxAccent else ToolboxOutline, RoundedCornerShape(5.dp)),
+                .background(if (selected) appColors.accent else Color.Transparent)
+                .border(1.dp, if (selected) appColors.accent else appColors.divider, RoundedCornerShape(5.dp)),
             contentAlignment = Alignment.Center
         ) {
-            if (selected) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(11.dp))
+            if (selected) Icon(Icons.Filled.Check, null, tint = appColors.onAccent, modifier = Modifier.size(11.dp))
         }
         Spacer(Modifier.width(6.dp))
-        Text(text, color = if (selected) ToolboxAccent else ToolboxText, fontSize = 14.sp, lineHeight = 21.sp, textAlign = TextAlign.Center)
+        Text(text, color = if (selected) appColors.accent else appColors.muted, fontSize = 14.sp, lineHeight = 21.sp, textAlign = TextAlign.Center)
     }
 }
 
@@ -262,13 +258,13 @@ private fun ToolboxOption(text: String, selected: Boolean, modifier: Modifier, o
 private fun ToolboxButton(text: String, modifier: Modifier, primary: Boolean = false, onClick: () -> Unit) {
     Box(
         modifier.heightIn(min = 34.dp).clip(ToolboxShape)
-            .background(if (primary) ToolboxAccent else ToolboxField)
-            .then(if (primary) Modifier else Modifier.border(1.dp, ToolboxOutline, ToolboxShape))
+            .background(if (primary) appColors.accent else appColors.page)
+            .then(if (primary) Modifier else Modifier.border(1.dp, appColors.divider, ToolboxShape))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = if (primary) Color.White else ToolboxText, fontSize = if (primary) 14.sp else 12.sp, lineHeight = 20.sp, textAlign = TextAlign.Center)
+        Text(text, color = if (primary) appColors.onAccent else appColors.muted, fontSize = if (primary) 14.sp else 12.sp, lineHeight = 20.sp, textAlign = TextAlign.Center)
     }
 }
 
@@ -279,6 +275,6 @@ private fun ToolboxTextAction(text: String, onClick: () -> Unit) {
             .padding(horizontal = 8.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = ToolboxAccent, fontSize = 12.sp, lineHeight = 18.sp)
+        Text(text, color = appColors.accent, fontSize = 12.sp, lineHeight = 18.sp)
     }
 }

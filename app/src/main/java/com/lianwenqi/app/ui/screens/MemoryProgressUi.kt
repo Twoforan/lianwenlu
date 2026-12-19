@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.data.VectorizeProgress
 import com.lianwenqi.app.data.entity.BookGroup
 import com.lianwenqi.app.ui.components.BookCover
@@ -152,7 +153,7 @@ internal fun MemoryProgressSummary(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("已完成 $done / $total 章", color = palette.title, fontSize = 12.sp)
             Text(if (outdated > 0) "$outdated 章需更新" else "待处理 ${(total - done).coerceAtLeast(0)} 章",
-                color = if (outdated > 0) MaterialTheme.colorScheme.tertiary else palette.muted, fontSize = 12.sp)
+                color = if (outdated > 0) appColors.warning else palette.muted, fontSize = 12.sp)
         }
     }
 }
@@ -180,7 +181,7 @@ internal fun MemoryProgressBookCard(
     }
     val statusColor = when {
         running -> palette.accent
-        item.outdatedChapters > 0 -> MaterialTheme.colorScheme.tertiary
+        item.outdatedChapters > 0 -> appColors.warning
         fraction == 1f -> palette.accent
         else -> palette.muted
     }
@@ -289,7 +290,7 @@ internal fun MemoryProgressHint(text: String, palette: MemorySettingsPalette) {
 internal fun MemoryChapterRow(chapter: ChapterMemoryStatus, enabled: Boolean, palette: MemorySettingsPalette, onClick: () -> Unit) {
     val done = chapter.vectorized && !chapter.outdated
     val color = when {
-        chapter.outdated -> MaterialTheme.colorScheme.tertiary
+        chapter.outdated -> appColors.warning
         done -> palette.accent
         else -> palette.muted
     }

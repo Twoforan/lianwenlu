@@ -31,8 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -43,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 
@@ -84,7 +83,7 @@ internal fun CompressionTaskDialog(
                     ) {
                         Box(
                             Modifier.padding(top = 2.dp).size(42.dp).clip(RoundedCornerShape(13.dp))
-                                .background(colors.accent.copy(alpha = 0.1f)),
+                                .background(appColors.accentSoft),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = colors.accent)
@@ -138,7 +137,7 @@ internal fun CompressionTaskSection(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        color = colors.accent.copy(alpha = 0.035f),
+        color = appColors.accentSoft,
         contentColor = colors.text,
         border = BorderStroke(1.dp, colors.divider)
     ) {
@@ -181,7 +180,7 @@ internal fun CompressionTaskButton(
             contentPadding = padding,
             colors = ButtonDefaults.buttonColors(
                 containerColor = colors.accent,
-                contentColor = if (colors.page.luminance() < 0.5f) colors.page else Color.White
+                contentColor = appColors.onAccent
             )
         ) {
             Text(label, fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)

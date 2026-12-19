@@ -42,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -56,22 +55,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.AppPalette
+import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.ui.components.BookCover
 
 /** 与书架分组弹窗保持一致，显式跟随书架的日 / 夜间模式。 */
-private class CopyBookDialogColors(night: Boolean) {
-    val surface = if (night) Color(0xFF201F28) else Color.White
-    val card = if (night) Color(0xFF292733) else Color(0xFFF7F7FB)
-    val border = if (night) Color(0xFF383543) else Color(0xFFEBEEF4)
-    val title = if (night) Color(0xFFF2EFF7) else Color(0xFF202126)
-    val body = if (night) Color(0xFFB1ACBD) else Color(0xFF70788A)
-    val hint = if (night) Color(0xFF9C97A8) else Color(0xFF8B93A5)
-    val accent = if (night) Color(0xFF9F94FF) else Color(0xFF6658E8)
-    val accentSoft = if (night) Color(0xFF37304F) else Color(0xFFF3F1FF)
-    val onAccent = if (night) Color(0xFF231A54) else Color.White
+private class CopyBookDialogColors(palette: AppPalette) {
+    val surface = palette.surface
+    val card = palette.page
+    val border = palette.divider
+    val title = palette.text
+    val body = palette.muted
+    val hint = palette.muted
+    val accent = palette.accent
+    val accentSoft = palette.accentSoft
+    val onAccent = palette.onAccent
 }
 
 /** 只管理复制选项；创建副本与书架定位仍由原有 ViewModel 负责。 */
@@ -85,7 +87,7 @@ internal fun ShelfCopyBookDialog(
     var copyOutline by rememberSaveable(book.id) { mutableStateOf(true) }
     var copySummaries by rememberSaveable(book.id) { mutableStateOf(false) }
     var copyContent by rememberSaveable(book.id) { mutableStateOf(false) }
-    val colors = CopyBookDialogColors(night)
+    val colors = CopyBookDialogColors(appPalette(night))
     val selectedCount = listOf(copyOutline, copySummaries, copyContent).count { it }
     val canCopy = selectedCount > 0
     val actionShape = RoundedCornerShape(12.dp)
@@ -216,13 +218,12 @@ internal fun ShelfCopyBookDialog(
                                 enabled = canCopy,
                                 modifier = Modifier.weight(1f).heightIn(min = 46.dp)
                                     .background(
-                                        if (canCopy) Brush.horizontalGradient(listOf(Color(0xFF6658E8), Color(0xFF8376F1)))
-                                        else Brush.horizontalGradient(listOf(colors.card, colors.card)),
+                                        if (canCopy) colors.accent else colors.card,
                                         actionShape
                                     ).testTag("shelf-copy-confirm"),
                                 shape = actionShape,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color.Transparent, contentColor = Color.White,
+                                    containerColor = Color.Transparent, contentColor = appColors.onAccent,
                                     disabledContainerColor = Color.Transparent, disabledContentColor = colors.hint
                                 ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)

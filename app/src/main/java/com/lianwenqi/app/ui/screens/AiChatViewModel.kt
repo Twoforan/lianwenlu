@@ -2767,7 +2767,12 @@ class AiChatViewModel(
             // 统一跟书走：书以进入面板时传入的为准，保证同一本书每次切章都落到同一条会话
             val bookId = sidePanelBookId() ?: memoryBookId()
             if (bookId != null) {
-                val existing = chatRepository.getBookSession(bookId)
+                // 优先沿用进程内记录的用户最近选中的本书会话（校验仍属于该书且是跟书会话），
+                // 避免刚在 AI 聊天页切到会话1、restore 查询早于 touchSession 落库时又退回旧会话。
+                val existing = lastSessionByBook[bookId]
+                    ?.let { chatRepository.getSession(it) }
+                    ?.takeIf { it.bookId == bookId && it.chapterId == null }
+                    ?: chatRepository.getBookSession(bookId)
                 val sid = existing?.id
                     ?: createBookSession(bookId, prefs.activeModelId.first().takeIf { it > 0 })
                 _sessionId.value = sid
@@ -3495,8 +3500,14 @@ class AiChatViewModel(
                 // 打开已绑定书籍的历史会话时，同步上下文书籍选择，避免会话与当前书籍不一致。
                 selectedBookIds.value = setOf(bookId)
                 applyBookModel(bookId, selectionVersion)
-                // 侧边助手：记住用户本次选中的本书会话，切章重建后仍回到这一条
-                if (bookId == sidePanelBookId()) lastSessionByBook[bookId] = id
+                // 侧边助手「跟书走」：用户在 AI 聊天页选中的本书会话要成为该书当前会话。
+                // 刷新 updatedAt 并同步进程内缓存，切回编辑器侧边栏后也绑定到这一条。
+                if (session.chapterId == null) {
+                    lastSessionByBook[bookId] = id
+                    chatRepository.touchSession(id)
+                } else if (bookId == sidePanelBookId()) {
+                    lastSessionByBook[bookId] = id
+                }
                 loadBookContextNow(bookId)
                 restoreContextMemory()
                 // 目标卷随会话绑定的章节变化：按新目标卷重新计算前序卷推荐（手动排除仍保留）
@@ -3599,6 +3610,9 @@ class AiChatViewModel(
                     updatedAt = System.currentTimeMillis()
                 )
             )
+            // 换绑后该书最近一次绑定的会话就是这一条：同步进程内缓存，避免侧边助手先恢复到旧会话
+            lastSessionByBook[newBookId] = sessionId
+            lastSessionByBook.entries.removeIf { it.key != newBookId && it.value == sessionId }
             if (_sessionId.value == sessionId) {
                 // 当前打开的会话：上下文选择一并切到新书，清掉旧书残留的章节 / 大纲勾选
                 selectedBookIds.value = setOf(newBookId)

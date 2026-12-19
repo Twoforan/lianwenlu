@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 
 /** 文风分析结果的当前格式版本；与 Room 数据库版本无关，升级分析协议时递增 */
 const val STYLE_ANALYSIS_SCHEMA_VERSION = 2
+const val STYLE_ANALYSIS_MAX_BYTES = 32 * 1024
 
 /**
  * 仍可读取的历史格式版本。

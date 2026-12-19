@@ -95,7 +95,7 @@ data class StyleProfile(
 
     companion object {
         /** analysisJson 字节上限（约 32KB）；超限由 StyleRepository 明确报错，不静默截断 */
-        const val MAX_ANALYSIS_JSON_BYTES = 32 * 1024
+        const val MAX_ANALYSIS_JSON_BYTES = com.lianwenqi.app.data.style.STYLE_ANALYSIS_MAX_BYTES
         /** sourceMeta 字节上限 */
         const val MAX_SOURCE_META_BYTES = 8 * 1024
         /** 档案名称长度上限 */

@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.data.entity.OutlineCategory
 import com.lianwenqi.app.data.entity.OutlineItem
@@ -95,23 +96,19 @@ internal val BgColors = listOf(
 /** 停靠在底部工具栏上方的面板最大高度，超出部分内部滚动。 */
 private val PanelMaxHeight = 360.dp
 
-private val EditorPanelAccent = Color(0xFF6658E8)
-private val EditorPanelMuted = Color(0xFF9299AB)
-private val EditorPanelField = Color(0xFFF5F6FA)
-private val EditorPanelOutline = Color(0xFFECEAF0)
 private val EditorPanelShape = RoundedCornerShape(12.dp)
 
 /** 上拉框内容的统一分组卡片。 */
 @Composable
 private fun EditorPanelSection(title: String, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
-        Text(title, color = EditorPanelMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(title, color = appColors.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(8.dp))
         Column(
             Modifier.fillMaxWidth()
                 .clip(EditorPanelShape)
-                .background(EditorPanelField)
-                .border(1.dp, EditorPanelOutline, EditorPanelShape)
+                .background(appColors.page)
+                .border(1.dp, appColors.divider, EditorPanelShape)
                 .padding(12.dp)
         ) {
             content()
@@ -130,8 +127,8 @@ private fun EditorPanelSlider(
 ) {
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, modifier = Modifier.weight(1f), color = Color(0xFF34343C), fontSize = 12.sp)
-            Text(valueText, color = EditorPanelAccent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(label, modifier = Modifier.weight(1f), color = appColors.text, fontSize = 12.sp)
+            Text(valueText, color = appColors.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
         Slider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
@@ -139,9 +136,9 @@ private fun EditorPanelSlider(
             valueRange = valueRange,
             steps = steps,
             colors = SliderDefaults.colors(
-                thumbColor = EditorPanelAccent,
-                activeTrackColor = EditorPanelAccent,
-                inactiveTrackColor = Color(0xFFE1DDEA)
+                thumbColor = appColors.accent,
+                activeTrackColor = appColors.accent,
+                inactiveTrackColor = appColors.divider
             )
         )
     }
@@ -176,18 +173,18 @@ fun StylePanel(
     ) {
         Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("正文字体", color = EditorPanelMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text("正文字体", color = appColors.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.weight(1f))
                 Text(
                     "＋导入字体",
-                    color = EditorPanelAccent,
+                    color = appColors.accent,
                     fontSize = 11.sp,
                     modifier = Modifier.clickable(role = Role.Button, onClickLabel = "导入字体", onClick = onImportFont)
                 )
                 Spacer(Modifier.width(14.dp))
                 Text(
                     if (showAllFonts) "收起全部字体" else "展开全部字体",
-                    color = EditorPanelAccent,
+                    color = appColors.accent,
                     fontSize = 11.sp,
                     modifier = Modifier.clickable(role = Role.Button) { showAllFonts = !showAllFonts }
                 )
@@ -222,13 +219,13 @@ fun StylePanel(
             }
         }
 
-        HorizontalDivider(color = EditorPanelOutline)
+        HorizontalDivider(color = appColors.divider)
 
         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("字号", color = EditorPanelMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text("字号", color = appColors.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.weight(1f))
-                Text("${style.fontSizeSp.toInt()} sp", color = EditorPanelAccent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text("${style.fontSizeSp.toInt()} sp", color = appColors.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -244,19 +241,19 @@ fun StylePanel(
                     thumb = {
                         Box(
                             Modifier.size(19.dp)
-                                .background(Color.White, CircleShape)
-                                .border(3.dp, EditorPanelAccent, CircleShape)
+                                .background(appColors.surface, CircleShape)
+                                .border(3.dp, appColors.accent, CircleShape)
                         )
                     },
                     track = { state ->
                         val fraction = ((state.value - 12f) / 28f).coerceIn(0f, 1f)
                         Box(
                             Modifier.fillMaxWidth().height(4.dp)
-                                .background(Color(0xFFE1DDEA), CircleShape)
+                                .background(appColors.divider, CircleShape)
                         ) {
                             Box(
                                 Modifier.fillMaxWidth(fraction).height(4.dp)
-                                    .background(EditorPanelAccent, CircleShape)
+                                    .background(appColors.accent, CircleShape)
                             )
                         }
                     }
@@ -278,21 +275,21 @@ fun StylePanel(
                 }
                 Box(
                     Modifier.size(34.dp).clip(EditorPanelShape)
-                        .background(if (style.center) Color(0xFFF0EDFF) else EditorPanelField)
-                        .border(1.dp, if (style.center) Color(0xFFD9D1F8) else EditorPanelOutline, EditorPanelShape)
+                        .background(if (style.center) appColors.accentSoft else appColors.page)
+                        .border(1.dp, if (style.center) appColors.accentSoft else appColors.divider, EditorPanelShape)
                         .clickable(onClickLabel = "切换居中对齐") { onStyle { it.copy(center = !it.center) } },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("≡", color = if (style.center) EditorPanelAccent else Color(0xFF52525B), fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                    Text("≡", color = if (style.center) appColors.accent else appColors.text, fontSize = 18.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
 
-        HorizontalDivider(color = EditorPanelOutline)
+        HorizontalDivider(color = appColors.divider)
         EditorPanelColorSection("文字颜色", TextColors, style.textColor, onCustom = { textColorDialog = true }) { color ->
             onStyle { it.copy(textColor = color) }
         }
-        HorizontalDivider(color = EditorPanelOutline)
+        HorizontalDivider(color = appColors.divider)
         EditorPanelColorSection("阅读背景", BgColors, style.backgroundColor, onCustom = { bgColorDialog = true }) { color ->
             onStyle { it.copy(backgroundColor = color) }
         }
@@ -345,8 +342,8 @@ private fun StyleFontChoice(
             contentDescription = if (onLongClick == null) "$label 字体" else "$label 字体，长按删除"
             this.selected = selected
         }.height(34.dp).clip(shape)
-            .background(if (selected) Color(0xFFF0EDFF) else EditorPanelField)
-            .border(1.dp, if (selected) Color(0xFFD9D1F8) else EditorPanelOutline, shape)
+            .background(if (selected) appColors.accentSoft else appColors.page)
+            .border(1.dp, if (selected) appColors.accentSoft else appColors.divider, shape)
             .then(
                 if (onLongClick == null) Modifier.clickable(onClickLabel = "选择${label}字体", onClick = onClick)
                 else Modifier.combinedClickable(
@@ -361,7 +358,7 @@ private fun StyleFontChoice(
     ) {
         Text(
             label,
-            color = if (selected) EditorPanelAccent else Color(0xFF34343C),
+            color = if (selected) appColors.accent else appColors.text,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             fontFamily = fontFamily,
@@ -374,12 +371,12 @@ private fun StyleFontChoice(
 private fun FontSizeButton(label: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Box(
-        Modifier.size(34.dp).clip(shape).background(EditorPanelField)
-            .border(1.dp, EditorPanelOutline, shape)
+        Modifier.size(34.dp).clip(shape).background(appColors.page)
+            .border(1.dp, appColors.divider, shape)
             .clickable(onClickLabel = if (label == "A−") "减小字号" else "增大字号", onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = EditorPanelMuted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = appColors.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -388,16 +385,16 @@ private fun StyleToggle(mark: String, label: String, selected: Boolean, modifier
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier.height(34.dp).clip(shape)
-            .background(if (selected) Color(0xFFF0EDFF) else EditorPanelField)
-            .border(1.dp, if (selected) Color(0xFFD9D1F8) else EditorPanelOutline, shape)
+            .background(if (selected) appColors.accentSoft else appColors.page)
+            .border(1.dp, if (selected) appColors.accentSoft else appColors.divider, shape)
             .clickable(onClickLabel = "切换$label", onClick = onClick)
             .padding(horizontal = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
-        Text(mark, color = if (selected) EditorPanelAccent else Color(0xFF34343C), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text(mark, color = if (selected) appColors.accent else appColors.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(4.dp))
-        Text(label, color = if (selected) EditorPanelAccent else Color(0xFF34343C), fontSize = 11.sp, maxLines = 1)
+        Text(label, color = if (selected) appColors.accent else appColors.text, fontSize = 11.sp, maxLines = 1)
     }
 }
 
@@ -411,7 +408,7 @@ private fun EditorPanelColorSection(
 ) {
     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, color = EditorPanelMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(title, color = appColors.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.weight(1f))
             Row(
                 Modifier.clip(RoundedCornerShape(8.dp))
@@ -424,10 +421,10 @@ private fun EditorPanelColorSection(
                 if (selected !in colors) {
                     Box(
                         Modifier.size(14.dp).background(Color(selected), CircleShape)
-                            .border(1.dp, EditorPanelOutline, CircleShape)
+                            .border(1.dp, appColors.divider, CircleShape)
                     )
                 }
-                Text("自定义", color = EditorPanelAccent, fontSize = 11.sp)
+                Text("自定义", color = appColors.accent, fontSize = 11.sp)
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -446,10 +443,10 @@ private fun ColorRow(colors: List<Int>, selected: Int, onPick: (Int) -> Unit) {
             val isSelected = color == selected
             Box(
                 Modifier.size(30.dp).clip(CircleShape)
-                    .background(Color.White)
+                    .background(appColors.surface)
                     .border(
                         width = if (isSelected) 2.dp else 1.dp,
-                        color = if (isSelected) EditorPanelAccent else EditorPanelOutline,
+                        color = if (isSelected) appColors.accent else appColors.divider,
                         shape = CircleShape
                     )
                     .clickable(onClickLabel = "选择颜色", onClick = { onPick(color) }),
@@ -464,7 +461,7 @@ private fun ColorRow(colors: List<Int>, selected: Int, onPick: (Int) -> Unit) {
                             Icons.Filled.Check,
                             contentDescription = "已选颜色",
                             modifier = Modifier.size(14.dp),
-                            tint = if (Color(color).luminance() < 0.45f) Color.White else EditorPanelAccent
+                            tint = if (Color(color).luminance() < 0.45f) Color.White else appColors.accent
                         )
                     }
                 }
@@ -479,7 +476,7 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
         Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, modifier = Modifier.weight(1f).padding(end = 12.dp), color = Color(0xFF34343C), fontSize = 12.sp)
+        Text(label, modifier = Modifier.weight(1f).padding(end = 12.dp), color = appColors.text, fontSize = 12.sp)
         SettingsSwitch(checked = checked, onCheckedChange = onChange, label = label)
     }
 }
@@ -524,23 +521,23 @@ private fun ViewTile(
         modifier.fillMaxWidth()
             .heightIn(min = 88.dp)
             .clip(EditorPanelShape)
-            .background(EditorPanelField)
-            .border(1.dp, EditorPanelOutline, EditorPanelShape)
+            .background(appColors.page)
+            .border(1.dp, appColors.divider, EditorPanelShape)
             .clickable(enabled = onClick != null) { onClick?.invoke() }
             .padding(horizontal = 4.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
-            Modifier.size(34.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFF0EDFF)),
+            Modifier.size(34.dp).clip(RoundedCornerShape(12.dp)).background(appColors.accentSoft),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = EditorPanelAccent)
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = appColors.accent)
         }
         Spacer(Modifier.height(5.dp))
-        Text(label, color = Color(0xFF34343C), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = appColors.text, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (subtitle != null) {
-            Text(subtitle, color = EditorPanelAccent, fontSize = 10.sp, maxLines = 1)
+            Text(subtitle, color = appColors.accent, fontSize = 10.sp, maxLines = 1)
         }
     }
 }

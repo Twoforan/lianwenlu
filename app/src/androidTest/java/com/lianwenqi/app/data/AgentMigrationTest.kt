@@ -47,7 +47,7 @@ class AgentMigrationTest {
     fun v26升级到v29后Agent表与索引存在且旧数据保留() {
         val db = openV29()
         try {
-            assertEquals(45, db.openHelper.writableDatabase.version)
+            assertEquals(46, db.openHelper.writableDatabase.version)
 
             assertTrue(tableExists(db, "agent_session"))
             assertTrue(tableExists(db, "agent_message"))
@@ -146,7 +146,8 @@ class AgentMigrationTest {
                 AppDatabase.MIGRATION_41_42,
                 AppDatabase.MIGRATION_42_43,
                 AppDatabase.MIGRATION_43_44,
-                AppDatabase.MIGRATION_44_45
+                AppDatabase.MIGRATION_44_45,
+                AppDatabase.MIGRATION_45_46
             )
             .allowMainThreadQueries()
             .build()

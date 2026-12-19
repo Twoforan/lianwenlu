@@ -14,9 +14,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.lianwenqi.app.ui.theme.appColors
 
 @Composable
 internal fun ModelSetupReminder(
@@ -31,21 +31,21 @@ internal fun ModelSetupReminder(
         Box(
             Modifier
                 .size(48.dp)
-                .background(Color(0xFFEDE9FB), CircleShape),
+                .background(appColors.accentSoft, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 Icons.Filled.SmartToy,
                 contentDescription = null,
                 modifier = Modifier.size(24.dp),
-                tint = Color(0xFF9284CA)
+                tint = appColors.accent
             )
         }
         Text(
             message,
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
-            color = Color(0xFF827A96)
+            color = appColors.muted
         )
     }
 }

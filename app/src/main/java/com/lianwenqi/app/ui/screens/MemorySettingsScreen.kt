@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -355,7 +356,7 @@ fun MemorySettingsScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     shape = RoundedCornerShape(8.dp),
                     colors = memoryTextFieldColors(palette),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.revealOnIme().fillMaxWidth()
                 )
                 Text(
                     "请求地址：${embeddingEndpoint(currentBaseUrl)}",
@@ -382,7 +383,7 @@ fun MemorySettingsScreen(
                     },
                     shape = RoundedCornerShape(8.dp),
                     colors = memoryTextFieldColors(palette),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.revealOnIme().fillMaxWidth()
                 )
                 MemorySelectionRow(
                     label = "向量模型",

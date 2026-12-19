@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,8 +56,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -68,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.data.StyleSampleStyleStats
 import com.lianwenqi.app.data.entity.StyleProfile
 import com.lianwenqi.app.data.entity.StyleSampleRecord
@@ -303,7 +303,7 @@ internal fun ImportSampleDialog(
             value = name, onValueChange = { name = it }, enabled = !busy, singleLine = true,
             label = { Text("样本名称（可选）", fontSize = 12.sp) },
             placeholder = { Text("留空时使用「粘贴文本」", fontSize = 12.sp) },
-            modifier = Modifier.fillMaxWidth().testTag("style-sample-name"), shape = shape, colors = fieldColors
+            modifier = Modifier.revealOnIme().fillMaxWidth().testTag("style-sample-name"), shape = shape, colors = fieldColors
         )
         OutlinedTextField(
             value = text, onValueChange = { text = it }, enabled = !busy,
@@ -311,7 +311,7 @@ internal fun ImportSampleDialog(
             placeholder = { Text("粘贴希望保存的文字片段…", fontSize = 12.sp) },
             minLines = 5, maxLines = 8,
             supportingText = { Text("${text.length} 字符", fontSize = 10.sp, color = palette.secondary) },
-            modifier = Modifier.fillMaxWidth().testTag("style-sample-text"), shape = shape, colors = fieldColors
+            modifier = Modifier.revealOnIme().fillMaxWidth().testTag("style-sample-text"), shape = shape, colors = fieldColors
         )
         SampleInfo("样本按约 200 字、优先句末标点切片并生成向量。" +
             if (targetProfileName == null) "导入后为「未绑定 / 未分析」，可稍后绑定档案。"
@@ -393,7 +393,7 @@ private fun SamplePrimaryButton(
     Button(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 46.dp),
         shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
         colors = ButtonDefaults.buttonColors(containerColor = palette.accent,
-            contentColor = if (palette.page.luminance() < 0.45f) Color(0xFF21194B) else Color.White,
+            contentColor = appColors.onAccent,
             disabledContainerColor = palette.tile, disabledContentColor = palette.secondary)) {
         Text(text, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
     }

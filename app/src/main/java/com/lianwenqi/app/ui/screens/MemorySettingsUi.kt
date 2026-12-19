@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appPalette
 
 internal data class MemorySettingsPalette(
     val page: Color,
@@ -59,15 +60,16 @@ internal data class MemorySettingsPalette(
     val field: Color
 )
 
+@Composable
 internal fun memorySettingsPalette(nightMode: Boolean) = MemorySettingsPalette(
     page = settingsPageBackground(nightMode),
-    card = if (nightMode) Color(0xFF201F28) else Color.White,
-    title = if (nightMode) Color(0xFFF2EFF7) else Color(0xFF202133),
-    muted = if (nightMode) Color(0xFFA6A1B3) else Color(0xFF70798C),
-    accent = if (nightMode) Color(0xFF9F94FF) else Color(0xFF6658E8),
-    accentSoft = if (nightMode) Color(0xFF302A4D) else Color(0xFFF0EFFF),
-    border = if (nightMode) Color(0xFF34313F) else Color(0xFFE8EAF0),
-    field = if (nightMode) Color(0xFF191820) else Color(0xFFFAFAFC)
+    card = appPalette(nightMode).surface,
+    title = appPalette(nightMode).text,
+    muted = appPalette(nightMode).muted,
+    accent = appPalette(nightMode).accent,
+    accentSoft = appPalette(nightMode).accentSoft,
+    border = appPalette(nightMode).divider,
+    field = appPalette(nightMode).page
 )
 
 @OptIn(ExperimentalMaterial3Api::class)

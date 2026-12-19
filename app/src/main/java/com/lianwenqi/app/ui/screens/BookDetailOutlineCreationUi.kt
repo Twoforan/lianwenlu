@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -49,10 +50,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -66,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 
@@ -86,10 +86,7 @@ internal fun OutlineCreationForm(
     showTemplateAction: Boolean = true,
     testTagPrefix: String? = null
 ) {
-    val colors = bookDetailColors().let {
-        if (it.page.luminance() < 0.5f) it
-        else it.copy(text = Color(0xFF24283A), secondary = Color(0xFF70798C), divider = Color(0xFFE6E9F0))
-    }
+    val colors = bookDetailColors()
     val canSave = fields.firstOrNull()?.value?.isNotBlank() == true
     Dialog(
         onDismissRequest = onDismiss,
@@ -119,9 +116,7 @@ internal fun OutlineCreationForm(
                     ) {
                         Box(
                             Modifier.size(if (compact) 36.dp else 44.dp)
-                                .background(Brush.linearGradient(listOf(
-                                    colors.accent.copy(alpha = 0.13f), colors.accent.copy(alpha = 0.07f)
-                                )), RoundedCornerShape(14.dp)),
+                                .background(appColors.accentSoft, RoundedCornerShape(14.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Outlined.BookmarkBorder, null, Modifier.size(22.dp), tint = colors.accent)
@@ -212,7 +207,7 @@ internal fun OutlineCreationForm(
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.3f)),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = colors.accent.copy(alpha = 0.04f), contentColor = colors.accent
+                                containerColor = appColors.accentSoft, contentColor = colors.accent
                             ),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                         ) {
@@ -253,18 +248,16 @@ internal fun OutlineCreationForm(
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.secondary),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
                         ) { Text("取消", fontSize = 12.sp) }
-                        val buttonBrush = Brush.linearGradient(listOf(colors.accent,
-                            if (colors.page.luminance() < 0.5f) Color(0xFFB3A9FF) else Color(0xFF8376F1)))
                         Button(
                             onClick = onSave, enabled = canSave,
                             modifier = Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(13.dp))
-                                .background(buttonBrush, alpha = if (canSave) 1f else 0.45f)
+                                .background(colors.accent.copy(alpha = if (canSave) 1f else 0.45f))
                                 .then(testTagPrefix?.let { Modifier.testTag("${it}_edit_apply") } ?: Modifier),
                             shape = RoundedCornerShape(13.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.Transparent, contentColor = outlineCreationOnAccent(colors),
+                                containerColor = Color.Transparent, contentColor = appColors.onAccent,
                                 disabledContainerColor = Color.Transparent,
-                                disabledContentColor = outlineCreationOnAccent(colors).copy(alpha = 0.8f)
+                                disabledContentColor = appColors.onAccent.copy(alpha = 0.8f)
                             ),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
                         ) {
@@ -298,7 +291,7 @@ private fun OutlineFormInput(
     val minContentHeight = with(LocalDensity.current) { (inputStyle.lineHeight * visibleMinLines).toDp() }
     BasicTextField(
         value = value, onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth().semantics { contentDescription = label },
+        modifier = modifier.revealOnIme().fillMaxWidth().semantics { contentDescription = label },
         singleLine = singleLine, minLines = visibleMinLines, maxLines = if (singleLine) 1 else maxLines,
         textStyle = inputStyle,
         cursorBrush = SolidColor(colors.accent),
@@ -365,7 +358,7 @@ internal fun OutlineLabelCreationDialog(
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 14.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(Icons.Outlined.Label, null, Modifier.clip(RoundedCornerShape(12.dp))
-                            .background(colors.accent.copy(alpha = 0.08f)).padding(10.dp).size(22.dp), tint = colors.accent)
+                            .background(appColors.accentSoft).padding(10.dp).size(22.dp), tint = colors.accent)
                         Column(Modifier.weight(1f)) {
                             Text("新增标签", fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
                             Text("为大纲内容创建分类", color = colors.secondary, fontSize = 12.sp, lineHeight = 20.sp)
@@ -382,7 +375,7 @@ internal fun OutlineLabelCreationDialog(
                     ) {
                         OutlinedTextField(
                             value = text, onValueChange = onTextChange,
-                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "标签名称" },
+                            modifier = Modifier.revealOnIme().fillMaxWidth().semantics { contentDescription = "标签名称" },
                             placeholder = { Text("输入新的分类名称") },
                             singleLine = true, shape = RoundedCornerShape(12.dp), colors = outlineCreationTextFieldColors(),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -401,8 +394,8 @@ internal fun OutlineLabelCreationDialog(
                             onClick = onConfirm, enabled = text.isNotBlank(), modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.accent, contentColor = outlineCreationOnAccent(colors),
-                                disabledContainerColor = colors.accent.copy(alpha = 0.1f), disabledContentColor = colors.secondary
+                                containerColor = colors.accent, contentColor = appColors.onAccent,
+                                disabledContainerColor = appColors.accentSoft, disabledContentColor = colors.secondary
                             )
                         ) { Text("添加", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                     }
@@ -422,6 +415,3 @@ private fun outlineCreationTextFieldColors() = bookDetailColors().let { colors -
         focusedContainerColor = colors.page, unfocusedContainerColor = colors.page, cursorColor = colors.accent
     )
 }
-
-private fun outlineCreationOnAccent(colors: BookDetailColors): Color =
-    if (colors.page.luminance() < 0.5f) colors.page else Color.White

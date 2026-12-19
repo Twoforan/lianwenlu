@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
@@ -39,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.R
 
 /**
@@ -55,7 +55,7 @@ fun DeleteConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
     note: String = "删除后不可恢复。",
-    noteColor: Color = Color(0xFF737C90),
+    noteColor: Color = appColors.muted,
     confirmLabel: String = "删除",
     confirmEnabled: Boolean = true
 ) {
@@ -77,8 +77,8 @@ fun DeleteConfirmDialog(
                         indication = null
                     ) { },
                 shape = RoundedCornerShape(24.dp),
-                color = Color.White,
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE3E6EE)),
+                color = appColors.surface,
+                border = androidx.compose.foundation.BorderStroke(1.dp, appColors.divider),
                 shadowElevation = 10.dp
             ) {
                 Column(
@@ -96,14 +96,14 @@ fun DeleteConfirmDialog(
                         Box(
                             Modifier
                                 .size(54.dp)
-                                .background(Color(0xFFFFF1F1), RoundedCornerShape(18.dp)),
+                                .background(appColors.danger.copy(alpha = 0.12f), RoundedCornerShape(18.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 painterResource(R.drawable.ic_delete_box),
                                 contentDescription = null,
                                 modifier = Modifier.size(width = 26.dp, height = 23.dp),
-                                tint = Color.Unspecified
+                                tint = appColors.danger
                             )
                         }
                         Spacer(Modifier.height(16.dp))
@@ -113,7 +113,7 @@ fun DeleteConfirmDialog(
                             "删除$type",
                             fontSize = 19.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF202536),
+                            color = appColors.text,
                             textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(12.dp))
@@ -125,14 +125,14 @@ fun DeleteConfirmDialog(
                                 withStyle(
                                     SpanStyle(
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF424A5D)
+                                        color = appColors.text
                                     )
                                 ) { append(name) }
                                 append(" 吗？")
                             },
                             fontSize = 12.sp,
                             lineHeight = 20.sp,
-                            color = Color(0xFF737C90),
+                            color = appColors.muted,
                             textAlign = TextAlign.Center
                         )
                         if (note.isNotBlank()) {
@@ -150,8 +150,8 @@ fun DeleteConfirmDialog(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .background(Color(0xFFFFF8F5), RoundedCornerShape(11.dp))
-                                .border(1.dp, Color(0xFFF9E9E3), RoundedCornerShape(11.dp))
+                                .background(appColors.warning.copy(alpha = 0.12f), RoundedCornerShape(11.dp))
+                                .border(1.dp, appColors.warning.copy(alpha = 0.12f), RoundedCornerShape(11.dp))
                                 .padding(10.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
@@ -160,13 +160,13 @@ fun DeleteConfirmDialog(
                                 painterResource(R.drawable.ic_warning_triangle),
                                 contentDescription = null,
                                 modifier = Modifier.size(width = 14.dp, height = 12.dp),
-                                tint = Color.Unspecified
+                                tint = appColors.warning
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 "此操作不可撤销，请谨慎操作",
                                 fontSize = 11.sp,
-                                color = Color(0xFFD98265)
+                                color = appColors.warning
                             )
                         }
                         Spacer(Modifier.height(24.dp))
@@ -184,8 +184,8 @@ fun DeleteConfirmDialog(
                                 .weight(1f)
                                 .height(44.dp),
                             shape = RoundedCornerShape(13.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE5E8EF)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF70788A))
+                            border = androidx.compose.foundation.BorderStroke(1.dp, appColors.divider),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = appColors.muted)
                         ) {
                             Text("取消", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
@@ -194,9 +194,7 @@ fun DeleteConfirmDialog(
                                 .weight(1f)
                                 .height(44.dp)
                                 .background(
-                                    Brush.linearGradient(
-                                        listOf(Color(0xFFE6535B), Color(0xFFEF7076))
-                                    ),
+                                    appColors.danger,
                                     RoundedCornerShape(13.dp)
                                 )
                                 .clickable(enabled = confirmEnabled) { onConfirm() },
@@ -204,7 +202,7 @@ fun DeleteConfirmDialog(
                         ) {
                             Text(
                                 confirmLabel,
-                                color = Color.White,
+                                color = appColors.onAccent,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )

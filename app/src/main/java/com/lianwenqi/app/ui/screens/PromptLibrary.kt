@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -35,7 +36,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -64,21 +63,23 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.AppPalette
 import com.lianwenqi.app.R
 import com.lianwenqi.app.data.entity.Prompt
 import com.lianwenqi.app.data.entity.PromptType
 
-private class PromptLibraryColors(dark: Boolean) {
-    val card = if (dark) Color(0xFF201F28) else Color.White
-    val text = if (dark) Color(0xFFF2EFF7) else Color.Black
-    val muted = if (dark) Color(0xFFAAA5B8) else Color(0xFF70798C)
-    val border = if (dark) Color(0xFF373340) else Color(0xFFF2F4F7)
-    val inputBorder = if (dark) Color(0xFF403B4D) else Color(0xFFE6E9F0)
-    val accent = if (dark) Color(0xFFB0A7FF) else Color(0xFF6658E8)
-    val accentSoft = if (dark) Color(0xFF302A4D) else Color(0xFFF0EFFF)
-    val selectedBorder = if (dark) Color(0xFF514577) else Color(0xFFE6E3FF)
-    val copy = if (dark) Color(0xFF97C3B7) else Color(0xFF6D9B91)
-    val delete = if (dark) Color(0xFFFF929A) else Color(0xFFE55961)
+private class PromptLibraryColors(palette: AppPalette) {
+    val card = palette.surface
+    val text = palette.text
+    val muted = palette.muted
+    val border = palette.divider
+    val inputBorder = palette.divider
+    val accent = palette.accent
+    val accentSoft = palette.accentSoft
+    val selectedBorder = palette.accentSoft
+    val copy = palette.success
+    val delete = palette.danger
 }
 
 /** 提示词库：分类与新增、全文搜索，以及可展开的提示词卡片。 */
@@ -91,8 +92,8 @@ internal fun PromptsTab(
 ) {
     var selectedType by rememberSaveable { mutableStateOf(PromptType.QUICK) }
     var query by rememberSaveable { mutableStateOf("") }
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val colors = remember(dark) { PromptLibraryColors(dark) }
+    val palette = appColors
+    val colors = remember(palette) { PromptLibraryColors(palette) }
     val search = query.trim()
     val shown = remember(prompts, selectedType, search) {
         prompts.filter { prompt ->
@@ -203,15 +204,15 @@ private fun PromptLibraryControls(
                 Modifier
                     .heightIn(min = 36.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF6658E8))
+                    .background(appColors.accent)
                     .clickable(role = Role.Button, onClick = onAdd)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                Icon(Icons.Filled.Add, null, Modifier.size(12.dp), tint = Color.White)
+                Icon(Icons.Filled.Add, null, Modifier.size(12.dp), tint = appColors.onAccent)
                 Spacer(Modifier.width(3.dp))
-                Text("添加提示词", color = Color.White, fontSize = 10.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
+                Text("添加提示词", color = appColors.onAccent, fontSize = 10.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
             }
         }
         if (stacked) {
@@ -236,7 +237,7 @@ private fun PromptSearchField(query: String, onQueryChange: (String) -> Unit, co
     BasicTextField(
         value = query,
         onValueChange = onQueryChange,
-        modifier = Modifier
+        modifier = Modifier.revealOnIme()
             .fillMaxWidth()
             .heightIn(min = 39.dp)
             .clip(shape)

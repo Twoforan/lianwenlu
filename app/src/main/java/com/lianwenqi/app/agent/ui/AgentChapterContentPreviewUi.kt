@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.agent.preview.AgentContentPreview
 import com.lianwenqi.app.ui.components.CenteredDialog
 import com.lianwenqi.app.ui.components.DeleteConfirmDialog
@@ -82,7 +83,7 @@ internal fun AgentChapterContentPreviewDialog(
     val fontScale = density.fontScale.coerceIn(1f, 1.5f)
     val actionHeight = maxOf(48.dp, with(density) { 18.sp.toDp() } + 24.dp)
     val buttonShape = RoundedCornerShape(13.dp)
-    val muted = if (dark) colors.secondary else Color(0xFF8B93A5)
+    val muted = if (dark) colors.secondary else appColors.muted
     val canUseDraft = !saving && text.isNotBlank() && preview.chapterId != null
     val canDeleteContent = !saving && preview.chapterId != null && onDeleteChapterContent != null
     val dismiss = { if (!saving) onDismiss() }
@@ -111,10 +112,7 @@ internal fun AgentChapterContentPreviewDialog(
                 ) {
                     Box(
                         Modifier.size(if (compact) 40.dp else 48.dp).background(
-                            Brush.linearGradient(
-                                if (dark) listOf(Color(0xFF38304E), Color(0xFF302A4D))
-                                else listOf(Color(0xFFEEEAFF), Color(0xFFE5E2FF))
-                            ),
+                            appColors.accentSoft,
                             RoundedCornerShape(15.dp)
                         ),
                         contentAlignment = Alignment.Center
@@ -159,7 +157,7 @@ internal fun AgentChapterContentPreviewDialog(
                         ) {
                             Icon(Icons.Outlined.DeleteOutline, "删除本章正文", Modifier.size(18.dp),
                                 tint = if (!saving && preview.chapterId != null && onDeleteChapterContent != null) {
-                                    if (dark) MaterialTheme.colorScheme.error else Color(0xFFE6535B)
+                                    if (dark) MaterialTheme.colorScheme.error else appColors.danger
                                 } else muted.copy(alpha = 0.5f))
                         }
                     }
@@ -172,7 +170,7 @@ internal fun AgentChapterContentPreviewDialog(
                             .verticalScroll(rememberScrollState()).padding(14.dp)) {
                             BasicTextField(
                                 value = text, onValueChange = { text = it }, enabled = !saving,
-                                modifier = Modifier.fillMaxWidth().testTag("agent_preview_content_text"),
+                                modifier = Modifier.revealOnIme().fillMaxWidth().testTag("agent_preview_content_text"),
                                 minLines = 12,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                                     color = colors.text, lineHeight = 24.sp),
@@ -214,15 +212,11 @@ internal fun AgentChapterContentPreviewDialog(
                                     ambientColor = colors.accent.copy(alpha = 0.23f),
                                     spotColor = colors.accent.copy(alpha = 0.23f))
                                 .background(
-                                    Brush.linearGradient(
-                                        if (canUseDraft) listOf(colors.accent,
-                                            if (dark) Color(0xFFB2A9FF) else Color(0xFF8376F1))
-                                        else listOf(colors.accent.copy(alpha = 0.1f), colors.accent.copy(alpha = 0.1f))
-                                    ), buttonShape
+                                    if (canUseDraft) colors.accent else appColors.accentSoft, buttonShape
                                 ).testTag("agent_preview_write_chapter"),
                             shape = buttonShape,
                             colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent,
-                                contentColor = if (dark) colors.page else Color.White,
+                                contentColor = appColors.onAccent,
                                 disabledContainerColor = Color.Transparent, disabledContentColor = colors.secondary),
                             contentPadding = PaddingValues(horizontal = 8.dp)
                         ) {

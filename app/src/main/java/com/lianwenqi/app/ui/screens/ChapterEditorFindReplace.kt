@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 
 /** Literal, non-overlapping matches shared by navigation, highlighting and replacement. */
 internal fun findChapterMatches(text: String, query: String): List<TextRange> {
@@ -87,18 +88,18 @@ internal fun FindReplaceBar(
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    val accent = Color(0xFF6658E8)
-    val muted = Color(0xFF9299AB)
-    val field = Color(0xFFF5F6FA)
+    val accent = appColors.accent
+    val muted = appColors.muted
+    val field = appColors.page
     val shape = RoundedCornerShape(12.dp)
     val hasMatches = matchCount > 0
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = Color(0xFF34343C),
-        unfocusedTextColor = Color(0xFF34343C),
+        focusedTextColor = appColors.text,
+        unfocusedTextColor = appColors.text,
         focusedContainerColor = field,
         unfocusedContainerColor = field,
         focusedBorderColor = accent,
-        unfocusedBorderColor = Color(0xFFECEAF0),
+        unfocusedBorderColor = appColors.divider,
         cursorColor = accent,
         focusedPlaceholderColor = muted,
         unfocusedPlaceholderColor = muted
@@ -137,7 +138,7 @@ internal fun FindReplaceBar(
                         colors = fieldColors,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { if (hasMatches) onJump(true) }),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("chapter-editor-find-field")
+                        modifier = Modifier.revealOnIme().fillMaxWidth().focusRequester(focus).testTag("chapter-editor-find-field")
                     )
                     OutlinedTextField(
                         value = replace,
@@ -149,7 +150,7 @@ internal fun FindReplaceBar(
                         colors = fieldColors,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { if (hasMatches) onReplaceCurrent() }),
-                        modifier = Modifier.fillMaxWidth().testTag("chapter-editor-replace-field")
+                        modifier = Modifier.revealOnIme().fillMaxWidth().testTag("chapter-editor-replace-field")
                     )
                 }
             }

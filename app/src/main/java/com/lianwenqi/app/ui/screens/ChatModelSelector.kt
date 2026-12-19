@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.R
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.Provider
@@ -279,7 +280,7 @@ private fun ChatModelMenu(
 @Composable
 private fun ModelMenuGlyph() {
     val colors = bookDetailColors()
-    Box(Modifier.size(32.dp).background(colors.accent.copy(alpha = 0.1f), RoundedCornerShape(10.dp)),
+    Box(Modifier.size(32.dp).background(appColors.accentSoft, RoundedCornerShape(10.dp)),
         contentAlignment = Alignment.Center) {
         Icon(Icons.Filled.AutoAwesome, null, Modifier.size(17.dp), tint = colors.accent)
     }
@@ -299,7 +300,7 @@ private fun ModelMenuRow(
     Row(
         Modifier.fillMaxWidth().padding(start = if (indent > 0.dp) indent else 8.dp, end = 8.dp, top = 2.dp, bottom = 2.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) colors.accent.copy(alpha = 0.09f) else colors.page)
+            .background(if (selected) appColors.accentSoft else colors.page)
             .semantics { this.selected = selected }
             .clickable(role = Role.Button, onClick = onClick).testTag(tag)
             .padding(horizontal = 10.dp, vertical = 8.dp),

@@ -48,21 +48,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.AppPalette
+import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.data.BookSummary
 import com.lianwenqi.app.ui.components.BookCover
 
-/** 与阅读预览面板使用同一套圆角、把手、标题和紫色强调色。 */
-private data class ShelfSheetColors(val night: Boolean) {
-    val surface = if (night) Color(0xFF201F28) else Color.White
-    val card = if (night) Color(0xFF292733) else Color(0xFFF5F6FA)
-    val border = if (night) Color(0xFF34313F) else Color(0xFFECEAF0)
-    val text = if (night) Color(0xFFF2EFF7) else Color(0xFF202126)
-    val muted = if (night) Color(0xFF9C97A8) else Color(0xFF9299AB)
-    val handle = if (night) Color(0xFF504B5F) else Color(0xFFD8D9E0)
-    val accent = if (night) Color(0xFF9F94FF) else Color(0xFF6658E8)
-    val accentBackground = if (night) Color(0xFF37304F) else Color(0xFFF0EDFF)
-    val danger = if (night) Color(0xFFFF9B9B) else Color(0xFFD95560)
-    val dangerBackground = if (night) Color(0xFF482C35) else Color(0xFFFFEEF0)
+/** 与阅读预览面板使用同一套圆角、把手、标题和主题色。 */
+private class ShelfSheetColors(palette: AppPalette) {
+    val surface = palette.surface
+    val card = palette.page
+    val border = palette.divider
+    val text = palette.text
+    val muted = palette.muted
+    val handle = palette.divider
+    val accent = palette.accent
+    val accentBackground = palette.accentSoft
+    val danger = palette.danger
+    val dangerBackground = palette.danger.copy(alpha = 0.12f)
 }
 
 @Composable
@@ -117,7 +119,7 @@ internal fun ShelfBatchManagementPanel(
     onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val colors = ShelfSheetColors(night)
+    val colors = ShelfSheetColors(appPalette(night))
     val maxHeight = minOf(437.dp, LocalConfiguration.current.screenHeightDp.dp * 0.6f)
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("shelf-batch-panel"),
@@ -216,7 +218,7 @@ internal fun ShelfBookMoreSheet(
     night: Boolean,
     onDismiss: () -> Unit
 ) {
-    val colors = ShelfSheetColors(night)
+    val colors = ShelfSheetColors(appPalette(night))
     val maxHeight = minOf(437.dp, LocalConfiguration.current.screenHeightDp.dp * 0.6f)
     ModalBottomSheet(
         onDismissRequest = onDismiss,

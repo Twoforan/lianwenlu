@@ -9,6 +9,9 @@
 .cxx
 local.properties
 app/build
+/desktop/build/
+/sync-core/build/
+LianwenluData/
 
 # 签名文件与打包产物不入库
 /keystore

@@ -42,7 +42,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -59,8 +58,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -76,6 +73,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
+import com.lianwenqi.app.ui.theme.AppPalette
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.R
 import com.lianwenqi.app.ui.appViewModel
@@ -280,17 +279,17 @@ fun CheckUpdateScreen(onBack: () -> Unit) {
     )
 }
 
-private class UpdateDialogColors(dark: Boolean) {
-    val surface = if (dark) Color(0xFF201F28) else Color.White
-    val text = if (dark) Color(0xFFF2EFF7) else Color(0xFF1C2030)
-    val muted = if (dark) Color(0xFFAAA5B8) else Color(0xFF70798C)
-    val line = if (dark) Color(0xFF373340) else Color(0xFFEAECF2)
-    val accent = if (dark) Color(0xFFB0A7FF) else Color(0xFF6658E8)
-    val onAccent = if (dark) Color(0xFF231A54) else Color.White
-    val soft = if (dark) Color(0xFF302A4D) else Color(0xFFF0EFFF)
-    val row = if (dark) Color(0xFF292630) else Color(0xFFF8F8FB)
-    val success = if (dark) Color(0xFF88D8B0) else Color(0xFF29976B)
-    val error = if (dark) Color(0xFFFFADA7) else Color(0xFFC94343)
+private class UpdateDialogColors(palette: AppPalette) {
+    val surface = palette.surface
+    val text = palette.text
+    val muted = palette.muted
+    val line = palette.divider
+    val accent = palette.accent
+    val onAccent = palette.onAccent
+    val soft = palette.accentSoft
+    val row = palette.page
+    val success = palette.success
+    val error = palette.danger
 }
 
 @Composable
@@ -310,8 +309,8 @@ internal fun CheckUpdateDialogContent(
     onOpenRelease: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val colors = remember(dark) { UpdateDialogColors(dark) }
+    val palette = appColors
+    val colors = remember(palette) { UpdateDialogColors(palette) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val info = (result as? UpdateCheckResult.Newer)?.info

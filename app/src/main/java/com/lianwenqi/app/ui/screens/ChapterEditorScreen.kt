@@ -71,7 +71,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -100,6 +99,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.ui.appViewModel
 import com.lianwenqi.app.util.ExportUtil
@@ -490,13 +490,14 @@ fun ChapterEditorScreen(
         editorScroll.scrollTo((matchCenter - viewport / 2f).roundToInt().coerceIn(0, editorScroll.maxValue))
     }
 
-    val findHighlight = remember(findVisible, findMatches, currentFindMatch) {
+    val highlightColor = appColors.accent
+    val findHighlight = remember(highlightColor, findVisible, findMatches, currentFindMatch) {
         VisualTransformation { source ->
             val highlighted = buildAnnotatedString {
                 append(source)
                 if (findVisible) findMatches.forEachIndexed { index, range ->
                     addStyle(
-                        SpanStyle(background = Color(0xFF8E7BFF).copy(alpha = if (index == currentFindMatch) 0.45f else 0.18f)),
+                        SpanStyle(background = highlightColor.copy(alpha = if (index == currentFindMatch) 0.45f else 0.18f)),
                         range.start, range.end
                     )
                 }
@@ -505,6 +506,9 @@ fun ChapterEditorScreen(
         }
     }
 
+    // 正文和面板圆角外必须使用同一底色及遮罩，否则圆角外会露出亮色方角。
+    val editorBackground = Modifier.background(Color(style.backgroundColor))
+    val panelScrim = if (panel != null) Modifier.background(Color.Black.copy(alpha = 0.14f)) else Modifier
     Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = chrome.page,
@@ -581,6 +585,7 @@ fun ChapterEditorScreen(
                 }
                 AnimatedContent(
                     targetState = if (findVisible) null else panel,
+                    modifier = editorBackground.then(panelScrim),
                     transitionSpec = {
                         fadeIn() togetherWith fadeOut()
                     },
@@ -729,7 +734,7 @@ fun ChapterEditorScreen(
             Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .background(Color(style.backgroundColor))
+                .then(editorBackground)
                 .testTag("chapter-editor-viewport")
         ) {
             Column(
@@ -863,7 +868,7 @@ fun ChapterEditorScreen(
             if (panel != null) {
                 Box(
                     Modifier.fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.14f))
+                        .then(panelScrim)
                         .clickable { panel = null }
                 )
             }

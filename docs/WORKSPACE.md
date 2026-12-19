@@ -1,6 +1,8 @@
 # 开发工作区说明
 
-本项目是纯本地存储的 Android 写作应用「炼文炉」，使用 Kotlin、Jetpack Compose、Room、DataStore、OkHttp 和 WorkManager。当前版本为 **v5.0.0（versionName 5.0.0 / versionCode 116）**，Room 数据库版本为 **45**。创作人格 V3 沿用既有表与分块历史存储，画像、修订和扮演版本保存在报告 JSON，四范围偏好在 DataStore；实现与实际请求表见 [V3 实现记录](CREATIVE_PERSONA_V3_IMPLEMENTATION.md)。
+「炼文炉」提供 Android 和 Windows 两个本地客户端。当前源码版本为 **Windows 5.1.4** 和 **Android 5.1.0（versionCode 117，Room 46）**。`:desktop` 使用 Kotlin/JVM、Swing 和 FlatLaf，`:sync-core` 由两端共享，负责书稿校验、合并与局域网传输。仅开发桌面端可用 JDK 17 执行 `./gradlew -PdesktopOnly :desktop:run`，无需 Android SDK。参见[跨端指南](DESKTOP_LAN.md)。
+
+Android 端使用 Kotlin、Jetpack Compose、Room、DataStore、OkHttp 和 WorkManager。创作人格 V3 沿用既有表与分块历史存储，画像、修订和扮演版本保存在报告 JSON，四范围偏好在 DataStore。实现与实际请求表见 [V3 实现记录](CREATIVE_PERSONA_V3_IMPLEMENTATION.md)。
 
 功能与源码对应见 [实现索引](IMPLEMENTATION.md)，文档入口见 [文档目录](README.md)，历史构建结果与当前工作区验证分别记录在 [验证记录](VALIDATION.md)。
 

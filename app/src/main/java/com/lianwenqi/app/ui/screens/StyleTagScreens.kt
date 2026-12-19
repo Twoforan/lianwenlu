@@ -76,7 +76,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -94,6 +93,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.R
 import com.lianwenqi.app.data.entity.ChapterSummaryTag
@@ -587,7 +587,7 @@ fun StyleSampleManageScreen(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = palette.accent,
-                            contentColor = if (palette.page.luminance() < 0.45f) Color(0xFF21194B) else Color.White
+                            contentColor = appColors.onAccent
                         )
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(17.dp))
@@ -915,7 +915,7 @@ private fun SampleManagementEmptyState(
                     contentPadding = PaddingValues(horizontal = 15.dp, vertical = 9.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = palette.accent,
-                        contentColor = if (palette.page.luminance() < 0.45f) Color(0xFF21194B) else Color.White
+                        contentColor = appColors.onAccent
                     )
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(17.dp))
@@ -983,7 +983,7 @@ private fun SampleCard(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = palette.accent,
-                        contentColor = if (palette.page.luminance() < 0.45f) Color(0xFF21194B) else Color.White
+                        contentColor = appColors.onAccent
                     )
                 ) {
                     Text("片段与标签", fontSize = 11.sp, maxLines = 1)
@@ -1011,7 +1011,7 @@ private fun SampleCard(
                 }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-                    Text("删除", color = if (palette.page.luminance() < 0.45f) Color(0xFFFF8A8A) else Color(0xFFB3261E),
+                    Text("删除", color = appColors.danger,
                         fontSize = 11.sp)
                 }
             }
@@ -1266,8 +1266,8 @@ fun ChapterSummaryTagsSection(
     }
     val taggedSegments = segments.count { segmentTags[it.index]?.isNotEmpty() == true }
 
-    val border = if (dark) colors.divider else Color(0xFFE8E8E8)
-    val segmentText = if (dark) colors.text else Color(0xFF6A6A6A)
+    val border = if (dark) colors.divider else appColors.divider
+    val segmentText = if (dark) colors.text else appColors.muted
 
     Column(modifier.fillMaxWidth().testTag("chapter-summary-tags")) {
         Row(
@@ -1342,7 +1342,7 @@ fun ChapterSummaryTagsSection(
                             .testTag("chapter-summary-segment-${segment.index}")
                             .clickable(role = Role.Button, onClickLabel = "选择该句段标签") { editing = segment },
                         shape = RoundedCornerShape(10.dp),
-                        color = if (dark) colors.statusBar else Color.White,
+                        color = if (dark) colors.statusBar else appColors.surface,
                         border = BorderStroke(1.dp, border)
                     ) {
                         Column(Modifier.heightIn(min = 62.dp).padding(horizontal = 13.dp, vertical = 5.dp)) {
@@ -1371,7 +1371,7 @@ fun ChapterSummaryTagsSection(
                                     rows.distinctBy { it.name }.forEach { row ->
                                         Surface(
                                             shape = RoundedCornerShape(18.dp),
-                                            color = if (dark) colors.page else Color(0xFFF5F6FA),
+                                            color = if (dark) colors.page else appColors.page,
                                             border = BorderStroke(1.dp, border)
                                         ) {
                                             Text(
@@ -1486,7 +1486,7 @@ private fun SummarySegmentTagDialog(
                     ) {
                         Box(
                             Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
-                                .background(colors.accent.copy(alpha = 0.09f)),
+                                .background(appColors.accentSoft),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Outlined.Label, null, Modifier.size(20.dp), tint = colors.accent)
@@ -1513,7 +1513,7 @@ private fun SummarySegmentTagDialog(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
-                            color = if (colors.page.luminance() < 0.5f) colors.statusBar else Color(0xFFF5F6FA),
+                            color = if (colors.page.luminance() < 0.5f) colors.statusBar else appColors.page,
                             border = BorderStroke(1.dp, colors.divider)
                         ) {
                             Column(
@@ -1535,7 +1535,7 @@ private fun SummarySegmentTagDialog(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("可选标签", color = colors.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.weight(1f))
-                            Surface(shape = RoundedCornerShape(10.dp), color = colors.accent.copy(alpha = 0.09f)) {
+                            Surface(shape = RoundedCornerShape(10.dp), color = appColors.accentSoft) {
                                 Text(
                                     "已选 $selectedCount 个",
                                     Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
@@ -1550,7 +1550,7 @@ private fun SummarySegmentTagDialog(
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(14.dp),
-                                color = if (colors.page.luminance() < 0.5f) colors.statusBar else Color(0xFFF5F6FA),
+                                color = if (colors.page.luminance() < 0.5f) colors.statusBar else appColors.page,
                                 border = BorderStroke(1.dp, colors.divider)
                             ) {
                                 Column(
@@ -1606,7 +1606,7 @@ private fun SummarySegmentTagDialog(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = colors.accent,
-                                contentColor = if (colors.page.luminance() < 0.5f) colors.page else Color.White
+                                contentColor = appColors.onAccent
                             )
                         ) {
                             Text("保存", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -1649,7 +1649,7 @@ private fun TagChipGroup(
                         onValueChange = { onToggle(tag.id) }
                     ),
                     shape = RoundedCornerShape(12.dp),
-                    color = if (isSelected) colors.accent.copy(alpha = 0.09f) else colors.page,
+                    color = if (isSelected) appColors.accentSoft else colors.page,
                     border = BorderStroke(
                         1.dp,
                         if (isSelected) colors.accent.copy(alpha = 0.42f) else colors.divider

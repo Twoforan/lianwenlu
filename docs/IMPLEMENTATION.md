@@ -1,12 +1,17 @@
 # 当前实现索引
 
-本索引描述仓库源码中已有的功能，便于从需求找到代码和测试；不是待开发清单，也不等于某个历史 APK 的功能清单。当前源码版本为 **v5.0.0 / versionCode 116**，Room 为 **v45**（相对正式 v4.9.8 的 v39 提供连续迁移；含创作人格、阅读书签、全局规则名称和模型人格绑定）。历史与本次发布变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
+本索引描述仓库源码中已有的功能，便于从需求找到代码和测试。当前源码版本为 **v5.1.0 / versionCode 117**，Room 为 **v46**（含 45 → 46 的书稿标识与同步指纹迁移）。历史与本次变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
 
 以下源码路径除特别标注外，均相对于 `app/src/main/java/com/lianwenqi/app/`。使用方法见 [项目 README](../README.md) 与 [内置说明书](../app/src/main/assets/manual.txt)，目录和构建规范见 [工作区说明](WORKSPACE.md)。
 
 ## 1. 总体结构
 
-当前为单个 Android `:app` 模块，使用 MVVM + Repository，单 Activity + Compose Navigation。`AppContainer` 手动组装仓储、服务与任务协调器，普通聊天和 Agent 共用模型客户端等基础能力，但各自保存会话与任务数据。
+- [桌面模块](../desktop/src/main/kotlin/com/lianwenqi/desktop/) 由 `Main` 组装书架、`EditorPanel`、`AssistantPanel` 和 `SyncDialog`。`Library` 对每本书保存独立的 JSON 文件，替换前检查原内容并保留副本。`EditorPanelTest` 和 `LibraryTest` 覆盖编辑、存盘与模型接口。
+- 写作页由 `EditorSplit` 控制侧栏宽度与收起状态，`EditorNavigator` 管理卷章目录和大纲切换。`OutlineCards` 管理分类和多选，`EditorOutline` 提供大纲表单。`DetailDialogs` 提供卷章菜单与通用删除确认。对应测试见 `CatalogTest`、`OutlineCardsTest` 和 `DetailDialogsTest`。
+- [共享模块](../sync-core/src/main/kotlin/com/lianwenqi/sync/) 的 `BookDraft` 只包含书稿数据。`MergePlan` 按上次成功同步的指纹逐项合并。`LanTransport` 负责一次性配对、加密、超时与回执，测试见 `LanSyncTest`。
+- Android 的 `LanSyncScreen` 和 `LanSyncViewModel` 负责选书、比对与冲突确认。电脑保存后，`LanBookStore` 在 Room 事务内复核预览并更新书稿及基线。测试见 `LanMigrationTest`、`LanBookStoreTest` 和 `LanSyncUiTest`。详见[跨端指南](DESKTOP_LAN.md)。
+
+Android `:app` 使用 MVVM + Repository，单 Activity + Compose Navigation。`AppContainer` 手动组装仓储、服务与任务协调器，普通聊天和 Agent 共用模型客户端等基础能力，但各自保存会话与任务数据。
 
 ```text
 MainActivity / LianWenQiApplication
@@ -83,7 +88,7 @@ MainActivity / LianWenQiApplication
 
 ## 4. 数据与兼容边界
 
-- **Room v45**：迁移链1→…→45；39→40为断流草稿，40→41创建独立创作人格基础表，41→42归档并替换历史报告结构，42→43新增阅读书签，43→44增加全局规则名称，44→45为模型增加可空 `creativePersonaProfileId`，历史模型默认不绑定。创作人格 V3 使用处理版本4，`analysis_v3` 保存探索报告、修订、启用观点和覆盖，`writing_persona` 保留旧正文/人工稿并记录来源；历史及当前大报告按字节分块读取。未增加实体列或表，旧六维保留历史，升级不自动请求。数据库版本与App versionCode不同。
+- **Room v46**：迁移链 1→…→46。45→46 新增 `lan_identity` 和 `lan_baseline`，分别保存跨端 UUID 与按书籍、电脑书库隔离的逐条目指纹。39→40为断流草稿，40→41创建独立创作人格基础表，41→42归档并替换历史报告结构，42→43新增阅读书签，43→44增加全局规则名称，44→45为模型增加可空 `creativePersonaProfileId`，历史模型默认不绑定。创作人格 V3 使用处理版本4，`analysis_v3` 保存探索报告、修订、启用观点和覆盖，`writing_persona` 保留旧正文/人工稿并记录来源；历史及当前大报告按字节分块读取。未增加实体列或表，旧六维保留历史，升级不自动请求。数据库版本与App versionCode不同。
 - **DataStore**：`Prefs` 保存显示、生成、上下文、模型选择及按书籍/会话分隔的 UI 偏好；ID 相关偏好与业务实体不混为同一种数据迁移。
 - **作品备份**：`BackupPayload` 支持书籍内容、提示词库、系统设置与独立文风方案分区；文风方案可多选已分析结果、仅文风导出及逐项恢复，选择规则由 `BackupStyleSelection` 复用。旧清单文风也独立识别，按清单下标选择以兼容无原 ID 的档案；同名方案复用不覆盖，绑定依赖随所选书籍携带并重映射。书籍分区含当前与最近一个历史卷梗概。
 - **不在作品备份内**：创作人格档案、原文与分析数据，供应商/模型配置、普通/Agent 会话与任务、Agent 规则和运行记录、向量、文风样本库与标签、未保存分析任务、背景图与导入字体。书籍导入封面图片会进入 ZIP；其他 DataStore 路径或 ID 不代表对应二进制文件或业务数据已经导出，设置过滤以 `Prefs.exportSettings` 为准。

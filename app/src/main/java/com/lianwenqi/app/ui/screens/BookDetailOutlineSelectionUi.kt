@@ -28,11 +28,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 
 /** 长按统计底栏进入多选；操作按钮沿用设计稿的红色描边和紫色实底。 */
 @OptIn(ExperimentalFoundationApi::class)
@@ -50,7 +50,7 @@ internal fun OutlineFooter(
     onMoveSelected: () -> Unit
 ) {
     val colors = bookDetailColors()
-    val error = Color(0xFFE6535B)
+    val error = appColors.danger
     Column(
         Modifier.fillMaxWidth().background(colors.page).testTag("outline-footer")
             .combinedClickable(
@@ -88,7 +88,7 @@ internal fun OutlineFooter(
                     enabled = selectedCount > 0 && !busy,
                     modifier = Modifier.widthIn(min = 80.dp).heightIn(min = 48.dp),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = appColors.onAccent),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                 ) { Text(if (busy) "处理中…" else "移动大纲", fontSize = 12.sp, maxLines = 1) }
             } else {
@@ -96,7 +96,7 @@ internal fun OutlineFooter(
                     onClick = onNewOutline,
                     modifier = Modifier.widthIn(min = 112.dp).heightIn(min = 48.dp),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = appColors.onAccent),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Icon(Icons.Filled.Add, null, Modifier.size(15.dp))

@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -32,7 +33,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.FirstBaseline
@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.R
 
 /** 收起时保留 63dp 回显；展开时梗概与标签在同一张卡片内独立操作。 */
@@ -65,11 +66,11 @@ internal fun ChapterSummaryCard(
 ) {
     val colors = bookDetailColors()
     val dark = colors.page.luminance() < 0.5f
-    val divider = if (dark) colors.divider else Color(0xFFE8E8E8)
+    val divider = if (dark) colors.divider else appColors.divider
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val arrowRotation by animateFloatAsState(if (expanded) 180f else 0f, label = "summary-arrow")
-    val summaryTextColor = Color(0xFF555557)
+    val summaryTextColor = appColors.muted
     val summaryTextStyle = TextStyle(
         color = summaryTextColor,
         fontSize = 14.sp,
@@ -91,7 +92,7 @@ internal fun ChapterSummaryCard(
     Surface(
         modifier = modifier.fillMaxWidth().testTag("chapter-summary-card"),
         shape = RoundedCornerShape(10.dp),
-        color = if (dark) colors.page else Color(0xFFFAFAFA),
+        color = if (dark) colors.page else appColors.page,
         border = BorderStroke(1.dp, divider)
     ) {
         Column {
@@ -171,7 +172,7 @@ internal fun ChapterSummaryCard(
                     BasicTextField(
                         value = summary,
                         onValueChange = onSummaryChange,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.revealOnIme().fillMaxWidth()
                             .padding(horizontal = 13.dp, vertical = 8.dp)
                             .heightIn(min = 90.dp)
                             .testTag("chapter-summary-input")

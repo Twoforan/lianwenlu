@@ -5,6 +5,7 @@
 | 要了解的内容 | 入口 |
 | --- | --- |
 | 应用功能、使用场景与安装 | [项目 README](../README.md) |
+| Windows 写作、Android 配对、冲突处理和恢复 | [桌面与局域网同步](DESKTOP_LAN.md) |
 | 已实现功能、代码入口、数据与测试对应 | [实现索引](IMPLEMENTATION.md) |
 | 目录职责、开发环境、验证命令、文件存放约定 | [开发工作区说明](WORKSPACE.md) |
 | 每次实际执行的验证结果及未验证范围 | [验证记录](VALIDATION.md) |

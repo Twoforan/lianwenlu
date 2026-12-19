@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.R
 import com.lianwenqi.app.ui.components.DeleteConfirmDialog
 import com.lianwenqi.app.util.IMPORTED_FONT_PREFIX
@@ -82,11 +83,6 @@ import com.lianwenqi.app.util.importedName
 import com.lianwenqi.app.util.readerBackgroundModel
 import kotlin.math.roundToInt
 
-private val StyleAccent = Color(0xFF6658E8)
-private val StyleMuted = Color(0xFF9299AB)
-private val StyleField = Color(0xFFF5F6FA)
-private val StyleOutline = Color(0xFFECEAF0)
-private val StyleSelected = Color(0xFFF0EDFF)
 private val StyleShape = RoundedCornerShape(10.dp)
 private val BuiltInReaderFonts = listOf("默认", "楷体", "衬线", "宋体")
 
@@ -112,7 +108,7 @@ internal fun ReaderStylePanel(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp),
-        color = Color.White
+        color = appColors.surface
     ) {
         Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
             StylePanelHeader(onDismiss)
@@ -131,7 +127,7 @@ internal fun ReaderStylePanel(
                             ReaderPageStyle.NONE -> "无动画翻页"
                             else -> "覆盖翻页"
                         },
-                        color = StyleAccent, fontSize = 12.sp, lineHeight = 18.sp
+                        color = appColors.accent, fontSize = 12.sp, lineHeight = 18.sp
                     )
                 }
                 Spacer(Modifier.height(14.dp))
@@ -169,7 +165,7 @@ internal fun ReaderStylePanel(
                     }
                     if (fontsExpanded && importedFonts.isEmpty()) {
                         Text(
-                            "支持导入 TTF / OTF 字体", color = StyleMuted,
+                            "支持导入 TTF / OTF 字体", color = appColors.muted,
                             fontSize = 11.sp, lineHeight = 18.sp,
                             modifier = Modifier.padding(top = 4.dp)
                         )
@@ -178,7 +174,7 @@ internal fun ReaderStylePanel(
                 Spacer(Modifier.height(11.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     StyleLabel("字号", Modifier.weight(1f))
-                    Text("${style.fontSizeSp.roundToInt()}sp", color = StyleAccent, fontSize = 12.sp, lineHeight = 18.sp)
+                    Text("${style.fontSizeSp.roundToInt()}sp", color = appColors.accent, fontSize = 12.sp, lineHeight = 18.sp)
                 }
                 StyleFontSize(style.fontSizeSp) { value -> onStyle { it.copy(fontSizeSp = value) } }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -284,25 +280,25 @@ private fun StylePanelHeader(onDismiss: () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Box(
             Modifier.align(Alignment.CenterHorizontally).padding(top = 14.dp, bottom = 10.dp)
-                .size(width = 34.dp, height = 5.dp).background(Color(0xFFD8D9E0), CircleShape)
+                .size(width = 34.dp, height = 5.dp).background(appColors.divider, CircleShape)
         )
         Row(
             Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.size(37.dp).background(StyleSelected, RoundedCornerShape(15.dp)),
+                Modifier.size(37.dp).background(appColors.accentSoft, RoundedCornerShape(15.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(painterResource(R.drawable.ic_reader_style), null, tint = StyleAccent, modifier = Modifier.size(18.dp))
+                Icon(painterResource(R.drawable.ic_reader_style), null, tint = appColors.accent, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.width(12.dp))
             Text(
-                "阅读样式", color = Color.Black, fontSize = 16.sp, lineHeight = 24.sp,
+                "阅读样式", color = appColors.text, fontSize = 16.sp, lineHeight = 24.sp,
                 fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)
             )
             IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Rounded.Close, "关闭阅读样式", tint = StyleMuted, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.Close, "关闭阅读样式", tint = appColors.muted, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -313,7 +309,7 @@ private fun StyleFontHeader(expanded: Boolean, onImport: () -> Unit, onToggle: (
     val expandLabel = if (expanded) "收起全部字体" else "展开全部字体"
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            "正文字体", modifier = Modifier.weight(1f), color = StyleMuted,
+            "正文字体", modifier = Modifier.weight(1f), color = appColors.muted,
             fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
@@ -325,13 +321,13 @@ private fun StyleFontHeader(expanded: Boolean, onImport: () -> Unit, onToggle: (
 
 @Composable
 private fun StyleLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier, color = StyleMuted, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+    Text(text, modifier, color = appColors.muted, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
 }
 
 @Composable
 private fun StyleTextAction(text: String, onClick: () -> Unit) {
     Text(
-        text, color = StyleAccent, fontSize = 12.sp, lineHeight = 18.sp,
+        text, color = appColors.accent, fontSize = 12.sp, lineHeight = 18.sp,
         maxLines = 1, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.clip(StyleShape).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp)
     )
@@ -339,7 +335,7 @@ private fun StyleTextAction(text: String, onClick: () -> Unit) {
 
 @Composable
 private fun StyleDivider() {
-    HorizontalDivider(Modifier.padding(vertical = 18.dp), color = Color(0xFFEEEFF4))
+    HorizontalDivider(Modifier.padding(vertical = 18.dp), color = appColors.divider)
 }
 
 @Composable
@@ -351,7 +347,7 @@ private fun StyleSegments(
 ) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (outlinedSelection) 46.dp else 42.dp)
-            .background(StyleField, StyleShape).border(1.dp, StyleOutline, StyleShape)
+            .background(appColors.page, StyleShape).border(1.dp, appColors.divider, StyleShape)
             .padding(5.dp).selectableGroup(),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -359,13 +355,13 @@ private fun StyleSegments(
             val active = key == selected
             Box(
                 Modifier.weight(1f).heightIn(min = 34.dp)
-                    .clip(StyleShape).background(if (active) Color.White else Color.Transparent)
-                    .then(if (active && outlinedSelection) Modifier.border(3.dp, Color(0xFFB3A4F7), StyleShape) else Modifier)
+                    .clip(StyleShape).background(if (active) appColors.surface else Color.Transparent)
+                    .then(if (active && outlinedSelection) Modifier.border(3.dp, appColors.accent, StyleShape) else Modifier)
                     .selectable(active, role = Role.RadioButton, onClick = { onSelect(key) })
                     .padding(horizontal = 2.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(label, color = if (active) StyleAccent else StyleMuted, fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
+                Text(label, color = if (active) appColors.accent else appColors.muted, fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
             }
         }
     }
@@ -389,13 +385,13 @@ private fun StyleChoice(
         contentAlignment = Alignment.Center
     ) {
         Box(
-            Modifier.fillMaxWidth().heightIn(min = 34.dp).background(if (selected) StyleSelected else StyleField, StyleShape)
-                .border(1.dp, if (selected) Color(0xFFD9D1F8) else StyleOutline, StyleShape)
+            Modifier.fillMaxWidth().heightIn(min = 34.dp).background(if (selected) appColors.accentSoft else appColors.page, StyleShape)
+                .border(1.dp, if (selected) appColors.accentSoft else appColors.divider, StyleShape)
                 .padding(horizontal = 4.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
-                label, color = if (selected) StyleAccent else Color.Black, fontSize = 12.sp, lineHeight = 18.sp,
+                label, color = if (selected) appColors.accent else appColors.text, fontSize = 12.sp, lineHeight = 18.sp,
                 fontWeight = fontWeight, fontStyle = fontStyle, textAlign = TextAlign.Center,
                 maxLines = if (LocalDensity.current.fontScale > 1.4f) 2 else 1,
                 overflow = TextOverflow.Ellipsis
@@ -415,12 +411,12 @@ private fun StyleFontSize(value: Float, onChange: (Float) -> Unit) {
                 valueRange = 12f..40f, steps = 27,
                 modifier = Modifier.weight(1f).height(48.dp).semantics { contentDescription = "字号" },
                 thumb = {
-                    Box(Modifier.size(19.dp).background(Color.White, CircleShape).border(3.dp, StyleAccent, CircleShape))
+                    Box(Modifier.size(19.dp).background(appColors.surface, CircleShape).border(3.dp, appColors.accent, CircleShape))
                 },
                 track = { state ->
                     val fraction = ((state.value - 12f) / 28f).coerceIn(0f, 1f)
-                    Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0xFFE1DDEA), CircleShape)) {
-                        Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(StyleAccent, CircleShape))
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(appColors.divider, CircleShape)) {
+                        Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(appColors.accent, CircleShape))
                     }
                 }
             )
@@ -437,10 +433,10 @@ private fun StyleSizeButton(text: String, description: String, enabled: Boolean,
         contentAlignment = Alignment.Center
     ) {
         Box(
-            Modifier.size(34.dp).background(StyleField, StyleShape).border(1.dp, StyleOutline, StyleShape),
+            Modifier.size(34.dp).background(appColors.page, StyleShape).border(1.dp, appColors.divider, StyleShape),
             contentAlignment = Alignment.Center
         ) {
-            Text(text, color = StyleMuted.copy(alpha = if (enabled) 1f else 0.4f), fontSize = 14.sp, lineHeight = 22.sp)
+            Text(text, color = appColors.muted.copy(alpha = if (enabled) 1f else 0.4f), fontSize = 14.sp, lineHeight = 22.sp)
         }
     }
 }
@@ -456,8 +452,8 @@ private fun StyleColorRow(colors: List<Int>, selected: Int, label: String, onCus
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
-                        Modifier.size(30.dp).background(Color.White, CircleShape)
-                            .border(if (selected == color) 2.dp else 1.dp, if (selected == color) StyleAccent else Color(0xFFEAECF2), CircleShape),
+                        Modifier.size(30.dp).background(appColors.surface, CircleShape)
+                            .border(if (selected == color) 2.dp else 1.dp, if (selected == color) appColors.accent else appColors.divider, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Box(Modifier.size(22.dp).background(Color(color), CircleShape))
@@ -466,7 +462,7 @@ private fun StyleColorRow(colors: List<Int>, selected: Int, label: String, onCus
             }
         }
         Text(
-            "自定义", color = if (selected !in colors) StyleAccent else StyleMuted, fontSize = 12.sp, lineHeight = 18.sp,
+            "自定义", color = if (selected !in colors) appColors.accent else appColors.muted, fontSize = 12.sp, lineHeight = 18.sp,
             modifier = Modifier.clip(StyleShape).clickable(role = Role.Button, onClick = onCustom)
                 .semantics { contentDescription = "自定义$label" }.padding(start = 12.dp, top = 15.dp, bottom = 15.dp)
         )
@@ -490,14 +486,14 @@ private fun StyleBackgroundCard(model: Any?, label: String, selected: Boolean, o
     ) {
         Box(
             Modifier.size(94.dp, 113.dp)
-                .border(if (selected) 2.dp else 1.dp, if (selected) StyleAccent else Color.Transparent, StyleShape)
-                .padding(4.dp).clip(StyleShape).background(Color(0xFFEEEFF4)),
+                .border(if (selected) 2.dp else 1.dp, if (selected) appColors.accent else Color.Transparent, StyleShape)
+                .padding(4.dp).clip(StyleShape).background(appColors.divider),
             contentAlignment = Alignment.Center
         ) {
             AsyncImage(model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Text("文", color = Color(0xFF1A1A1A), fontSize = 24.sp, lineHeight = 36.sp)
         }
-        Text(label, color = if (selected) StyleAccent else StyleMuted, fontSize = 11.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = if (selected) appColors.accent else appColors.muted, fontSize = 11.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -508,17 +504,18 @@ private fun StyleImportImageCard(onImport: () -> Unit) {
             .semantics { contentDescription = "导入背景图片" },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(Modifier.size(94.dp, 113.dp).padding(4.dp).background(StyleSelected, StyleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(94.dp, 113.dp).padding(4.dp).background(appColors.accentSoft, StyleShape), contentAlignment = Alignment.Center) {
+            val strokeColor = appColors.accent
             Canvas(Modifier.fillMaxSize()) {
                 val stroke = 1.dp.toPx()
                 drawRoundRect(
-                    StyleAccent, topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
+                    strokeColor, topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
                     size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
                     cornerRadius = CornerRadius(10.dp.toPx()), style = Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
                 )
             }
-            Text("+", color = StyleAccent, fontSize = 24.sp, lineHeight = 36.sp)
+            Text("+", color = appColors.accent, fontSize = 24.sp, lineHeight = 36.sp)
         }
-        Text("导入图片", color = StyleAccent, fontSize = 11.sp, lineHeight = 18.sp)
+        Text("导入图片", color = appColors.accent, fontSize = 11.sp, lineHeight = 18.sp)
     }
 }

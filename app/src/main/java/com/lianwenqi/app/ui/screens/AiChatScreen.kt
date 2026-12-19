@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -69,7 +70,6 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.Delete
@@ -142,7 +142,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -167,6 +166,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.lianwenqi.app.ui.theme.ThemeAccent
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.R
 import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.PromptContextUsage
@@ -380,13 +381,13 @@ private fun NormalAiChatScreen(
 
     Scaffold(
         // 顶部内边距交给双层顶部栏，底部由 union(navigationBars, ime) 统一处理
-        containerColor = Color(0xFFF5F6FA),
+        containerColor = appColors.page,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             BoxWithConstraints(
                 Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFF5F6FA))
+                    .background(appColors.page)
                     .windowInsetsPadding(WindowInsets.statusBars)
             ) {
                 val modelLabelWidth = (maxWidth - 276.dp).coerceIn(32.dp, 88.dp)
@@ -400,7 +401,7 @@ private fun NormalAiChatScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("AI聊天", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color(0xFF17171B))
+                        Text("AI聊天", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = appColors.text)
                         Spacer(Modifier.weight(1f))
                         ModelSelectorChip(
                             models = models,
@@ -837,7 +838,7 @@ private fun NormalAiChatScreen(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color.White)
+                    .background(appColors.surface)
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             )
         }
@@ -849,6 +850,7 @@ private fun NormalAiChatScreen(
             title = { Text("添加链接") },
             text = {
                 OutlinedTextField(
+                    modifier = Modifier.revealOnIme(),
                     value = linkInput,
                     onValueChange = { linkInput = it },
                     placeholder = { Text("https://…") },
@@ -1281,7 +1283,7 @@ private fun AiAssistantPanel(
     MaterialTheme(
         colorScheme = MaterialTheme.colorScheme.copy(
             primary = colors.accent,
-            onPrimary = Color.White,
+            onPrimary = appColors.onAccent,
             surface = colors.page,
             onSurface = colors.text,
             surfaceVariant = colors.statusBar,
@@ -1322,7 +1324,7 @@ private fun AiAssistantPanel(
                         Modifier
                             .size(36.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFF0EDFF)),
+                            .background(appColors.accentSoft),
                         contentAlignment = Alignment.Center
                     ) {
                         Text("AI", color = colors.accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -1362,7 +1364,7 @@ private fun AiAssistantPanel(
                     ReferenceAssistantIconButton(
                         icon = Icons.Filled.Close,
                         contentDescription = "关闭",
-                        tint = Color.White,
+                        tint = appColors.onAccent,
                         filled = true,
                         onClick = onDismiss
                     )
@@ -1490,7 +1492,7 @@ private fun AiAssistantPanel(
                     onViewPrompt = { promptTarget = it },
                     onStop = { vm.stopCurrentWork() },
                     generationStage = generationStage,
-                    bodyTextColor = Color.Black,
+                    bodyTextColor = appColors.text,
                     // 「重新生成」识别出生成轮次时，生成的梗概同样可一键写回本章
                     onWriteToChapter = onWriteToChapter,
                     // 「写入梗概」只对本章的回答生效，避免在别的章节的抽屉里误写到当前章节
@@ -1647,7 +1649,7 @@ private fun AiAssistantPanel(
             HorizontalDivider(color = colors.divider)
             Column(
                 Modifier.fillMaxWidth().heightIn(max = footerMaxHeight)
-                    .background(Color.White)
+                    .background(appColors.surface)
                     .verticalScroll(rememberScrollState())
                     .padding(start = 12.dp, end = 12.dp, top = 26.dp, bottom = 12.dp)
             ) {
@@ -1722,10 +1724,10 @@ private fun AiAssistantPanel(
                     },
                     modifier = Modifier.weight(1f).border(
                         1.dp,
-                        if (colors.page.luminance() >= 0.5f) Color(0xFFEAECEF) else colors.divider,
+                        colors.divider,
                         RoundedCornerShape(10.dp)
                     ),
-                    containerColor = if (colors.page.luminance() >= 0.5f) Color(0xFFF5F6FA) else colors.page,
+                    containerColor = appColors.page,
                     contentColor = colors.text,
                     placeholderColor = colors.secondary,
                     cursorColor = colors.accent
@@ -1736,7 +1738,7 @@ private fun AiAssistantPanel(
                             .padding(bottom = 5.dp)
                             .size(36.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (colors.page.luminance() >= 0.5f) Color(0xFFF0EDFF) else colors.page)
+                            .background(appColors.accentSoft)
                             .clickable {
                                 focusManager.clearFocus()
                                 keyboard?.hide()
@@ -1981,7 +1983,7 @@ private fun RoundRenameDialog(
                 value = name,
                 onValueChange = { name = it },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "本轮对话名称" },
+                modifier = Modifier.revealOnIme().fillMaxWidth().semantics { contentDescription = "本轮对话名称" },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = colors.accent,
                     cursorColor = colors.accent
@@ -2003,7 +2005,7 @@ private fun SelectorButton(label: String, open: Boolean, modifier: Modifier = Mo
     Row(
         modifier.height(32.dp)
             .clip(shape)
-            .background(if (open) colors.accent.copy(alpha = 0.1f) else colors.page)
+            .background(if (open) appColors.accentSoft else colors.page)
             .border(1.dp, if (open) colors.accent.copy(alpha = 0.45f) else colors.divider, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 2.dp),
@@ -2082,7 +2084,7 @@ private fun AssistantBarAction(
 ) {
     val colors = bookDetailColors()
     val tint = when {
-        primary -> Color.White.copy(alpha = if (enabled) 1f else 0.7f)
+        primary -> appColors.onAccent.copy(alpha = if (enabled) 1f else 0.7f)
         !enabled -> colors.secondary.copy(alpha = 0.4f)
         selected -> colors.accent
         else -> colors.text
@@ -2095,7 +2097,7 @@ private fun AssistantBarAction(
             .background(
                 when {
                     primary -> colors.accent.copy(alpha = if (enabled) 1f else 0.35f)
-                    selected -> colors.accent.copy(alpha = 0.1f)
+                    selected -> appColors.accentSoft
                     else -> colors.page
                 }
             )
@@ -2182,7 +2184,7 @@ private fun SmallChip(
     Row(
         modifier.height(32.dp)
             .clip(shape)
-            .background(if (selected) colors.accent.copy(alpha = 0.1f) else colors.page)
+            .background(if (selected) appColors.accentSoft else colors.page)
             .border(1.dp, if (selected) colors.accent.copy(alpha = 0.45f) else colors.divider, shape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 2.dp),
@@ -2215,8 +2217,8 @@ private fun EmptyVectorizeAskDialog(
                     .heightIn(max = maxHeight * 0.9f)
                     .padding(horizontal = 20.dp)
                     .clip(shape)
-                    .background(PickerSurface)
-                    .border(1.dp, PickerBorder, shape)
+                    .background(appColors.surface)
+                    .border(1.dp, appColors.accentSoft, shape)
                     .dialogContentTouchShield()
             ) {
                 Row(
@@ -2224,13 +2226,13 @@ private fun EmptyVectorizeAskDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        Modifier.size(44.dp).clip(CircleShape).background(PickerSoft),
+                        Modifier.size(44.dp).clip(CircleShape).background(appColors.accentSoft),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.AutoMirrored.Filled.MenuBook,
                             contentDescription = null,
-                            tint = PickerPurple,
+                            tint = appColors.accent,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -2238,17 +2240,17 @@ private fun EmptyVectorizeAskDialog(
                     Column(Modifier.weight(1f)) {
                         Text(
                             "当前书本没有向量化",
-                            color = PickerInk,
+                            color = appColors.text,
                             fontSize = 19.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Text("开启记忆检索", color = PickerMuted, fontSize = 12.sp)
+                        Text("开启记忆检索", color = appColors.muted, fontSize = 12.sp)
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = "关闭", tint = PickerMuted)
+                        Icon(Icons.Filled.Close, contentDescription = "关闭", tint = appColors.muted)
                     }
                 }
-                HorizontalDivider(color = PickerLine)
+                HorizontalDivider(color = appColors.divider)
                 Column(
                     Modifier.weight(1f, fill = false).fillMaxWidth()
                         .verticalScroll(rememberScrollState())
@@ -2256,19 +2258,19 @@ private fun EmptyVectorizeAskDialog(
                     Text(
                         "现在为全书建立向量索引吗？完成后即可使用记忆检索；如果开启了范围限定，接下来还可以选择检索章节。",
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
-                        color = PickerInk,
+                        color = appColors.text,
                         fontSize = 14.sp,
                         lineHeight = 21.sp
                     )
                     Text(
                         "暂不开启会取消本次记忆检索。",
                         modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
-                        color = PickerMuted,
+                        color = appColors.muted,
                         fontSize = 12.sp,
                         lineHeight = 18.sp
                     )
                 }
-                HorizontalDivider(color = PickerLine)
+                HorizontalDivider(color = appColors.divider)
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -2277,24 +2279,24 @@ private fun EmptyVectorizeAskDialog(
                         Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(15.dp))
-                            .background(Color.White)
-                            .border(1.dp, PickerBorder, RoundedCornerShape(15.dp))
+                            .background(appColors.surface)
+                            .border(1.dp, appColors.accentSoft, RoundedCornerShape(15.dp))
                             .clickable(onClick = onDismiss)
                             .padding(vertical = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("暂不开启", color = PickerInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("暂不开启", color = appColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Box(
                         Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(15.dp))
-                            .background(Brush.linearGradient(listOf(PickerPurple2, PickerPurple)))
+                            .background(appColors.accent)
                             .clickable(onClick = onEnable)
                             .padding(vertical = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("开启向量化", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("开启向量化", color = appColors.onAccent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -2303,17 +2305,6 @@ private fun EmptyVectorizeAskDialog(
 }
 
 // ── 选择面板 / 弹窗配色（对齐四份设计稿：纸白底 + 淡紫点缀） ──
-private val PickerInk = Color(0xFF302E60)
-private val PickerMuted = Color(0xFF8886AD)
-private val PickerPurple = Color(0xFF6E60E0)
-private val PickerPurple2 = Color(0xFF9586F0)
-private val PickerSoft = Color(0xFFF1EDFF)
-private val PickerLine = Color(0xFFECE8F4)
-private val PickerBorder = Color(0xFFE3DCFB)
-private val PickerSurface = Color(0xFFFFFEFD)
-private val PickerSoftRow = Color(0xFFF8F6FF)
-private val PickerSearchBg = Color(0xFFFAF9FF)
-private val PickerInactive = Color(0xFFAAA5C5)
 
 /** 设计稿里的圆角方形勾选框（淡紫填充 + 白色对勾） */
 @Composable
@@ -2328,8 +2319,8 @@ private fun GenCheckbox(
         modifier
             .size(boxSize)
             .clip(shape)
-            .background(if (checked) PickerPurple else Color.White)
-            .border(1.6.dp, if (checked) PickerPurple else PickerInactive, shape)
+            .background(if (checked) appColors.accent else appColors.surface)
+            .border(1.6.dp, if (checked) appColors.accent else appColors.muted, shape)
             .clickable { onCheckedChange(!checked) },
         contentAlignment = Alignment.Center
     ) {
@@ -2337,7 +2328,7 @@ private fun GenCheckbox(
             Icon(
                 Icons.Filled.Check,
                 contentDescription = null,
-                tint = Color.White,
+                tint = appColors.onAccent,
                 modifier = Modifier.size(boxSize * 0.6f)
             )
         }
@@ -2351,14 +2342,14 @@ private fun GenPill(label: String, selected: Boolean, modifier: Modifier = Modif
     Box(
         modifier
             .clip(shape)
-            .background(if (selected) Color(0xFFEEE8FF) else Color.White)
-            .border(1.dp, if (selected) Color(0xFFD9CEFF) else Color(0xFFDDD5FA), shape)
+            .background(if (selected) appColors.accentSoft else appColors.surface)
+            .border(1.dp, appColors.accentSoft, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
         Text(
             label,
-            color = if (selected) PickerPurple else Color(0xFF5E5B88),
+            color = if (selected) appColors.accent else appColors.muted,
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
@@ -2378,8 +2369,8 @@ private fun FloatingStatusBubble(text: String, modifier: Modifier = Modifier) {
         modifier
             .shadow(6.dp, shape)
             .clip(shape)
-            .background(PickerSurface)
-            .border(1.dp, PickerBorder, shape)
+            .background(appColors.surface)
+            .border(1.dp, appColors.accentSoft, shape)
             .padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -2387,9 +2378,9 @@ private fun FloatingStatusBubble(text: String, modifier: Modifier = Modifier) {
         CircularProgressIndicator(
             modifier = Modifier.size(13.dp),
             strokeWidth = 2.dp,
-            color = PickerPurple
+            color = appColors.accent
         )
-        Text(text, color = PickerPurple, fontSize = 13.sp, maxLines = 1, softWrap = false)
+        Text(text, color = appColors.accent, fontSize = 13.sp, maxLines = 1, softWrap = false)
     }
 }
 
@@ -2457,7 +2448,7 @@ private fun VolumeSummaryDialogs(vm: AiChatViewModel) {
                     OutlinedTextField(
                         value = edited,
                         onValueChange = { edited = it },
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)
+                        modifier = Modifier.revealOnIme().fillMaxWidth().heightIn(max = 220.dp)
                     )
                     TextButton(
                         onClick = {
@@ -2481,6 +2472,18 @@ private fun VolumeSummaryDialogs(vm: AiChatViewModel) {
 
 /** 「梗概 / 正文」两列的固定宽度，保证分卷行与章节行左右对齐 */
 private val ContextColumnWidth = 56.dp
+
+@Composable
+private fun Modifier.sidebarPickerCard(): Modifier {
+    val shape = RoundedCornerShape(18.dp)
+    val outline = ThemeAccent.WISTERIA.palette(appColors.night).accent
+    return fillMaxWidth()
+        .padding(horizontal = 16.dp, vertical = 6.dp)
+        .clip(shape)
+        .background(appColors.surface)
+        .border(1.dp, outline.copy(alpha = 0.55f), shape)
+        .padding(bottom = 14.dp)
+}
 
 /** 上下文选择（对齐设计稿）：全选 / 梗概 / 正文 + 分卷章节树（章节 / 梗概 / 正文 三列） */
 @Composable
@@ -2522,12 +2525,7 @@ internal fun ContextPicker(
     val contentModifier = if (embedded) {
         Modifier.fillMaxWidth()
     } else {
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(PickerSurface)
-            .border(1.dp, PickerBorder, RoundedCornerShape(18.dp))
+        Modifier.sidebarPickerCard()
     }
     Column(contentModifier.then(modifier)) {
         if (showHeader) {
@@ -2537,28 +2535,28 @@ internal fun ContextPicker(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
-                    Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(PickerSoft),
+                    Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(appColors.accentSoft),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Filled.Description,
                         contentDescription = null,
-                        tint = PickerPurple,
+                        tint = appColors.accent,
                         modifier = Modifier.size(17.dp)
                     )
                 }
                 Spacer(Modifier.width(10.dp))
-                Text(title, color = PickerInk, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(title, color = appColors.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 Text(
                     "已选 ${selectedVolumeSummaryIds.size} 卷 · ${selected.size} 章",
-                    color = PickerMuted,
+                    color = appColors.muted,
                     fontSize = 12.sp,
                     maxLines = 1,
                     softWrap = false
                 )
             }
-            HorizontalDivider(color = PickerLine)
+            HorizontalDivider(color = appColors.divider)
         }
         // 弹窗版工具栏按参考稿使用方形选择控件；内嵌面板维持原有快捷标签样式。
         if (embedded) {
@@ -2568,14 +2566,14 @@ internal fun ContextPicker(
                     .padding(horizontal = 18.dp, vertical = 8.dp)
                     .height(52.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White)
-                    .border(1.dp, Color(0xFFEBEEF4), RoundedCornerShape(10.dp))
+                    .background(appColors.surface)
+                    .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 GenCheckbox(checked = allSelected, onCheckedChange = { onToggleAll() }, boxSize = 17.dp)
                 Spacer(Modifier.width(6.dp))
-                Text("全选", color = Color(0xFF252432), fontSize = 11.sp)
+                Text("全选", color = appColors.text, fontSize = 11.sp)
                 Spacer(Modifier.weight(1f))
                 ContextQuickFilter("卷梗概", volumeSummaryAll, onToggleVolumeSummaryAll)
                 Spacer(Modifier.width(6.dp))
@@ -2603,31 +2601,31 @@ internal fun ContextPicker(
                 .then(
                     if (embedded) Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White)
-                        .border(1.dp, Color(0xFFEBEEF4), RoundedCornerShape(10.dp))
+                        .background(appColors.surface)
+                        .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                     else Modifier
                 )
         ) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .background(if (embedded) Color(0xFFF7F7FC) else Color.Transparent)
+                    .background(if (embedded) appColors.page else Color.Transparent)
                     .padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("章节", color = PickerMuted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                Text("章节", color = appColors.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
                 GenColumnLabel("卷梗概")
                 GenColumnLabel("梗概")
                 GenColumnLabel("正文")
             }
-            if (embedded) HorizontalDivider(color = PickerLine)
+            if (embedded) HorizontalDivider(color = appColors.divider)
             Column(
                 Modifier
                     .heightIn(max = if (embedded) 245.dp else 300.dp)
                     .verticalScroll(rememberScrollState())
             ) {
                 if (chapters.isEmpty()) {
-                    Text("暂无可选章节", Modifier.padding(14.dp), color = PickerMuted, fontSize = 13.sp)
+                    Text("暂无可选章节", Modifier.padding(14.dp), color = appColors.muted, fontSize = 13.sp)
                 }
                 volumes.forEach { v ->
                     val list = chapters.filter { it.volumeId == v.id }
@@ -2649,7 +2647,7 @@ internal fun ContextPicker(
                             onToggleContent = { onToggleVolumeContent(v.id) },
                             compact = embedded
                         )
-                        if (embedded) HorizontalDivider(color = PickerLine)
+                        if (embedded) HorizontalDivider(color = appColors.divider)
                         if (expanded) {
                             list.forEach { ch ->
                                 GenChapterRow(
@@ -2661,7 +2659,7 @@ internal fun ContextPicker(
                                     onToggleContent = { onToggleChapterContent(ch.id) },
                                     compact = embedded
                                 )
-                                if (embedded) HorizontalDivider(color = PickerLine)
+                                if (embedded) HorizontalDivider(color = appColors.divider)
                             }
                         }
                     }
@@ -2676,7 +2674,7 @@ internal fun ContextPicker(
                         onToggleContent = { onToggleChapterContent(ch.id) },
                         compact = embedded
                     )
-                    if (embedded) HorizontalDivider(color = PickerLine)
+                    if (embedded) HorizontalDivider(color = appColors.divider)
                 }
             }
         }
@@ -2687,7 +2685,7 @@ internal fun ContextPicker(
 @Composable
 private fun GenColumnLabel(text: String) {
     Box(Modifier.width(ContextColumnWidth), contentAlignment = Alignment.Center) {
-        Text(text, color = PickerMuted, fontSize = 12.sp)
+        Text(text, color = appColors.muted, fontSize = 12.sp)
     }
 }
 
@@ -2707,15 +2705,15 @@ private fun ContextQuickFilter(label: String, selected: Boolean, onClick: () -> 
             .height(28.dp)
             .widthIn(min = 37.dp)
             .clip(shape)
-            .background(if (selected) Color(0xFFF0EFFF) else Color.White)
-            .border(1.dp, if (selected) Color(0xFFE5E1FF) else Color(0xFFE7E9F1), shape)
+            .background(if (selected) appColors.accentSoft else appColors.surface)
+            .border(1.dp, if (selected) appColors.accentSoft else appColors.divider, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 7.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             label,
-            color = if (selected) PickerPurple else PickerMuted,
+            color = if (selected) appColors.accent else appColors.muted,
             fontSize = 11.sp,
             maxLines = 1,
             softWrap = false
@@ -2742,7 +2740,7 @@ private fun GenVolumeRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (compact) Color(0xFFFBFBFE) else PickerSoftRow)
+            .background(if (compact) appColors.page else appColors.accentSoft)
             .padding(
                 start = if (compact) 2.dp else 4.dp,
                 end = 12.dp,
@@ -2757,13 +2755,13 @@ private fun GenVolumeRow(
                 else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = if (expanded) "收起" else "展开",
                 modifier = Modifier.size(18.dp),
-                tint = PickerMuted
+                tint = appColors.muted
             )
         }
         Spacer(Modifier.width(4.dp))
         Text(
             label,
-            color = PickerInk,
+            color = appColors.text,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -2772,7 +2770,7 @@ private fun GenVolumeRow(
         )
         if (!compact) {
             Spacer(Modifier.width(6.dp))
-            Text("$picked/$total", color = PickerMuted, fontSize = 12.sp, maxLines = 1, softWrap = false)
+            Text("$picked/$total", color = appColors.muted, fontSize = 12.sp, maxLines = 1, softWrap = false)
         }
         GenColumnCheckbox(volumeSummarySelected, onToggleVolumeSummary)
         GenColumnCheckbox(summarySelected, onToggleSummary)
@@ -2794,7 +2792,7 @@ private fun GenChapterRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (compact) Color.White else Color.Transparent)
+            .background(if (compact) appColors.surface else Color.Transparent)
             .padding(
                 start = if (indented) 22.dp else 12.dp,
                 end = 12.dp,
@@ -2803,13 +2801,9 @@ private fun GenChapterRow(
             ),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (indented) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(PickerInactive))
-            Spacer(Modifier.width(10.dp))
-        }
         Text(
             label,
-            color = PickerInk,
+            color = appColors.text,
             fontSize = 14.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -2844,42 +2838,35 @@ internal fun OutlinePicker(
     }
     val visibleIds = visible.map { it.id }.toSet()
     val visibleAllSelected = visibleIds.isNotEmpty() && visibleIds.all { it in selected }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(PickerSurface)
-            .border(1.dp, PickerBorder, RoundedCornerShape(18.dp))
-    ) {
+    Column(Modifier.sidebarPickerCard()) {
         // 头部：图标 + 标题 + 已选数量
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(PickerSoft),
+                Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(appColors.accentSoft),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     Icons.Filled.ReceiptLong,
                     contentDescription = null,
-                    tint = PickerPurple,
+                    tint = appColors.accent,
                     modifier = Modifier.size(17.dp)
                 )
             }
             Spacer(Modifier.width(10.dp))
-            Text("选择大纲", color = PickerInk, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text("选择大纲", color = appColors.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
             Text(
                 "已选 ${selected.size} 项",
-                color = PickerMuted,
+                color = appColors.muted,
                 fontSize = 12.sp,
                 maxLines = 1,
                 softWrap = false
             )
         }
-        HorizontalDivider(color = PickerLine)
+        HorizontalDivider(color = appColors.divider)
         // 筛选：全选 / 全部大纲 / 常驻大纲 / 普通大纲
         Row(
             Modifier
@@ -2895,7 +2882,7 @@ internal fun OutlinePicker(
         }
         Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
             if (visible.isEmpty()) {
-                Text("暂无可选大纲", Modifier.padding(14.dp), color = PickerMuted, fontSize = 13.sp)
+                Text("暂无可选大纲", Modifier.padding(14.dp), color = appColors.muted, fontSize = 13.sp)
             }
             visible.groupBy { it.category }.forEach { (category, list) ->
                 val expanded = collapsed[category] != true
@@ -2934,7 +2921,7 @@ private fun GenGroupRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(PickerSoftRow)
+            .background(appColors.accentSoft)
             .padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -2944,21 +2931,21 @@ private fun GenGroupRow(
                 else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = if (expanded) "收起" else "展开",
                 modifier = Modifier.size(18.dp),
-                tint = PickerMuted
+                tint = appColors.muted
             )
         }
         GenCheckbox(checked = total > 0 && picked == total, onCheckedChange = { onToggle() })
         Spacer(Modifier.width(10.dp))
         Text(
             label,
-            color = PickerInk,
+            color = appColors.text,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        Text("$picked/$total", color = PickerMuted, fontSize = 12.sp, maxLines = 1, softWrap = false)
+        Text("$picked/$total", color = appColors.muted, fontSize = 12.sp, maxLines = 1, softWrap = false)
     }
 }
 
@@ -2980,7 +2967,7 @@ private fun GenEntryRow(
         Spacer(Modifier.width(10.dp))
         Text(
             label,
-            color = PickerInk,
+            color = appColors.text,
             fontSize = 14.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -3002,8 +2989,8 @@ private fun ChatHeaderAction(
         Modifier
             .size(36.dp)
             .clip(shape)
-            .background(Color.White)
-            .border(1.dp, Color(0xFFE3E6EE), shape)
+            .background(appColors.surface)
+            .border(1.dp, appColors.divider, shape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -3011,7 +2998,7 @@ private fun ChatHeaderAction(
             painterResource(iconRes),
             contentDescription = description,
             modifier = Modifier.size(iconSize),
-            tint = Color.Black
+            tint = appColors.text
         )
     }
 }
@@ -3026,7 +3013,7 @@ private fun ChatContextPill(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
-    val foreground = if (enabled) Color.Black else Color(0xFF9AA1B0)
+    val foreground = if (enabled) appColors.text else appColors.muted
     val shape = RoundedCornerShape(20.dp)
     Surface(
         modifier = modifier
@@ -3034,8 +3021,8 @@ private fun ChatContextPill(
             .clip(shape)
             .clickable(enabled = enabled, onClick = onClick),
         shape = shape,
-        color = Color.White,
-        border = BorderStroke(1.dp, Color(0xFFE3E6EE))
+        color = appColors.surface,
+        border = BorderStroke(1.dp, appColors.divider)
     ) {
         Row(
             Modifier.fillMaxSize(),
@@ -3053,7 +3040,7 @@ private fun ChatContextPill(
                         painterResource(it),
                         contentDescription = null,
                         modifier = Modifier.size(11.dp),
-                        tint = Color(0xFF70798C)
+                        tint = appColors.muted
                     )
                 }
                 Text(
@@ -3073,19 +3060,19 @@ private fun ChatContextPill(
                 )
             }
             if (count != null) {
-                Spacer(Modifier.width(1.dp).height(29.dp).background(Color(0xFFE3E6EE)))
+                Spacer(Modifier.width(1.dp).height(29.dp).background(appColors.divider))
                 Box(Modifier.width(26.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier
                             .size(16.dp)
-                            .background(Color(0xFFF0EFFF), CircleShape),
+                            .background(appColors.accentSoft, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             count.toString(),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color(0xFF6658E8),
+                            color = appColors.accent,
                             lineHeight = 13.sp,
                             maxLines = 1
                         )
@@ -3377,9 +3364,9 @@ internal fun ChapterGroupCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val background = if (dark) MaterialTheme.colorScheme.surface else Color.White
-    val border = if (dark) MaterialTheme.colorScheme.outlineVariant else Color(0xFFE3E6EE)
-    val muted = if (dark) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF70798C)
+    val background = if (dark) MaterialTheme.colorScheme.surface else appColors.surface
+    val border = if (dark) MaterialTheme.colorScheme.outlineVariant else appColors.divider
+    val muted = if (dark) MaterialTheme.colorScheme.onSurfaceVariant else appColors.muted
     val shape = RoundedCornerShape(15.dp)
     Column(
         Modifier
@@ -3424,7 +3411,7 @@ internal fun ChapterGroupCard(
                     fontSize = 12.sp,
                     lineHeight = 18.sp,
                     fontWeight = FontWeight.Normal,
-                    color = if (dark) MaterialTheme.colorScheme.onSurface else Color.Black,
+                    color = if (dark) MaterialTheme.colorScheme.onSurface else appColors.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -3663,7 +3650,7 @@ private fun EditPromptBanner(modifier: Modifier = Modifier, onCancel: () -> Unit
                 Modifier
                     .size(28.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(colors.accent.copy(alpha = 0.1f)),
+                    .background(appColors.accentSoft),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -3985,7 +3972,7 @@ private fun AssistantBlock(
             OutlinedTextField(
                 value = ui.editingText,
                 onValueChange = { ui.editingText = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.revealOnIme().fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
                 maxLines = 12
             )
@@ -4079,7 +4066,7 @@ private fun AssistantBlock(
                 Text(
                     "model: $modelName",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.Gray
+                    color = appColors.muted
                 )
                 val promptKnown = msg.promptTokens >= 0
                 val tokens = (if (promptKnown) msg.promptTokens else 0) + msg.completionTokens
@@ -4102,7 +4089,7 @@ private fun AssistantBlock(
                             )
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.Gray
+                        color = appColors.muted
                     )
                 }
             }
@@ -4122,19 +4109,9 @@ internal fun MessageCard(
     topEndAction: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val shape = RoundedCornerShape(10.dp)
-    val background = when {
-        dark && ai -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f)
-        dark -> MaterialTheme.colorScheme.surface
-        ai -> Color(0xFFF6F4FF)
-        else -> Color.White
-    }
-    val borderColor = when {
-        dark -> MaterialTheme.colorScheme.outlineVariant
-        ai -> Color(0xFFEAECF2)
-        else -> Color(0xFFE3E6EE)
-    }
+    val background = if (ai) appColors.accentSoft else appColors.surface
+    val borderColor = appColors.divider
     Column(
         Modifier
             .fillMaxWidth()
@@ -4183,10 +4160,10 @@ internal fun ChatComposer(
     /** 输入框获得焦点时回调，例如让聊天列表跳到最末尾 */
     onFocus: () -> Unit = {},
     /** 抽屉可适配夜间配色；默认值保持普通聊天输入框原样。 */
-    containerColor: Color = Color(0xFFF5F6FA),
-    contentColor: Color = Color(0xFF22232A),
-    placeholderColor: Color = Color(0xFF939BAD),
-    cursorColor: Color = Color(0xFF6658E8)
+    containerColor: Color = appColors.page,
+    contentColor: Color = appColors.text,
+    placeholderColor: Color = appColors.muted,
+    cursorColor: Color = appColors.accent
 ) {
     // 每次点按输入框都回到底部（已获得焦点时不会再触发 onFocusChanged）
     val inputInteraction = remember { MutableInteractionSource() }
@@ -4208,7 +4185,7 @@ internal fun ChatComposer(
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
-                modifier = Modifier
+                modifier = Modifier.revealOnIme()
                     .padding(horizontal = 12.dp, vertical = 4.dp)
                     .heightIn(min = 38.dp, max = 120.dp)
                     .onFocusChanged { if (it.isFocused) onFocus() },
@@ -4235,7 +4212,7 @@ internal fun ChatComposer(
                     .padding(bottom = 5.dp)
                     .size(36.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (sendEnabled) Color(0xFF6658E8) else Color(0xFFD8D5F7))
+                    .background(if (sendEnabled) appColors.accent else appColors.accentSoft)
                     .clickable(enabled = sendEnabled, onClick = onSend),
                 contentAlignment = Alignment.Center
             ) {
@@ -4243,7 +4220,7 @@ internal fun ChatComposer(
                     painterResource(R.drawable.ic_chat_send),
                     contentDescription = "发送",
                     modifier = Modifier.size(20.dp),
-                    tint = Color.White
+                    tint = if (sendEnabled) appColors.onAccent else appColors.muted
                 )
             }
         }
@@ -4455,13 +4432,13 @@ private fun RespondingBlock(
             Text(
                 "model: $modelName",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.Gray
+                color = appColors.muted
             )
             Spacer(Modifier.weight(1f))
             Text(
                 (stage ?: "正在生成") + "…".repeat(dots),
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.Gray
+                color = appColors.muted
             )
         }
     }
@@ -4487,7 +4464,7 @@ private fun CopyContextAction(
             lineHeight = if (compact) 18.sp else 16.sp
         ),
         color = if (compact && MaterialTheme.colorScheme.surface.luminance() >= 0.5f) {
-            Color(0xFF6658E8)
+            appColors.accent
         } else MaterialTheme.colorScheme.primary,
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
@@ -4663,17 +4640,17 @@ private fun ContextManifestCard(
     val total = chapterRows.size + outlineRows.size + volumeSummaryRows.size
     if (total == 0 && !showWhenEmpty) return
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val accent = if (dark) MaterialTheme.colorScheme.primary else Color(0xFF6658E8)
+    val accent = if (dark) MaterialTheme.colorScheme.primary else appColors.accent
     val shape = RoundedCornerShape(if (compactAssistant) 18.dp else 5.dp)
     Column(
         modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (dark) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFF5F6FA))
+            .background(if (dark) MaterialTheme.colorScheme.surfaceVariant else appColors.page)
             .border(
                 1.dp,
                 if (dark) MaterialTheme.colorScheme.outlineVariant
-                else if (compactAssistant) Color(0xFFEAECEF) else Color(0xFFECEEF3),
+                else appColors.divider,
                 shape
             )
     ) {
@@ -4689,7 +4666,7 @@ private fun ContextManifestCard(
                     "文件清单",
                     fontSize = 12.sp,
                     lineHeight = 18.sp,
-                    color = if (dark) MaterialTheme.colorScheme.onSurface else Color(0xFF22232A),
+                    color = if (dark) MaterialTheme.colorScheme.onSurface else appColors.text,
                     maxLines = 1,
                     modifier = Modifier
                         .weight(1f)
@@ -4704,7 +4681,7 @@ private fun ContextManifestCard(
                         "${total}项",
                         modifier = Modifier
                             .background(
-                                if (dark) MaterialTheme.colorScheme.primaryContainer else Color(0xFFF0EFFF),
+                                appColors.accentSoft,
                                 RoundedCornerShape(3.dp)
                             )
                             .padding(horizontal = 4.dp, vertical = 1.dp),
@@ -4759,7 +4736,7 @@ private fun ContextManifestCard(
                     "${total}项",
                     modifier = Modifier
                         .background(
-                            if (dark) MaterialTheme.colorScheme.primaryContainer else Color(0xFFF0EFFF),
+                            appColors.accentSoft,
                             RoundedCornerShape(3.dp)
                         )
                         .padding(horizontal = 4.dp, vertical = 1.dp),
@@ -4819,8 +4796,8 @@ private fun ContextManifestContent(
     maxContentHeight: Dp = 160.dp
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val muted = if (dark) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF70798C)
-    val divider = if (dark) MaterialTheme.colorScheme.outlineVariant else Color(0xFFEAECF2)
+    val muted = if (dark) MaterialTheme.colorScheme.onSurfaceVariant else appColors.muted
+    val divider = if (dark) MaterialTheme.colorScheme.outlineVariant else appColors.divider
     when (state) {
         1 -> Column(
             modifier
@@ -4861,8 +4838,8 @@ private fun ContextManifestContent(
                     .fillMaxWidth()
                     .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 12.dp)
                     .clip(shape)
-                    .background(if (dark) MaterialTheme.colorScheme.surface else Color.White)
-                    .border(1.dp, if (dark) MaterialTheme.colorScheme.outlineVariant else Color(0xFFEFF1F5), shape)
+                    .background(if (dark) MaterialTheme.colorScheme.surface else appColors.surface)
+                    .border(1.dp, if (dark) MaterialTheme.colorScheme.outlineVariant else appColors.divider, shape)
                     .heightIn(min = 72.dp, max = maxContentHeight)
                     .verticalScroll(rememberScrollState())
             ) {
@@ -5013,8 +4990,8 @@ internal fun BookPickerDialog(
                     .padding(horizontal = 16.dp)
                     .heightIn(max = maxCardHeight)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(PickerSurface)
-                    .border(1.dp, PickerLine, RoundedCornerShape(16.dp))
+                    .background(appColors.surface)
+                    .border(1.dp, appColors.divider, RoundedCornerShape(16.dp))
                     .dialogContentTouchShield()
             ) {
                 Row(
@@ -5022,30 +4999,30 @@ internal fun BookPickerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(PickerSoft),
+                        Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(appColors.accentSoft),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.AutoMirrored.Filled.MenuBook,
                             contentDescription = null,
-                            tint = PickerPurple,
+                            tint = appColors.accent,
                             modifier = Modifier.size(25.dp)
                         )
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("选择书籍", color = PickerInk, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                        Text("选择书籍", color = appColors.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(2.dp))
                         Text(
                             selectedBook?.let { "当前：${it.title}" } ?: "选择要使用的创作书籍",
-                            color = PickerMuted,
+                            color = appColors.muted,
                             fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                HorizontalDivider(color = PickerLine)
+                HorizontalDivider(color = appColors.divider)
 
                 PickerSearchField(
                     value = search,
@@ -5074,34 +5051,34 @@ internal fun BookPickerDialog(
                         .weight(1f, fill = false)
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White)
-                        .border(1.dp, PickerBorder, RoundedCornerShape(16.dp))
+                        .background(appColors.surface)
+                        .border(1.dp, appColors.accentSoft, RoundedCornerShape(16.dp))
                 ) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .background(PickerSoftRow)
+                            .background(appColors.accentSoft)
                             .clickable { showCreate = true }
                             .padding(horizontal = 13.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            Modifier.size(22.dp).clip(RoundedCornerShape(7.dp)).background(PickerSoft),
+                            Modifier.size(22.dp).clip(RoundedCornerShape(7.dp)).background(appColors.accentSoft),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Filled.Add, contentDescription = null, tint = PickerPurple, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Add, contentDescription = null, tint = appColors.accent, modifier = Modifier.size(16.dp))
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("新建书籍", color = PickerInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Text("创建后自动切换到新书", color = PickerMuted, fontSize = 11.sp)
+                            Text("新建书籍", color = appColors.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("创建后自动切换到新书", color = appColors.muted, fontSize = 11.sp)
                         }
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = PickerMuted, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = appColors.muted, modifier = Modifier.size(18.dp))
                     }
-                    HorizontalDivider(color = PickerLine)
+                    HorizontalDivider(color = appColors.divider)
                     if (filtered.isEmpty()) {
                         Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
-                            Text("没有找到匹配的书籍", color = PickerMuted, fontSize = 13.sp)
+                            Text("没有找到匹配的书籍", color = appColors.muted, fontSize = 13.sp)
                         }
                     } else {
                         LazyColumn(Modifier.heightIn(max = 330.dp)) {
@@ -5126,7 +5103,7 @@ internal fun BookPickerDialog(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
                                                 book.title,
-                                                color = PickerInk,
+                                                color = appColors.text,
                                                 fontSize = 14.sp,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                                                 maxLines = 1,
@@ -5136,21 +5113,21 @@ internal fun BookPickerDialog(
                                             if (book.pinned) {
                                                 Spacer(Modifier.width(6.dp))
                                                 Box(
-                                                    Modifier.clip(RoundedCornerShape(5.dp)).background(PickerSoft)
+                                                    Modifier.clip(RoundedCornerShape(5.dp)).background(appColors.accentSoft)
                                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                                 ) {
-                                                    Text("置顶", color = PickerPurple, fontSize = 10.sp, maxLines = 1)
+                                                    Text("置顶", color = appColors.accent, fontSize = 10.sp, maxLines = 1)
                                                 }
                                             }
                                         }
                                         if (groupName != null) {
                                             Spacer(Modifier.height(4.dp))
-                                            Text(groupName, color = PickerPurple, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(groupName, color = appColors.accent, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                         val intro = book.intro.trim()
                                         if (intro.isNotBlank()) {
                                             Spacer(Modifier.height(3.dp))
-                                            Text(intro, color = PickerMuted, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            Text(intro, color = appColors.muted, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                     Spacer(Modifier.width(10.dp))
@@ -5158,16 +5135,16 @@ internal fun BookPickerDialog(
                                         Modifier
                                             .size(22.dp)
                                             .clip(CircleShape)
-                                            .background(if (isSelected) PickerPurple else Color.White)
-                                            .border(1.6.dp, if (isSelected) PickerPurple else PickerInactive, CircleShape),
+                                            .background(if (isSelected) appColors.accent else appColors.surface)
+                                            .border(1.6.dp, if (isSelected) appColors.accent else appColors.muted, CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (isSelected) {
-                                            Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                            Icon(Icons.Filled.Check, contentDescription = null, tint = appColors.onAccent, modifier = Modifier.size(14.dp))
                                         }
                                     }
                                 }
-                                HorizontalDivider(color = PickerLine)
+                                HorizontalDivider(color = appColors.divider)
                             }
                         }
                     }
@@ -5182,23 +5159,23 @@ internal fun BookPickerDialog(
                             .weight(1f)
                             .height(44.dp)
                             .clip(RoundedCornerShape(13.dp))
-                            .background(Color.White)
-                            .border(1.dp, Color(0xFFE5E8EF), RoundedCornerShape(13.dp))
+                            .background(appColors.surface)
+                            .border(1.dp, appColors.divider, RoundedCornerShape(13.dp))
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("取消", color = Color(0xFF70788A), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text("取消", color = appColors.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     }
                     Box(
                         Modifier
                             .weight(1f)
                             .height(44.dp)
                             .clip(RoundedCornerShape(13.dp))
-                            .background(Brush.horizontalGradient(listOf(PickerPurple, PickerPurple2)))
+                            .background(appColors.accent)
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(if (selectedId == null) "暂不选择" else "完成", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (selectedId == null) "暂不选择" else "完成", color = appColors.onAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -5243,7 +5220,7 @@ private fun PickerSearchField(
     placeholder: String
 ) {
     val textStyle = MaterialTheme.typography.bodySmall.copy(
-        color = PickerInk,
+        color = appColors.text,
         fontSize = 13.sp,
         lineHeight = 18.sp,
         lineHeightStyle = LineHeightStyle(
@@ -5258,27 +5235,27 @@ private fun PickerSearchField(
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(PickerSearchBg)
-            .border(1.dp, PickerBorder, RoundedCornerShape(12.dp))
+            .background(appColors.accentSoft)
+            .border(1.dp, appColors.accentSoft, RoundedCornerShape(12.dp))
             .padding(start = 11.dp, end = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Filled.Search, contentDescription = null, tint = PickerMuted, modifier = Modifier.size(17.dp))
+        Icon(Icons.Filled.Search, contentDescription = null, tint = appColors.muted, modifier = Modifier.size(17.dp))
         Spacer(Modifier.width(8.dp))
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
             textStyle = textStyle,
-            cursorBrush = SolidColor(PickerPurple),
-            modifier = Modifier.weight(1f).padding(vertical = 9.dp),
+            cursorBrush = SolidColor(appColors.accent),
+            modifier = Modifier.revealOnIme().weight(1f).padding(vertical = 9.dp),
             decorationBox = { innerTextField ->
                 // 输入区域独立测量，避免图标、清空按钮改变文字与光标的对齐基准。
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) {
                         Text(
                             placeholder,
-                            style = textStyle.copy(color = PickerMuted),
+                            style = textStyle.copy(color = appColors.muted),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -5292,7 +5269,7 @@ private fun PickerSearchField(
                 Modifier.size(26.dp).clickable { onValueChange("") },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Filled.Close, contentDescription = "清空搜索", tint = PickerMuted, modifier = Modifier.size(15.dp))
+                Icon(Icons.Filled.Close, contentDescription = "清空搜索", tint = appColors.muted, modifier = Modifier.size(15.dp))
             }
         }
     }
@@ -5350,8 +5327,8 @@ internal fun ChapterPickerDialog(
                     .padding(horizontal = 16.dp)
                     .heightIn(max = maxCardHeight)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White)
-                    .border(1.dp, Color(0xFFEBEEF4), RoundedCornerShape(14.dp))
+                    .background(appColors.surface)
+                    .border(1.dp, appColors.divider, RoundedCornerShape(14.dp))
                     .dialogContentTouchShield()
             ) {
                 Row(
@@ -5359,24 +5336,24 @@ internal fun ChapterPickerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(PickerSoft),
+                        Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(appColors.accentSoft),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.AutoMirrored.Filled.MenuBook,
                             contentDescription = null,
-                            tint = PickerPurple,
+                            tint = appColors.accent,
                             modifier = Modifier.size(25.dp)
                         )
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("选择章节", color = Color(0xFF171722), fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                        Text("选择章节", color = appColors.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(2.dp))
-                        Text("选择需要加入上下文的内容", color = PickerMuted, fontSize = 12.sp)
+                        Text("选择需要加入上下文的内容", color = appColors.muted, fontSize = 12.sp)
                     }
                 }
-                HorizontalDivider(color = PickerLine)
+                HorizontalDivider(color = appColors.divider)
                 PickerSearchField(
                     value = search,
                     onValueChange = { search = it },
@@ -5418,23 +5395,23 @@ internal fun ChapterPickerDialog(
                             .weight(1f)
                             .height(44.dp)
                             .clip(RoundedCornerShape(13.dp))
-                            .background(Color.White)
-                            .border(1.dp, Color(0xFFE5E8EF), RoundedCornerShape(13.dp))
+                            .background(appColors.surface)
+                            .border(1.dp, appColors.divider, RoundedCornerShape(13.dp))
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("取消", color = Color(0xFF70788A), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text("取消", color = appColors.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     }
                     Box(
                         Modifier
                             .weight(1f)
                             .height(44.dp)
                             .clip(RoundedCornerShape(13.dp))
-                            .background(Brush.horizontalGradient(listOf(Color(0xFF6658E8), Color(0xFF8376F1))))
+                            .background(appColors.accent)
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("完成（${selected.size}）", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("完成（${selected.size}）", color = appColors.onAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -5485,8 +5462,8 @@ internal fun OutlinePickerDialog(
                     .padding(horizontal = 16.dp)
                     .heightIn(max = maxCardHeight)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(PickerSurface)
-                    .border(1.dp, PickerLine, RoundedCornerShape(16.dp))
+                    .background(appColors.surface)
+                    .border(1.dp, appColors.divider, RoundedCornerShape(16.dp))
                     .dialogContentTouchShield()
             ) {
                 // 标题与说明。
@@ -5495,24 +5472,24 @@ internal fun OutlinePickerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(PickerSoft),
+                        Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(appColors.accentSoft),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.AutoMirrored.Filled.MenuBook,
                             contentDescription = null,
-                            tint = PickerPurple,
+                            tint = appColors.accent,
                             modifier = Modifier.size(25.dp)
                         )
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("选择大纲", color = Color(0xFF171722), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("选择大纲", color = appColors.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(2.dp))
-                        Text("选择需要加入上下文的内容", color = PickerMuted, fontSize = 12.sp)
+                        Text("选择需要加入上下文的内容", color = appColors.muted, fontSize = 12.sp)
                     }
                 }
-                HorizontalDivider(color = PickerLine)
+                HorizontalDivider(color = appColors.divider)
 
                 // 搜索标题或内容；输入后可一键清空。
                 PickerSearchField(
@@ -5544,13 +5521,13 @@ internal fun OutlinePickerDialog(
                         .weight(1f, fill = false)
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White)
-                        .border(1.dp, PickerBorder, RoundedCornerShape(16.dp))
+                        .background(appColors.surface)
+                        .border(1.dp, appColors.accentSoft, RoundedCornerShape(16.dp))
                 ) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .background(PickerSoftRow)
+                            .background(appColors.accentSoft)
                             .clickable(enabled = filteredIds.isNotEmpty()) { onToggleAll(filteredIds) }
                             .padding(horizontal = 13.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -5561,19 +5538,19 @@ internal fun OutlinePickerDialog(
                             boxSize = 20.dp
                         )
                         Spacer(Modifier.width(10.dp))
-                        Text("全选当前结果", color = PickerInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("全选当前结果", color = appColors.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.weight(1f))
                         Text(
                             "${filtered.count { it.id in selected }} / ${filtered.size}",
-                            color = PickerMuted,
+                            color = appColors.muted,
                             fontSize = 11.sp,
                             maxLines = 1,
                             softWrap = false
                         )
                     }
-                    HorizontalDivider(color = PickerLine)
+                    HorizontalDivider(color = appColors.divider)
                     if (filtered.isEmpty()) {
-                        Text("没有找到匹配的大纲", Modifier.padding(16.dp), color = PickerMuted, fontSize = 13.sp)
+                        Text("没有找到匹配的大纲", Modifier.padding(16.dp), color = appColors.muted, fontSize = 13.sp)
                     } else {
                         LazyColumn(Modifier.heightIn(max = 340.dp)) {
                             items(filtered, key = { it.id }) { item ->
@@ -5595,7 +5572,7 @@ internal fun OutlinePickerDialog(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
                                                 item.title,
-                                                color = PickerInk,
+                                                color = appColors.text,
                                                 fontSize = 14.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 maxLines = 2,
@@ -5607,17 +5584,17 @@ internal fun OutlinePickerDialog(
                                                 Box(
                                                     Modifier
                                                         .clip(RoundedCornerShape(5.dp))
-                                                        .background(PickerSoft)
+                                                        .background(appColors.accentSoft)
                                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                                 ) {
-                                                    Text("常驻", color = PickerPurple, fontSize = 10.sp, maxLines = 1)
+                                                    Text("常驻", color = appColors.accent, fontSize = 10.sp, maxLines = 1)
                                                 }
                                             }
                                         }
                                         Spacer(Modifier.height(3.dp))
                                         Text(
                                             outlineCategoryLabel(item.category),
-                                            color = PickerPurple,
+                                            color = appColors.accent,
                                             fontSize = 11.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -5627,7 +5604,7 @@ internal fun OutlinePickerDialog(
                                             Spacer(Modifier.height(3.dp))
                                             Text(
                                                 preview,
-                                                color = PickerMuted,
+                                                color = appColors.muted,
                                                 fontSize = 11.sp,
                                                 lineHeight = 16.sp,
                                                 maxLines = 2,
@@ -5636,7 +5613,7 @@ internal fun OutlinePickerDialog(
                                         }
                                     }
                                 }
-                                HorizontalDivider(color = PickerLine)
+                                HorizontalDivider(color = appColors.divider)
                             }
                         }
                     }
@@ -5653,12 +5630,12 @@ internal fun OutlinePickerDialog(
                                 .weight(1f)
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(13.dp))
-                                .background(Color.White)
-                                .border(1.dp, Color(0xFFE5E8EF), RoundedCornerShape(13.dp))
+                                .background(appColors.surface)
+                                .border(1.dp, appColors.divider, RoundedCornerShape(13.dp))
                                 .clickable(onClick = onDismiss),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("取消", color = Color(0xFF70788A), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text("取消", color = appColors.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                     Box(
@@ -5666,13 +5643,13 @@ internal fun OutlinePickerDialog(
                             .weight(1f)
                             .height(44.dp)
                             .clip(RoundedCornerShape(13.dp))
-                            .background(Brush.horizontalGradient(listOf(PickerPurple, PickerPurple2)))
+                            .background(appColors.accent)
                             .clickable(onClick = onConfirm),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             if (confirmText == "完成") "$confirmText（${selected.size}）" else confirmText,
-                            color = Color.White,
+                            color = appColors.onAccent,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -5714,7 +5691,7 @@ private fun MemoryScopePickerDialog(
                     .padding(horizontal = 20.dp)
                     .heightIn(max = maxCardHeight)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(PickerSurface)
+                    .background(appColors.surface)
                     .dialogContentTouchShield()
             ) {
                 // 头部：圆形图标 + 标题 + 已选数量 + 关闭
@@ -5723,34 +5700,34 @@ private fun MemoryScopePickerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        Modifier.size(44.dp).clip(CircleShape).background(PickerSoft),
+                        Modifier.size(44.dp).clip(CircleShape).background(appColors.accentSoft),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.Filled.FilterAlt,
                             contentDescription = null,
-                            tint = PickerPurple,
+                            tint = appColors.accent,
                             modifier = Modifier.size(22.dp)
                         )
                     }
                     Spacer(Modifier.width(12.dp))
-                    Text("选择检索范围", color = PickerInk, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text("选择检索范围", color = appColors.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.width(6.dp))
                     Text(
                         "（已选 ${selected.size}）",
-                        color = PickerMuted,
+                        color = appColors.muted,
                         fontSize = 14.sp,
                         maxLines = 1,
                         softWrap = false
                     )
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = "关闭", tint = PickerMuted)
+                        Icon(Icons.Filled.Close, contentDescription = "关闭", tint = appColors.muted)
                     }
                 }
                 Text(
                     "仅显示已向量化的章节；默认全部勾选，分卷已折叠，可整卷勾选，也可单独选择章节。",
-                    color = PickerMuted,
+                    color = appColors.muted,
                     fontSize = 13.sp,
                     lineHeight = 19.sp,
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
@@ -5762,13 +5739,13 @@ private fun MemoryScopePickerDialog(
                         .weight(1f, fill = false)
                         .padding(horizontal = 18.dp, vertical = 4.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(Color.White)
-                        .border(1.dp, PickerBorder, RoundedCornerShape(18.dp))
+                        .background(appColors.surface)
+                        .border(1.dp, appColors.accentSoft, RoundedCornerShape(18.dp))
                 ) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .background(PickerSoftRow)
+                            .background(appColors.accentSoft)
                             .clickable {
                                 selected = if (allSelected) emptySet() else allIds
                             }
@@ -5781,17 +5758,17 @@ private fun MemoryScopePickerDialog(
                             boxSize = 22.dp
                         )
                         Spacer(Modifier.width(12.dp))
-                        Text("全部章节", color = PickerInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("全部章节", color = appColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.weight(1f))
                         Text(
                             "${selected.size}/${allIds.size}",
-                            color = PickerMuted,
+                            color = appColors.muted,
                             fontSize = 12.sp,
                             maxLines = 1,
                             softWrap = false
                         )
                     }
-                    HorizontalDivider(color = PickerLine)
+                    HorizontalDivider(color = appColors.divider)
                     LazyColumn(Modifier.heightIn(max = 360.dp)) {
                         pick.volumes.forEach { volume ->
                             val ids = chapterByVolume[volume.id].orEmpty()
@@ -5825,7 +5802,7 @@ private fun MemoryScopePickerDialog(
                                     Spacer(Modifier.width(12.dp))
                                     Text(
                                         volume.title.ifBlank { "未命名分卷" },
-                                        color = PickerInk,
+                                        color = appColors.text,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.weight(1f),
@@ -5834,7 +5811,7 @@ private fun MemoryScopePickerDialog(
                                     )
                                     Text(
                                         "${ids.count { it.id in selected }}/${ids.size}",
-                                        color = PickerMuted,
+                                        color = appColors.muted,
                                         fontSize = 12.sp
                                     )
                                     Spacer(Modifier.width(6.dp))
@@ -5842,11 +5819,11 @@ private fun MemoryScopePickerDialog(
                                         if (volume.id in expandedVolumes) Icons.Filled.KeyboardArrowUp
                                         else Icons.Filled.KeyboardArrowDown,
                                         contentDescription = if (volume.id in expandedVolumes) "收起" else "展开",
-                                        tint = PickerMuted,
+                                        tint = appColors.muted,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
-                                HorizontalDivider(color = PickerLine)
+                                HorizontalDivider(color = appColors.divider)
                             }
                             if (volume.id in expandedVolumes) {
                                 items(ids, key = { "c-${it.id}" }) { chapter ->
@@ -5874,13 +5851,13 @@ private fun MemoryScopePickerDialog(
                                         Spacer(Modifier.width(12.dp))
                                         Text(
                                             chapter.title.ifBlank { "未命名章节" },
-                                            color = PickerInk,
+                                            color = appColors.text,
                                             fontSize = 14.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    HorizontalDivider(color = PickerLine)
+                                    HorizontalDivider(color = appColors.divider)
                                 }
                             }
                         }
@@ -5910,13 +5887,13 @@ private fun MemoryScopePickerDialog(
                                     Spacer(Modifier.width(12.dp))
                                     Text(
                                         chapter.title.ifBlank { "未命名章节" },
-                                        color = PickerInk,
+                                        color = appColors.text,
                                         fontSize = 14.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                HorizontalDivider(color = PickerLine)
+                                HorizontalDivider(color = appColors.divider)
                             }
                         }
                     }
@@ -5930,27 +5907,25 @@ private fun MemoryScopePickerDialog(
                         Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(15.dp))
-                            .border(1.dp, PickerBorder, RoundedCornerShape(15.dp))
+                            .border(1.dp, appColors.accentSoft, RoundedCornerShape(15.dp))
                             .clickable(onClick = onDismiss)
                             .padding(vertical = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("取消", color = PickerInk, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("取消", color = appColors.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Box(
                         Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(15.dp))
                             .background(
-                                if (selected.isEmpty()) Brush.linearGradient(
-                                    listOf(Color(0xFFC9C3E4), Color(0xFFBDB6DC))
-                                ) else Brush.linearGradient(listOf(PickerPurple2, PickerPurple))
+                                if (selected.isEmpty()) appColors.accentSoft else appColors.accent
                             )
                             .clickable(enabled = selected.isNotEmpty()) { onConfirm(selected) }
                             .padding(vertical = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("确定", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("确定", color = if (selected.isEmpty()) appColors.muted else appColors.onAccent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

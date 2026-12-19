@@ -17,6 +17,7 @@ val keystoreFile = localProps.getProperty("keystore.file")?.let { rootProject.fi
 val hasReleaseSigning = keystoreFile?.exists() == true
 
 android {
+    sourceSets["main"].java.srcDir("../shared-ui/src/main/kotlin")
     namespace = "com.lianwenqi.app"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
@@ -28,8 +29,8 @@ android {
         applicationId = "com.lianwenqi.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 116
-        versionName = "5.0.0"
+        versionCode = 117
+        versionName = "5.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -105,6 +106,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":sync-core"))
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
 

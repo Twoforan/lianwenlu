@@ -36,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -53,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.PopupPositionProvider
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.R
 import kotlin.math.roundToInt
 
@@ -130,7 +130,7 @@ internal fun AgentTaskPanel(
                 painterResource(R.drawable.ic_agent_task_paw),
                 contentDescription = if (expanded) "收起任务标题" else "展开任务标题",
                 modifier = Modifier.size(26.dp, 24.dp),
-                tint = Color.White
+                tint = appColors.onAccent
             )
             if (expanded) {
                 // 独立弹层不受聊天区剩余高度限制，键盘打开时资料入口仍可点击。
@@ -164,8 +164,8 @@ private fun AgentTaskCard(
     Surface(
         modifier = Modifier.width(178.dp),
         shape = RoundedCornerShape(10.dp),
-        color = Color.White,
-        border = BorderStroke(1.dp, Color(0xFFE3E6EE)),
+        color = appColors.surface,
+        border = BorderStroke(1.dp, appColors.divider),
         shadowElevation = 4.dp
     ) {
         Column {
@@ -181,17 +181,17 @@ private fun AgentTaskCard(
                     title.ifBlank { "任务标题" },
                     modifier = Modifier.weight(1f),
                     fontSize = 12.sp,
-                    color = Color(0xFF22232A),
+                    color = appColors.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Icon(
                     painterResource(R.drawable.ic_agent_task_edit), null,
-                    Modifier.size(14.dp), tint = Color(0xFF22232A)
+                    Modifier.size(14.dp), tint = appColors.text
                 )
             }
             HorizontalDivider(
-                Modifier.padding(horizontal = 10.dp), color = Color(0xFFE3E6EE)
+                Modifier.padding(horizontal = 10.dp), color = appColors.divider
             )
             Row(
                 Modifier.fillMaxWidth().height(rowHeight)
@@ -207,12 +207,12 @@ private fun AgentTaskCard(
                 )
                 Text(
                     if (allCollapsed) "全部展开对话" else "全部收起对话",
-                    fontSize = 12.sp, color = Color(0xFF22232A), maxLines = 1,
+                    fontSize = 12.sp, color = appColors.text, maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             HorizontalDivider(
-                Modifier.padding(horizontal = 10.dp), color = Color(0xFFE3E6EE)
+                Modifier.padding(horizontal = 10.dp), color = appColors.divider
             )
             Box(
                 Modifier.fillMaxWidth().height(rowHeight)

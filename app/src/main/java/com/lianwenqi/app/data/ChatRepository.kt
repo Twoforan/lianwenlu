@@ -70,6 +70,9 @@ class ChatRepository(private val db: AppDatabase) : ChatGateway {
     /** 修改会话标题 */
     suspend fun updateSessionTitle(id: Long, title: String) = chatDao.updateSessionTitle(id, title)
 
+    /** 刷新会话最近使用时间（打开 / 切到某个已绑定会话时调用，供侧边助手按「该书最近会话」恢复） */
+    suspend fun touchSession(id: Long) = chatDao.touchSession(id, System.currentTimeMillis())
+
     /** 更新会话级「前缀」（只增不减的前缀冻结数据） */
     suspend fun updateSessionPrefix(id: Long, prefix: String) =
         chatDao.updateSessionPrefix(id, prefix.capStored(MAX_STORED_PREFIX))

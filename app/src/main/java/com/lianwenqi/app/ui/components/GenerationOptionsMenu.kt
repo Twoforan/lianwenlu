@@ -1,8 +1,6 @@
 package com.lianwenqi.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -28,9 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -156,21 +151,6 @@ private fun GenerationOptionRow(
             Text(description, color = colors.muted, fontSize = 11.sp, lineHeight = 16.sp)
         }
         // 整行提供唯一的开关语义与点击区域，图形延续设置页的自定义开关样式。
-        if (checked) {
-            Canvas(Modifier.size(width = 40.dp, height = 25.dp)) {
-                drawRoundRect(color = colors.accent, cornerRadius = CornerRadius(size.height / 2f))
-                drawCircle(
-                    color = Color.White,
-                    radius = 8.5.dp.toPx(),
-                    center = Offset(28.5.dp.toPx(), size.height / 2f)
-                )
-            }
-        } else {
-            Image(
-                painter = painterResource(R.drawable.ic_switch_off),
-                contentDescription = null,
-                modifier = Modifier.size(width = 40.dp, height = 25.dp)
-            )
-        }
+        com.lianwenqi.app.ui.screens.SwitchIndicator(checked)
     }
 }

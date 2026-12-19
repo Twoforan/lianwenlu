@@ -110,6 +110,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.agent.preview.AgentPreviewReaderTarget
 import com.lianwenqi.app.data.ReaderBookmarkRepository
@@ -367,7 +368,7 @@ fun ReaderScreen(
     val format = savedFormat ?: return
     val settings = savedSettings ?: return
     if (isAgentDraftPreview && agentPreviewLoading) {
-        Column(Modifier.fillMaxSize().background(Color.White).padding(24.dp),
+        Column(Modifier.fillMaxSize().background(appColors.surface).padding(24.dp),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text("正在校验正文草稿预览…", style = MaterialTheme.typography.bodyLarge)
             TextButton(onClick = onBack) { Text("返回 Agent") }
@@ -375,7 +376,7 @@ fun ReaderScreen(
         return
     }
     if (isAgentDraftPreview && !agentPreviewError.isNullOrBlank()) {
-        Column(Modifier.fillMaxSize().background(Color.White).padding(24.dp).readerFirstFrame(true, onReady),
+        Column(Modifier.fillMaxSize().background(appColors.surface).padding(24.dp).readerFirstFrame(true, onReady),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text(agentPreviewError.orEmpty(), color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyMedium)

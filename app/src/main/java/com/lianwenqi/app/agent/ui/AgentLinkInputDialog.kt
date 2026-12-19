@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,7 +73,7 @@ internal fun AgentLinkInputDialog(
             OutlinedTextField(
                 value = value,
                 onValueChange = onValueChange,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "链接地址" },
+                modifier = Modifier.revealOnIme().fillMaxWidth().semantics { contentDescription = "链接地址" },
                 placeholder = { Text("https://…") },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),

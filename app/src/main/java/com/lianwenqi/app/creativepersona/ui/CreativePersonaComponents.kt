@@ -1,5 +1,6 @@
 package com.lianwenqi.app.creativepersona.ui
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -250,7 +251,7 @@ internal fun PersonaTextField(
     enabled: Boolean = true, singleLine: Boolean = true, minLines: Int = 1, maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE
 ) {
     val palette = rememberStyleSettingsPalette()
-    OutlinedTextField(value, onValueChange, modifier.fillMaxWidth(), enabled = enabled, singleLine = singleLine,
+    OutlinedTextField(value, onValueChange, modifier.revealOnIme().fillMaxWidth(), enabled = enabled, singleLine = singleLine,
         minLines = minLines, maxLines = maxLines, label = { Text(label, fontSize = 13.sp) },
         shape = RoundedCornerShape(10.dp), textStyle = MaterialTheme.typography.bodyMedium.copy(color = palette.title, lineHeight = 23.sp),
         colors = OutlinedTextFieldDefaults.colors(

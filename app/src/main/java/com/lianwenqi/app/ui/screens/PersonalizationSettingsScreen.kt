@@ -2,6 +2,7 @@ package com.lianwenqi.app.ui.screens
 
 import android.net.Uri
 import android.widget.Toast
+import java.io.IOException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,6 +17,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.ui.appViewModel
+import com.lianwenqi.app.ui.theme.ThemeAccent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,7 +29,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * 个性化设置：分别管理书架、普通 AI 聊天与 Agent 会话背景图。
+ * 个性化设置：主题、日夜模式与三处独立的背景图。
  *
  * 图片复制、替换与删除都在 [PersonalizationViewModel] 中执行，Composable 只负责展示与触发。
  */
@@ -58,6 +60,20 @@ class PersonalizationViewModel(private val container: AppContainer) : ViewModel(
 
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
+
+    // 页面关闭后仍完成写入。直接由 DataStore 回传选中态，保存失败时不显示错误的选择。
+    private fun saveAppearance(write: suspend () -> Unit) {
+        container.appScope.launch(Dispatchers.Main.immediate) {
+            try {
+                write()
+            } catch (_: IOException) {
+                Toast.makeText(container.context, "外观设置保存失败，请重试", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    internal fun selectTheme(theme: ThemeAccent) = saveAppearance { prefs.setThemeAccentId(theme.id) }
+    fun selectNight(night: Boolean) = saveAppearance { prefs.setNightMode(night) }
 
     /**
      * 导入或更换背景图：先复制成功并写入配置，再删除旧文件；
@@ -261,6 +277,8 @@ fun PersonalizationSettingsScreen(onBack: () -> Unit) {
         shelfBackgroundPath = backgroundPath,
         aiChatBackgroundPath = aiChatBackgroundPath,
         busy = busy,
+        onSelectTheme = vm::selectTheme,
+        onSelectNight = vm::selectNight,
         onBack = onBack,
         onPickShelfImage = { pickImage() },
         onPickAiChatImage = { pickAiChatImage() },

@@ -15,9 +15,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.lianwenqi.app.ui.theme.appColors
 
 @Composable
 internal fun ChatToolbar(
@@ -28,7 +28,7 @@ internal fun ChatToolbar(
     Row(
         modifier
             .fillMaxWidth()
-            .background(Color.White)
+            .background(appColors.surface)
             .padding(horizontal = 8.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -58,7 +58,7 @@ internal fun ChatToolbarAction(
             painter = painterResource(iconRes),
             contentDescription = description,
             modifier = Modifier.size(14.dp),
-            tint = if (selected) Color(0xFF6658E8) else Color(0xFF70798C)
+            tint = if (selected) appColors.accent else appColors.muted
         )
     }
     IconButton(

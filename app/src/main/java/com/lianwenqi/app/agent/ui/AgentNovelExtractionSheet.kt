@@ -1,8 +1,8 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.components.revealOnIme
 import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,11 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -48,7 +44,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,10 +53,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -71,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
+import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.agent.novel.AgentNovelExtractionPlans
 import com.lianwenqi.app.agent.novel.AgentNovelTarget
 import com.lianwenqi.app.data.ChatAttachment
@@ -79,7 +71,7 @@ import com.lianwenqi.app.data.ChatAttachment
  * 长文本拆书确认入口；仅显式点击开始才回传本次选择和拆书要求。
  * 关闭仅调用 [onDismiss]，聊天输入由调用方保留，不会触发拆书或普通附件发送。
  */
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AgentNovelExtractionSheet(
     charCount: Long,
@@ -96,8 +88,6 @@ internal fun AgentNovelExtractionSheet(
     // Retain the scope and draft while book binding, file count or busy state refreshes.
     var selectedTargets by remember(attachments) { mutableStateOf(emptySet<String>()) }
     var customRequirements by rememberSaveable { mutableStateOf("") }
-    var requirementsFocused by remember { mutableStateOf(false) }
-    val requirementsRequester = remember { BringIntoViewRequester() }
     val focusManager = LocalFocusManager.current
     val files = attachments.filter { it.type == "file" }.distinctBy { it.path }
     val hasBook = !bookTitle.isNullOrBlank()
@@ -105,7 +95,7 @@ internal fun AgentNovelExtractionSheet(
     val requirementsTooLong = requirementsLength > AgentNovelExtractionPlans.MAX_CUSTOM_REQUIREMENTS_CHARS
     val canStart = !busy && hasBook && selectedTargets.isNotEmpty() && !requirementsTooLong
     val currentBusy by rememberUpdatedState(busy)
-    val accentContent = if (colors.surface.luminance() < 0.5f) Color(0xFF171722) else Color.White
+    val accentContent = appColors.onAccent
 
     ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -121,11 +111,6 @@ internal fun AgentNovelExtractionSheet(
         dragHandle = null
     ) {
         val sheetView = LocalView.current
-        val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
-        // Re-scroll after IME insets change; the sheet itself consumes keyboard padding once.
-        LaunchedEffect(requirementsFocused, imeBottom) {
-            if (requirementsFocused) requirementsRequester.bringIntoView()
-        }
         DisposableEffect(sheetView) {
             val window = (sheetView.parent as? DialogWindowProvider)?.window
             val originalMode = window?.attributes?.softInputMode
@@ -279,10 +264,8 @@ internal fun AgentNovelExtractionSheet(
                     value = customRequirements,
                     onValueChange = { customRequirements = it },
                     enabled = !busy,
-                    modifier = Modifier
+                    modifier = Modifier.revealOnIme()
                         .fillMaxWidth()
-                        .bringIntoViewRequester(requirementsRequester)
-                        .onFocusChanged { requirementsFocused = it.isFocused }
                         .testTag("agent_novel_requirements"),
                     label = { Text("拆书要求（可选）", fontSize = 13.sp) },
                     placeholder = { Text("例如：重点提取人物关系；世界观按地理、功法分类。", fontSize = 14.sp) },
@@ -364,7 +347,7 @@ internal fun AgentNovelExtractionSheet(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
                         contentColor = accentContent,
-                        disabledContainerColor = colors.accent.copy(alpha = 0.1f),
+                        disabledContainerColor = appColors.accentSoft,
                         disabledContentColor = colors.muted
                     ),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
@@ -407,7 +390,7 @@ private fun AgentNovelTargetOption(
             colors = CheckboxDefaults.colors(
                 checkedColor = colors.accent,
                 uncheckedColor = colors.muted,
-                checkmarkColor = if (colors.surface.luminance() < 0.5f) Color(0xFF171722) else Color.White
+                checkmarkColor = appColors.onAccent
             )
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

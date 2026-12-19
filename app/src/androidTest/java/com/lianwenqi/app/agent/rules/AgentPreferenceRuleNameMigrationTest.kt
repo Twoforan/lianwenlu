@@ -55,7 +55,7 @@ class AgentPreferenceRuleNameMigrationTest {
 
         var addedId = 0L
         withDatabase { db ->
-            assertEquals(45, db.openHelper.writableDatabase.version)
+            assertEquals(46, db.openHelper.writableDatabase.version)
             val repository = AgentPreferenceRuleRepository(db)
             assertEquals(legacy, repository.all())
             assertEquals("规则 #3", repository.get(3)!!.displayName)
@@ -83,7 +83,7 @@ class AgentPreferenceRuleNameMigrationTest {
 
     private suspend fun withDatabase(block: suspend (AppDatabase) -> Unit) {
         val db = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-            .addMigrations(AppDatabase.MIGRATION_43_44, AppDatabase.MIGRATION_44_45).build()
+            .addMigrations(AppDatabase.MIGRATION_43_44, AppDatabase.MIGRATION_44_45, AppDatabase.MIGRATION_45_46).build()
         try { block(db) } finally { db.close() }
     }
 }

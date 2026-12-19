@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +43,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
 
 /** 当前面板入口再次点击时收回，否则切换到新入口。 */
 internal fun nextEditorPanel(current: String?, requested: String): String? =
@@ -221,37 +222,37 @@ internal fun EditorPanelSheet(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        color = Color.White,
-        tonalElevation = 4.dp
+        color = appColors.surface,
+        border = BorderStroke(1.dp, appColors.divider)
     ) {
         Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
             Box(
                 Modifier.align(Alignment.CenterHorizontally)
                     .padding(top = 14.dp, bottom = 10.dp)
                     .size(width = 34.dp, height = 5.dp)
-                    .background(Color(0xFFD8D9E0), CircleShape)
+                    .background(appColors.divider, CircleShape)
             )
             Row(
                 Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
-                    Modifier.size(37.dp).background(Color(0xFFF0EDFF), RoundedCornerShape(15.dp)),
+                    Modifier.size(37.dp).background(appColors.accentSoft, RoundedCornerShape(15.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(icon, contentDescription = null, tint = Color(0xFF6658E8), modifier = Modifier.size(18.dp))
+                    Icon(icon, contentDescription = null, tint = appColors.accent, modifier = Modifier.size(18.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Text(
                     title,
                     modifier = Modifier.weight(1f),
-                    color = Color(0xFF202126),
+                    color = appColors.text,
                     fontSize = 16.sp,
                     lineHeight = 24.sp,
                     fontWeight = FontWeight.Medium
                 )
                 IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Filled.Close, contentDescription = "关闭$title", tint = Color(0xFF9299AB), modifier = Modifier.size(16.dp))
+                    Icon(Icons.Filled.Close, contentDescription = "关闭$title", tint = appColors.muted, modifier = Modifier.size(16.dp))
                 }
             }
             content()

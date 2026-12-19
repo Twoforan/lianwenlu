@@ -22,6 +22,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -37,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lianwenqi.app.ui.theme.AppTypography
+import com.lianwenqi.app.ui.theme.LianWenQiTheme
+import com.lianwenqi.app.ui.theme.ThemeAccent
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,15 +55,42 @@ class PersonalizationSettingsUiTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    fun themeSelectionFollowsNightModeWithoutResettingTheBackgroundTab() {
+        var theme by mutableStateOf(ThemeAccent.WISTERIA)
+        var night by mutableStateOf(false)
+        compose.setContent {
+            LianWenQiTheme(darkTheme = night, theme = theme) {
+                Box(Modifier.fillMaxSize().testTag("personalization_test_screen")) {
+                    Page(onTheme = { theme = it }, onNight = { night = it })
+                }
+            }
+        }
+        compose.onNodeWithTag("theme_wisteria").assertIsSelected()
+        compose.onNodeWithTag("agent_background_tab").performScrollTo().performClick()
+        compose.onNodeWithTag("theme_pine").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("theme_wisteria").assertIsNotSelected()
+        compose.onNodeWithText("夜间").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("theme_pine").assertIsSelected()
+        compose.onNodeWithTag("agent_background_tab").assertIsSelected()
+        compose.onNodeWithTag("theme_hearth").performClick().assertIsSelected()
+        compose.onNodeWithText("夜间").assertIsSelected()
+        compose.onNodeWithText("日间").performClick().assertIsSelected()
+        compose.runOnIdle { assertEquals(ThemeAccent.HEARTH, theme) }
+    }
+
+    @Test
     fun defaultBackgroundsDisableRestoreAndPickersStayIndependent() {
         val events = mutableListOf<String>()
         compose.setContent { TestTheme { Page(events = events) } }
         compose.onNodeWithTag("shelf_restore_default").assertIsNotEnabled()
-        compose.onNodeWithTag("chat_restore_default").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithTag("shelf_pick_image").performScrollTo().performClick()
+        compose.onNodeWithTag("chat_background_tab").performScrollTo().performClick()
+        compose.onNodeWithTag("chat_restore_default").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithTag("chat_pick_image").performScrollTo().performClick()
+        compose.onNodeWithTag("agent_background_tab").performScrollTo().performClick()
+        compose.onNodeWithTag("agent_pick_image").performScrollTo().performClick()
         compose.onNodeWithContentDescription("返回").performClick()
-        compose.runOnIdle { assertEquals(listOf("pick-shelf", "pick-chat", "back"), events) }
+        compose.runOnIdle { assertEquals(listOf("pick-shelf", "pick-chat", "pick-agent", "back"), events) }
     }
 
     @Test
@@ -69,13 +100,16 @@ class PersonalizationSettingsUiTest {
         val image = createPreviewImage()
         compose.setContent { TestTheme { Page(image.absolutePath, image.absolutePath, busy, events) } }
         compose.onNodeWithTag("shelf_restore_default").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithTag("chat_background_tab").performScrollTo().performClick()
         compose.onNodeWithTag("chat_restore_default").performScrollTo().assertIsEnabled().performClick()
         compose.runOnIdle {
             assertEquals(listOf("restore-shelf", "restore-chat"), events)
             busy = true
         }
-        listOf("shelf_pick_image", "shelf_restore_default", "chat_pick_image", "chat_restore_default").forEach {
-            compose.onNodeWithTag(it).performScrollTo().assertIsNotEnabled()
+        listOf("shelf", "chat", "agent").forEach {
+            compose.onNodeWithTag("${it}_background_tab").performScrollTo().performClick()
+            compose.onNodeWithTag("${it}_pick_image").performScrollTo().assertIsNotEnabled()
+            compose.onNodeWithTag("${it}_restore_default").performScrollTo().assertIsNotEnabled()
         }
         compose.onNodeWithTag("personalization_busy").performScrollTo().assertIsDisplayed()
     }
@@ -86,7 +120,7 @@ class PersonalizationSettingsUiTest {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("图片暂时无法预览，可尝试更换图片或恢复默认。").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithContentDescription("书架背景效果示意，默认背景").assertIsDisplayed()
+        compose.onNodeWithContentDescription("书架背景效果示意，默认背景").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("shelf_pick_image").performScrollTo().assertIsEnabled()
         compose.onNodeWithTag("shelf_restore_default").assertIsEnabled()
     }
@@ -106,13 +140,19 @@ class PersonalizationSettingsUiTest {
         screenshot("personalization-custom-dark.png")
         compose.runOnIdle { scale = 2f }
         compose.onNodeWithText("个性化设置").assertIsDisplayed()
-        compose.onNodeWithTag("shelf_pick_image").performScrollTo().assertIsDisplayed()
+        screenshot("personalization-large-theme.png")
+        ThemeAccent.entries.forEach { assertUnclippedText(it.title, 0) }
+        listOf("日间", "夜间", "书架", "AI 聊天", "Agent").forEach { assertUnclippedText(it, 0) }
+        // 先滚到最后一个按钮，确保测量时两个按钮都在可见区域内。
+        compose.onNodeWithTag("shelf_restore_default").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("shelf_pick_image").assertIsDisplayed()
         assertUnclippedText("更换图片", 0)
         assertUnclippedText("恢复默认", 0)
         val pick = compose.onNodeWithTag("shelf_pick_image").fetchSemanticsNode().boundsInRoot
         val restore = compose.onNodeWithTag("shelf_restore_default").fetchSemanticsNode().boundsInRoot
-        assertTrue("窄屏大字体操作应纵向排列且不重叠", restore.top >= pick.bottom)
+        assertTrue("窄屏大字体操作应纵向排列且不重叠，选择 $pick，恢复 $restore", restore.top >= pick.bottom)
         screenshot("personalization-dark-large-font.png")
+        compose.onNodeWithTag("chat_background_tab").performScrollTo().performClick()
         compose.onNodeWithTag("chat_pick_image").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("chat_restore_default").performScrollTo().assertIsDisplayed()
     }
@@ -140,8 +180,10 @@ class PersonalizationSettingsUiTest {
 
     @Composable
     private fun Page(shelfPath: String? = null, chatPath: String? = null, busy: Boolean = false,
-                     events: MutableList<String> = mutableListOf()) {
+                     events: MutableList<String> = mutableListOf(),
+                     onTheme: (ThemeAccent) -> Unit = {}, onNight: (Boolean) -> Unit = {}) {
         PersonalizationSettingsPage(shelfPath, chatPath, busy,
+            onSelectTheme = onTheme, onSelectNight = onNight, onPickAgentImage = { events += "pick-agent" },
             onBack = { events += "back" }, onPickShelfImage = { events += "pick-shelf" },
             onPickAiChatImage = { events += "pick-chat" }, onRestoreShelf = { events += "restore-shelf" },
             onRestoreAiChat = { events += "restore-chat" })
@@ -164,7 +206,15 @@ class PersonalizationSettingsUiTest {
         compose.onAllNodesWithText(text, useUnmergedTree = true)[index]
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertTrue("按钮必须提供文字布局", layouts.isNotEmpty())
-        layouts.forEach { assertFalse("按钮文字不应被裁切：$text", it.hasVisualOverflow) }
+        // 段落可占满父控件，文字本身可能只占一部分。按实际绘制的行边界检查。
+        layouts.forEach { layout ->
+            assertFalse("$text 不应纵向裁切", layout.didOverflowHeight)
+            for (line in 0 until layout.lineCount) {
+                assertFalse("$text 不应省略", layout.isLineEllipsized(line))
+                assertTrue("$text 不应横向裁切", layout.getLineLeft(line) >= -1f &&
+                    layout.getLineRight(line) <= layout.size.width + 1f)
+            }
+        }
     }
 
     private fun createPreviewImage(): File {
