@@ -10,6 +10,12 @@
 | [Windows 1.0.0 便携版](https://github.com/Twoforan/lianwenlu/releases/download/v5.1.0/Lianwenlu-1.0.0-Windows.zip) | 完整解压，运行 Lianwenlu.exe |
 | [Android 5.1.0](https://github.com/Twoforan/lianwenlu/releases/download/v5.1.0/lianwenlu-release5.1.0.apk) | Android 8.0 及以上，arm64-v8a，版本码 117 |
 
+## Android 5.1.0 更新亮点
+
+在「设置 → 主题」可选择紫藤、闲云、苍松、烘炉、金桂、海棠六套主题色，每套均支持日间和夜间模式。书架、目录、编辑器与 AI 聊天统一了按钮、图标和选中状态的配色。
+
+本版还优化了键盘弹出时的输入框定位，修复侧边助手偶尔恢复旧会话的问题。需要在电脑上接着写时，可从「设置 → 通用 → 局域网同步」连接 Windows 版。[查看完整更新日志](CHANGELOG.md)
+
 ## Windows 桌面版与局域网同步
 
 在「设置 → 检查更新」手动查询新版，确认后可打开 GitHub 下载。Windows 独立编号，联合发布标签沿用 Android 版本。安装版与便携版的书库各自位于启动器旁。
