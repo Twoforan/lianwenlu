@@ -293,7 +293,7 @@ private fun PromptLibraryCard(
         shape = RoundedCornerShape(10.dp),
         color = colors.card,
         border = BorderStroke(1.dp, colors.border),
-        shadowElevation = 3.dp
+        shadowElevation = if (appColors.frosted) 0.dp else 3.dp
     ) {
         Column(Modifier.padding(horizontal = 14.dp)) {
             Row(

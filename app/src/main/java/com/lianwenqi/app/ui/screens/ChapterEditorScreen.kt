@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -167,7 +168,7 @@ fun ChapterEditorScreen(
     val userTags by vm.summaryTagUserTags.collectAsState()
     val summaryTagsExpanded by vm.summaryTagsExpanded.collectAsState()
     var title by remember(currentId) { mutableStateOf("") }
-    var summary by remember(currentId) { mutableStateOf("") }
+    var summary by remember(currentId) { mutableStateOf(TextFieldValue("")) }
     var content by remember(currentId) { mutableStateOf(TextFieldValue("")) }
     val undoStack = remember(currentId) { mutableStateListOf<TextFieldValue>() }
     val redoStack = remember(currentId) { mutableStateListOf<TextFieldValue>() }
@@ -183,6 +184,14 @@ fun ChapterEditorScreen(
     var aiOpen by rememberSaveable { mutableStateOf(false) }
     // 正文是否拿到了焦点：梗概输入框聚焦时不能按正文光标去「顶起」，否则会把视野拽到正文
     var bodyFocused by remember { mutableStateOf(false) }
+    // 梗概输入框的焦点与布局：聚焦时按梗概光标顶起，与正文共用同一套「只顶起、不居中」策略
+    var summaryFocused by remember { mutableStateOf(false) }
+    var summaryLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    // 滚动 Column 与梗概输入框的布局坐标：在 effect 里用 localPositionOf 排除 Scroll 的
+    // motion-frame 偏移，实时算出与 editorScroll.value 同系的 content 坐标。对象身份稳定，
+    // 不依赖两个 positionInWindow 快照同帧，避免正反馈。
+    var summaryColumnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var summaryFieldCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     // 输入法高度（动画中每帧变化），用于输入法弹出时收起功能区
     val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
@@ -240,7 +249,7 @@ fun ChapterEditorScreen(
     // 以 imeBottomPx / viewportSize / maxValue 为 key，可在输入法动画的每一帧持续校正直至稳定。
     LaunchedEffect(bodyFocused, content.selection, imeBottomPx, editorLayout, editorScroll.viewportSize, editorScroll.maxValue) {
         if (imeBottomPx <= 0) return@LaunchedEffect // 键盘收起时不动，避免干扰「恢复上次光标」
-        if (!bodyFocused) return@LaunchedEffect // 编辑梗概等其它输入框时不要按正文光标滚动
+        if (!bodyFocused || summaryFocused) return@LaunchedEffect // 与梗概顶起互斥：编辑梗概时不要按正文光标滚动
         val layout = editorLayout ?: return@LaunchedEffect
         val viewport = editorScroll.viewportSize
         if (viewport <= 0) return@LaunchedEffect
@@ -262,12 +271,50 @@ fun ChapterEditorScreen(
         }
     }
 
-    // 待恢复的光标位置：进入章节时把上次退出的光标滚到可视区（快速定位），-1 表示无需处理
+    // 待恢复的光标位置：进入章节时把上次退出的光标滚到可视区（快速定位），-1 表示无需处理。
+    // 声明放在两个顶起 effect 之前：点梗概时要能清掉它，避免 IME 弹出改变 viewportSize 时
+    // restore effect 重跑、按正文光标把视野拽到正文（表现为「点梗概却跳到正文」）。
     var restoreCursor by remember { mutableStateOf(-1) }
+
+    // 梗概聚焦且键盘弹出时，复用正文的「只顶起、不居中」策略：把梗概光标行滚到键盘上方。
+    // 梗概与正文共用 editorScroll 视口，用 localPositionOf 取输入框相对滚动内容的固定坐标
+    // （排除 Scroll 的 motion-frame 偏移），与正文 editorFieldTop 同一坐标系。
+    LaunchedEffect(
+        summaryFocused, summary.selection, imeBottomPx, summaryLayout,
+        editorScroll.viewportSize, editorScroll.maxValue
+    ) {
+        if (imeBottomPx <= 0) return@LaunchedEffect
+        if (!summaryFocused || bodyFocused) return@LaunchedEffect
+        val layout = summaryLayout ?: return@LaunchedEffect
+        // 切章后 layout 可能还是上一章的，文本不一致时不要用陈旧布局算位置
+        if (layout.layoutInput.text.text != summary.text) return@LaunchedEffect
+        val column = summaryColumnCoords ?: return@LaunchedEffect
+        val field = summaryFieldCoords ?: return@LaunchedEffect
+        val viewport = editorScroll.viewportSize
+        if (viewport <= 0) return@LaunchedEffect
+        val rect = layout.getCursorRect(summary.selection.start.coerceIn(0, summary.text.length))
+        // content 坐标：排除 Scroll 偏移，得到与 editorScroll.value 同系的固定顶部 Y
+        val fieldTopInContent = column.localPositionOf(field, Offset.Zero, includeMotionFrameOfReference = false).y
+        val cursorTop = fieldTopInContent + rect.top
+        val cursorBottom = fieldTopInContent + rect.bottom
+        val margin = with(density) { 12.dp.toPx() }
+        val visibleTop = editorScroll.value.toFloat()
+        val visibleBottom = visibleTop + viewport
+        when {
+            cursorBottom > visibleBottom - margin -> editorScroll.scrollTo(
+                (cursorBottom + margin - viewport).toInt().coerceIn(0, editorScroll.maxValue)
+            )
+            cursorTop < visibleTop + margin -> editorScroll.scrollTo(
+                (cursorTop - margin).toInt().coerceIn(0, editorScroll.maxValue)
+            )
+        }
+    }
 
     LaunchedEffect(restoreCursor, editorLayout, editorScroll.viewportSize, editorScroll.maxValue) {
         val target = restoreCursor
         if (target < 0) return@LaunchedEffect
+        // 焦点在梗概/正文输入框时不要按正文光标抢滚，避免点梗概被拽到正文
+        if (summaryFocused || bodyFocused) return@LaunchedEffect
         val layout = editorLayout ?: return@LaunchedEffect
         // 布局结果必须已经是当前章节的正文，否则是上一章残留的布局
         if (layout.layoutInput.text.text != content.text) return@LaunchedEffect
@@ -306,7 +353,7 @@ fun ChapterEditorScreen(
         val c = vm.loadChapter(currentId)
         if (c != null) {
             title = c.title
-            summary = c.summary
+            summary = TextFieldValue(c.summary)
             val cursor = if (format.quickLocate) c.lastCursor.coerceIn(0, c.content.length) else 0
             content = TextFieldValue(c.content, TextRange(cursor))
             // 记住上次退出的光标：进入章节后滚到该处
@@ -324,7 +371,7 @@ fun ChapterEditorScreen(
     DisposableEffect(currentId) {
         val editingId = currentId
         onDispose {
-            vm.saveChapter(editingId, title, summary, content.text, content.selection.start)
+            vm.saveChapter(editingId, title, summary.text, content.text, content.selection.start)
         }
     }
 
@@ -335,7 +382,7 @@ fun ChapterEditorScreen(
             redoStack.clear()
         }
         content = nv
-        vm.onChange(title, summary, nv.text, nv.selection.start)
+        vm.onChange(title, summary.text, nv.text, nv.selection.start)
     }
 
     // 「写入当前章节」待确认的 AI 正文：本章已有正文时先弹窗询问，确认后再覆盖写入
@@ -346,7 +393,7 @@ fun ChapterEditorScreen(
     // 必须改本地缓冲，否则切章 / 退出编辑页时的整章保存会用旧缓冲把新梗概覆盖回去。
     fun applyGeneratedSummary(text: String) {
         val next = text.trim()
-        summary = next
+        summary = TextFieldValue(next)
         summaryExpanded = true
         vm.saveNow(title, next, content.text, content.selection.start)
     }
@@ -356,7 +403,7 @@ fun ChapterEditorScreen(
         keyboard?.hide()
         val formatted = TextTool.oneKeyFormat(text, format)
         pushChange(TextFieldValue(formatted, TextRange(formatted.length)))
-        vm.saveNow(title, summary, formatted, formatted.length)
+        vm.saveNow(title, summary.text, formatted, formatted.length)
     }
 
     val chrome = bookDetailColors()
@@ -539,13 +586,13 @@ fun ChapterEditorScreen(
                     val prev = undoStack.removeAt(undoStack.lastIndex)
                     redoStack.add(content)
                     content = prev
-                    vm.onChange(title, summary, prev.text, prev.selection.start)
+                    vm.onChange(title, summary.text, prev.text, prev.selection.start)
                 },
                 onRedo = {
                     val next = redoStack.removeAt(redoStack.lastIndex)
                     undoStack.add(content)
                     content = next
-                    vm.onChange(title, summary, next.text, next.selection.start)
+                    vm.onChange(title, summary.text, next.text, next.selection.start)
                 },
                 onPreview = { onPreview(bookId, currentId) },
                 onScrollToTop = { scope.launch { editorScroll.animateScrollTo(0) } },
@@ -677,14 +724,14 @@ fun ChapterEditorScreen(
                             onShareTxt = {
                                 val b = book; if (b != null) scope.launch {
                                     val ch = vm.loadChapter(currentId) ?: return@launch
-                                    val f = ExportUtil.chapterToTxt(context, b, ch.copy(title = title, summary = summary, content = content.text))
+                                    val f = ExportUtil.chapterToTxt(context, b, ch.copy(title = title, summary = summary.text, content = content.text))
                                     ExportUtil.shareFile(context, f, "text/plain", "分享章节")
                                 }
                             },
                             onShareWord = {
                                 val b = book; if (b != null) scope.launch {
                                     val ch = vm.loadChapter(currentId) ?: return@launch
-                                    val f = ExportUtil.chapterToWord(context, b, ch.copy(title = title, summary = summary, content = content.text))
+                                    val f = ExportUtil.chapterToWord(context, b, ch.copy(title = title, summary = summary.text, content = content.text))
                                     ExportUtil.shareFile(context, f, "application/msword", "分享章节")
                                 }
                             },
@@ -692,7 +739,7 @@ fun ChapterEditorScreen(
                                 val b = book; if (b != null) scope.launch {
                                     try {
                                         val ch = vm.loadChapter(currentId) ?: return@launch
-                                        val snapshot = ch.copy(title = title, summary = summary, content = content.text)
+                                        val snapshot = ch.copy(title = title, summary = summary.text, content = content.text)
                                         val file = withContext(Dispatchers.IO) { ExportUtil.chapterToPdf(context, b, snapshot) }
                                         ExportUtil.shareFile(context, file, "application/pdf", "分享章节 PDF")
                                     } catch (cancelled: CancellationException) {
@@ -717,7 +764,7 @@ fun ChapterEditorScreen(
                         keyboard?.hide()
                         val formatted = TextTool.oneKeyFormat(content.text, format)
                         pushChange(TextFieldValue(formatted, TextRange(formatted.length)))
-                        vm.saveNow(title, summary, formatted, formatted.length)
+                        vm.saveNow(title, summary.text, formatted, formatted.length)
                     },
                     onOpen = { key ->
                         focusManager.clearFocus()
@@ -742,12 +789,13 @@ fun ChapterEditorScreen(
                     .fillMaxSize()
                     .verticalScroll(editorScroll)
                     .padding(horizontal = format.paddingHorizontal.dp)
+                    .onGloballyPositioned { summaryColumnCoords = it }
             ) {
                 Spacer(Modifier.height(12.dp))
                 val summaryTagsPanel: @Composable () -> Unit = {
                     ChapterSummaryTagsSection(
                         tags = summaryTags,
-                        summary = summary,
+                        summary = summary.text,
                         candidates = userTags + profileTags,
                         expanded = summaryTagsExpanded,
                         onToggleExpanded = { vm.setSummaryTagsExpanded(!summaryTagsExpanded) },
@@ -762,12 +810,19 @@ fun ChapterEditorScreen(
                     expanded = summaryExpanded,
                     onSummaryChange = {
                         summary = it
-                        vm.onChange(title, summary, content.text, content.selection.start)
+                        vm.onChange(title, summary.text, content.text, content.selection.start)
                     },
                     onExpandedChange = { expanded ->
                         summaryExpanded = expanded
                         if (!expanded && summaryTagsExpanded) vm.setSummaryTagsExpanded(false)
                     },
+                    onSummaryFocusChanged = { focused ->
+                        summaryFocused = focused
+                        // 点梗概时清掉待恢复的正文光标，阻止 restore effect 把视野拽到正文
+                        if (focused) restoreCursor = -1
+                    },
+                    onSummaryTextLayout = { summaryLayout = it },
+                    onSummaryPositioned = { summaryFieldCoords = it },
                     modifier = Modifier.padding(horizontal = 7.dp)
                 ) {
                     summaryTagsPanel()
@@ -884,7 +939,7 @@ fun ChapterEditorScreen(
                 if (content.text.isBlank()) writeAiToChapter(text) else pendingAiWrite = text
             },
             onGeneratedSummary = { text ->
-                if (summary.isBlank()) applyGeneratedSummary(text) else pendingAiSummary = text
+                if (summary.text.isBlank()) applyGeneratedSummary(text) else pendingAiSummary = text
             },
             onPrevChapter = {
                 // 跳转本卷上一章节；已是本卷第一章时只提示，不跨卷
@@ -963,7 +1018,7 @@ fun ChapterEditorScreen(
             confirmEnabled = true,
             onConfirm = {
                 title = draft
-                vm.onChange(title, summary, content.text, content.selection.start)
+                vm.onChange(title, summary.text, content.text, content.selection.start)
                 editingTitle = false
             }
         )

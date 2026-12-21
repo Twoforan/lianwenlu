@@ -42,6 +42,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lianwenqi.app.util.IMPORTED_FONT_PREFIX
 import com.lianwenqi.app.util.ReaderBackgroundType
+import com.lianwenqi.app.util.PageTurnSpeed
 import com.lianwenqi.app.util.ReaderPageStyle
 import com.lianwenqi.app.util.ReaderSettings
 import com.lianwenqi.app.util.StyleSettings
@@ -56,10 +57,27 @@ class ReaderStylePanelUiTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    fun turnSettingsKeepModeAndRememberInkIndependently() {
+        val state = showPanel(width = 440.dp, fontScale = 1f)
+        compose.onNodeWithText("翻页设置").performClick()
+        compose.onNodeWithText("快").performClick().assertIsSelected()
+        compose.onNodeWithContentDescription("纸张透字程度")
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        compose.onNodeWithText("完成").performClick()
+        compose.runOnIdle {
+            assertEquals(state.initialReader.copy(pageTurnSpeed = PageTurnSpeed.FAST, paperInkPercent = 0), state.reader)
+        }
+        compose.onNodeWithText("翻页设置").performClick()
+        compose.onNodeWithText("快").assertIsSelected()
+        compose.onNodeWithText("0%").assertIsDisplayed()
+    }
+
+    @Test
     fun referenceLayoutAndPageChoicesKeepIndependentReaderSettings() {
         val state = showPanel(width = 440.dp, fontScale = 1f)
         compose.onNodeWithText("阅读样式").assertIsDisplayed()
-        compose.onNodeWithText("全书连续滚动").assertIsDisplayed()
+        compose.onNodeWithText("全书连续滚动").assertDoesNotExist()
+        compose.onNodeWithText("翻页设置").assertIsDisplayed()
         compose.onNodeWithText("滚动").assertIsSelected()
         saveScreenshot("reader-style-reference.png")
         ReaderPageStyle.options.forEach { (key, label) ->

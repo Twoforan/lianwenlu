@@ -86,7 +86,8 @@ class MainActivity : ComponentActivity() {
             val prefs = applicationContext.appContainer.prefs
             val night by prefs.nightMode.collectAsState(initial = false)
             val accentId by prefs.themeAccentId.collectAsState(initial = null)
-            LianWenQiTheme(darkTheme = night, theme = ThemeAccent.fromId(accentId)) {
+            val frosted by prefs.frostedGlass.collectAsState(initial = false)
+            LianWenQiTheme(darkTheme = night, theme = ThemeAccent.fromId(accentId), frosted = frosted) {
                 RootNavHost(openDistillationRequest = openDistillationRequest)
                 if (showUpdateAnnouncement) {
                     UpdateAnnouncementDialog {

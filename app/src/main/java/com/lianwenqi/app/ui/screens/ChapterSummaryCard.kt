@@ -1,6 +1,5 @@
 package com.lianwenqi.app.ui.screens
 
-import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -33,10 +32,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -46,7 +48,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,11 +61,14 @@ import com.lianwenqi.app.R
 /** 收起时保留 63dp 回显；展开时梗概与标签在同一张卡片内独立操作。 */
 @Composable
 internal fun ChapterSummaryCard(
-    summary: String,
+    summary: TextFieldValue,
     expanded: Boolean,
-    onSummaryChange: (String) -> Unit,
+    onSummaryChange: (TextFieldValue) -> Unit,
     onExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onSummaryFocusChanged: (Boolean) -> Unit = {},
+    onSummaryTextLayout: (TextLayoutResult) -> Unit = {},
+    onSummaryPositioned: (LayoutCoordinates) -> Unit = {},
     tagsContent: @Composable () -> Unit = {}
 ) {
     val colors = bookDetailColors()
@@ -125,9 +132,9 @@ internal fun ChapterSummaryCard(
                     if (!expanded) {
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            summary.trim().ifBlank { "尚未添加章节梗概" },
+                            summary.text.trim().ifBlank { "尚未添加章节梗概" },
                             modifier = Modifier.testTag("chapter-summary-preview"),
-                            color = if (summary.isBlank()) colors.secondary else summaryTextColor,
+                            color = if (summary.text.isBlank()) colors.secondary else summaryTextColor,
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
                             maxLines = 1,
@@ -172,18 +179,21 @@ internal fun ChapterSummaryCard(
                     BasicTextField(
                         value = summary,
                         onValueChange = onSummaryChange,
-                        modifier = Modifier.revealOnIme().fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth()
                             .padding(horizontal = 13.dp, vertical = 8.dp)
                             .heightIn(min = 90.dp)
+                            .onGloballyPositioned(onSummaryPositioned)
+                            .onFocusChanged { onSummaryFocusChanged(it.isFocused) }
                             .testTag("chapter-summary-input")
                             .semantics { contentDescription = "章节梗概内容" },
                         textStyle = summaryTextStyle,
                         cursorBrush = SolidColor(colors.accent),
+                        onTextLayout = onSummaryTextLayout,
                         decorationBox = { inner ->
                             // 空输入与中文提示可能使用不同的回退字体，按实际首行基线对齐。
                             Layout(
                                 content = {
-                                    if (summary.isEmpty()) {
+                                    if (summary.text.isEmpty()) {
                                         Text(
                                             "记录本章的主要情节、人物与伏笔…",
                                             style = summaryTextStyle.copy(color = colors.secondary)
@@ -194,7 +204,7 @@ internal fun ChapterSummaryCard(
                             ) { measurables, constraints ->
                                 val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
                                 val input = measurables.last().measure(childConstraints)
-                                val hint = if (summary.isEmpty()) measurables.first().measure(childConstraints) else null
+                                val hint = if (summary.text.isEmpty()) measurables.first().measure(childConstraints) else null
                                 val hintY = hint?.let { input[FirstBaseline] - it[FirstBaseline] } ?: 0
                                 val height = maxOf(input.height, hint?.let { it.height + hintY } ?: 0)
                                     .coerceIn(constraints.minHeight, constraints.maxHeight)

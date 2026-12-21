@@ -29,6 +29,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -228,7 +229,7 @@ class ChapterSummaryCardUiTest {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
                 LianWenQiTheme(darkTheme = dark) {
-                    var summary by remember { mutableStateOf(initialSummary) }
+                    var summary by remember { mutableStateOf(TextFieldValue(initialSummary)) }
                     var expanded by remember { mutableStateOf(false) }
                     var tagsExpanded by remember { mutableStateOf(true) }
                     val candidates = remember {
@@ -254,12 +255,12 @@ class ChapterSummaryCardUiTest {
                         ChapterSummaryCard(
                             summary = summary,
                             expanded = expanded,
-                            onSummaryChange = { summary = it; onEdit(it) },
+                            onSummaryChange = { summary = it; onEdit(it.text) },
                             onExpandedChange = { expanded = it }
                         ) {
                             if (withTags) {
                                 ChapterSummaryTagsSection(
-                                    tags = tags, summary = summary, candidates = candidates,
+                                    tags = tags, summary = summary.text, candidates = candidates,
                                     expanded = tagsExpanded,
                                     onToggleExpanded = { tagsExpanded = !tagsExpanded },
                                     onDelete = {}, onSaveSegmentTags = onSaveTags

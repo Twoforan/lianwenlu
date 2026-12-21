@@ -18,6 +18,7 @@ import com.lianwenqi.app.util.FormatSettings
 import com.lianwenqi.app.util.IMPORTED_FONT_PREFIX
 import com.lianwenqi.app.util.IMPORTED_IMAGE_PREFIX
 import com.lianwenqi.app.util.ReaderBackgroundType
+import com.lianwenqi.app.util.PageTurnSpeed
 import com.lianwenqi.app.util.ReaderPageStyle
 import com.lianwenqi.app.util.ReaderSettings
 import com.lianwenqi.app.util.StyleSettings
@@ -82,6 +83,7 @@ class Prefs(private val context: Context) {
 
     private object K {
         val nightMode = booleanPreferencesKey("night_mode")
+        val frostedGlass = booleanPreferencesKey("frosted_glass")
         val themeAccentId = stringPreferencesKey("theme_accent_id")
         // 内置说明书的导入状态：上次导入时的 App 版本号 + 说明书书籍 id + 说明书内容签名
         val manualVersion = intPreferencesKey("manual_version")
@@ -249,6 +251,8 @@ class Prefs(private val context: Context) {
         val rBlankLines = intPreferencesKey("reader_fmt_blank_lines")
 
         // 阅读行为：翻页动画（旧版 reader_page_mode 仅用于迁移）、音量键、背景类型与图片
+        val rTurnSpeed = stringPreferencesKey("reader_page_turn_speed")
+        val rPaperInk = intPreferencesKey("reader_paper_ink_percent")
         val rPageStyle = stringPreferencesKey("reader_page_style")
         val rVolumeKeys = booleanPreferencesKey("reader_volume_keys")
         val rBgType = stringPreferencesKey("reader_bg_type")
@@ -301,6 +305,7 @@ class Prefs(private val context: Context) {
     }
 
     val nightMode: Flow<Boolean> = context.dataStore.data.map { it[K.nightMode] ?: false }
+    val frostedGlass: Flow<Boolean> = context.dataStore.data.map { it[K.frostedGlass] ?: false }
     val themeAccentId: Flow<String?> = context.dataStore.data.map { it[K.themeAccentId] }
 
     /** 内置说明书上次导入时的 App 版本号（0 表示从未导入） */
@@ -676,12 +681,16 @@ class Prefs(private val context: Context) {
     }
 
     /** 阅读器行为设置：翻页动画（含旧版两档设置的迁移）、音量键翻页、背景与导入资源 */
-    val readerSettings: Flow<ReaderSettings> = context.dataStore.data.map {
+    val readerSettings: Flow<ReaderSettings> = context.dataStore.data.map(::readerSettingsOf)
+
+    private fun readerSettingsOf(it: Preferences): ReaderSettings {
         val legacyPageMode = it[K.readerPageMode] ?: 0
         val pageStyle = it[K.rPageStyle]
             ?: if (legacyPageMode == 1) ReaderPageStyle.SLIDE else ReaderPageStyle.SCROLL
-        ReaderSettings(
+        return ReaderSettings(
             pageStyle = pageStyle,
+            pageTurnSpeed = PageTurnSpeed.entries.find { speed -> speed.name == it[K.rTurnSpeed] } ?: PageTurnSpeed.NORMAL,
+            paperInkPercent = (it[K.rPaperInk] ?: 20).coerceIn(0, 100),
             volumeKeys = it[K.rVolumeKeys] ?: false,
             backgroundType = it[K.rBgType] ?: ReaderBackgroundType.COLOR,
             backgroundImage = it[K.rBgImage] ?: "",
@@ -723,6 +732,7 @@ class Prefs(private val context: Context) {
     }
 
     suspend fun setNightMode(v: Boolean) = writePrefs { it[K.nightMode] = v }
+    suspend fun setFrostedGlass(enabled: Boolean) = writePrefs { it[K.frostedGlass] = enabled }
     suspend fun setThemeAccentId(id: String) = writePrefs { it[K.themeAccentId] = id }
     /** 记录说明书导入/更新结果：书籍 id + 本次导入时的 App 版本号 + 说明书内容签名 */
     suspend fun setManualMeta(bookId: Long, version: Int, signature: String) = writePrefs {
@@ -943,9 +953,11 @@ class Prefs(private val context: Context) {
     }
 
     suspend fun updateReaderSettings(block: (ReaderSettings) -> ReaderSettings) {
-        val next = block(readerSettings.firstValue())
         writePrefs {
+            val next = block(readerSettingsOf(it))
             it[K.rPageStyle] = next.pageStyle
+            it[K.rTurnSpeed] = next.pageTurnSpeed.name
+            it[K.rPaperInk] = next.paperInkPercent.coerceIn(0, 100)
             it[K.rVolumeKeys] = next.volumeKeys
             it[K.rBgType] = next.backgroundType
             it[K.rBgImage] = next.backgroundImage

@@ -148,7 +148,11 @@ import kotlinx.coroutines.withContext
 import ptq.mpga.ptqbookpageview.widget.PTQBookPageView
 import ptq.mpga.ptqbookpageview.widget.PTQBookPageViewRequest
 import ptq.mpga.ptqbookpageview.widget.PTQBookPageViewState
-import ptq.mpga.ptqbookpageview.widget.rememberPTQBookPageViewConfig
+import androidx.compose.foundation.pager.PagerDefaults
+import com.lianwenqi.app.util.PageTurnSpeed
+import ptq.mpga.ptqbookpageview.widget.PTQBookPageViewConfig
+import ptq.mpga.ptqbookpageview.widget.LocalRefreshPaper
+import ptq.mpga.ptqbookpageview.widget.PaperTexture
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -731,6 +735,7 @@ fun ReaderScreen(
         ) {
             when (settings.pageStyle) {
                 ReaderPageStyle.SCROLL -> ScrollReader(
+                    turnSpeed = settings.pageTurnSpeed,
                     chapters = chapters,
                     initialIndex = initialIndex,
                     jumpIndex = jumpIndex,
@@ -1063,6 +1068,7 @@ fun ReaderScreen(
  */
 @Composable
 internal fun ScrollReader(
+    turnSpeed: PageTurnSpeed = PageTurnSpeed.NORMAL,
     chapters: List<Chapter>,
     initialIndex: Int,
     jumpIndex: Int,
@@ -1123,7 +1129,7 @@ internal fun ScrollReader(
     LaunchedEffect(navTick) {
         if (navTick <= 0) return@LaunchedEffect
         val viewport = listState.layoutInfo.viewportSize.height
-        if (viewport > 0) listState.animateScrollBy(navDir * viewport * 0.9f)
+        if (viewport > 0) listState.animateScrollBy(navDir * viewport * 0.9f, tween(turnSpeed.duration(300)))
     }
 
     // 当前章节 = 可视区中线所在的章节项
@@ -1479,7 +1485,7 @@ internal fun PagedReader(
                     animate(
                         initialValue = turnProgress,
                         targetValue = if (commit) 1f else 0f,
-                        animationSpec = tween(if (commit) TURN_ANIM_MS else TURN_CANCEL_MS)
+                        animationSpec = tween(reader.pageTurnSpeed.duration(if (commit) TURN_ANIM_MS else TURN_CANCEL_MS))
                     ) { value, _ -> turnProgress = value }
                     if (commit) {
                         commitFlip(destination)
@@ -1579,7 +1585,7 @@ internal fun PagedReader(
                     if (simplePage < pages.lastIndex) simplePage++ else nextChapter()
                 ReaderPageStyle.SLIDE ->
                     if (pagerState.currentPage < pages.lastIndex) {
-                        pageScope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                        pageScope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1, animationSpec = tween(reader.pageTurnSpeed.duration(300))) }
                     } else {
                         nextChapter()
                     }
@@ -1593,7 +1599,7 @@ internal fun PagedReader(
                     if (simplePage > 0) simplePage-- else prevChapter()
                 ReaderPageStyle.SLIDE ->
                     if (pagerState.currentPage > 0) {
-                        pageScope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+                        pageScope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1, animationSpec = tween(reader.pageTurnSpeed.duration(300))) }
                     } else {
                         prevChapter()
                     }
@@ -1611,12 +1617,20 @@ internal fun PagedReader(
 
         /** 单页内容：纸张背景 + 正文；仿真与覆盖翻页共用同一份页面 */
         @Composable
-        fun pageSurface(index: Int) {
+        fun pageSurface(index: Int, paper: PaperTexture? = null) {
             Box(Modifier.fillMaxSize()) {
                 // 纸张背景随页面一起翻动，否则只有文字在动
-                ReaderBackgroundLayer(style, reader, onReady = {
-                    if (index == flipIndex()) onBackgroundReady()
-                })
+                val refreshPaper = LocalRefreshPaper.current
+                var captured by remember(paper) { mutableStateOf(false) }
+                Box(if (refreshPaper != null && paper != null) paper.capture else Modifier) {
+                    ReaderBackgroundLayer(style, reader, onReady = {
+                        if (index == flipIndex()) onBackgroundReady()
+                        if (paper != null && refreshPaper != null && !captured) {
+                            captured = true
+                            refreshPaper()
+                        }
+                    })
+                }
                 Box(Modifier.fillMaxSize().padding(pagePadding)) {
                     Text(
                         text = flipPages.getOrNull(index)?.text ?: AnnotatedString(""),
@@ -1663,6 +1677,10 @@ internal fun PagedReader(
         } else if (pageStyle == ReaderPageStyle.SLIDE) {
             VerticalPager(
                 state = pagerState,
+                flingBehavior = PagerDefaults.flingBehavior(
+                    state = pagerState,
+                    snapAnimationSpec = tween(reader.pageTurnSpeed.duration(300))
+                ),
                 modifier = Modifier
                     .fillMaxSize()
                     // 纵向越界切章：末页继续上滑进下一章、首页继续下滑回上一章
@@ -1711,17 +1729,25 @@ internal fun PagedReader(
             }
         } else if (pageStyle == ReaderPageStyle.SIMULATION) {
             // 仿真翻页交给 PTQFlipper 的纸张卷曲组件：拖动跟手，带网格扭曲、纸背与阴影
+            val paper = remember(reader.backgroundType, reader.backgroundImage, reader.importedImages, style.backgroundColor) {
+                if (reader.backgroundType == ReaderBackgroundType.IMAGE) PaperTexture(Color(style.backgroundColor)) else null
+            }
             CurlFlipReader(
+                config = PTQBookPageViewConfig(
+                    pageColor = Color(style.backgroundColor),
+                    paper = paper,
+                    inkPercent = reader.paperInkPercent,
+                    phaseMillis = reader.pageTurnSpeed.duration(100)
+                ),
                 pages = flipPages,
                 currentPage = flipIndex(),
-                pageColor = Color(style.backgroundColor),
                 navTick = navTick,
                 navDir = navDir,
                 onPageChange = { display -> commitFlip(display) },
                 onPrevChapter = { prevChapter() },
                 onNextChapter = { nextChapter() },
                 onToggleMenu = { toggleMenu() },
-                pageContent = { index -> pageSurface(index) }
+                pageContent = { index -> pageSurface(index, paper) }
             )
         } else {
             // 覆盖：旧页不动，新页连同背景从右侧（向后翻时从左侧）滑入
@@ -1731,7 +1757,7 @@ internal fun PagedReader(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .pointerInput(chapter?.id, flipPages.size) {
+                    .pointerInput(chapter?.id, flipPages.size, reader.pageTurnSpeed) {
                         var acc = 0f
                         detectHorizontalDragGestures(
                             onDragStart = { acc = 0f },
@@ -1907,7 +1933,7 @@ private fun Modifier.readerTapZones(
 private fun CurlFlipReader(
     pages: List<ReaderPage>,
     currentPage: Int,
-    pageColor: Color,
+    config: PTQBookPageViewConfig,
     navTick: Int,
     navDir: Int,
     onPageChange: (Int) -> Unit,
@@ -1923,7 +1949,7 @@ private fun CurlFlipReader(
     val viewState = remember(pageCount, safePage) {
         PTQBookPageViewState(pageCount, safePage)
     }
-    val config by rememberPTQBookPageViewConfig(pageColor = pageColor)
+    val pageColor = config.pageColor
     // 程序化翻页（音量键）与位图刷新入口
     val turnRequest = remember { PTQBookPageViewRequest() }
     val latestPageCount by rememberUpdatedState(pageCount)
@@ -1934,7 +1960,7 @@ private fun CurlFlipReader(
     val tapScope = rememberCoroutineScope()
 
     // 重新分页 / 换章后页面位图需要重拍；不重建组件，避免跨章翻页时闪一下
-    LaunchedEffect(pages) {
+    LaunchedEffect(pages, config.paper, pageColor) {
         turnRequest.refresh()
     }
 

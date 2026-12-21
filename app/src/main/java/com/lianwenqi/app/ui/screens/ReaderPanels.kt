@@ -123,10 +123,11 @@ fun ReaderProgressPanel(
     val cardColor = appColors.page
     val trackColor = appColors.divider
 
+    // 阅读进度弹窗保持与顶部/底部栏一致的纯色背景（日间为纯白）。
+    // 不再叠加 tonalElevation，否则 Material3 的高度着色会把白色染成灰色。
     Surface(
         shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-        color = appColors.surface,
-        tonalElevation = 4.dp
+        color = appColors.surface
     ) {
         Column(
             Modifier

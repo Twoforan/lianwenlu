@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.LocalFrostedGlass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,7 +61,7 @@ internal fun ThemeChooser(onSelectTheme: (ThemeAccent) -> Unit, onSelectNight: (
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { theme ->
                         val selected = current == theme
-                        val sample = theme.palette(colors.night)
+                        val sample = theme.palette(colors.night, colors.frosted)
                         val shape = RoundedCornerShape(14.dp)
                         Column(
                             Modifier.weight(1f).clip(shape)
@@ -86,6 +89,34 @@ internal fun ThemeChooser(onSelectTheme: (ThemeAccent) -> Unit, onSelectNight: (
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun FrostedGlassSetting(onChange: (Boolean) -> Unit) {
+    val colors = appColors
+    val enabled = LocalFrostedGlass.current
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(colors.surface)
+            .border(1.dp, if (enabled) colors.accent.copy(alpha = 0.44f) else colors.divider, shape)
+            .testTag("theme_frosted_glass")
+            .toggleable(enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(Modifier.size(36.dp).background(colors.accentSoft, RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.BlurOn, null, Modifier.size(22.dp), tint = colors.accent)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("磨砂透明效果", color = colors.text, fontSize = 15.sp,
+                lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+            Text("卡片透出背景，默认封面呈现宝石光泽", color = colors.muted,
+                fontSize = 12.sp, lineHeight = 17.sp)
+        }
+        SwitchIndicator(enabled)
     }
 }
 

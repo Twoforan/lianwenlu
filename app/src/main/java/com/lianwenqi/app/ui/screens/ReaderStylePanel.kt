@@ -4,6 +4,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.SliderDefaults
+import com.lianwenqi.app.ui.components.CenteredDialog
+import com.lianwenqi.app.ui.components.dialogContentTouchShield
+import com.lianwenqi.app.util.PageTurnSpeed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -99,6 +105,7 @@ internal fun ReaderStylePanel(
     onDeleteImage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var turnDialog by rememberSaveable { mutableStateOf(false) }
     var textColorDialog by remember { mutableStateOf(false) }
     var bgColorDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<String?>(null) }
@@ -119,16 +126,7 @@ internal fun ReaderStylePanel(
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     StyleLabel("翻页方式", Modifier.weight(1f))
-                    Text(
-                        when (reader.pageStyle) {
-                            ReaderPageStyle.SCROLL -> "全书连续滚动"
-                            ReaderPageStyle.SLIDE -> "上下滑动翻页"
-                            ReaderPageStyle.SIMULATION -> "仿真纸张翻页"
-                            ReaderPageStyle.NONE -> "无动画翻页"
-                            else -> "覆盖翻页"
-                        },
-                        color = appColors.accent, fontSize = 12.sp, lineHeight = 18.sp
-                    )
+                    StyleTextAction("翻页设置") { turnDialog = true }
                 }
                 Spacer(Modifier.height(14.dp))
                 StyleSegments(
@@ -248,6 +246,9 @@ internal fun ReaderStylePanel(
         }
     }
 
+    if (turnDialog) {
+        PageTurnDialog(reader, onReader) { turnDialog = false }
+    }
     if (textColorDialog) {
         ReaderColorPickerDialog(
             title = "自定义字体颜色", initial = style.textColor,
@@ -316,6 +317,53 @@ private fun StyleFontHeader(expanded: Boolean, onImport: () -> Unit, onToggle: (
         StyleTextAction("+导入字体", onImport)
         Spacer(Modifier.width(12.dp))
         StyleTextAction(expandLabel, onToggle)
+    }
+}
+
+@Composable
+private fun PageTurnDialog(
+    reader: ReaderSettings,
+    onReader: ((ReaderSettings) -> ReaderSettings) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var ink by rememberSaveable { mutableStateOf(reader.paperInkPercent) }
+    CenteredDialog(onDismissRequest = onDismiss, modifier = Modifier.padding(24.dp)) {
+        Surface(
+            modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth().dialogContentTouchShield(),
+            color = appColors.page,
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, appColors.divider)
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("翻页设置", Modifier.weight(1f), color = appColors.text, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                    StyleTextAction("完成", onDismiss)
+                }
+                StyleDivider()
+                StyleLabel("翻页动画速度")
+                Spacer(Modifier.height(10.dp))
+                StyleSegments(PageTurnSpeed.entries.map { it.name to it.label }, reader.pageTurnSpeed.name, true) { name ->
+                    onReader { it.copy(pageTurnSpeed = PageTurnSpeed.valueOf(name)) }
+                }
+                StyleDivider()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StyleLabel("纸张透字程度", Modifier.weight(1f))
+                    Text("${ink}%", color = appColors.accent, fontSize = 14.sp)
+                }
+                Slider(
+                    value = ink.toFloat(),
+                    onValueChange = { ink = it.roundToInt() },
+                    onValueChangeFinished = {
+                        val percent = ink
+                        onReader { it.copy(paperInkPercent = percent) }
+                    },
+                    valueRange = 0f..100f,
+                    colors = SliderDefaults.colors(thumbColor = appColors.accent, activeTrackColor = appColors.accent, inactiveTrackColor = appColors.divider),
+                    modifier = Modifier.semantics { contentDescription = "纸张透字程度" }
+                )
+                StyleLabel("仅在仿真翻页时生效，0% 时纸背只显示背景。")
+            }
+        }
     }
 }
 

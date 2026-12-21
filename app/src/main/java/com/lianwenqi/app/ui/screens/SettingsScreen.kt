@@ -1154,7 +1154,7 @@ internal fun ProvidersTab(
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = colors.card),
                 border = BorderStroke(1.dp, colors.border),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                elevation = CardDefaults.cardElevation(defaultElevation = if (appColors.frosted) 0.dp else 2.dp)
             ) {
                 Column(Modifier.fillMaxWidth()) {
                     Row(
@@ -1831,7 +1831,7 @@ private fun ProviderDialog(
                     indication = null
                 ) { },
             shape = RoundedCornerShape(24.dp),
-            color = appColors.surface,
+            color = appColors.overlay,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
             shadowElevation = 22.dp
         ) {
@@ -2134,7 +2134,7 @@ internal fun KeyDialog(
                     indication = null
                 ) { },
             shape = RoundedCornerShape(24.dp),
-            color = appColors.surface,
+            color = appColors.overlay,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
             shadowElevation = 22.dp
         ) {
@@ -2409,7 +2409,7 @@ private fun AddModelDialog(
                 .padding(horizontal = 14.dp, vertical = 16.dp)
                 .dialogContentTouchShield(),
             shape = RoundedCornerShape(24.dp),
-            color = appColors.surface,
+            color = appColors.overlay,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
             shadowElevation = 22.dp
         ) {
@@ -2889,7 +2889,7 @@ internal fun ModelDetailDialog(
                 .padding(horizontal = 14.dp, vertical = 16.dp)
                 .dialogContentTouchShield(),
             shape = RoundedCornerShape(14.dp),
-            color = appColors.surface,
+            color = appColors.overlay,
             border = BorderStroke(1.dp, appColors.divider),
             shadowElevation = 16.dp
         ) {

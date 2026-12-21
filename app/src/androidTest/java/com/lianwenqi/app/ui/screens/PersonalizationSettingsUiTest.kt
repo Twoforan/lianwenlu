@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.FrostedPage
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
@@ -58,15 +61,21 @@ class PersonalizationSettingsUiTest {
     fun themeSelectionFollowsNightModeWithoutResettingTheBackgroundTab() {
         var theme by mutableStateOf(ThemeAccent.WISTERIA)
         var night by mutableStateOf(false)
+        var glass by mutableStateOf(false)
         compose.setContent {
-            LianWenQiTheme(darkTheme = night, theme = theme) {
-                Box(Modifier.fillMaxSize().testTag("personalization_test_screen")) {
-                    Page(onTheme = { theme = it }, onNight = { night = it })
+            LianWenQiTheme(darkTheme = night, theme = theme, frosted = glass) {
+                FrostedPage {
+                    Box(Modifier.fillMaxSize().testTag("personalization_test_screen")) {
+                        Page(onTheme = { theme = it }, onNight = { night = it }, onGlass = { glass = it })
+                    }
                 }
             }
         }
         compose.onNodeWithTag("theme_wisteria").assertIsSelected()
         compose.onNodeWithTag("agent_background_tab").performScrollTo().performClick()
+        val switch = compose.onNodeWithTag("theme_frosted_glass")
+        switch.performScrollTo().assertIsOff().performClick().assertIsOn()
+        screenshot("personalization-frosted.png")
         compose.onNodeWithTag("theme_pine").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithTag("theme_wisteria").assertIsNotSelected()
         compose.onNodeWithText("夜间").performScrollTo().performClick().assertIsSelected()
@@ -75,6 +84,8 @@ class PersonalizationSettingsUiTest {
         compose.onNodeWithTag("theme_hearth").performClick().assertIsSelected()
         compose.onNodeWithText("夜间").assertIsSelected()
         compose.onNodeWithText("日间").performClick().assertIsSelected()
+        switch.performScrollTo().assertIsOn().performClick().assertIsOff()
+        compose.onNodeWithTag("agent_background_tab").assertIsSelected()
         compose.runOnIdle { assertEquals(ThemeAccent.HEARTH, theme) }
     }
 
@@ -181,8 +192,9 @@ class PersonalizationSettingsUiTest {
     @Composable
     private fun Page(shelfPath: String? = null, chatPath: String? = null, busy: Boolean = false,
                      events: MutableList<String> = mutableListOf(),
-                     onTheme: (ThemeAccent) -> Unit = {}, onNight: (Boolean) -> Unit = {}) {
+                     onTheme: (ThemeAccent) -> Unit = {}, onNight: (Boolean) -> Unit = {}, onGlass: (Boolean) -> Unit = {}) {
         PersonalizationSettingsPage(shelfPath, chatPath, busy,
+            onSelectFrostedGlass = onGlass,
             onSelectTheme = onTheme, onSelectNight = onNight, onPickAgentImage = { events += "pick-agent" },
             onBack = { events += "back" }, onPickShelfImage = { events += "pick-shelf" },
             onPickAiChatImage = { events += "pick-chat" }, onRestoreShelf = { events += "restore-shelf" },

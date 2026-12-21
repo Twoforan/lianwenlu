@@ -59,7 +59,7 @@ internal fun GeneralSettingsTab(
     val title = appPalette(nightMode).text
     val secondary = appPalette(nightMode).muted
     val accent = appPalette(nightMode).accent
-    val border = appPalette(nightMode).divider
+    val border = appPalette(nightMode).rim
     val shape = RoundedCornerShape(10.dp)
     val scroll = rememberScrollState()
 
@@ -123,7 +123,7 @@ private fun GeneralSettingCard(
         modifier = Modifier
             .fillMaxWidth()
             .height(79.dp)
-            .shadow(4.dp, shape)
+            .then(if (card.alpha < 1f) Modifier else Modifier.shadow(4.dp, shape))
             .clip(shape)
             .background(card)
             .border(1.dp, border, shape)

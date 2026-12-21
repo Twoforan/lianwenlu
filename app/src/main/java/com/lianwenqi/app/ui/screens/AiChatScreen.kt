@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
 import com.lianwenqi.app.ui.components.revealOnIme
 import android.content.Context
 import android.net.Uri
@@ -166,7 +167,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
-import com.lianwenqi.app.ui.theme.ThemeAccent
 import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.R
 import com.lianwenqi.app.ui.components.CenteredDialogLayout
@@ -381,13 +381,14 @@ private fun NormalAiChatScreen(
 
     Scaffold(
         // 顶部内边距交给双层顶部栏，底部由 union(navigationBars, ime) 统一处理
-        containerColor = appColors.page,
+        containerColor = if (appColors.frosted) Color.Transparent else appColors.page,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             BoxWithConstraints(
                 Modifier
                     .fillMaxWidth()
-                    .background(appColors.page)
+                    .frostedBackdrop()
+                    .background(if (appColors.frosted) appColors.surface else appColors.page)
                     .windowInsetsPadding(WindowInsets.statusBars)
             ) {
                 val modelLabelWidth = (maxWidth - 276.dp).coerceIn(32.dp, 88.dp)
@@ -555,7 +556,7 @@ private fun NormalAiChatScreen(
                         ui.selectionReset++
                     }
             ) {
-                aiChatBackgroundPath?.let { path ->
+                if (!appColors.frosted) aiChatBackgroundPath?.let { path ->
                     AsyncImage(
                         model = File(path),
                         contentDescription = null,
@@ -838,6 +839,7 @@ private fun NormalAiChatScreen(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .frostedBackdrop()
                     .background(appColors.surface)
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             )
@@ -1566,11 +1568,58 @@ private fun AiAssistantPanel(
                     memorySearch == MemorySearchState.SEARCHING && memoryRetrieval -> "搜索中"
                     else -> null
                 }
-                if (busyText != null) {
-                    FloatingStatusBubble(
-                        text = busyText,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
-                    )
+                // 选材卡片浮在对话上，圆角和边距外仍显示原来的消息。
+                Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (busyText != null) {
+                        FloatingStatusBubble(
+                            text = busyText,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
+                    if (openPanel == "context" || openPanel == "outline") {
+                        Box(Modifier.fillMaxWidth().heightIn(max = expandedPanelMaxHeight)) {
+                            when (openPanel) {
+                                "context" -> ContextPicker(
+                                    chapters = contextChapters,
+                                    volumes = volumes,
+                                    selected = selChapters,
+                                    summarySelected = selSummary,
+                                    contentSelected = selContent,
+                                    activeVolumeSummaries = activeVolumeSummaries,
+                                    selectedVolumeSummaryIds = selVolumeSummaries,
+                                    onToggleVolumeSummaryAsset = { vm.toggleVolumeSummaryContext(it) },
+                                    // 默认只展开当前章节所在的分卷
+                                    focusVolumeId = chapters.firstOrNull { it.id == chapterId }?.volumeId,
+                                    // 「全选」= 梗概与正文两列都全选
+                                    allSelected = summaryAll && contentAll,
+                                    summaryAll = summaryAll,
+                                    contentAll = contentAll,
+                                    volumeSummaryAll = activeVolumeSummaries.isNotEmpty() &&
+                                        activeVolumeSummaries.all { it.id in selVolumeSummaries },
+                                    onToggleAll = { vm.selectAllChapters() },
+                                    onToggleSummary = { vm.selectAllSummary() },
+                                    onToggleContent = { vm.selectAllContent() },
+                                    onToggleVolumeSummaryAll = { vm.toggleAllVolumeSummaryAssets() },
+                                    onToggleChapterSummary = { vm.toggleChapterSummary(it) },
+                                    onToggleChapterContent = { vm.toggleChapterContent(it) },
+                                    onToggleVolumeSummary = { vm.toggleVolumeSummary(it) },
+                                    onToggleVolumeContent = { vm.toggleVolumeContent(it) }
+                                )
+
+                                "outline" -> {
+                                    // 打开面板时重新读取大纲：书籍大纲页刚改过的「可更新 / 常驻化」标记要立即反映在这里
+                                    LaunchedEffect(Unit) { vm.loadBookContext() }
+                                    OutlinePicker(
+                                        items = outline,
+                                        selected = selOutline,
+                                        onToggleAll = { vm.toggleOutlines(it) },
+                                        onToggle = { vm.toggleOutline(it) },
+                                        onToggleCategory = { vm.toggleOutlineCategory(it) }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1584,65 +1633,21 @@ private fun AiAssistantPanel(
                 )
             }
 
-            // 选择面板只滚动内部列表，外框、标题分隔线与筛选栏保持固定。
-            // 快捷提示词仍由自身的有界列表处理滚动。
-            if (openPanel != null) {
-            Box(
-                Modifier.fillMaxWidth().heightIn(max = expandedPanelMaxHeight)
-            ) {
-            when (openPanel) {
-                "context" -> ContextPicker(
-                    chapters = contextChapters,
-                    volumes = volumes,
-                    selected = selChapters,
-                    summarySelected = selSummary,
-                    contentSelected = selContent,
-                    activeVolumeSummaries = activeVolumeSummaries,
-                    selectedVolumeSummaryIds = selVolumeSummaries,
-                    onToggleVolumeSummaryAsset = { vm.toggleVolumeSummaryContext(it) },
-                    // 默认只展开当前章节所在的分卷
-                    focusVolumeId = chapters.firstOrNull { it.id == chapterId }?.volumeId,
-                    // 「全选」= 梗概与正文两列都全选
-                    allSelected = summaryAll && contentAll,
-                    summaryAll = summaryAll,
-                    contentAll = contentAll,
-                    volumeSummaryAll = activeVolumeSummaries.isNotEmpty() &&
-                        activeVolumeSummaries.all { it.id in selVolumeSummaries },
-                    onToggleAll = { vm.selectAllChapters() },
-                    onToggleSummary = { vm.selectAllSummary() },
-                    onToggleContent = { vm.selectAllContent() },
-                    onToggleVolumeSummaryAll = { vm.toggleAllVolumeSummaryAssets() },
-                    onToggleChapterSummary = { vm.toggleChapterSummary(it) },
-                    onToggleChapterContent = { vm.toggleChapterContent(it) },
-                    onToggleVolumeSummary = { vm.toggleVolumeSummary(it) },
-                    onToggleVolumeContent = { vm.toggleVolumeContent(it) }
-                )
-
-                "outline" -> {
-                    // 打开面板时重新读取大纲：书籍大纲页刚改过的「可更新 / 常驻化」标记要立即反映在这里
-                    LaunchedEffect(Unit) { vm.loadBookContext() }
-                    OutlinePicker(
-                        items = outline,
-                        selected = selOutline,
-                        onToggleAll = { vm.toggleOutlines(it) },
-                        onToggle = { vm.toggleOutline(it) },
-                        onToggleCategory = { vm.toggleOutlineCategory(it) }
+            if (openPanel == "prompt") {
+                Box(Modifier.fillMaxWidth().heightIn(max = expandedPanelMaxHeight)) {
+                    QuickPromptPanel(
+                        prompts = prompts,
+                        onSelect = { prompt ->
+                            focusManager.clearFocus()
+                            keyboard?.hide()
+                            openPanel = null
+                            vm.appendPrompt(prompt)
+                        },
+                        onDismiss = { openPanel = null },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        maxHeight = expandedPanelMaxHeight
                     )
                 }
-                "prompt" -> QuickPromptPanel(
-                    prompts = prompts,
-                    onSelect = { prompt ->
-                        focusManager.clearFocus()
-                        keyboard?.hide()
-                        openPanel = null
-                        vm.appendPrompt(prompt)
-                    },
-                    onDismiss = { openPanel = null },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    maxHeight = expandedPanelMaxHeight
-                )
-            }
-            }
             }
             }
 
@@ -2217,7 +2222,7 @@ private fun EmptyVectorizeAskDialog(
                     .heightIn(max = maxHeight * 0.9f)
                     .padding(horizontal = 20.dp)
                     .clip(shape)
-                    .background(appColors.surface)
+                    .background(appColors.overlay)
                     .border(1.dp, appColors.accentSoft, shape)
                     .dialogContentTouchShield()
             ) {
@@ -2476,12 +2481,12 @@ private val ContextColumnWidth = 56.dp
 @Composable
 private fun Modifier.sidebarPickerCard(): Modifier {
     val shape = RoundedCornerShape(18.dp)
-    val outline = ThemeAccent.WISTERIA.palette(appColors.night).accent
     return fillMaxWidth()
         .padding(horizontal = 16.dp, vertical = 6.dp)
         .clip(shape)
         .background(appColors.surface)
-        .border(1.dp, outline.copy(alpha = 0.55f), shape)
+        .border(1.dp, appColors.accent.copy(alpha = 0.55f), shape)
+        .dialogContentTouchShield()
         .padding(bottom = 14.dp)
 }
 
@@ -3364,8 +3369,8 @@ internal fun ChapterGroupCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val background = if (dark) MaterialTheme.colorScheme.surface else appColors.surface
-    val border = if (dark) MaterialTheme.colorScheme.outlineVariant else appColors.divider
+    val background = if (dark && !appColors.frosted) MaterialTheme.colorScheme.surface else appColors.surface
+    val border = if (dark && !appColors.frosted) MaterialTheme.colorScheme.outlineVariant else appColors.rim
     val muted = if (dark) MaterialTheme.colorScheme.onSurfaceVariant else appColors.muted
     val shape = RoundedCornerShape(15.dp)
     Column(
@@ -3386,6 +3391,7 @@ internal fun ChapterGroupCard(
                     cornerRadius = radius
                 )
             }
+            .frostedBackdrop(15.dp)
             .background(background, shape)
             .border(1.dp, border, shape)
             .padding(horizontal = 14.dp)
@@ -4110,14 +4116,15 @@ internal fun MessageCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(10.dp)
-    val background = if (ai) appColors.accentSoft else appColors.surface
-    val borderColor = appColors.divider
+    val background = if (ai) appColors.reply else appColors.surface
+    val borderColor = appColors.rim
     Column(
         Modifier
             .fillMaxWidth()
             // 不整卡 clip：长回答的圆角裁剪会生成一块超大图形层，超出平台图层尺寸上限后
             // 卡片下半部分（AI 操作行）既不绘制也点不到 —— 表现为「AI 功能区点按没反应」。
             // 背景/描边自带圆角，无需裁剪即可正确显示圆角。
+            .frostedBackdrop(10.dp)
             .background(background, shape)
             .border(1.dp, borderColor, shape)
     ) {

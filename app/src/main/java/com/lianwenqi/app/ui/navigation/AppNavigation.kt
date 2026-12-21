@@ -1,5 +1,8 @@
 package com.lianwenqi.app.ui.navigation
 
+import com.lianwenqi.app.ui.theme.LocalFrostedGlass
+import com.lianwenqi.app.ui.theme.frostedBackdrop
+import com.lianwenqi.app.ui.theme.FrostedPage
 import androidx.compose.animation.EnterTransition
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,6 +40,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -54,6 +58,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -67,6 +72,10 @@ import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.R
 import androidx.navigation.NavType
+import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
+import com.lianwenqi.app.agent.ui.AgentChatMode
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.dialog
@@ -272,33 +281,33 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
     ) {
         guardedComposable(rootNav, Routes.SHELL) { _, navigation -> MainShell(navigation) }
 
-        guardedComposable(rootNav, Routes.AI_TOOLS) { _, navigation ->
+        settingsComposable(rootNav, Routes.AI_TOOLS) { _, navigation ->
             AiToolsScreen(onBack = { navigation.popBackStack() })
         }
 
-        guardedComposable(rootNav, Routes.PREFIX_MANAGE) { _, navigation ->
+        settingsComposable(rootNav, Routes.PREFIX_MANAGE) { _, navigation ->
             PrefixManageScreen(onBack = { navigation.popBackStack() })
         }
 
-        guardedComposable(rootNav, Routes.MEMORY) { _, navigation ->
+        settingsComposable(rootNav, Routes.MEMORY) { _, navigation ->
             MemorySettingsScreen(
                 onBack = { navigation.popBackStack() },
                 onOpenProgress = { navigation.navigate(Routes.MEMORY_PROGRESS) }
             )
         }
 
-        guardedComposable(rootNav, Routes.MEMORY_PROGRESS) { _, navigation ->
+        settingsComposable(rootNav, Routes.MEMORY_PROGRESS) { _, navigation ->
             MemoryProgressScreen(onBack = { navigation.popBackStack() })
         }
 
-        guardedComposable(rootNav, Routes.CREATIVE_PERSONA) { _, navigation ->
+        settingsComposable(rootNav, Routes.CREATIVE_PERSONA) { _, navigation ->
             CreativePersonaScreen(
                 onBack = { navigation.popBackStack() },
                 onOpenProfile = { navigation.navigate(Routes.creativePersonaProfile(it)) },
             )
         }
 
-        guardedComposable(
+        settingsComposable(
             rootNav,
             Routes.CREATIVE_PERSONA_DETAIL,
             arguments = listOf(navArgument("profileId") { type = NavType.LongType })
@@ -310,7 +319,7 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
             )
         }
 
-        guardedComposable(rootNav, Routes.STYLE) { _, navigation ->
+        settingsComposable(rootNav, Routes.STYLE) { _, navigation ->
             StyleSettingsScreen(
                 onBack = { navigation.popBackStack() },
                 onCreateProfile = { navigation.navigate(Routes.STYLE_NEW) },
@@ -326,14 +335,14 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
             )
         }
 
-        guardedComposable(rootNav, Routes.STYLE_NEW) { _, navigation ->
+        settingsComposable(rootNav, Routes.STYLE_NEW) { _, navigation ->
             StyleNewProfileScreen(
                 onBack = { navigation.popBackStack() },
                 onDone = { navigation.popBackStack() }
             )
         }
 
-        guardedComposable(
+        settingsComposable(
             rootNav,
             Routes.STYLE_SAMPLE_STYLE,
             arguments = listOf(navArgument("sampleId") { type = NavType.LongType })
@@ -345,7 +354,7 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
             )
         }
 
-        guardedComposable(
+        settingsComposable(
             rootNav,
             Routes.STYLE_DETAIL,
             arguments = listOf(navArgument("profileId") { type = NavType.LongType })
@@ -358,7 +367,7 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
             )
         }
 
-        guardedComposable(rootNav, Routes.STYLE_TAGS) { _, navigation ->
+        settingsComposable(rootNav, Routes.STYLE_TAGS) { _, navigation ->
             StyleTagLibraryScreen(
                 scope = 0L,
                 title = "全局标签库",
@@ -367,7 +376,7 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
             )
         }
 
-        guardedComposable(
+        settingsComposable(
             rootNav,
             Routes.STYLE_PROFILE_TAGS,
             arguments = listOf(navArgument("profileId") { type = NavType.LongType })
@@ -381,7 +390,7 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
             )
         }
 
-        guardedComposable(
+        settingsComposable(
             rootNav,
             Routes.STYLE_SAMPLES,
             arguments = listOf(navArgument("profileId") { type = NavType.LongType })
@@ -392,7 +401,7 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
             )
         }
 
-        guardedComposable(
+        settingsComposable(
             rootNav,
             Routes.STYLE_SAMPLES_IMPORT,
             arguments = listOf(navArgument("profileId") { type = NavType.LongType })
@@ -419,35 +428,35 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
             CheckUpdateScreen(onBack = { navigation.popBackStack() })
         }
 
-        guardedComposable(rootNav, Routes.MANUAL) { _, navigation ->
+        settingsComposable(rootNav, Routes.MANUAL) { _, navigation ->
             ManualGuideScreen(onBack = { navigation.popBackStack() })
         }
 
-        guardedComposable(rootNav, Routes.COMPRESSION_SETTINGS) { _, navigation ->
+        settingsComposable(rootNav, Routes.COMPRESSION_SETTINGS) { _, navigation ->
             VolumeCompressionSettingsScreen(onBack = { navigation.popBackStack() })
         }
 
-        guardedComposable(rootNav, Routes.PERSONALIZATION) { _, navigation ->
+        settingsComposable(rootNav, Routes.PERSONALIZATION) { _, navigation ->
             PersonalizationSettingsScreen(onBack = { navigation.popBackStack() })
         }
 
-        guardedComposable(rootNav, Routes.BACKGROUND_RUNNING) { _, navigation ->
+        settingsComposable(rootNav, Routes.BACKGROUND_RUNNING) { _, navigation ->
             BackgroundRunningSettingsScreen(onBack = { navigation.popBackStack() })
         }
 
-        guardedComposable(rootNav, Routes.STORAGE_MANAGEMENT) { _, navigation ->
+        settingsComposable(rootNav, Routes.STORAGE_MANAGEMENT) { _, navigation ->
             StorageManagementScreen(onBack = { navigation.popBackStack() })
         }
 
-        guardedComposable(rootNav, Routes.LAN_SYNC) { _, navigation ->
+        settingsComposable(rootNav, Routes.LAN_SYNC) { _, navigation ->
             LanSyncScreen(onBack = { navigation.popBackStack() })
         }
 
-        guardedComposable(rootNav, Routes.DATA_BACKUP) { _, navigation ->
+        settingsComposable(rootNav, Routes.DATA_BACKUP) { _, navigation ->
             DataBackupScreen(onBack = { navigation.popBackStack() })
         }
 
-        guardedComposable(rootNav, Routes.DATA_RECOVERY) { _, navigation ->
+        settingsComposable(rootNav, Routes.DATA_RECOVERY) { _, navigation ->
             DataRecoveryScreen(onBack = { navigation.popBackStack() })
         }
 
@@ -553,18 +562,43 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
     }
 }
 
+private fun NavGraphBuilder.settingsComposable(
+    controller: NavHostController,
+    route: String,
+    arguments: List<NamedNavArgument> = emptyList(),
+    content: @Composable (NavBackStackEntry, ScreenNavigation) -> Unit
+) = guardedComposable(controller, route, arguments) { entry, navigation ->
+    FrostedPage { content(entry, navigation) }
+}
+
 @Composable
 private fun MainShell(shellNavigation: ScreenNavigation) {
     val tabNav = rememberNavController()
     val backStackEntry by tabNav.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val context = LocalContext.current
-    val night by context.appContainer.prefs.nightMode.collectAsState(initial = false)
+    val prefs = context.appContainer.prefs
+    val night by prefs.nightMode.collectAsState(initial = false)
+    // 壁纸铺满整个壳层，底栏和页面共用同一裁切区域。聊天模式之间不复用上一页的图片。
+    val wallpaper = if (LocalFrostedGlass.current) {
+        val flow = when (currentRoute) {
+            "bookshelf" -> prefs.shelfBackgroundImage
+            "ai" -> when (prefs.aiChatMode.collectAsState(initial = null).value) {
+                AgentChatMode.AGENT -> prefs.agentBackgroundImage
+                null -> null
+                else -> prefs.aiChatBackgroundImage
+            }
+            else -> null
+        }
+        key(flow) { flow?.collectAsState(initial = null)?.value }
+    } else null
 
     // 输入法弹出时隐藏底部导航栏，避免它占位导致输入框与键盘之间出现大块空白
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
+    FrostedPage(wallpaper) {
     Scaffold(
+        containerColor = if (appColors.frosted) Color.Transparent else appColors.page,
         // 各 Tab 页自带 TopAppBar 处理状态栏 Insets，外层不再重复贡献顶部内边距
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
@@ -633,10 +667,11 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
             }
         }
     }
+    }
 }
 
 /**
- * 底部导航：白底 + 顶部分割线，图标在上、11sp 标签在下；
+ * 底部导航：主题底色 + 顶部分割线，图标在上、11sp 标签在下；
  * 选中项使用设计稿紫色 #6658E8，未选中为灰蓝色 #959DAF。
  */
 @Composable
@@ -645,14 +680,15 @@ private fun ShelfBottomBar(
     night: Boolean,
     onSelect: (String) -> Unit
 ) {
-    val background = if (night) appColors.page else appColors.surface
-    val borderColor = appPalette(night).divider
+    val background = if (night && !appColors.frosted) appColors.page else appColors.surface
+    val borderColor = appPalette(night).rim
     val selectedColor = appPalette(night).accent
     val normalColor = appPalette(night).muted
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .frostedBackdrop()
             .background(background)
             .windowInsetsPadding(WindowInsets.navigationBars)
     ) {

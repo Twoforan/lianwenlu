@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
 import android.widget.Toast
 
 import androidx.activity.compose.BackHandler
@@ -149,9 +150,9 @@ private data class ShelfPalette(
 @Composable
 private fun shelfPalette(night: Boolean) = with(appPalette(night)) {
     ShelfPalette(
-        page = page, card = surface, cardBorder = divider, mainText = text, secondaryText = muted,
-        chipBg = surface, chipBorder = divider, chipText = text, headerIcon = text,
-        iconButtonBg = surface, iconButtonBorder = divider, accent = accent, pinText = accent
+        page = page, card = surface, cardBorder = rim, mainText = text, secondaryText = muted,
+        chipBg = surface, chipBorder = rim, chipText = text, headerIcon = text,
+        iconButtonBg = surface, iconButtonBorder = rim, accent = accent, pinText = accent
     )
 }
 
@@ -260,9 +261,10 @@ fun BookshelfScreen(
     }
 
     // 自定义背景铺满整页（含顶部栏与状态栏区域）；无背景时保持原纯色页面
+    val frosted = appColors.frosted
     val customBackground = shelfBackground
     Box(Modifier.fillMaxSize()) {
-        if (customBackground != null) {
+        if (!frosted && customBackground != null) {
             AsyncImage(
                 model = File(customBackground),
                 contentDescription = null,
@@ -271,7 +273,7 @@ fun BookshelfScreen(
             )
         }
     Scaffold(
-        containerColor = if (customBackground != null) Color.Transparent else palette.page,
+        containerColor = if (frosted || customBackground != null) Color.Transparent else palette.page,
         bottomBar = {
             if (batchMode) {
                 ShelfBatchManagementPanel(
@@ -297,7 +299,7 @@ fun BookshelfScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
-                        if (customBackground != null) Color.Transparent else palette.page
+                        if (frosted || customBackground != null) Color.Transparent else palette.page
                     )
                     .windowInsetsPadding(WindowInsets.statusBars)
                     .padding(horizontal = 19.dp)
@@ -354,7 +356,7 @@ fun BookshelfScreen(
                                 offset = DpOffset(0.dp, 8.dp),
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, palette.chipBorder),
-                                containerColor = palette.card,
+                                containerColor = appColors.overlay,
                                 tonalElevation = 0.dp,
                                 shadowElevation = 8.dp
                             ) {
@@ -419,7 +421,7 @@ fun BookshelfScreen(
                                 offset = DpOffset(0.dp, 8.dp),
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, palette.chipBorder),
-                                containerColor = palette.card,
+                                containerColor = appColors.overlay,
                                 tonalElevation = 0.dp,
                                 shadowElevation = 8.dp
                             ) {
@@ -453,7 +455,7 @@ fun BookshelfScreen(
                             offset = DpOffset(0.dp, 8.dp),
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, palette.chipBorder),
-                            containerColor = palette.card,
+                            containerColor = appColors.overlay,
                             tonalElevation = 0.dp,
                             shadowElevation = 8.dp
                         ) {
@@ -929,7 +931,7 @@ private fun SquareIconButton(
     onClick: () -> Unit
 ) {
     Surface(
-        modifier = Modifier.size(36.dp),
+        modifier = Modifier.size(36.dp).then(if (borderColor != null) Modifier.frostedBackdrop(10.dp) else Modifier),
         shape = shape,
         color = background,
         border = borderColor?.let { BorderStroke(1.dp, it) },
@@ -958,6 +960,7 @@ private fun ToolbarChip(text: String, palette: ShelfPalette, onClick: () -> Unit
             .widthIn(min = 75.dp, max = 150.dp)
             .testTag("bookshelf-group-filter")
             .clip(RoundedCornerShape(10.dp))
+            .frostedBackdrop(10.dp)
             .background(palette.chipBg)
             .border(1.dp, palette.chipBorder, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
@@ -989,7 +992,7 @@ private fun SortButton(
         else -> R.drawable.ic_sort_name_desc
     }
     Surface(
-        modifier = Modifier.size(31.dp),
+        modifier = Modifier.size(31.dp).frostedBackdrop(10.dp),
         shape = RoundedCornerShape(10.dp),
         color = palette.iconButtonBg,
         border = BorderStroke(1.dp, palette.iconButtonBorder)
@@ -1054,6 +1057,7 @@ private fun ShelfBookRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(128.dp)
+            .frostedBackdrop(15.dp)
             .combinedClickable(
                 onClick = { if (batchMode) onToggleCheck() else onClick() },
                 onLongClick = onMore
@@ -1064,7 +1068,7 @@ private fun ShelfBookRow(
             if (highlighted) 1.5.dp else 1.dp,
             if (highlighted) palette.accent else palette.cardBorder
         ),
-        shadowElevation = 2.dp
+        shadowElevation = if (appColors.frosted) 0.dp else 2.dp
     ) {
         Box(Modifier.fillMaxSize()) {
             Row(
@@ -1226,7 +1230,11 @@ private fun BookGridItem(
         }
         Spacer(Modifier.height(6.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(
+                if (appColors.frosted) Modifier.frostedBackdrop(6.dp)
+                    .background(palette.card, RoundedCornerShape(6.dp)).padding(horizontal = 4.dp, vertical = 2.dp)
+                else Modifier
+            ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(

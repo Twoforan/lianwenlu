@@ -73,6 +73,7 @@ class PersonalizationViewModel(private val container: AppContainer) : ViewModel(
     }
 
     internal fun selectTheme(theme: ThemeAccent) = saveAppearance { prefs.setThemeAccentId(theme.id) }
+    fun selectFrostedGlass(enabled: Boolean) = saveAppearance { prefs.setFrostedGlass(enabled) }
     fun selectNight(night: Boolean) = saveAppearance { prefs.setNightMode(night) }
 
     /**
@@ -279,6 +280,7 @@ fun PersonalizationSettingsScreen(onBack: () -> Unit) {
         busy = busy,
         onSelectTheme = vm::selectTheme,
         onSelectNight = vm::selectNight,
+        onSelectFrostedGlass = vm::selectFrostedGlass,
         onBack = onBack,
         onPickShelfImage = { pickImage() },
         onPickAiChatImage = { pickAiChatImage() },

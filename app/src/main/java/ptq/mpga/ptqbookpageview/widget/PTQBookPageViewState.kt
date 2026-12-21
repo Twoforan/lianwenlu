@@ -48,6 +48,9 @@ data class PTQBookPageViewConfig(
     val disabled: Boolean = false,
     val distortionInterval: Int = 25,
     val bezierEdgeDownSampling: Int = 50,
+    val phaseMillis: Int = 100,
+    val inkPercent: Int = 0,
+    val paper: PaperTexture? = null,
 )
 
 internal val LocalPTQBookPageViewConfig = compositionLocalOf<PTQBookPageViewConfig> { error("Local flipper config error") }

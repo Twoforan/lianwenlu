@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -36,8 +37,8 @@ internal fun AgentMessageCard(
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val shape = RoundedCornerShape(15.dp)
-    val background = if (ai) appColors.accentSoft else appColors.surface
-    val borderColor = appColors.divider
+    val background = if (ai) appColors.reply else appColors.surface
+    val borderColor = appColors.rim
     val dividerColor = borderColor
     Column(
         modifier
@@ -60,6 +61,7 @@ internal fun AgentMessageCard(
                     cornerRadius = radius
                 )
             }
+            .frostedBackdrop(15.dp)
             .background(background, shape)
             .border(1.dp, borderColor, shape)
     ) {

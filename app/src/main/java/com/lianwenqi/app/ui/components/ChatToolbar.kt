@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.components
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,7 @@ internal fun ChatToolbar(
     Row(
         modifier
             .fillMaxWidth()
+            .frostedBackdrop()
             .background(appColors.surface)
             .padding(horizontal = 8.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),

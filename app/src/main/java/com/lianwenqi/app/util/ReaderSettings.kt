@@ -59,6 +59,12 @@ object ReaderBackgroundType {
     const val IMAGE = "image"
 }
 
+enum class PageTurnSpeed(val label: String, private val percent: Int) {
+    VERY_SLOW("极慢", 180), SLOW("慢", 135), NORMAL("正常", 100), FAST("快", 75), VERY_FAST("极快", 50);
+
+    fun duration(baseMillis: Int) = baseMillis * percent / 100
+}
+
 /** 阅读器行为类设置：翻页动画、音量键、背景、导入资源 */
 data class ReaderSettings(
     val pageStyle: String = ReaderPageStyle.SCROLL,
@@ -69,7 +75,9 @@ data class ReaderSettings(
     /** 已导入字体，元素格式 "显示名|绝对路径" */
     val importedFonts: Set<String> = emptySet(),
     /** 已导入背景图，元素格式 "显示名|绝对路径" */
-    val importedImages: Set<String> = emptySet()
+    val importedImages: Set<String> = emptySet(),
+    val pageTurnSpeed: PageTurnSpeed = PageTurnSpeed.NORMAL,
+    val paperInkPercent: Int = 20
 )
 
 /**

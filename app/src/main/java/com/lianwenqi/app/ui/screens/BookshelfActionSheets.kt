@@ -224,7 +224,7 @@ internal fun ShelfBookMoreSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp),
-        containerColor = colors.surface,
+        containerColor = appPalette(night).overlay,
         contentColor = colors.text,
         tonalElevation = 0.dp,
         dragHandle = null

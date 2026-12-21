@@ -1,5 +1,13 @@
 # 验证记录
 
+## Android 5.11（2026-12-22）
+
+本次发布只包含 Android APK，版本为 5.11 / versionCode 118；Windows 桌面版 1.0.0 的安装包和便携版未修改、未重新上传。
+
+- 使用 JDK 17.0.20.1、Gradle 8.9，离线执行 `:app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintRelease`，BUILD SUCCESSFUL；AndroidTest Kotlin 编译通过，Release Lint 0 errors、40 warnings。首次合并验证中测试任务复用缓存，随后对最终源码用 `--rerun-tasks` 全量重跑 `:app:testDebugUnitTest`：146 套件、1,255 项，1,254 通过，唯一跳过项为需要真实供应商配置的 `CacheHitProbeTest.probeRealProviderCache`，0 失败／错误。
+- 使用 6 GiB Gradle 堆、两个 worker、关闭项目并行执行 `:app:assembleRelease`，BUILD SUCCESSFUL。签名证书 SHA-256 为 `57e7ba02b70cfe0370af2bf2156f77d09fbea6d2a1bdbffc522901275ed3ee4f`，与既有正式包一致；v2 签名、16 KiB ZIP 对齐、ZIP CRC、包名 `com.lianwenqi.app`、版本 5.11 / 118、非 debuggable、仅 `arm64-v8a` 均通过核验；完整交付信息见随包 `BUILD_INFO.md`。
+- 本包纳入工作区的磨砂透明效果、阅读翻页速度与纸张透字、梗概编辑键盘定位、AI 会话面板与聊天/设置外观调整，并同步 README、CHANGELOG 和内置说明书。未做实体机覆盖安装、真实供应商请求或设备 UI 回归；供实机审查时请先备份书库并使用同签名覆盖安装。
+
 ## Windows 1.0.0 与 Android 5.1.0（2026-12-20）
 
 - Windows 桌面模块 160 项测试通过，同步模块 13 项通过。涵盖设置入口、跨位数版本比较、忽略 Android 标签及校验文件、缺少桌面附件时的失败处理。

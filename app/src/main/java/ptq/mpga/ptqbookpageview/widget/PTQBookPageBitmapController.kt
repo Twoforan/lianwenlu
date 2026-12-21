@@ -141,6 +141,12 @@ internal class PTQBookPageBitmapController(@IntRange(from = 0L) var totalPage: I
         exeRecompositionBlock?.let { it() }
     }
 
+    /** 页码不变时，背景或正文仍可能已更换。保留位图分配，重新绘制内容。 */
+    fun invalidateContent() {
+        bufferPage.fill(-1)
+        forceNeedBitmapAt(currentPage)
+    }
+
     fun refresh() {
         needBitmapAt(currentPage)
     }

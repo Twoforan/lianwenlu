@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -83,6 +84,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -307,7 +309,7 @@ fun AgentChatScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        containerColor = AgentPageBackground,
+        containerColor = if (appColors.frosted) Color.Transparent else AgentPageBackground,
         topBar = {
             AgentPageHeader(
                 bookTitle = selectedBookTitle,
@@ -335,12 +337,12 @@ fun AgentChatScreen(
             Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .background(appColors.surface)
+                .background(if (appColors.frosted) Color.Transparent else appColors.surface)
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
         ) {
 
             Box(
-                Modifier.weight(1f).fillMaxWidth().background(AgentPageBackground)
+                Modifier.weight(1f).fillMaxWidth().background(if (appColors.frosted) Color.Transparent else AgentPageBackground)
             ) {
                 if (!modelSelected && messages.isEmpty()) {
                     ModelSetupReminder(
@@ -417,7 +419,7 @@ fun AgentChatScreen(
                             pendingDeleteId = null
                         }
                 ) {
-                    agentBackgroundImage?.let { path ->
+                    if (!appColors.frosted) agentBackgroundImage?.let { path ->
                         AsyncImage(
                             model = File(path),
                             contentDescription = null,
@@ -1035,7 +1037,9 @@ fun AgentChatScreen(
                         }
                     }
                 },
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                modifier = Modifier.then(
+                    if (appColors.frosted) Modifier.frostedBackdrop().background(appColors.surface) else Modifier
+                ).padding(horizontal = 12.dp, vertical = 8.dp)
             )
         }
     }

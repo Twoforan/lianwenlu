@@ -57,8 +57,7 @@ private const val maxDragXRatio = stateTightDragRightScreenDistanceRatio //手�
 private const val minWxRatio = 1 / 25f //W.x的最小值
 
 private const val animStartTimeout = 0//动画在手指拖动多久后开始，此值不宜过大，会造成不准确（0=按下后立刻跟手）
-private const val animEnterDuration = 100 //入动画时间，此值不宜过大，会造成不准确
-private const val animExitDuration = animEnterDuration //出动画时间
+
 
 private const val tapYDeltaRatio = 1 / 170f //点击翻页时，y方向偏移，不宜过大
 
@@ -110,6 +109,8 @@ internal fun PTQBookPageViewInner(
 ) {
     //配置
     val localConfig = LocalPTQBookPageViewConfig.current
+    val animEnterDuration = localConfig.phaseMillis
+    val animExitDuration = localConfig.phaseMillis
 
     //组件宽高和原点O
     val viewHeight = bounds.height
@@ -845,11 +846,28 @@ internal fun PTQBookPageViewInner(
                         RadialGradient(shaderControlPointPairs[0].first.x, shaderControlPointPairs[0].first.y, shadow12Width, nativeShadow12Color, nativeTransparentColor, Shader.TileMode.CLAMP)
                     it.drawPath(shadowPaths[3], paint)
 
-                    //画当前页背面
-                    //TODO:垂直Path优化
+                    // 按折痕镜像纸面，在无字底图上叠加本页快照，保留底图亮度。
                     frameworkPaint.shader = null
                     frameworkPaint.color = nativePageColor
                     it.drawPath(paths[0], paint)
+                    with(upsideDownAllPoints) {
+                        val reflection = paperReflection(C.x, C.y, H.x, H.y)
+                        if (reflection != null) {
+                            it.save()
+                            it.clipPath(paths[0])
+                            nativeCanvas.concat(android.graphics.Matrix().apply { setValues(reflection) })
+                            frameworkPaint.isFilterBitmap = true
+                            localConfig.paper?.bitmap?.let { texture ->
+                                nativeCanvas.drawBitmap(texture, 0f, 0f, frameworkPaint)
+                            }
+                            if (localConfig.inkPercent > 0) {
+                                frameworkPaint.alpha = localConfig.inkPercent.coerceIn(0, 100) * 255 / 100
+                                nativeCanvas.drawBitmap(distortBitmap, 0f, 0f, frameworkPaint)
+                            }
+                            frameworkPaint.color = nativePageColor
+                            it.restore()
+                        }
+                    }
 
                     //画光泽左侧阴影
                     frameworkPaint.shader = LinearGradient(

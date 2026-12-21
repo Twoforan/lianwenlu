@@ -202,7 +202,7 @@ private fun ChatModelMenu(
                 .coerceIn(1.dp, 360.dp)
             Surface(
                 Modifier.width(menuWidth).heightIn(max = menuHeight).testTag("chat-model-menu"),
-                shape = RoundedCornerShape(14.dp), color = colors.page,
+                shape = RoundedCornerShape(14.dp), color = appColors.overlay,
                 border = BorderStroke(1.dp, colors.divider), shadowElevation = 12.dp
             ) {
                 LazyColumn(

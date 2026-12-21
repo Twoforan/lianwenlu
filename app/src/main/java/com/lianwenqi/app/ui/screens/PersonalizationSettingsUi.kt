@@ -83,7 +83,8 @@ internal fun PersonalizationSettingsPage(
     onRestoreAiChat: () -> Unit,
     agentBackgroundPath: String? = null,
     onPickAgentImage: () -> Unit = {},
-    onRestoreAgent: () -> Unit = {}
+    onRestoreAgent: () -> Unit = {},
+    onSelectFrostedGlass: (Boolean) -> Unit = {}
 ) {
     val palette = appColors
     Scaffold(
@@ -112,6 +113,7 @@ internal fun PersonalizationSettingsPage(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             ThemeChooser(onSelectTheme, onSelectNight)
+            FrostedGlassSetting(onSelectFrostedGlass)
             Text("背景图", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.semantics { heading() })
             if (busy) {
@@ -214,7 +216,7 @@ private fun BackgroundScenePreview(path: String?, title: String, chat: Boolean, 
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("我的作品", "灵感手记", "新的篇章").forEach { label ->
-                            Surface(modifier = Modifier.weight(1f), color = palette.surface.copy(alpha = 0.96f),
+                            Surface(modifier = Modifier.weight(1f), color = if (palette.frosted) palette.surface else palette.surface.copy(alpha = 0.96f),
                                 shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, palette.divider)) {
                                 Column(Modifier.padding(horizontal = 8.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = palette.accent, modifier = Modifier.size(19.dp))
@@ -235,7 +237,8 @@ private fun BackgroundScenePreview(path: String?, title: String, chat: Boolean, 
 @Composable
 private fun PreviewChatBubble(text: String, outgoing: Boolean, palette: AppPalette) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start) {
-        Surface(color = if (outgoing) palette.accentSoft.copy(alpha = 0.97f) else palette.surface.copy(alpha = 0.97f),
+        val tint = if (outgoing) palette.reply else palette.surface
+        Surface(color = if (palette.frosted) tint else tint.copy(alpha = 0.97f),
             shape = RoundedCornerShape(7.dp)) {
             Text(text, color = if (outgoing) palette.accent else palette.text, fontSize = 10.sp, lineHeight = 15.sp,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
@@ -312,7 +315,7 @@ internal fun PersonalizationRestoreDialog(
         else -> "将移除已导入的书架背景图，AI 聊天背景保持不变。"
     }
     AlertDialog(
-        onDismissRequest = onDismiss, shape = RoundedCornerShape(16.dp), containerColor = palette.surface,
+        onDismissRequest = onDismiss, shape = RoundedCornerShape(16.dp), containerColor = palette.overlay,
         icon = { Icon(Icons.Outlined.Palette, null, tint = palette.accent) },
         title = { Text(title, color = palette.text, fontSize = 17.sp) },
         text = { Text(message, color = palette.muted, fontSize = 13.sp, lineHeight = 21.sp) },

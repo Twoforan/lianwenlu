@@ -81,18 +81,16 @@ internal fun SettingsPageHeader(
                 lineHeight = 36.sp,
                 fontWeight = FontWeight.Bold
             )
-            val shape = RoundedCornerShape(10.dp)
-            Row(
-                Modifier.clip(shape).background(cardColor).border(1.dp, borderColor, shape)
-                    .clickable(role = Role.Button, onClick = onOpenPersonalization)
-                    .heightIn(min = 36.dp).padding(horizontal = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(painterResource(R.drawable.ic_settings_personalization), "个性化设置",
-                    Modifier.size(17.dp), tint = accentColor)
-                Text("主题", color = titleColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            }
+            SettingsHeaderAction(
+                iconRes = R.drawable.ic_settings_personalization,
+                description = "个性化设置",
+                iconWidth = 19.dp,
+                iconHeight = 19.dp,
+                background = cardColor,
+                tint = accentColor,
+                borderColor = borderColor,
+                onClick = onOpenPersonalization
+            )
             SettingsHeaderAction(
                 iconRes = R.drawable.ic_settings_update,
                 description = "检查更新",
@@ -127,7 +125,7 @@ internal fun SettingsPageHeader(
                             .weight(1f)
                             .fillMaxHeight()
                             .heightIn(min = 35.dp)
-                            .then(if (selected) Modifier.shadow(2.dp, shape, clip = false) else Modifier)
+                            .then(if (selected && !appPalette(nightMode).frosted) Modifier.shadow(2.dp, shape, clip = false) else Modifier)
                             .clip(shape)
                             .background(if (selected) selectedColor else Color.Transparent)
                             .selectable(

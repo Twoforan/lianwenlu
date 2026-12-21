@@ -20,6 +20,9 @@ import kotlin.coroutines.EmptyCoroutineContext
 
 private const val TAG = "PTQBookPageView"
 
+// 仅离屏截图层需要在异步背景首次加载完成后重拍。正常显示层每次翻页都会重新挂载。
+internal val LocalRefreshPaper = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 internal class PTQBookPageViewScopeImpl : PTQBookPageViewScope {
     var contents: @Composable BoxScope.(currentPage: Int, refresh: () -> Unit) -> Unit = { _, _ -> }
     var onTurnPageRequest: (Int, Boolean, Boolean) -> Unit = { _, _, _ -> }
@@ -95,7 +98,7 @@ fun PTQBookPageView(
         SideEffect {
             val scope = callbacks.value
             request?.action = { next -> scope.requestTurn?.invoke(next) }
-            request?.refreshAction = { controller.forceNeedBitmapAt(controller.currentPage) }
+            request?.refreshAction = controller::invalidateContent
         }
 
         AndroidView(
@@ -117,7 +120,10 @@ fun PTQBookPageView(
                             Modifier
                                 .fillMaxSize()
                                 .align(Alignment.Center)) {
-                            callbacks.value.contents(this, controller.getNeedPage()) { controller.refresh() }
+                            val refreshPaper = remember { { controller.invalidateContent() } }
+                            CompositionLocalProvider(LocalRefreshPaper provides refreshPaper) {
+                                callbacks.value.contents(this, controller.getNeedPage()) { controller.refresh() }
+                            }
                             recomposeTrigger
                             invalidate()
                         }

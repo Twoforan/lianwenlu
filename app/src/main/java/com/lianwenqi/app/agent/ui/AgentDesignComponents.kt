@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,6 +65,7 @@ internal fun AgentPageHeader(
 ) {
     Column(
         Modifier.fillMaxWidth()
+            .frostedBackdrop()
             .background(AgentPageBackground)
             .windowInsetsPadding(WindowInsets.statusBars)
             .background(appColors.accentSoft)

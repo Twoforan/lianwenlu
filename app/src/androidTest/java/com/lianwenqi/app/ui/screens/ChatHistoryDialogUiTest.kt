@@ -135,7 +135,7 @@ class ChatHistoryDialogUiTest {
         compose.onNodeWithText("删除").assertIsDisplayed()
         compose.onAllNodes(isPopup()).assertCountEquals(0)
         compose.onNodeWithText("修改名称").performClick()
-        compose.onNodeWithText("会话名称").performTextReplacement("  新的会话名称  ")
+        compose.onNodeWithContentDescription("会话名称").performTextReplacement("  新的会话名称  ")
         compose.onNodeWithText("保存").performClick()
         compose.runOnIdle { assertEquals(1L to "新的会话名称", renamed) }
 

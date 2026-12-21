@@ -35,6 +35,7 @@ internal fun themeColors(night: Boolean, theme: ThemeAccent) = with(theme.palett
 internal fun LianWenQiTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     theme: ThemeAccent = ThemeAccent.WISTERIA,
+    frosted: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colors = remember(darkTheme, theme) { themeColors(darkTheme, theme) }
@@ -51,7 +52,7 @@ internal fun LianWenQiTheme(
             }
         }
     }
-    CompositionLocalProvider(LocalThemeAccent provides theme) {
+    CompositionLocalProvider(LocalThemeAccent provides theme, LocalFrostedGlass provides frosted) {
         MaterialTheme(colorScheme = colors, typography = AppTypography, content = content)
     }
 }

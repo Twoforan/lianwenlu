@@ -37,6 +37,45 @@ class PageCurlAdditionalVerificationTest {
     private val request = PTQBookPageViewRequest()
     private val commits = mutableListOf<Pair<Int, Long>>()
 
+    @Test fun foldedBackUsesCapturedBackgroundInsteadOfFallbackColor() {
+        val paper = PaperTexture(Color.Red)
+        compose.setContent {
+            PTQBookPageView(
+                modifier = Modifier.fillMaxSize().testTag(TAG),
+                config = PTQBookPageViewConfig(pageColor = Color.Red, paper = paper, inkPercent = 20),
+                state = PTQBookPageViewState(128, page),
+                request = request
+            ) {
+                contents { _, refresh ->
+                    Box(Modifier.fillMaxSize()) {
+                        Box(paper.capture.fillMaxSize().background(Color.Green))
+                        Text("Ink on the front only".repeat(80), color = Color.Black)
+                    }
+                    refresh()
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        pump(320)
+        compose.runOnUiThread {
+            assertEquals(android.graphics.Color.GREEN, requireNotNull(paper.bitmap).getPixel(5, 5))
+            request.next()
+        }
+        pump(144)
+        val frame = screenshot()
+        save("folded-paper", frame)
+        var redPixels = 0
+        for (y in 0 until frame.height step 4) {
+            for (x in 0 until frame.width step 4) {
+                val pixel = frame.getPixel(x, y)
+                if (android.graphics.Color.red(pixel) > android.graphics.Color.green(pixel) + 80) redPixels++
+            }
+        }
+        assertTrue("Unexpected fallback paper pixels: $redPixels", redPixels < frame.width * frame.height / 1600)
+        pump(320)
+    }
+
     @Test fun queuedBurstCompletesAfterAndroidViewCaptureAndDoesNotReplayLater() {
         showReader()
         compose.runOnUiThread { request.next() }
