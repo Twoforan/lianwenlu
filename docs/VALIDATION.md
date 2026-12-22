@@ -5,6 +5,7 @@
 本次替换 GitHub `v5.1.2` 发布中的 Android 安装包与校验文件；版本名保持 5.1.2，versionCode 从 119 升至 120。仅更新 Android 端，Windows 桌面版 1.0.0 的安装包和便携版未修改、未重新上传。
 
 - 使用 JDK 17.0.20.1、Gradle 8.9，离线执行 `:app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintRelease`，BUILD SUCCESSFUL（4 分 54 秒，62 个任务中 17 个执行、45 个为最新）。JVM 测试报告为 153 套件、1,294 项：1,293 通过、0 失败／错误，唯一跳过项为需要真实供应商配置的 `CacheHitProbeTest.probeRealProviderCache`；Gradle 判定 `testDebugUnitTest`、`compileDebugAndroidTestKotlin` 及 Kotlin 编译为 UP-TO-DATE（输入与产物匹配）。Release Lint 实际分析并生成报告，为 0 errors、40 warnings、37 information。
+- 使用 6 GiB Gradle 堆、两个 worker、关闭项目并行，从干净提交 `ac95cd767606c775aec9912aa4c904304e319ccc` 执行 `:app:assembleRelease`，BUILD SUCCESSFUL（1 分 32 秒，55 个任务中 10 个执行、45 个为最新）；`:app:packageRelease` 实际执行，Kotlin 与 D8 任务按输入复用已编译输出。与初始 119 包对比确认 `classes3.dex` CRC 已变化，斜向翻页修复已进入 APK。修订 APK 为 27,966,876 字节，SHA-256 为 `de6eb277aac506f6fde6eb72e0eb498a21e574e92be947be17978693a2a1bdcd`；v2 签名证书 SHA-256 为 `57e7ba02b70cfe0370af2bf2156f77d09fbea6d2a1bdbffc522901275ed3ee4f`，与既有正式包一致。`aapt2 dump badging`、`zipalign -c -P 16 4`、ZIP CRC、仅 `arm64-v8a`、包名 `com.lianwenqi.app`、版本 5.1.2 / 120、minSdk 26 / targetSdk 35、非 debuggable 及 APK VCS provenance 与 HEAD 一致均通过；完整交付信息见本地 `dist/5.1.2/BUILD_INFO.md`（交付目录按约定不入库）。
 - 本次修订修复 `CurlFlipReader` 的竖屏斜向拖动识别（横向达到触控阈值即可开始翻页）和前翻折角范围约束，并为普通、iOS、Google 三种仿真样式补充仪器测试源码。新仪器测试已通过 Kotlin 编译与 Lint，但本轮未在连接设备上执行；未做实体机覆盖安装、真实供应商请求或设备 UI 回归。
 
 ## Android 5.1.2 初次发布（versionCode 119，2026-12-22）
