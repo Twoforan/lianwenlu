@@ -32,6 +32,7 @@ import io.legado.app.feature.reader.core.transition.ioscurl.gesture.CurlTouchKin
 import io.legado.app.feature.reader.platform.googlecurl.GoogleCurlRenderer
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 private class Turn(val step: Int, val origin: Offset, val size: IntSize) {
     val direction = if (step > 0) ReaderTurnDirection.NEXT else ReaderTurnDirection.PREVIOUS
@@ -47,7 +48,12 @@ private class Turn(val step: Int, val origin: Offset, val size: IntSize) {
     fun drag(point: Offset) {
         progress = ((origin.x - point.x) * step / width).coerceIn(0f, 1f)
         x = Touch.dragX(direction, point.x, width)
-        y = Touch.dragY(direction, origin.y, point.y, height)
+        val rawY = Touch.dragY(direction, origin.y, point.y, height)
+        // Keep the fold on the sheet without pulling its horizontal grip back toward the corner.
+        // The Bezier start is 3/4 * (dx + dy² / dx) away from the right edge.
+        val dx = width - x
+        val reach = sqrt(dx * (4f * width / 3f - dx)) * .999f
+        y = if (step > 0) rawY.coerceIn(corner - reach, corner + reach) else rawY
     }
 
     suspend fun settle(commit: Boolean, classic: Boolean, millis: Int) {
@@ -162,7 +168,9 @@ internal fun CurlFlipReader(
                     if ((point - start).getDistance() > slop) moved = true
                     if (ios != null) control.event(if (pointer.pressed) CurlTouchKind.Move else CurlTouchKind.Up,
                         point.x, point.y, pointer.uptimeMillis)
-                    if (step == 0 && abs(dx) > slop && abs(dx) > abs(point.y - start.y)) {
+                    // A portrait corner-to-corner gesture travels farther vertically than horizontally.
+                    // Lock only after the horizontal component clears touch slop, then track both axes.
+                    if (step == 0 && abs(dx) >= slop) {
                         step = if (dx < 0) 1 else -1
                         if (available(step)) begin(step, start, false)
                     }

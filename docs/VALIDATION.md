@@ -1,6 +1,13 @@
 # 验证记录
 
-## Android 5.1.2（2026-12-22）
+## Android 5.1.2 修订发布（versionCode 120，2026-12-22）
+
+本次替换 GitHub `v5.1.2` 发布中的 Android 安装包与校验文件；版本名保持 5.1.2，versionCode 从 119 升至 120。仅更新 Android 端，Windows 桌面版 1.0.0 的安装包和便携版未修改、未重新上传。
+
+- 使用 JDK 17.0.20.1、Gradle 8.9，离线执行 `:app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintRelease`，BUILD SUCCESSFUL（4 分 54 秒，62 个任务中 17 个执行、45 个为最新）。JVM 测试报告为 153 套件、1,294 项：1,293 通过、0 失败／错误，唯一跳过项为需要真实供应商配置的 `CacheHitProbeTest.probeRealProviderCache`；Gradle 判定 `testDebugUnitTest`、`compileDebugAndroidTestKotlin` 及 Kotlin 编译为 UP-TO-DATE（输入与产物匹配）。Release Lint 实际分析并生成报告，为 0 errors、40 warnings、37 information。
+- 本次修订修复 `CurlFlipReader` 的竖屏斜向拖动识别（横向达到触控阈值即可开始翻页）和前翻折角范围约束，并为普通、iOS、Google 三种仿真样式补充仪器测试源码。新仪器测试已通过 Kotlin 编译与 Lint，但本轮未在连接设备上执行；未做实体机覆盖安装、真实供应商请求或设备 UI 回归。
+
+## Android 5.1.2 初次发布（versionCode 119，2026-12-22）
 
 本次发布只包含 Android APK，版本为 5.1.2 / versionCode 119；Windows 桌面版 1.0.0 的安装包和便携版未修改、未重新上传。
 

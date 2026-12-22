@@ -1,6 +1,6 @@
 # 当前实现索引
 
-本索引描述仓库源码中已有的功能，便于从需求找到代码和测试。当前源码版本为 **v5.1.2 / versionCode 119**，Room 为 **v46**（含 45 → 46 的书稿标识与同步指纹迁移）。历史与本次变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
+本索引描述仓库源码中已有的功能，便于从需求找到代码和测试。当前源码版本为 **v5.1.2 修订包 / versionCode 120**，Room 为 **v46**（含 45 → 46 的书稿标识与同步指纹迁移）。历史与本次变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
 
 以下源码路径除特别标注外，均相对于 `app/src/main/java/com/lianwenqi/app/`。使用方法见 [项目 README](../README.md) 与 [内置说明书](../app/src/main/assets/manual.txt)，目录和构建规范见 [工作区说明](WORKSPACE.md)。
 
