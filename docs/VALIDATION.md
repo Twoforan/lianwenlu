@@ -5,6 +5,7 @@
 本次发布只包含 Android APK，版本为 5.1.2 / versionCode 119；Windows 桌面版 1.0.0 的安装包和便携版未修改、未重新上传。
 
 - 使用 JDK 17.0.20.1、Gradle 8.9，离线执行 `:app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintRelease`，BUILD SUCCESSFUL（5 分 55 秒，62 个任务中 33 个执行、2 个来自缓存、27 个为最新）。JVM 测试 153 套件、1,294 项：1,293 通过、0 失败／错误，唯一跳过项为需要真实供应商配置的 `CacheHitProbeTest.probeRealProviderCache`。AndroidTest Kotlin 编译通过（UP-TO-DATE）；Release Lint 为 0 errors、40 warnings、37 information。
+- 使用 6 GiB Gradle 堆、两个 worker、关闭项目并行，从干净提交 `361f160cc70d0e244405690a041c3c277eaee6a6` 执行 `:app:assembleRelease`，BUILD SUCCESSFUL（2 分 42 秒，55 个任务中 17 个执行、38 个为最新），`:app:dexBuilderRelease` 与 `:app:packageRelease` 实际执行。APK 为 27,966,876 字节，SHA-256 为 `06f3bb0412b4c3c89bd2a7d6ed321686987f6ef3c0e4c1ddc462e6f9d7d7527b`；v2 签名证书 SHA-256 为 `57e7ba02b70cfe0370af2bf2156f77d09fbea6d2a1bdbffc522901275ed3ee4f`，与 GitHub 官方 5.11 包一致。`aapt2 dump badging`、`zipalign -c -P 16 -v 4`、ZIP CRC、16 KiB 对齐、仅 `arm64-v8a` 及 APK VCS provenance 与 HEAD 一致均通过；包名 `com.lianwenqi.app`、版本 5.1.2 / 119、minSdk 26 / targetSdk 35、非 debuggable。完整交付信息见本地 `dist/5.1.2/BUILD_INFO.md`（交付目录按约定不入库）。
 - 本包纳入工作区的三种仿真翻页样式、九宫格阅读点击动作、四档翻页速度、书架／导航栏独立透明度与描边开关、独立设置页背景、AI 写入过滤 Markdown、启动自动检查更新、更新信息缓存回退和作者赞赏入口，并同步 README、CHANGELOG、内置说明书和开源许可声明。未做实体机覆盖安装、真实供应商请求或设备 UI 回归；正式包沿用既有签名，供实机审查时请先备份书库并覆盖安装。
 
 ## Android 5.11（2026-12-22）
