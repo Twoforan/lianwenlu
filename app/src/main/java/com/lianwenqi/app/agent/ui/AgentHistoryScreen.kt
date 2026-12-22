@@ -1,7 +1,7 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -307,12 +307,12 @@ private fun AgentSessionCard(
     if (selectionEnabled) {
         Surface(
             modifier = modifier.fillMaxWidth().toggleable(value = selected, role = Role.Checkbox, onValueChange = { onToggleSelect() }),
-            shape = RoundedCornerShape(15.dp), color = colors.surface, border = BorderStroke(1.dp, border), content = content
+            shape = RoundedCornerShape(15.dp), color = colors.surface, border = uiBorderStroke(1.dp, border), content = content
         )
     } else {
         Surface(
             onClick = onOpen, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp),
-            color = colors.surface, border = BorderStroke(1.dp, border), content = content
+            color = colors.surface, border = uiBorderStroke(1.dp, border), content = content
         )
     }
 }
@@ -331,7 +331,7 @@ private fun AgentHistoryMenuActionRow(
         onClick = onClick,
         shape = RoundedCornerShape(13.dp),
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.line)
+        border = uiBorderStroke(1.dp, colors.line)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),

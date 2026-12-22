@@ -82,6 +82,8 @@ import androidx.navigation.compose.dialog
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.lianwenqi.app.appContainer
+import com.lianwenqi.app.update.UpdateCheckResult
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.lianwenqi.app.creativepersona.ui.CreativePersonaScreen
 import com.lianwenqi.app.creativepersona.ui.CreativePersonaDetailScreen
 import com.lianwenqi.app.ui.screens.AiChatScreen
@@ -194,7 +196,19 @@ private val tabs = listOf(
 @Composable
 fun RootNavHost(openDistillationRequest: Long = 0L) {
     UpdateInstallationEffect()
+    val checker = LocalContext.current.appContainer.updateChecker
+    var startupChecked by rememberSaveable { mutableStateOf(false) }
+    var startupResult by remember { mutableStateOf<UpdateCheckResult.Newer?>(null) }
     val rootNav = rememberNavController()
+    LaunchedEffect(rootNav) {
+        if (startupChecked) return@LaunchedEffect
+        val result = checker.check()
+        startupChecked = true
+        if (result is UpdateCheckResult.Newer && rootNav.currentDestination?.route != Routes.UPDATE) {
+            startupResult = result
+            rootNav.navigate(Routes.UPDATE)
+        }
+    }
     val sourceView = androidx.compose.ui.platform.LocalView.current
     val entryScope = rememberCoroutineScope()
     var entryImage by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -425,7 +439,9 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
             val navigation = remember(rootNav, entry) {
                 ScreenNavigation(rootNav, entry)
             }
-            CheckUpdateScreen(onBack = { navigation.popBackStack() })
+            val initialResult = remember(entry) { startupResult }
+            LaunchedEffect(entry) { startupResult = null }
+            CheckUpdateScreen(initialResult = initialResult, onBack = { navigation.popBackStack() })
         }
 
         settingsComposable(rootNav, Routes.MANUAL) { _, navigation ->
@@ -568,7 +584,8 @@ private fun NavGraphBuilder.settingsComposable(
     arguments: List<NamedNavArgument> = emptyList(),
     content: @Composable (NavBackStackEntry, ScreenNavigation) -> Unit
 ) = guardedComposable(controller, route, arguments) { entry, navigation ->
-    FrostedPage { content(entry, navigation) }
+    val wallpaper by LocalContext.current.appContainer.prefs.settingsBackgroundImage.collectAsState(initial = null)
+    FrostedPage(wallpaper) { content(entry, navigation) }
 }
 
 @Composable
@@ -580,7 +597,9 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
     val prefs = context.appContainer.prefs
     val night by prefs.nightMode.collectAsState(initial = false)
     // 壁纸铺满整个壳层，底栏和页面共用同一裁切区域。聊天模式之间不复用上一页的图片。
-    val wallpaper = if (LocalFrostedGlass.current) {
+    val wallpaper = if (currentRoute == "settings") {
+        prefs.settingsBackgroundImage.collectAsState(initial = null).value
+    } else if (LocalFrostedGlass.current) {
         val flow = when (currentRoute) {
             "bookshelf" -> prefs.shelfBackgroundImage
             "ai" -> when (prefs.aiChatMode.collectAsState(initial = null).value) {
@@ -598,7 +617,7 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
 
     FrostedPage(wallpaper) {
     Scaffold(
-        containerColor = if (appColors.frosted) Color.Transparent else appColors.page,
+        containerColor = if (appColors.frosted || wallpaper != null) Color.Transparent else appColors.page,
         // 各 Tab 页自带 TopAppBar 处理状态栏 Insets，外层不再重复贡献顶部内边距
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {

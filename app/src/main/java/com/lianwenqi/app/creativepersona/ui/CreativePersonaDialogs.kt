@@ -1,6 +1,8 @@
 package com.lianwenqi.app.creativepersona.ui
 
 import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -114,7 +116,7 @@ internal fun PersonaModelSelector(
                 onClick = { expanded = true }, enabled = canSelect,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag("persona-model-$tag"),
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, if (expanded && canSelect) palette.accent else palette.border),
+                border = BorderStroke(1.dp, if (expanded && canSelect) palette.accent else palette.border.decorativeBorder()),
                 colors = ButtonDefaults.outlinedButtonColors(
                     containerColor = palette.page, contentColor = palette.title,
                     disabledContainerColor = palette.page, disabledContentColor = palette.secondary
@@ -139,7 +141,7 @@ internal fun PersonaModelSelector(
                 expanded = expanded && canSelect, onDismissRequest = { expanded = false },
                 modifier = Modifier.width(menuWidth).heightIn(max = 360.dp),
                 shape = RoundedCornerShape(10.dp), containerColor = palette.card,
-                border = BorderStroke(1.dp, palette.border), tonalElevation = 0.dp, shadowElevation = 8.dp
+                border = uiBorderStroke(1.dp, palette.border), tonalElevation = 0.dp, shadowElevation = 8.dp
             ) {
                 models.forEach { model ->
                     val active = model.id == selectedId

@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -108,7 +110,7 @@ private fun EditorPanelSection(title: String, content: @Composable () -> Unit) {
             Modifier.fillMaxWidth()
                 .clip(EditorPanelShape)
                 .background(appColors.page)
-                .border(1.dp, appColors.divider, EditorPanelShape)
+                .uiBorder(1.dp, appColors.divider, EditorPanelShape)
                 .padding(12.dp)
         ) {
             content()
@@ -276,7 +278,7 @@ fun StylePanel(
                 Box(
                     Modifier.size(34.dp).clip(EditorPanelShape)
                         .background(if (style.center) appColors.accentSoft else appColors.page)
-                        .border(1.dp, if (style.center) appColors.accentSoft else appColors.divider, EditorPanelShape)
+                        .border(1.dp, if (style.center) appColors.accentSoft else appColors.divider.decorativeBorder(), EditorPanelShape)
                         .clickable(onClickLabel = "切换居中对齐") { onStyle { it.copy(center = !it.center) } },
                     contentAlignment = Alignment.Center
                 ) {
@@ -343,7 +345,7 @@ private fun StyleFontChoice(
             this.selected = selected
         }.height(34.dp).clip(shape)
             .background(if (selected) appColors.accentSoft else appColors.page)
-            .border(1.dp, if (selected) appColors.accentSoft else appColors.divider, shape)
+            .border(1.dp, if (selected) appColors.accentSoft else appColors.divider.decorativeBorder(), shape)
             .then(
                 if (onLongClick == null) Modifier.clickable(onClickLabel = "选择${label}字体", onClick = onClick)
                 else Modifier.combinedClickable(
@@ -372,7 +374,7 @@ private fun FontSizeButton(label: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Box(
         Modifier.size(34.dp).clip(shape).background(appColors.page)
-            .border(1.dp, appColors.divider, shape)
+            .uiBorder(1.dp, appColors.divider, shape)
             .clickable(onClickLabel = if (label == "A−") "减小字号" else "增大字号", onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -386,7 +388,7 @@ private fun StyleToggle(mark: String, label: String, selected: Boolean, modifier
     Row(
         modifier.height(34.dp).clip(shape)
             .background(if (selected) appColors.accentSoft else appColors.page)
-            .border(1.dp, if (selected) appColors.accentSoft else appColors.divider, shape)
+            .border(1.dp, if (selected) appColors.accentSoft else appColors.divider.decorativeBorder(), shape)
             .clickable(onClickLabel = "切换$label", onClick = onClick)
             .padding(horizontal = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -421,7 +423,7 @@ private fun EditorPanelColorSection(
                 if (selected !in colors) {
                     Box(
                         Modifier.size(14.dp).background(Color(selected), CircleShape)
-                            .border(1.dp, appColors.divider, CircleShape)
+                            .uiBorder(1.dp, appColors.divider, CircleShape)
                     )
                 }
                 Text("自定义", color = appColors.accent, fontSize = 11.sp)
@@ -446,7 +448,7 @@ private fun ColorRow(colors: List<Int>, selected: Int, onPick: (Int) -> Unit) {
                     .background(appColors.surface)
                     .border(
                         width = if (isSelected) 2.dp else 1.dp,
-                        color = if (isSelected) appColors.accent else appColors.divider,
+                        color = if (isSelected) appColors.accent else appColors.divider.decorativeBorder(),
                         shape = CircleShape
                     )
                     .clickable(onClickLabel = "选择颜色", onClick = { onPick(color) }),
@@ -522,7 +524,7 @@ private fun ViewTile(
             .heightIn(min = 88.dp)
             .clip(EditorPanelShape)
             .background(appColors.page)
-            .border(1.dp, appColors.divider, EditorPanelShape)
+            .uiBorder(1.dp, appColors.divider, EditorPanelShape)
             .clickable(enabled = onClick != null) { onClick?.invoke() }
             .padding(horizontal = 4.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

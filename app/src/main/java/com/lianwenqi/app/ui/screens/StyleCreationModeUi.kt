@@ -1,6 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -98,7 +98,7 @@ internal fun StyleDistillationTaskCard(task: StyleDistillationTask, onClick: () 
         modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
             .testTag("style-distillation-task-card"),
         shape = RoundedCornerShape(12.dp), color = palette.card,
-        border = BorderStroke(1.dp, palette.border), shadowElevation = 2.dp
+        border = uiBorderStroke(1.dp, palette.border), shadowElevation = 2.dp
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("文风蒸馏任务", color = palette.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -142,7 +142,7 @@ private fun ModeCard(title: String, badge: String, description: String, detail: 
     Surface(
         modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick),
         shape = RoundedCornerShape(12.dp), color = palette.card,
-        border = BorderStroke(1.dp, palette.border), shadowElevation = 2.dp
+        border = uiBorderStroke(1.dp, palette.border), shadowElevation = 2.dp
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {

@@ -1,14 +1,15 @@
 package com.lianwenqi.app.ui.screens
 
+import androidx.compose.foundation.border
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -242,7 +243,7 @@ private fun PromptSearchField(query: String, onQueryChange: (String) -> Unit, co
             .heightIn(min = 39.dp)
             .clip(shape)
             .background(colors.card)
-            .border(1.dp, colors.inputBorder, shape)
+            .uiBorder(1.dp, colors.inputBorder, shape)
             .semantics { contentDescription = "搜索提示词标题或内容" },
         textStyle = TextStyle(fontSize = 11.sp, lineHeight = 17.sp, color = colors.text),
         cursorBrush = SolidColor(colors.accent),
@@ -292,7 +293,7 @@ private fun PromptLibraryCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(10.dp),
         color = colors.card,
-        border = BorderStroke(1.dp, colors.border),
+        border = uiBorderStroke(1.dp, colors.border),
         shadowElevation = if (appColors.frosted) 0.dp else 3.dp
     ) {
         Column(Modifier.padding(horizontal = 14.dp)) {

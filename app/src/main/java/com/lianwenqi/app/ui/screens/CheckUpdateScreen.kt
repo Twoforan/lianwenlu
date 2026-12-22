@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -9,7 +10,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -85,6 +85,7 @@ import com.lianwenqi.app.update.UpdateDownloadPhase
 import com.lianwenqi.app.update.UpdateDownloadState
 import com.lianwenqi.app.update.UpdateInfo
 import com.lianwenqi.app.update.UpdateManager
+import com.lianwenqi.app.update.updateCheckCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -99,6 +100,7 @@ class CheckUpdateViewModel(
         UpdateManager.get(container.context)::start
 ) : ViewModel() {
     private val checker = container.updateChecker
+    private val checkCache = updateCheckCache(container.context)
     val updates = UpdateManager.get(container.context)
     val currentVersion: String = checker.currentVersionName()
     val checking = MutableStateFlow(false)
@@ -110,7 +112,9 @@ class CheckUpdateViewModel(
     var isClosed: Boolean = false
         private set
 
-    fun check() {
+    fun check() = checkInitial(null)
+
+    fun checkInitial(initialResult: UpdateCheckResult.Newer?) {
         if (isClosed || checking.value || starting.value) return
         checking.value = true
         message.value = null
@@ -121,8 +125,10 @@ class CheckUpdateViewModel(
                     return@launch
                 }
                 result.value = null
-                val checked = checkForUpdate()
-                if (!isClosed) result.value = checked
+                val checked = initialResult ?: checkForUpdate()
+                if (!isClosed) {
+                    result.value = checkCache.resolve(checked, checker.currentVersionCode())
+                }
             } finally {
                 checking.value = false
             }
@@ -183,7 +189,7 @@ fun UpdateInstallationEffect() {
 
 /** Navigation hosts the window; only explicit backgrounding preserves an active download. */
 @Composable
-fun CheckUpdateScreen(onBack: () -> Unit) {
+fun CheckUpdateScreen(initialResult: UpdateCheckResult.Newer? = null, onBack: () -> Unit) {
     val vm = appViewModel { CheckUpdateViewModel(it) }
     val context = LocalContext.current
     val checking by vm.checking.collectAsState()
@@ -198,7 +204,7 @@ fun CheckUpdateScreen(onBack: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
     LaunchedEffect(vm) {
-        vm.check()
+        if (vm.result.value == null) vm.checkInitial(initialResult)
     }
     LaunchedEffect(lifecycle, vm) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -313,7 +319,9 @@ internal fun CheckUpdateDialogContent(
     val colors = remember(palette) { UpdateDialogColors(palette) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
-    val info = (result as? UpdateCheckResult.Newer)?.info
+    val newer = result as? UpdateCheckResult.Newer
+    val info = newer?.info
+    val cachedResult = newer?.takeIf { it.fromCache }
     val active = download.isActive || starting
     val ready = download.phase == UpdateDownloadPhase.READY
     val failed = download.phase == UpdateDownloadPhase.FAILED
@@ -325,6 +333,7 @@ internal fun CheckUpdateDialogContent(
         checking -> "正在检查新版本"
         result is UpdateCheckResult.Failed -> "暂时无法检查更新"
         result == UpdateCheckResult.UpToDate -> "已是最新版本"
+        cachedResult != null -> "已知有新版本"
         info != null -> "发现新版本"
         else -> "让创作体验保持最新"
     }
@@ -335,6 +344,9 @@ internal fun CheckUpdateDialogContent(
         checking -> "正在获取版本信息，请稍候…"
         result is UpdateCheckResult.Failed -> result.message
         result == UpdateCheckResult.UpToDate -> "当前版本已包含最新的功能与改进。"
+        cachedResult != null ->
+            "上次成功检查到 v${cachedResult.info.versionName}，仍可继续下载；本次刷新失败：" +
+                "${cachedResult.refreshError ?: "暂时无法连接网络"}。"
         info != null -> "v${info.versionName} 已发布，更新体验最新改进。"
         else -> "检查新版本，获取功能优化与问题修复。"
     }
@@ -368,7 +380,7 @@ internal fun CheckUpdateDialogContent(
             shape = RoundedCornerShape(16.dp),
             color = colors.surface,
             contentColor = colors.text,
-            border = BorderStroke(1.dp, colors.line),
+            border = uiBorderStroke(1.dp, colors.line),
             shadowElevation = 16.dp
         ) {
             Column {
@@ -404,6 +416,11 @@ internal fun CheckUpdateDialogContent(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("炼文炉", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Text("当前版本", color = colors.muted, fontSize = 11.sp)
+                            var showSupport by rememberSaveable { mutableStateOf(false) }
+                            TextButton(onClick = { showSupport = true }) {
+                                Text("请作者喝杯奶茶 ☕", color = colors.accent, fontSize = 13.sp)
+                            }
+                            if (showSupport) AuthorSupportDialog { showSupport = false }
                         }
                         Text(
                             "v$currentVersion", Modifier.clip(RoundedCornerShape(8.dp)).background(colors.soft)
@@ -516,9 +533,22 @@ internal fun CheckUpdateDialogContent(
                             UpdateSecondaryButton("稍后安装", colors, onDismiss, Modifier.weight(1f))
                             UpdatePrimaryButton(if (canInstall) "立即安装" else "授权并安装", colors, onInstall, Modifier.weight(1f))
                         }
-                        info?.apkUrl != null && !checking -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            UpdateSecondaryButton("后台下载", colors, onBackgroundUpdate, Modifier.weight(1f))
-                            UpdatePrimaryButton(if (failed) "重新下载" else "下载并安装", colors, onDownload, Modifier.weight(1f))
+                        info?.apkUrl != null && !checking -> Column(
+                            Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                UpdateSecondaryButton("后台下载", colors, onBackgroundUpdate, Modifier.weight(1f))
+                                UpdatePrimaryButton(if (failed) "重新下载" else "下载并安装", colors, onDownload, Modifier.weight(1f))
+                            }
+                            if (cachedResult != null) {
+                                TextButton(
+                                    onClick = onCheck,
+                                    colors = ButtonDefaults.textButtonColors(contentColor = colors.accent),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) { Text("重新检查", fontSize = 12.sp) }
+                            }
                         }
                         info != null && !checking -> {
                             Text("此版本未提供安装包，可前往发布页查看。", color = colors.muted, fontSize = 11.sp)
@@ -554,7 +584,7 @@ private fun UpdatePrimaryButton(
 private fun UpdateSecondaryButton(label: String, colors: UpdateDialogColors, onClick: () -> Unit, modifier: Modifier) {
     OutlinedButton(
         onClick = onClick, modifier = modifier.heightIn(min = 46.dp), shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, colors.line), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+        border = uiBorderStroke(1.dp, colors.line), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accent)
     ) { Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
 }
@@ -562,3 +592,28 @@ private fun UpdateSecondaryButton(label: String, colors: UpdateDialogColors, onC
 private fun updateSize(bytes: Long): String =
     if (bytes < 1024 * 1024) "${bytes.coerceAtLeast(0) / 1024} KB"
     else String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
+
+@Composable
+private fun AuthorSupportDialog(onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("请作者喝杯奶茶 ☕") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(R.drawable.author_wechat),
+                    contentDescription = "作者微信收款码",
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)
+                )
+                Text("炼文炉由个人独立开发和维护。")
+                Text("如果它让你的创作变得更加轻松，欢迎请作者喝杯奶茶，支持后续开发与维护。")
+                Text("赞赏完全自愿，不影响任何功能的使用，也不附带额外权益。")
+                Text("感谢每一位使用炼文炉的你。")
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
+    )
+}

@@ -1,7 +1,10 @@
 package com.lianwenqi.app.agent.ui
 
-import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -98,7 +101,7 @@ internal fun AgentHistoryDialog(onDismiss: () -> Unit, content: @Composable Colu
                     .dialogContentTouchShield(),
                 shape = RoundedCornerShape(18.dp),
                 color = if (appColors.frosted) colors.page.copy(alpha = 0.94f) else colors.page,
-                border = BorderStroke(1.dp, colors.line)
+                border = uiBorderStroke(1.dp, colors.line)
             ) {
                 Column(content = content)
             }
@@ -142,7 +145,7 @@ internal fun AgentHistorySearch(value: String, onValueChange: (String) -> Unit, 
     Row(
         Modifier.fillMaxWidth().heightIn(min = 46.dp)
             .clip(RoundedCornerShape(12.dp)).background(colors.surface)
-            .border(1.dp, colors.line, RoundedCornerShape(12.dp)).padding(start = 12.dp, end = 3.dp),
+            .uiBorder(1.dp, colors.line, RoundedCornerShape(12.dp)).padding(start = 12.dp, end = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(Icons.Filled.Search, null, Modifier.size(19.dp), tint = colors.muted)
@@ -176,7 +179,7 @@ internal fun AgentHistoryPill(label: String, selected: Boolean, onClick: () -> U
         onClick = onClick, shape = RoundedCornerShape(10.dp),
         modifier = Modifier.semantics { this.selected = selected },
         color = if (selected) colors.soft else colors.surface,
-        border = BorderStroke(1.dp, if (selected) colors.accent.copy(alpha = 0.25f) else colors.line)
+        border = BorderStroke(1.dp, if (selected) colors.accent.copy(alpha = 0.25f) else colors.line.decorativeBorder())
     ) {
         Text(
             label, Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -205,7 +208,7 @@ internal fun AgentHistoryAction(
                 if (primary) Brush.horizontalGradient(listOf(accent, if (destructive) accent else colors.accentEnd))
                 else Brush.horizontalGradient(listOf(colors.surface, colors.surface))
             )
-            .border(1.dp, if (primary) Color.Transparent else colors.line, shape)
+            .border(1.dp, if (primary) Color.Transparent else colors.line.decorativeBorder(), shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center

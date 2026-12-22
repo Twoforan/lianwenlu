@@ -1,6 +1,8 @@
 package com.lianwenqi.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,7 +73,7 @@ internal fun CompressionTaskDialog(
                 shape = RoundedCornerShape(24.dp),
                 color = colors.page,
                 contentColor = colors.text,
-                border = BorderStroke(1.dp, colors.divider),
+                border = uiBorderStroke(1.dp, colors.divider),
                 shadowElevation = 18.dp
             ) {
                 Column {
@@ -139,7 +141,7 @@ internal fun CompressionTaskSection(
         shape = RoundedCornerShape(14.dp),
         color = appColors.accentSoft,
         contentColor = colors.text,
-        border = BorderStroke(1.dp, colors.divider)
+        border = uiBorderStroke(1.dp, colors.divider)
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, color = colors.accent, fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -193,7 +195,7 @@ internal fun CompressionTaskButton(
             modifier = modifier.heightIn(min = 44.dp),
             shape = shape,
             contentPadding = padding,
-            border = BorderStroke(1.dp, if (destructive) tint.copy(alpha = 0.3f) else colors.divider),
+            border = BorderStroke(1.dp, if (destructive) tint.copy(alpha = 0.3f) else colors.divider.decorativeBorder()),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = tint)
         ) {
             Text(label, fontSize = 13.sp, lineHeight = 20.sp, textAlign = TextAlign.Center)

@@ -1,9 +1,9 @@
 package com.lianwenqi.app.creativepersona.ui
 
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,7 +86,7 @@ internal fun PersonaCard(
         shape = RoundedCornerShape(14.dp),
         color = palette.card,
         contentColor = palette.title,
-        border = BorderStroke(1.dp, palette.border)
+        border = uiBorderStroke(1.dp, palette.border)
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
@@ -121,7 +121,7 @@ internal fun PersonaTabs(selected: PersonaTab, onSelect: (PersonaTab) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(12.dp)).background(palette.card)
-            .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+            .uiBorder(1.dp, palette.border, RoundedCornerShape(12.dp))
             .selectableGroup().padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -219,7 +219,7 @@ internal fun PersonaActionButton(
     if (secondary) {
         OutlinedButton(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(10.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
-            border = BorderStroke(1.dp, if (enabled) palette.border else palette.border.copy(alpha = .6f)),
+            border = uiBorderStroke(1.dp, if (enabled) palette.border else palette.border.copy(alpha = .6f)),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = if (destructive) tint else palette.title,
                 disabledContentColor = palette.secondary.copy(alpha = .5f)), content = content)
     } else {
@@ -277,7 +277,7 @@ internal fun PersonaDialog(
         val compactHeader = maxHeight < 360.dp
         Surface(Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(max = maxHeight).dialogContentTouchShield(),
             shape = RoundedCornerShape(20.dp), color = palette.card, contentColor = palette.title,
-            border = BorderStroke(1.dp, palette.border), shadowElevation = 12.dp) {
+            border = uiBorderStroke(1.dp, palette.border), shadowElevation = 12.dp) {
             Column {
                 PersonaDialogHeading(title, subtitle, icon, busy, destructive, dismiss, compact = compactHeader)
                 HorizontalDivider(color = palette.border)
@@ -307,7 +307,7 @@ internal fun PersonaReaderDialog(title: String, subtitle: String, onDismiss: () 
         val compactHeader = maxHeight < 360.dp
         Surface(Modifier.widthIn(max = 760.dp).fillMaxWidth().height(maxHeight * .94f)
             .dialogContentTouchShield(), shape = RoundedCornerShape(20.dp), color = palette.card, contentColor = palette.title,
-            border = BorderStroke(1.dp, palette.border), shadowElevation = 12.dp) {
+            border = uiBorderStroke(1.dp, palette.border), shadowElevation = 12.dp) {
             Column {
                 PersonaDialogHeading(title, subtitle, Icons.Outlined.Description, false, false, onDismiss, compact = compactHeader)
                 HorizontalDivider(color = palette.border)

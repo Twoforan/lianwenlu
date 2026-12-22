@@ -1,7 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import android.graphics.BitmapFactory
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -108,7 +108,7 @@ internal fun PendingAttachmentTray(
                         modifier = Modifier.width(cardWidth),
                         shape = RoundedCornerShape(15.dp),
                         color = colors.surface,
-                        border = BorderStroke(1.dp, colors.border)
+                        border = uiBorderStroke(1.dp, colors.border)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Row(
@@ -305,7 +305,7 @@ internal fun AttachmentPreviewDialog(
                                     SelectionContainer(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
                                         Surface(
                                             modifier = Modifier.fillMaxWidth(), color = colors.surface,
-                                            shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, colors.border)
+                                            shape = RoundedCornerShape(14.dp), border = uiBorderStroke(1.dp, colors.border)
                                         ) {
                                             Text(state.text.orEmpty(), color = colors.text, fontSize = 14.sp, lineHeight = 25.sp,
                                                 modifier = Modifier.fillMaxWidth().padding(16.dp))
@@ -321,7 +321,7 @@ internal fun AttachmentPreviewDialog(
                     ) {
                         OutlinedButton(
                             onClick = onDelete, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, colors.border),
+                            shape = RoundedCornerShape(12.dp), border = uiBorderStroke(1.dp, colors.border),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
                         ) {

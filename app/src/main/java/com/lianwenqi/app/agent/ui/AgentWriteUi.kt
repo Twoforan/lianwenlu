@@ -1,6 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
-import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -427,7 +427,7 @@ private fun AgentWritePreviewSection(content: @Composable ColumnScope.() -> Unit
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.line)
+        border = uiBorderStroke(1.dp, colors.line)
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }

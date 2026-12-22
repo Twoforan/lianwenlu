@@ -1,10 +1,11 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -105,7 +106,7 @@ internal fun OutlineCreationForm(
                 shape = RoundedCornerShape(14.dp),
                 color = colors.page,
                 contentColor = colors.text,
-                border = BorderStroke(1.dp, colors.divider),
+                border = uiBorderStroke(1.dp, colors.divider),
                 shadowElevation = 16.dp
             ) {
                 Column {
@@ -244,7 +245,7 @@ internal fun OutlineCreationForm(
                             onClick = onDismiss,
                             modifier = Modifier.weight(1f).heightIn(min = 44.dp)
                                 .then(testTagPrefix?.let { Modifier.testTag("${it}_edit_cancel") } ?: Modifier),
-                            shape = RoundedCornerShape(13.dp), border = BorderStroke(1.dp, colors.divider),
+                            shape = RoundedCornerShape(13.dp), border = uiBorderStroke(1.dp, colors.divider),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.secondary),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
                         ) { Text("取消", fontSize = 12.sp) }
@@ -301,7 +302,7 @@ private fun OutlineFormInput(
             Box(
                 Modifier.fillMaxWidth().heightIn(min = if (visibleMinLines > 1) 96.dp else 44.dp)
                     .clip(RoundedCornerShape(10.dp)).background(colors.page)
-                    .border(1.dp, colors.divider, RoundedCornerShape(10.dp))
+                    .uiBorder(1.dp, colors.divider, RoundedCornerShape(10.dp))
                     .padding(horizontal = 12.dp, vertical = 11.dp),
                 contentAlignment = Alignment.TopStart
             ) {
@@ -387,7 +388,7 @@ internal fun OutlineLabelCreationDialog(
                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedButton(
                             onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, colors.divider),
+                            shape = RoundedCornerShape(12.dp), border = uiBorderStroke(1.dp, colors.divider),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text)
                         ) { Text("取消", fontSize = 14.sp) }
                         Button(

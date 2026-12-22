@@ -1,8 +1,8 @@
 package com.lianwenqi.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,7 +93,7 @@ internal fun BookExportDialog(
                     .heightIn(max = minOf(720.dp, maxHeight))
                     .testTag("book-export-dialog").dialogContentTouchShield(),
                 shape = RoundedCornerShape(16.dp), color = colors.surface,
-                contentColor = colors.title, border = BorderStroke(1.dp, colors.border),
+                contentColor = colors.title, border = uiBorderStroke(1.dp, colors.border),
                 shadowElevation = 18.dp
             ) {
                 Column {
@@ -130,7 +130,7 @@ internal fun BookExportDialog(
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.End) {
                         OutlinedButton(
                             onClick = onDismiss, modifier = Modifier.heightIn(min = 44.dp), shape = actionShape,
-                            border = BorderStroke(1.dp, colors.border), colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.body),
+                            border = uiBorderStroke(1.dp, colors.border), colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.body),
                             contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)
                         ) { Text("取消", fontSize = 12.sp) }
                     }
@@ -159,7 +159,7 @@ private fun ExportActionCard(
 ) {
     val shape = RoundedCornerShape(12.dp)
     Row(
-        modifier.fillMaxWidth().clip(shape).background(colors.card).border(1.dp, colors.border, shape)
+        modifier.fillMaxWidth().clip(shape).background(colors.card).uiBorder(1.dp, colors.border, shape)
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {

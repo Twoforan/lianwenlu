@@ -29,16 +29,29 @@ import kotlin.coroutines.resumeWithException
 /** 检查更新的结果 */
 sealed class UpdateCheckResult {
     /** 有新版本可用 */
-    data class Newer(val info: UpdateInfo) : UpdateCheckResult()
+    data class Newer(
+        val info: UpdateInfo,
+        /** 本次刷新失败，展示的是上次成功检查并保存的版本。 */
+        val fromCache: Boolean = false,
+        /** 最近一次刷新失败的原因；下载仍使用缓存中的版本信息。 */
+        val refreshError: String? = null
+    ) : UpdateCheckResult()
 
     /** 已是最新版本 */
     data object UpToDate : UpdateCheckResult()
 
-    /** 检查失败（网络 / 服务器 / 解析等） */
-    data class Failed(val message: String) : UpdateCheckResult()
+    /**
+     * 检查失败（网络 / 服务器 / 解析等）。
+     * [canUseCachedFallback] 仅用于暂时性失败：此时可以展示上次成功检查到的可下载版本。
+     */
+    data class Failed(
+        val message: String,
+        val canUseCachedFallback: Boolean = false
+    ) : UpdateCheckResult()
 }
 
 /** 新版本信息 */
+@Serializable
 data class UpdateInfo(
     /** 最新版本号（已去掉 v 前缀，如 3.1） */
     val versionName: String,
@@ -112,7 +125,15 @@ class UpdateChecker(private val context: Context) {
             client.newCall(request).execute().use { response ->
                 when {
                     response.code == 404 -> UpdateCheckResult.Failed("仓库暂无发布版本")
-                    !response.isSuccessful -> UpdateCheckResult.Failed("检查失败：服务器返回 ${response.code}")
+                    !response.isSuccessful -> {
+                        val code = response.code
+                        UpdateCheckResult.Failed(
+                            message = "检查失败：服务器返回 $code",
+                            // 限流、超时和服务端临时故障都应保留上次成功检查的结果。
+                            canUseCachedFallback = code == 403 || code == 408 ||
+                                code == 429 || code in 500..599
+                        )
+                    }
                     else -> {
                         val raw = response.body?.string().orEmpty()
                         val release = json.decodeFromString<GhRelease>(raw)
@@ -156,7 +177,10 @@ class UpdateChecker(private val context: Context) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
-            UpdateCheckResult.Failed("检查失败：无法连接网络（${e.message ?: "未知错误"}）")
+            UpdateCheckResult.Failed(
+                message = "检查失败：无法连接网络（${e.message ?: "未知错误"}）",
+                canUseCachedFallback = true
+            )
         } catch (e: Throwable) {
             UpdateCheckResult.Failed("检查失败：${e.message ?: "未知错误"}")
         }

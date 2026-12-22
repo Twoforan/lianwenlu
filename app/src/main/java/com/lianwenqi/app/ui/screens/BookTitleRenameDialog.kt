@@ -1,7 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -134,7 +134,7 @@ internal fun BookTitleRenameDialog(
                             onClick = onDismiss,
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, colors.divider),
+                            border = uiBorderStroke(1.dp, colors.divider),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text)
                         ) { Text("取消", fontSize = 14.sp) }
                         Button(

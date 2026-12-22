@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.components
 
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -78,7 +79,7 @@ fun DeleteConfirmDialog(
                     ) { },
                 shape = RoundedCornerShape(24.dp),
                 color = appColors.surface,
-                border = androidx.compose.foundation.BorderStroke(1.dp, appColors.divider),
+                border = uiBorderStroke(1.dp, appColors.divider),
                 shadowElevation = 10.dp
             ) {
                 Column(
@@ -184,7 +185,7 @@ fun DeleteConfirmDialog(
                                 .weight(1f)
                                 .height(44.dp),
                             shape = RoundedCornerShape(13.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, appColors.divider),
+                            border = uiBorderStroke(1.dp, appColors.divider),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = appColors.muted)
                         ) {
                             Text("取消", fontSize = 12.sp, fontWeight = FontWeight.Bold)

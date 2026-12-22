@@ -1,7 +1,9 @@
 package com.lianwenqi.app.ui.screens
 
-import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -203,7 +205,7 @@ private fun DistillationSaveChoice(label: String, selected: Boolean, enabled: Bo
         onClick = onClick, enabled = enabled,
         modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, if (selected) palette.accent else palette.border),
+        border = BorderStroke(1.dp, if (selected) palette.accent else palette.border.decorativeBorder()),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = if (selected) palette.tile else Color.Transparent,
             contentColor = if (selected) palette.accent else palette.title
@@ -214,7 +216,7 @@ private fun DistillationSaveChoice(label: String, selected: Boolean, enabled: Bo
 @Composable
 private fun DistillationDialogSection(content: @Composable ColumnScope.() -> Unit) {
     val palette = rememberStyleSettingsPalette()
-    Surface(color = palette.tile, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, palette.border)) {
+    Surface(color = palette.tile, shape = RoundedCornerShape(12.dp), border = uiBorderStroke(1.dp, palette.border)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
     }
 }
@@ -240,7 +242,7 @@ private fun DistillationCommandDialog(
                 modifier = Modifier.widthIn(max = 500.dp).fillMaxWidth().heightIn(max = maxHeight)
                     .testTag(tag).dialogContentTouchShield(),
                 color = palette.card, contentColor = palette.title,
-                shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, palette.border), shadowElevation = 18.dp
+                shape = RoundedCornerShape(24.dp), border = uiBorderStroke(1.dp, palette.border), shadowElevation = 18.dp
             ) {
                 Column {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
@@ -266,7 +268,7 @@ private fun DistillationCommandDialog(
                     @Composable fun CancelButton(modifier: Modifier) {
                         OutlinedButton(
                             onClick = onDismiss, modifier = modifier.heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, palette.border),
+                            shape = RoundedCornerShape(12.dp), border = uiBorderStroke(1.dp, palette.border),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.title),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                         ) { Text("取消", Modifier.fillMaxWidth(), fontSize = 13.sp, lineHeight = 20.sp, textAlign = TextAlign.Center) }

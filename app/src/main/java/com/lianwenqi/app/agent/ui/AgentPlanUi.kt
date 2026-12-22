@@ -1,11 +1,12 @@
 package com.lianwenqi.app.agent.ui
 
+import androidx.compose.foundation.border
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import android.view.WindowManager
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -918,7 +919,7 @@ fun AgentClarificationSheet(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
                     color = colors.surface,
-                    border = BorderStroke(1.dp, colors.line)
+                    border = uiBorderStroke(1.dp, colors.line)
                 ) {
                     Text(
                         clarification.question,
@@ -951,7 +952,7 @@ fun AgentClarificationSheet(
                                 .padding(top = 8.dp)
                                 .clip(optionShape)
                                 .background(colors.surface)
-                                .border(1.dp, if (expanded) colors.accent.copy(alpha = 0.45f) else colors.line, optionShape)
+                                .border(1.dp, if (expanded) colors.accent.copy(alpha = 0.45f) else colors.line.decorativeBorder(), optionShape)
                                 .combinedClickable(
                                     role = Role.Button,
                                     onClickLabel = "提交此选项",
@@ -1020,7 +1021,7 @@ fun AgentClarificationSheet(
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("agent-clarification-dismiss"),
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, colors.line),
+                    border = uiBorderStroke(1.dp, colors.line),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.muted),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
                 ) { Text("稍后再说", fontSize = 14.sp) }

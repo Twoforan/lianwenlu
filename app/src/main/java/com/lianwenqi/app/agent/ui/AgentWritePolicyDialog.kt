@@ -1,6 +1,7 @@
 package com.lianwenqi.app.agent.ui
 
 import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.decorativeBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -125,7 +126,7 @@ private fun AgentWritePermissionOption(
         modifier = Modifier.fillMaxWidth().semantics { this.selected = selected },
         shape = shape,
         color = if (selected) colors.soft else colors.surface,
-        border = BorderStroke(1.dp, if (selected) colors.accent.copy(alpha = 0.45f) else colors.line)
+        border = BorderStroke(1.dp, if (selected) colors.accent.copy(alpha = 0.45f) else colors.line.decorativeBorder())
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),

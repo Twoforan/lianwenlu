@@ -1,11 +1,11 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.decorativeBorder
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -424,7 +424,7 @@ private fun RecoverySectionRow(
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
             .background(if (checked) colors.selected else colors.surface)
-            .border(1.dp, if (checked) colors.accent.copy(alpha = 0.3f) else colors.border, RoundedCornerShape(13.dp))
+            .border(1.dp, if (checked) colors.accent.copy(alpha = 0.3f) else colors.border.decorativeBorder(), RoundedCornerShape(13.dp))
             .clickable(role = Role.Checkbox) { onCheckedChange(!checked) }
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -451,7 +451,7 @@ private fun RecoveryBookRow(
 ) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(colors.surface)
-            .border(1.dp, if (conflict) MaterialTheme.colorScheme.error.copy(alpha = 0.45f) else colors.border, RoundedCornerShape(13.dp))
+            .border(1.dp, if (conflict) MaterialTheme.colorScheme.error.copy(alpha = 0.45f) else colors.border.decorativeBorder(), RoundedCornerShape(13.dp))
             .clickable(role = Role.Checkbox) { onCheckedChange(!checked) }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

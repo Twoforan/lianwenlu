@@ -1,9 +1,10 @@
 package com.lianwenqi.app.ui.screens
 
+import androidx.compose.foundation.border
+import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -667,7 +668,7 @@ private fun MemoryBlockSettingsScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth().clip(shape)
                             .background(if (selected) palette.accentSoft else palette.field)
-                            .border(1.dp, if (selected) palette.accent.copy(alpha = 0.35f) else palette.border, shape)
+                            .border(1.dp, if (selected) palette.accent.copy(alpha = 0.35f) else palette.border.decorativeBorder(), shape)
                             .selectable(selected = selected, role = Role.RadioButton, onClick = { onScopeChange(option.value) })
                             .padding(horizontal = 10.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically

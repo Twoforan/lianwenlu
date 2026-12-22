@@ -1,7 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -552,7 +552,7 @@ fun StyleProfileDetailScreen(
                                 onClick = vm::requestDelete,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, palette.border),
+                                border = uiBorderStroke(1.dp, palette.border),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                             ) {
                                 Icon(
@@ -598,7 +598,7 @@ private fun StyleProfileHeader(
         modifier = Modifier.fillMaxWidth().shadow(2.dp, shape),
         shape = shape,
         color = palette.card,
-        border = BorderStroke(1.dp, palette.border)
+        border = uiBorderStroke(1.dp, palette.border)
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -649,7 +649,7 @@ private fun StyleProfileCompatibilityNotice(summary: StyleProfileSummary, palett
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         color = palette.tile,
-        border = BorderStroke(1.dp, palette.border)
+        border = uiBorderStroke(1.dp, palette.border)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(14.dp),
@@ -750,7 +750,7 @@ private fun StyleDetailOverview(overview: String, palette: StyleSettingsPalette,
         modifier = Modifier.fillMaxWidth().shadow(1.dp, shape),
         shape = shape,
         color = palette.card,
-        border = BorderStroke(1.dp, palette.border)
+        border = uiBorderStroke(1.dp, palette.border)
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -771,7 +771,7 @@ private fun StyleRawAnalysis(raw: String, palette: StyleSettingsPalette) {
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
         color = palette.card,
-        border = BorderStroke(1.dp, palette.border)
+        border = uiBorderStroke(1.dp, palette.border)
     ) {
         SelectionContainer {
             Text(raw, color = palette.secondary, fontSize = 10.sp, lineHeight = 16.sp,
@@ -795,7 +795,7 @@ private fun StyleDetailSection(title: String, items: List<String>, palette: Styl
         modifier = Modifier.fillMaxWidth().shadow(1.dp, shape),
         shape = shape,
         color = palette.card,
-        border = BorderStroke(1.dp, palette.border)
+        border = uiBorderStroke(1.dp, palette.border)
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text(title, color = palette.title, fontSize = 13.sp, lineHeight = 19.sp,
@@ -833,7 +833,7 @@ private fun StyleAnalysisEditForm(
         modifier = Modifier.fillMaxWidth().shadow(2.dp, shape),
         shape = shape,
         color = palette.card,
-        border = BorderStroke(1.dp, palette.border)
+        border = uiBorderStroke(1.dp, palette.border)
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("编辑分析内容", color = palette.title, fontSize = 15.sp, lineHeight = 22.sp,
@@ -921,7 +921,7 @@ private fun StyleProfileTagEntry(
         modifier = Modifier.fillMaxWidth().shadow(1.dp, shape).clip(shape).clickable(onClick = onClick),
         shape = shape,
         color = palette.card,
-        border = BorderStroke(1.dp, palette.border)
+        border = uiBorderStroke(1.dp, palette.border)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(14.dp),

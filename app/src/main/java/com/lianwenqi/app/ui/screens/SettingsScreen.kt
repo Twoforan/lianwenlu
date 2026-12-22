@@ -1,12 +1,14 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import android.net.Uri
 import android.widget.Toast
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -1153,7 +1155,7 @@ internal fun ProvidersTab(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = colors.card),
-                border = BorderStroke(1.dp, colors.border),
+                border = uiBorderStroke(1.dp, colors.border),
                 elevation = CardDefaults.cardElevation(defaultElevation = if (appColors.frosted) 0.dp else 2.dp)
             ) {
                 Column(Modifier.fillMaxWidth()) {
@@ -1275,7 +1277,7 @@ internal fun ProvidersTab(
                                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                                     shape = RoundedCornerShape(10.dp),
                                     color = colors.card,
-                                    border = BorderStroke(1.dp, colors.border)
+                                    border = uiBorderStroke(1.dp, colors.border)
                                 ) {
                                     Column(Modifier.padding(10.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1555,7 +1557,7 @@ private fun KeyActionButton(
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
                         )
                     )
-                } else Modifier.border(1.dp, colors.border, shape)
+                } else Modifier.uiBorder(1.dp, colors.border, shape)
             )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 5.dp, vertical = 7.dp),
@@ -1832,7 +1834,7 @@ private fun ProviderDialog(
                 ) { },
             shape = RoundedCornerShape(24.dp),
             color = appColors.overlay,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+            border = uiBorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
             shadowElevation = 22.dp
         ) {
             Column(Modifier.fillMaxWidth()) {
@@ -1891,7 +1893,7 @@ private fun ProviderDialog(
                                     .heightIn(max = 260.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(appColors.surface)
-                                    .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
+                                    .uiBorder(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                                     .verticalScroll(rememberScrollState())
                             ) {
                                 vendorPresets.forEachIndexed { index, v ->
@@ -1938,7 +1940,7 @@ private fun ProviderDialog(
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(appColors.surface)
-                                        .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
+                                        .uiBorder(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                                 ) {
                                     ApiType.entries.forEachIndexed { index, t ->
                                         if (index > 0) HorizontalDivider(color = appColors.divider)
@@ -2007,7 +2009,7 @@ private fun ProviderDialog(
                             .weight(1f)
                             .height(44.dp),
                         shape = RoundedCornerShape(13.dp),
-                        border = BorderStroke(1.dp, appColors.divider),
+                        border = uiBorderStroke(1.dp, appColors.divider),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = appColors.muted)
                     ) { Text("取消", fontSize = 12.sp) }
                     Box(
@@ -2135,7 +2137,7 @@ internal fun KeyDialog(
                 ) { },
             shape = RoundedCornerShape(24.dp),
             color = appColors.overlay,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+            border = uiBorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
             shadowElevation = 22.dp
         ) {
             Column {
@@ -2206,7 +2208,7 @@ internal fun KeyDialog(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(appColors.surface)
-                                    .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
+                                    .uiBorder(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                             ) {
                                 ApiType.entries.forEachIndexed { index, type ->
                                     if (index > 0) HorizontalDivider(color = appColors.divider)
@@ -2251,7 +2253,7 @@ internal fun KeyDialog(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(appColors.surface)
-                            .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
+                            .uiBorder(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -2297,7 +2299,7 @@ internal fun KeyDialog(
                             .weight(1f)
                             .height(44.dp),
                         shape = RoundedCornerShape(13.dp),
-                        border = BorderStroke(1.dp, appColors.divider),
+                        border = uiBorderStroke(1.dp, appColors.divider),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = appColors.muted)
                     ) { Text("取消", fontSize = 12.sp) }
                     Box(
@@ -2410,7 +2412,7 @@ private fun AddModelDialog(
                 .dialogContentTouchShield(),
             shape = RoundedCornerShape(24.dp),
             color = appColors.overlay,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+            border = uiBorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
             shadowElevation = 22.dp
         ) {
             Column(Modifier.fillMaxWidth()) {
@@ -2478,7 +2480,7 @@ private fun AddModelDialog(
                                     .heightIn(max = 260.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(appColors.surface)
-                                    .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
+                                    .uiBorder(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                                     .verticalScroll(rememberScrollState())
                             ) {
                                 when {
@@ -2624,7 +2626,7 @@ private fun AddModelDialog(
                             .weight(1f)
                             .height(44.dp),
                         shape = RoundedCornerShape(13.dp),
-                        border = BorderStroke(1.dp, appColors.divider),
+                        border = uiBorderStroke(1.dp, appColors.divider),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = appColors.muted)
                     ) { Text("取消", fontSize = 12.sp) }
                     val canSave = selected.isNotEmpty()
@@ -2678,7 +2680,7 @@ private fun DialogEffortSegments(current: ReasoningLevel, onPick: (ReasoningLeve
                     .background(if (selected) appColors.accentSoft else appColors.surface)
                     .border(
                         1.dp,
-                        if (selected) appColors.accentSoft else appColors.divider,
+                        if (selected) appColors.accentSoft else appColors.divider.decorativeBorder(),
                         RoundedCornerShape(10.dp)
                     )
                     .clickable { onPick(lv) },
@@ -2797,7 +2799,7 @@ private fun DialogCreativePersonaPicker(
                 .heightIn(max = 220.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(appColors.surface)
-                .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
+                .uiBorder(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                 .verticalScroll(rememberScrollState())
         ) {
             DialogDropdownRow(
@@ -2890,7 +2892,7 @@ internal fun ModelDetailDialog(
                 .dialogContentTouchShield(),
             shape = RoundedCornerShape(14.dp),
             color = appColors.overlay,
-            border = BorderStroke(1.dp, appColors.divider),
+            border = uiBorderStroke(1.dp, appColors.divider),
             shadowElevation = 16.dp
         ) {
             Column(Modifier.fillMaxWidth()) {
@@ -3076,7 +3078,7 @@ internal fun ModelDetailDialog(
                             .weight(1f)
                             .height(44.dp),
                         shape = RoundedCornerShape(13.dp),
-                        border = BorderStroke(1.dp, appColors.divider),
+                        border = uiBorderStroke(1.dp, appColors.divider),
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.error
                         )
@@ -3087,7 +3089,7 @@ internal fun ModelDetailDialog(
                             .weight(1f)
                             .height(44.dp),
                         shape = RoundedCornerShape(13.dp),
-                        border = BorderStroke(1.dp, appColors.divider),
+                        border = uiBorderStroke(1.dp, appColors.divider),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = appColors.muted)
                     ) { Text("取消", fontSize = 12.sp) }
                     Box(
@@ -3172,7 +3174,7 @@ private fun DialogField(
                     .then(if (singleLine) Modifier.height(39.dp) else Modifier.heightIn(min = multilineMinHeight))
                     .clip(RoundedCornerShape(10.dp))
                     .background(appColors.surface)
-                    .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
+                    .uiBorder(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                     .padding(horizontal = 12.dp, vertical = if (singleLine) 0.dp else 10.dp),
                 verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top
             ) {
@@ -3214,7 +3216,7 @@ private fun DialogDropdownField(
             .height(39.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(appColors.surface)
-            .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
+            .uiBorder(1.dp, appColors.divider, RoundedCornerShape(10.dp))
             .clickable { onToggle() }
             .padding(start = 12.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -3382,7 +3384,7 @@ private fun PromptDialog(
                 ) { },
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+            border = uiBorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
             shadowElevation = 22.dp
         ) {
             Column {
@@ -3462,7 +3464,7 @@ private fun PromptDialog(
                             .weight(1f)
                             .height(44.dp),
                         shape = RoundedCornerShape(13.dp),
-                        border = BorderStroke(1.dp, appColors.divider),
+                        border = uiBorderStroke(1.dp, appColors.divider),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = appColors.muted)
                     ) { Text("取消", fontSize = 12.sp) }
                     Box(

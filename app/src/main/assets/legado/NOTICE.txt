@@ -1,0 +1,7 @@
+Legado with MD3 — HapeLee and contributors
+https://github.com/HapeLee/legado-with-MD3/tree/b63553c9c59436c1eb95900814c019776f830f12
+GPL-3.0 (see LICENSE.txt), except separately licensed components.
+Adapted for 恋文录: ReaderCanvasSurface curl paths, iOS graphics and ink,
+transition geometry, timing, rendering and tests under io/legado/app/feature/reader.
+The iOS and Google geometry directories include their own license files.
+The host project's MIT notice does not replace these licenses.

@@ -141,6 +141,7 @@ fun ChapterEditorScreen(
     val book by vm.book.collectAsState()
     val chapters by vm.chapters.collectAsState()
     val volumes by vm.volumes.collectAsState()
+    val filterMarkdown by vm.filterAiMarkdown.collectAsState(initial = true)
     val format by vm.format.collectAsState()
     val style by vm.style.collectAsState()
     val importedFonts by vm.importedFonts.collectAsState()
@@ -401,7 +402,8 @@ fun ChapterEditorScreen(
     // 把 AI 回答正文覆盖写入本章正文，并一键排版后落库
     fun writeAiToChapter(text: String) {
         keyboard?.hide()
-        val formatted = TextTool.oneKeyFormat(text, format)
+        val body = com.lianwenqi.app.ai.aiChapterBody(text, filterMarkdown)
+        val formatted = TextTool.oneKeyFormat(body, format)
         pushChange(TextFieldValue(formatted, TextRange(formatted.length)))
         vm.saveNow(title, summary.text, formatted, formatted.length)
     }

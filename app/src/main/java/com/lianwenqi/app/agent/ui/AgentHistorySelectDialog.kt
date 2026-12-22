@@ -1,6 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
-import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,7 +68,7 @@ internal fun AgentHistorySelectDialog(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Surface(shape = RoundedCornerShape(14.dp), color = colors.surface, border = BorderStroke(1.dp, colors.line)) {
+            Surface(shape = RoundedCornerShape(14.dp), color = colors.surface, border = uiBorderStroke(1.dp, colors.line)) {
                 Column {
                     Row(
                         Modifier.fillMaxWidth().background(colors.soft)

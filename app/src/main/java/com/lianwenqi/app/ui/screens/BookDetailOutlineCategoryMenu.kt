@@ -1,6 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,7 +42,7 @@ internal fun OutlineCategoryMenu(
         modifier = Modifier.width(131.dp).testTag("outline-category-menu"),
         offset = DpOffset(0.dp, 8.dp),
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, borderColor),
+        border = uiBorderStroke(1.dp, borderColor),
         containerColor = colors.page,
         tonalElevation = 0.dp,
         shadowElevation = 8.dp

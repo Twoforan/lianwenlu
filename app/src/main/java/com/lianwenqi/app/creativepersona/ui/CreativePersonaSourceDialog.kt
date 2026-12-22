@@ -1,8 +1,8 @@
 package com.lianwenqi.app.creativepersona.ui
 
-import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -148,7 +148,7 @@ internal fun PersonaSourceDialog(location: PersonaSourceLocation, onDismiss: () 
                     Surface(
                         modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                         shape = RoundedCornerShape(12.dp), color = palette.card, contentColor = palette.title,
-                        border = BorderStroke(1.dp, palette.border)
+                        border = uiBorderStroke(1.dp, palette.border)
                     ) {
                         SelectionContainer(Modifier.fillMaxSize().verticalScroll(scroll).testTag("persona-source-reader").padding(16.dp)) {
                             Text(
@@ -172,7 +172,7 @@ internal fun PersonaSourceDialog(location: PersonaSourceLocation, onDismiss: () 
                     onClick = { pageStart = window.previousPageStart; wholeChapter = true },
                     enabled = window.previousPageStart != null,
                     modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(palette.card)
-                        .border(1.dp, palette.border, RoundedCornerShape(10.dp)).testTag("persona-source-previous")
+                        .uiBorder(1.dp, palette.border, RoundedCornerShape(10.dp)).testTag("persona-source-previous")
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "上一段", Modifier.size(20.dp),
                         tint = if (window.previousPageStart != null) palette.accent else palette.secondary.copy(alpha = .4f))
@@ -189,7 +189,7 @@ internal fun PersonaSourceDialog(location: PersonaSourceLocation, onDismiss: () 
                     onClick = { pageStart = window.nextPageStart; wholeChapter = true },
                     enabled = window.nextPageStart != null,
                     modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(palette.card)
-                        .border(1.dp, palette.border, RoundedCornerShape(10.dp)).testTag("persona-source-next")
+                        .uiBorder(1.dp, palette.border, RoundedCornerShape(10.dp)).testTag("persona-source-next")
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowForward, "下一段", Modifier.size(20.dp),
                         tint = if (window.nextPageStart != null) palette.accent else palette.secondary.copy(alpha = .4f))

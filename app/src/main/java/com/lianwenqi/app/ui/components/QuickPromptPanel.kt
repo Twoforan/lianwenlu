@@ -1,6 +1,6 @@
 package com.lianwenqi.app.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,7 +54,7 @@ internal fun QuickPromptPanel(
         modifier = modifier.fillMaxWidth().heightIn(max = maxHeight).testTag("quick-prompt-panel"),
         shape = RoundedCornerShape(18.dp),
         color = colors.page,
-        border = BorderStroke(1.dp, colors.line)
+        border = uiBorderStroke(1.dp, colors.line)
     ) {
         Column {
             Surface(color = colors.surface) {
@@ -114,7 +114,7 @@ private fun QuickPromptCard(prompt: Prompt, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth().semantics { role = Role.Button },
         shape = RoundedCornerShape(13.dp),
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.line)
+        border = uiBorderStroke(1.dp, colors.line)
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(12.dp),

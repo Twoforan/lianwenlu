@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.decorativeBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -177,7 +178,7 @@ private fun FormatToggle(label: String, checked: Boolean, modifier: Modifier, on
     Box(
         modifier.heightIn(min = 48.dp).clip(shape)
             .background(if (checked) appColors.accentSoft else appColors.surface)
-            .border(1.dp, if (checked) appColors.accent else appColors.divider, shape)
+            .border(1.dp, if (checked) appColors.accent else appColors.divider.decorativeBorder(), shape)
             .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center

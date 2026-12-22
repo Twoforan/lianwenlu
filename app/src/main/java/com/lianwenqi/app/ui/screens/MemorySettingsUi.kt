@@ -1,7 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorder
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -138,7 +138,7 @@ internal fun MemorySettingsCard(palette: MemorySettingsPalette, content: @Compos
             .shadow(3.dp, shape)
             .clip(shape)
             .background(palette.card)
-            .border(1.dp, palette.border, shape)
+            .uiBorder(1.dp, palette.border, shape)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content
@@ -218,7 +218,7 @@ internal fun MemorySelectionRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(palette.field)
-            .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+            .uiBorder(1.dp, palette.border, RoundedCornerShape(8.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically

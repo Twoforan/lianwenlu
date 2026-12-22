@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -303,7 +304,7 @@ private fun ReferenceSummaryCard(
         modifier = modifier,
         color = appColors.surface,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, appColors.divider)
+        border = uiBorderStroke(1.dp, appColors.divider)
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Text(title, style = MaterialTheme.typography.labelMedium, color = AgentMuted)
@@ -440,7 +441,7 @@ private fun EmptySelectedState() {
         modifier = Modifier.fillMaxWidth(),
         color = appColors.surface,
         shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, appColors.divider)
+        border = uiBorderStroke(1.dp, appColors.divider)
     ) {
         Column(
             Modifier
@@ -492,7 +493,7 @@ private fun SelectedContextRow(
             .clickable(onClick = onClick),
         color = appColors.surface,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, appColors.divider)
+        border = uiBorderStroke(1.dp, appColors.divider)
     ) {
         Row(
             Modifier.padding(start = 14.dp, top = 13.dp, end = 6.dp, bottom = 13.dp),
@@ -783,7 +784,7 @@ private fun TaskReferenceRow(
         modifier = Modifier.fillMaxWidth(),
         color = appColors.page,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, appColors.divider)
+        border = uiBorderStroke(1.dp, appColors.divider)
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 13.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

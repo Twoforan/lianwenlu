@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
@@ -766,7 +768,7 @@ private fun CompressionConfigDialog(
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = if (selected) appColors.accentSoft else colors.page,
-                        border = BorderStroke(1.dp, if (selected) colors.accent.copy(alpha = 0.35f) else colors.divider)
+                        border = BorderStroke(1.dp, if (selected) colors.accent.copy(alpha = 0.35f) else colors.divider.decorativeBorder())
                     ) {
                         Row(
                             Modifier.fillMaxWidth()
@@ -1498,7 +1500,7 @@ private fun CompressionSummaryCard(
         shape = RoundedCornerShape(16.dp),
         color = colors.page,
         contentColor = colors.text,
-        border = BorderStroke(1.dp, colors.divider)
+        border = uiBorderStroke(1.dp, colors.divider)
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, color = colors.accent, fontSize = 13.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
@@ -1536,7 +1538,7 @@ private fun CompressionSummaryButton(
             modifier = buttonModifier,
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text),
-            border = BorderStroke(1.dp, colors.divider),
+            border = uiBorderStroke(1.dp, colors.divider),
             contentPadding = padding
         ) {
             Text(label, fontSize = 14.sp, textAlign = TextAlign.Center)

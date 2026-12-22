@@ -1,7 +1,7 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -165,7 +165,7 @@ private fun AgentTaskCard(
         modifier = Modifier.width(178.dp),
         shape = RoundedCornerShape(10.dp),
         color = appColors.surface,
-        border = BorderStroke(1.dp, appColors.divider),
+        border = uiBorderStroke(1.dp, appColors.divider),
         shadowElevation = 4.dp
     ) {
         Column {

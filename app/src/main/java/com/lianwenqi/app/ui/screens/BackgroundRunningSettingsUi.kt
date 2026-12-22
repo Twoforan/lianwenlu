@@ -1,11 +1,11 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorder
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -561,7 +561,7 @@ private fun InfoCard(palette: BackgroundPalette, content: @Composable ColumnScop
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+            .uiBorder(1.dp, palette.border, RoundedCornerShape(12.dp))
             .background(palette.card, RoundedCornerShape(12.dp))
             .padding(16.dp),
         content = content

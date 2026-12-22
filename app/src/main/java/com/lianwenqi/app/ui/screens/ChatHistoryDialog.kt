@@ -1,7 +1,9 @@
 package com.lianwenqi.app.ui.screens
 
-import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
+import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -286,7 +288,7 @@ internal fun ChatHistoryDialog(
                             },
                             shape = RoundedCornerShape(12.dp),
                             color = if (isCurrent) colors.soft else colors.surface,
-                            border = BorderStroke(1.dp, if (isCurrent) colors.accent.copy(alpha = 0.35f) else colors.line)
+                            border = BorderStroke(1.dp, if (isCurrent) colors.accent.copy(alpha = 0.35f) else colors.line.decorativeBorder())
                         ) {
                             Row(
                                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
@@ -362,7 +364,7 @@ private fun ChatHistoryCard(
             onLongClick = onMore
         ).semantics { selected = isCurrent },
         shape = RoundedCornerShape(15.dp), color = colors.surface,
-        border = BorderStroke(1.dp, if (isCurrent) colors.accent.copy(alpha = 0.38f) else colors.line)
+        border = BorderStroke(1.dp, if (isCurrent) colors.accent.copy(alpha = 0.38f) else colors.line.decorativeBorder())
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 13.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -409,7 +411,7 @@ private fun ChatHistoryActionRow(
         onClick = onClick,
         shape = RoundedCornerShape(13.dp),
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.line)
+        border = uiBorderStroke(1.dp, colors.line)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),

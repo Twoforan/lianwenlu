@@ -45,25 +45,42 @@ internal enum class ThemeAccent(
     }
 }
 
-internal class AppPalette(val night: Boolean, ink: Int, onInk: Int, soft: Int, val frosted: Boolean = false) {
+internal val LocalShelfTransparency = compositionLocalOf { 50 }
+internal val LocalNavigationTransparency = compositionLocalOf { 50 }
+internal val LocalPagePalette = compositionLocalOf<AppPalette?> { null }
+
+// 中点保留原有日夜主题各层的相对明暗。
+internal fun glassAlpha(base: Float, percent: Int): Float =
+    if (percent <= 50) 1f - (1f - base) * (percent / 50f) else base * ((100 - percent) / 50f)
+
+internal class AppPalette(
+    val night: Boolean, private val ink: Int, private val onInk: Int, private val soft: Int,
+    val frosted: Boolean = false, private val transparency: Int = 50, wallpaperOnly: Boolean = false
+) {
+    fun adjusted(percent: Int, wallpaperOnly: Boolean) =
+        AppPalette(night, ink, onInk, soft, frosted, percent, wallpaperOnly)
+
     private val rgb = UiPalette.forNight(night)
     private fun opaque(value: Int) = Color(value or 0xFF000000.toInt())
 
     val accent = opaque(ink)
     val onAccent = opaque(onInk)
     private fun glass(color: Color, dayAlpha: Float, nightAlpha: Float) =
-        if (frosted) color.copy(alpha = if (night) nightAlpha else dayAlpha) else color
+        if (frosted) color.copy(alpha = glassAlpha(if (night) nightAlpha else dayAlpha, transparency)) else color
 
     val accentSoft = glass(opaque(soft), 0.62f, 0.72f)
-    val page = glass(opaque(rgb.page), 0.34f, 0.45f)
-    val surface = glass(opaque(rgb.surface), 0.58f, 0.70f)
-    val overlay = glass(opaque(rgb.surface), 0.93f, 0.94f)
+    val page = if (wallpaperOnly) opaque(rgb.page).copy(alpha = 0.18f) else glass(opaque(rgb.page), 0.34f, 0.45f)
+    fun surfaceAt(percent: Int): Color = if (frosted)
+        opaque(rgb.surface).copy(alpha = glassAlpha(if (night) 0.70f else 0.58f, percent))
+    else opaque(rgb.surface)
+    val surface = surfaceAt(transparency)
+    val overlay = if (frosted) opaque(rgb.surface).copy(alpha = if (night) 0.94f else 0.93f) else surface
     val text = opaque(rgb.text)
     val muted = if (frosted) lerp(opaque(rgb.muted), text, 0.38f) else opaque(rgb.muted)
-    val divider = glass(opaque(rgb.divider), 0.64f, 0.82f)
+    val divider = if (frosted) opaque(rgb.divider).copy(alpha = if (night) 0.82f else 0.64f) else opaque(rgb.divider)
     val rim = if (frosted) Color.White.copy(alpha = if (night) 0.21f else 0.76f) else divider
     val reply = if (frosted) lerp(opaque(soft), accent, if (night) 0.16f else 0.12f)
-        .copy(alpha = if (night) 0.76f else 0.63f) else accentSoft
+        .copy(alpha = glassAlpha(if (night) 0.76f else 0.63f, transparency)) else accentSoft
     val success = opaque(rgb.success)
     val warning = opaque(rgb.warning)
     val danger = opaque(rgb.danger)
@@ -76,7 +93,8 @@ internal val LocalThemeAccent = compositionLocalOf { ThemeAccent.WISTERIA }
 
 @Composable
 @ReadOnlyComposable
-internal fun appPalette(night: Boolean) = LocalThemeAccent.current.palette(night, LocalFrostedSurfaces.current)
+internal fun appPalette(night: Boolean) = LocalPagePalette.current?.takeIf { it.night == night }
+    ?: LocalThemeAccent.current.palette(night, LocalFrostedSurfaces.current)
 
 internal val appColors: AppPalette
     @Composable @ReadOnlyComposable get() = appPalette(MaterialTheme.colorScheme.background.luminance() < 0.5f)

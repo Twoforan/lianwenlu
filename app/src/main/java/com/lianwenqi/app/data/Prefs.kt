@@ -19,6 +19,8 @@ import com.lianwenqi.app.util.IMPORTED_FONT_PREFIX
 import com.lianwenqi.app.util.IMPORTED_IMAGE_PREFIX
 import com.lianwenqi.app.util.ReaderBackgroundType
 import com.lianwenqi.app.util.PageTurnSpeed
+import com.lianwenqi.app.util.ReaderTapGrid
+import com.lianwenqi.app.util.CurlStyle
 import com.lianwenqi.app.util.ReaderPageStyle
 import com.lianwenqi.app.util.ReaderSettings
 import com.lianwenqi.app.util.StyleSettings
@@ -83,6 +85,11 @@ class Prefs(private val context: Context) {
 
     private object K {
         val nightMode = booleanPreferencesKey("night_mode")
+        val shelfTransparency = intPreferencesKey("shelf_glass_transparency")
+        val navigationTransparency = intPreferencesKey("navigation_glass_transparency")
+        val settingsBgImage = stringPreferencesKey("settings_bg_image")
+        val shelfBorder = booleanPreferencesKey("shelf_border")
+        val uiBorder = booleanPreferencesKey("ui_border")
         val frostedGlass = booleanPreferencesKey("frosted_glass")
         val themeAccentId = stringPreferencesKey("theme_accent_id")
         // 内置说明书的导入状态：上次导入时的 App 版本号 + 说明书书籍 id + 说明书内容签名
@@ -195,6 +202,7 @@ class Prefs(private val context: Context) {
 
         // 「思考过程强制使用英文」：开启后模型思考/reasoning 使用英文，正文输出仍为中文（默认关闭）
         val genForceEnglishThinking = booleanPreferencesKey("gen_force_english_thinking")
+        val filterAiMarkdown = booleanPreferencesKey("filter_ai_markdown")
 
         // 生成请求方式：默认流式；猫爪菜单可切换为一次性非流式接收
         val generationNonStreaming = booleanPreferencesKey("generation_non_streaming")
@@ -252,6 +260,8 @@ class Prefs(private val context: Context) {
 
         // 阅读行为：翻页动画（旧版 reader_page_mode 仅用于迁移）、音量键、背景类型与图片
         val rTurnSpeed = stringPreferencesKey("reader_page_turn_speed")
+        val rTapGrid = stringPreferencesKey("reader_tap_grid")
+        val rCurlStyle = stringPreferencesKey("reader_curl_style")
         val rPaperInk = intPreferencesKey("reader_paper_ink_percent")
         val rPageStyle = stringPreferencesKey("reader_page_style")
         val rVolumeKeys = booleanPreferencesKey("reader_volume_keys")
@@ -305,6 +315,11 @@ class Prefs(private val context: Context) {
     }
 
     val nightMode: Flow<Boolean> = context.dataStore.data.map { it[K.nightMode] ?: false }
+    val shelfTransparency = context.dataStore.data.map { (it[K.shelfTransparency] ?: 50).coerceIn(0, 100) }
+    val navigationTransparency = context.dataStore.data.map { (it[K.navigationTransparency] ?: 50).coerceIn(0, 100) }
+    val settingsBackgroundImage = context.dataStore.data.map { it[K.settingsBgImage]?.takeIf(String::isNotBlank) }
+    val shelfBorder = context.dataStore.data.map { it[K.shelfBorder] ?: true }
+    val uiBorder = context.dataStore.data.map { it[K.uiBorder] ?: true }
     val frostedGlass: Flow<Boolean> = context.dataStore.data.map { it[K.frostedGlass] ?: false }
     val themeAccentId: Flow<String?> = context.dataStore.data.map { it[K.themeAccentId] }
 
@@ -544,6 +559,8 @@ class Prefs(private val context: Context) {
      */
     val genForceEnglishThinking: Flow<Boolean> =
         context.dataStore.data.map { it[K.genForceEnglishThinking] ?: false }
+    val filterAiMarkdown: Flow<Boolean> =
+        context.dataStore.data.map { it[K.filterAiMarkdown] ?: true }
 
     /** 生成请求是否关闭 SSE，开启后等待完整响应再展示。 */
     val generationNonStreaming: Flow<Boolean> =
@@ -689,7 +706,9 @@ class Prefs(private val context: Context) {
             ?: if (legacyPageMode == 1) ReaderPageStyle.SLIDE else ReaderPageStyle.SCROLL
         return ReaderSettings(
             pageStyle = pageStyle,
-            pageTurnSpeed = PageTurnSpeed.entries.find { speed -> speed.name == it[K.rTurnSpeed] } ?: PageTurnSpeed.NORMAL,
+            pageTurnSpeed = PageTurnSpeed.restore(it[K.rTurnSpeed]),
+            tapGrid = ReaderTapGrid.restore(it[K.rTapGrid]),
+            curlStyle = CurlStyle.restore(it[K.rCurlStyle]),
             paperInkPercent = (it[K.rPaperInk] ?: 20).coerceIn(0, 100),
             volumeKeys = it[K.rVolumeKeys] ?: false,
             backgroundType = it[K.rBgType] ?: ReaderBackgroundType.COLOR,
@@ -732,6 +751,16 @@ class Prefs(private val context: Context) {
     }
 
     suspend fun setNightMode(v: Boolean) = writePrefs { it[K.nightMode] = v }
+    suspend fun setGlassTransparency(shelf: Boolean, percent: Int) = writePrefs {
+        it[if (shelf) K.shelfTransparency else K.navigationTransparency] = percent.coerceIn(0, 100)
+    }
+
+    suspend fun setSettingsBackgroundImage(path: String?) = writePrefs {
+        if (path.isNullOrBlank()) it.remove(K.settingsBgImage) else it[K.settingsBgImage] = path
+    }
+
+    suspend fun setShelfBorder(enabled: Boolean) = writePrefs { it[K.shelfBorder] = enabled }
+    suspend fun setUiBorder(enabled: Boolean) = writePrefs { it[K.uiBorder] = enabled }
     suspend fun setFrostedGlass(enabled: Boolean) = writePrefs { it[K.frostedGlass] = enabled }
     suspend fun setThemeAccentId(id: String) = writePrefs { it[K.themeAccentId] = id }
     /** 记录说明书导入/更新结果：书籍 id + 本次导入时的 App 版本号 + 说明书内容签名 */
@@ -820,6 +849,8 @@ class Prefs(private val context: Context) {
         writePrefs { it[K.summaryTaggingModelId] = id.coerceAtLeast(0L) }
     suspend fun setGenForceEnglishThinking(v: Boolean) =
         writePrefs { it[K.genForceEnglishThinking] = v }
+    suspend fun setFilterAiMarkdown(v: Boolean) =
+        writePrefs { it[K.filterAiMarkdown] = v }
     suspend fun setGenerationNonStreaming(v: Boolean) =
         writePrefs { it[K.generationNonStreaming] = v }
     suspend fun setGenerationAntiTruncation(v: Boolean) =
@@ -957,6 +988,8 @@ class Prefs(private val context: Context) {
             val next = block(readerSettingsOf(it))
             it[K.rPageStyle] = next.pageStyle
             it[K.rTurnSpeed] = next.pageTurnSpeed.name
+            it[K.rTapGrid] = next.tapGrid.encoded
+            it[K.rCurlStyle] = next.curlStyle.name
             it[K.rPaperInk] = next.paperInkPercent.coerceIn(0, 100)
             it[K.rVolumeKeys] = next.volumeKeys
             it[K.rBgType] = next.backgroundType

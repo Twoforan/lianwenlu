@@ -1,9 +1,10 @@
 package com.lianwenqi.app.agent.ui
 
-import com.lianwenqi.app.ui.components.revealOnIme
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
+import com.lianwenqi.app.ui.components.revealOnIme
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -91,7 +92,7 @@ internal fun AgentPreferenceRuleEditor(
                 .testTag("agent-preference-rule-editor")
                 .dialogContentTouchShield(),
             shape = RoundedCornerShape(10.dp), color = colors.surface,
-            border = BorderStroke(1.dp, colors.line)
+            border = uiBorderStroke(1.dp, colors.line)
         ) {
             Column {
                 Row(
@@ -140,7 +141,7 @@ internal fun AgentPreferenceRuleEditor(
                     if (id == null) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
-                            color = colors.surface, border = BorderStroke(1.dp, colors.line)
+                            color = colors.surface, border = uiBorderStroke(1.dp, colors.line)
                         ) {
                             Row(
                                 Modifier.fillMaxWidth().heightIn(min = 60.dp)
@@ -217,7 +218,7 @@ private fun RuleEditorField(
                 keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                 modifier = Modifier.revealOnIme().fillMaxWidth().heightIn(min = 40.dp)
                     .clip(shape).background(colors.surface)
-                    .border(1.dp, if (invalid) MaterialTheme.colorScheme.error else if (focused) colors.accent else colors.line, shape)
+                    .border(1.dp, if (invalid) MaterialTheme.colorScheme.error else if (focused) colors.accent else colors.line.decorativeBorder(), shape)
                     .padding(horizontal = 14.dp, vertical = 10.dp).testTag(tag)
                     .semantics {
                         contentDescription = label
@@ -245,7 +246,7 @@ private fun RuleEditorAction(label: String, onClick: () -> Unit, modifier: Modif
             .then(if (primary && enabled) Modifier.shadow(7.dp, shape, ambientColor = colors.accent.copy(alpha = .23f), spotColor = colors.accent.copy(alpha = .23f)) else Modifier)
             .clip(shape)
             .background(if (primary) Brush.horizontalGradient(listOf(colors.accent, colors.accentEnd)) else SolidColor(colors.surface))
-            .border(1.dp, if (primary) Color.Transparent else colors.line, shape)
+            .border(1.dp, if (primary) Color.Transparent else colors.line.decorativeBorder(), shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center

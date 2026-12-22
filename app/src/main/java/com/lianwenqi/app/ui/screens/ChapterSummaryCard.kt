@@ -1,12 +1,12 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -100,7 +100,7 @@ internal fun ChapterSummaryCard(
         modifier = modifier.fillMaxWidth().testTag("chapter-summary-card"),
         shape = RoundedCornerShape(10.dp),
         color = if (dark) colors.page else appColors.page,
-        border = BorderStroke(1.dp, divider)
+        border = uiBorderStroke(1.dp, divider)
     ) {
         Column {
             Row(

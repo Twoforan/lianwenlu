@@ -40,6 +40,7 @@ class CheckUpdateDialogUiTest {
     @get:Rule val compose = createComposeRule()
     private var backgroundClicks = 0
     private var downloadClicks = 0
+    private var checkClicks = 0
     private var dismissClicks = 0
     private var installClicks = 0
     private var releaseClicks = 0
@@ -53,6 +54,17 @@ class CheckUpdateDialogUiTest {
         apkName = "app.apk"
     )
 
+    @Test fun teaPreview() {
+        show(info = release.copy(versionName = "5.1.1"), currentVersion = "5.1.0")
+        compose.onNodeWithText("请作者喝杯奶茶 ☕").assertIsDisplayed()
+        SystemClock.sleep(500)
+        screenshot("tea-update.png")
+        compose.onNodeWithText("请作者喝杯奶茶 ☕").performClick()
+        compose.onNodeWithContentDescription("作者微信收款码").assertIsDisplayed()
+        SystemClock.sleep(500)
+        screenshot("tea-support.png")
+    }
+
     @Test fun newVersionOffersSeparateBackgroundAndInstallActions() {
         show()
         compose.onNodeWithText("发现新版本").assertIsDisplayed()
@@ -64,6 +76,18 @@ class CheckUpdateDialogUiTest {
             assertEquals(1, backgroundClicks)
             assertEquals(1, downloadClicks)
             assertEquals(1, dismissClicks)
+        }
+    }
+
+    @Test fun cachedVersionStillOffersDownloadAndExplicitRefresh() {
+        show(result = UpdateCheckResult.Newer(release, fromCache = true, refreshError = "连接超时"))
+        compose.onNodeWithText("已知有新版本").assertIsDisplayed()
+        compose.onNodeWithText("上次成功检查到 v5.0.0，仍可继续下载；本次刷新失败：连接超时。").assertIsDisplayed()
+        compose.onNodeWithText("下载并安装").performClick()
+        compose.onNodeWithText("重新检查").performClick()
+        compose.runOnIdle {
+            assertEquals(1, downloadClicks)
+            assertEquals(1, checkClicks)
         }
     }
 
@@ -187,7 +211,7 @@ class CheckUpdateDialogUiTest {
         checking: Boolean = false,
         starting: Boolean = false,
         canInstall: Boolean = true,
-        dark: Boolean = false
+        dark: Boolean = false, currentVersion: String = "4.8.7"
     ) {
         compose.setContent {
             LianWenQiTheme(darkTheme = dark) {
@@ -199,8 +223,8 @@ class CheckUpdateDialogUiTest {
                     )
                 ) {
                     CheckUpdateDialogContent(
-                        currentVersion = "4.8.7", checking = checking, result = result, download = download,
-                        starting = starting, canInstall = canInstall, onCheck = {}, onDownload = { downloadClicks++ },
+                        currentVersion = currentVersion, checking = checking, result = result, download = download,
+                        starting = starting, canInstall = canInstall, onCheck = { checkClicks++ }, onDownload = { downloadClicks++ },
                         onBackgroundUpdate = { backgroundClicks++ }, onInstall = { installClicks++ },
                         onAllowInstall = { permissionClicks++ }, onOpenRelease = { releaseClicks++ },
                         onDismiss = { dismissClicks++ }

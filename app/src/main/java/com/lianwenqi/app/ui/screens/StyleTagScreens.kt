@@ -1,9 +1,11 @@
 package com.lianwenqi.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -629,7 +631,7 @@ fun StyleSampleManageScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 color = palette.card,
-                border = BorderStroke(1.dp, palette.border)
+                border = uiBorderStroke(1.dp, palette.border)
             ) {
                 Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically,
@@ -657,7 +659,7 @@ fun StyleSampleManageScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 color = palette.card,
-                border = BorderStroke(1.dp, palette.border)
+                border = uiBorderStroke(1.dp, palette.border)
             ) {
                 Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically,
@@ -895,7 +897,7 @@ private fun SampleManagementEmptyState(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         color = palette.card,
-        border = BorderStroke(1.dp, palette.border)
+        border = uiBorderStroke(1.dp, palette.border)
     ) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp),
@@ -944,7 +946,7 @@ private fun SampleCard(
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
         color = palette.card,
-        border = BorderStroke(1.dp, palette.border),
+        border = uiBorderStroke(1.dp, palette.border),
         shadowElevation = 1.dp
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -993,7 +995,7 @@ private fun SampleCard(
                     modifier = Modifier.weight(1f).heightIn(min = 42.dp),
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    border = BorderStroke(1.dp, palette.border)
+                    border = uiBorderStroke(1.dp, palette.border)
                 ) {
                     Text("分析标签", color = palette.accent, fontSize = 11.sp, maxLines = 1)
                 }
@@ -1343,7 +1345,7 @@ fun ChapterSummaryTagsSection(
                             .clickable(role = Role.Button, onClickLabel = "选择该句段标签") { editing = segment },
                         shape = RoundedCornerShape(10.dp),
                         color = if (dark) colors.statusBar else appColors.surface,
-                        border = BorderStroke(1.dp, border)
+                        border = uiBorderStroke(1.dp, border)
                     ) {
                         Column(Modifier.heightIn(min = 62.dp).padding(horizontal = 13.dp, vertical = 5.dp)) {
                             Text(
@@ -1372,7 +1374,7 @@ fun ChapterSummaryTagsSection(
                                         Surface(
                                             shape = RoundedCornerShape(18.dp),
                                             color = if (dark) colors.page else appColors.page,
-                                            border = BorderStroke(1.dp, border)
+                                            border = uiBorderStroke(1.dp, border)
                                         ) {
                                             Text(
                                                 row.name,
@@ -1514,7 +1516,7 @@ private fun SummarySegmentTagDialog(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
                             color = if (colors.page.luminance() < 0.5f) colors.statusBar else appColors.page,
-                            border = BorderStroke(1.dp, colors.divider)
+                            border = uiBorderStroke(1.dp, colors.divider)
                         ) {
                             Column(
                                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
@@ -1551,7 +1553,7 @@ private fun SummarySegmentTagDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (colors.page.luminance() < 0.5f) colors.statusBar else appColors.page,
-                                border = BorderStroke(1.dp, colors.divider)
+                                border = uiBorderStroke(1.dp, colors.divider)
                             ) {
                                 Column(
                                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp),
@@ -1595,7 +1597,7 @@ private fun SummarySegmentTagDialog(
                             onClick = onDismiss,
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, colors.divider),
+                            border = uiBorderStroke(1.dp, colors.divider),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text)
                         ) {
                             Text("取消", fontSize = 14.sp)
@@ -1652,7 +1654,7 @@ private fun TagChipGroup(
                     color = if (isSelected) appColors.accentSoft else colors.page,
                     border = BorderStroke(
                         1.dp,
-                        if (isSelected) colors.accent.copy(alpha = 0.42f) else colors.divider
+                        if (isSelected) colors.accent.copy(alpha = 0.42f) else colors.divider.decorativeBorder()
                     )
                 ) {
                     Row(

@@ -1,11 +1,11 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -210,6 +210,8 @@ class AiToolsViewModel(private val container: AppContainer) : ViewModel() {
     /** 「思考过程强制使用英文」：开启后模型思考用英文，正文输出仍为中文（默认关闭） */
     val genForceEnglishThinking: StateFlow<Boolean> =
         prefs.genForceEnglishThinking.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val filterAiMarkdown: StateFlow<Boolean> =
+        prefs.filterAiMarkdown.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     fun setGenSummaryWordRange(min: Int, max: Int) =
         viewModelScope.launch { prefs.setGenSummaryWordRange(min, max) }
@@ -225,6 +227,8 @@ class AiToolsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setGenForceEnglishThinking(v: Boolean) =
         viewModelScope.launch { prefs.setGenForceEnglishThinking(v) }
+    fun setFilterAiMarkdown(v: Boolean) =
+        viewModelScope.launch { prefs.setFilterAiMarkdown(v) }
 
     /** 完整表单新建书籍，返回新书 id；失败返回 0 */
     suspend fun createBookFull(r: BookFormResult): Long = try {
@@ -355,7 +359,7 @@ private fun AiToolCard(
     enabled: Boolean,
     expanded: Boolean,
     palette: AiToolsPalette,
-    onToggleEnabled: (Boolean) -> Unit,
+    onToggleEnabled: ((Boolean) -> Unit)? = null,
     onToggleExpanded: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -366,7 +370,7 @@ private fun AiToolCard(
             .shadow(2.dp, shape)
             .clip(shape)
             .background(palette.card)
-            .border(1.dp, palette.border, shape)
+            .uiBorder(1.dp, palette.border, shape)
     ) {
         Row(
             modifier = Modifier
@@ -395,7 +399,7 @@ private fun AiToolCard(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(title, color = palette.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Text(description, color = palette.body, fontSize = 11.sp, lineHeight = 15.sp)
-                    Text(
+                    if (onToggleEnabled != null) Text(
                         text = if (enabled) "已启用 · 可在对话中勾选" else "已停用",
                         color = if (enabled) palette.accent else palette.body,
                         fontSize = 10.sp,
@@ -410,7 +414,7 @@ private fun AiToolCard(
                     modifier = Modifier.size(20.dp)
                 )
             }
-            SettingsSwitch(checked = enabled, onCheckedChange = onToggleEnabled, label = title, checkedTrackColor = palette.accent)
+            if (onToggleEnabled != null) SettingsSwitch(checked = enabled, onCheckedChange = onToggleEnabled, label = title, checkedTrackColor = palette.accent)
         }
         if (expanded) {
             HorizontalDivider(color = palette.border)
@@ -465,7 +469,7 @@ private fun AiToolActionCard(
             .shadow(2.dp, shape)
             .clip(shape)
             .background(palette.card)
-            .border(1.dp, palette.border, shape)
+            .uiBorder(1.dp, palette.border, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 15.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -504,6 +508,8 @@ fun AiToolsScreen(onBack: () -> Unit) {
     var expandedIds by remember { mutableStateOf(emptySet<String>()) }
     var showImport by remember { mutableStateOf(false) }
     var showChapterImport by remember { mutableStateOf(false) }
+    val filterMarkdown by vm.filterAiMarkdown.collectAsState()
+    var showWriteSettings by remember { mutableStateOf(false) }
     var showGenSettings by remember { mutableStateOf(false) }
 
     val clipboard = LocalClipboardManager.current
@@ -626,6 +632,24 @@ fun AiToolsScreen(onBack: () -> Unit) {
                     palette = palette,
                     onClick = { showGenSettings = true }
                 )
+                AiToolCard(
+                    title = "写入设置",
+                    enabled = filterMarkdown,
+                    expanded = showWriteSettings,
+                    description = "过滤 Markdown 格式字符 · " + if (filterMarkdown) "已开启" else "已关闭",
+                    icon = Icons.AutoMirrored.Filled.Article,
+                    palette = palette,
+                    onToggleExpanded = { showWriteSettings = !showWriteSettings }
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("过滤 Markdown 格式字符", color = palette.title, fontSize = 14.sp)
+                            Text("仅在写入章节正文时去除加粗、标题等标记，保留原始回答和预览。", color = palette.body, fontSize = 12.sp)
+                        }
+                        SettingsSwitch(checked = filterMarkdown, onCheckedChange = vm::setFilterAiMarkdown,
+                            label = "过滤 Markdown 格式字符", checkedTrackColor = palette.accent)
+                    }
+                }
             }
 
             Text(
@@ -1084,7 +1108,7 @@ internal fun GenerationTailSettings(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
                     .background(palette.page)
-                    .border(1.dp, palette.border, RoundedCornerShape(10.dp)),
+                    .uiBorder(1.dp, palette.border, RoundedCornerShape(10.dp)),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -1138,7 +1162,7 @@ private fun GenCard(
             .shadow(2.dp, shape)
             .clip(shape)
             .background(palette.card)
-            .border(1.dp, palette.border, shape)
+            .uiBorder(1.dp, palette.border, shape)
             .padding(horizontal = 16.dp, vertical = 16.dp),
         content = content
     )
@@ -1267,7 +1291,7 @@ private fun GenToggleCard(
             .shadow(2.dp, shape)
             .clip(shape)
             .background(palette.card)
-            .border(1.dp, palette.border, shape)
+            .uiBorder(1.dp, palette.border, shape)
             .clickable { onCheckedChange(!checked) }
             .padding(horizontal = 15.dp, vertical = 15.dp),
         verticalAlignment = Alignment.Top
@@ -1450,7 +1474,7 @@ private fun AiTextImportDialog(vm: AiToolsViewModel, isChapter: Boolean, onDismi
                 shape = RoundedCornerShape(18.dp),
                 color = palette.card,
                 contentColor = palette.title,
-                border = BorderStroke(1.dp, palette.border),
+                border = uiBorderStroke(1.dp, palette.border),
                 shadowElevation = 18.dp
             ) {
                 Column {
@@ -1487,7 +1511,7 @@ private fun AiTextImportDialog(vm: AiToolsViewModel, isChapter: Boolean, onDismi
                         Text("写入作品", color = palette.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                .background(palette.page).border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                                .background(palette.page).uiBorder(1.dp, palette.border, RoundedCornerShape(12.dp))
                                 .clickable(enabled = !importing) { showBookPicker = true }
                                 .padding(horizontal = 12.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1572,7 +1596,7 @@ private fun AiTextImportDialog(vm: AiToolsViewModel, isChapter: Boolean, onDismi
                             enabled = !importing,
                             modifier = Modifier.weight(1f).heightIn(min = 46.dp),
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, palette.border),
+                            border = uiBorderStroke(1.dp, palette.border),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.body),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 11.dp)
                         ) { Text("取消", fontSize = 12.sp) }

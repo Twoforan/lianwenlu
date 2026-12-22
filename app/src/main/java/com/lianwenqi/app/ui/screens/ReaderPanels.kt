@@ -1,8 +1,8 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorder
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -182,7 +182,7 @@ fun ReaderProgressPanel(
                 Modifier
                     .fillMaxWidth()
                     .background(cardColor, RoundedCornerShape(16.dp))
-                    .border(1.dp, appColors.divider, RoundedCornerShape(16.dp))
+                    .uiBorder(1.dp, appColors.divider, RoundedCornerShape(16.dp))
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -306,7 +306,7 @@ private fun ProgressSeekButton(label: String, enabled: Boolean, onClick: () -> U
         text = label,
         modifier = Modifier
             .background(appColors.surface, RoundedCornerShape(9.dp))
-            .border(1.dp, appColors.divider, RoundedCornerShape(9.dp))
+            .uiBorder(1.dp, appColors.divider, RoundedCornerShape(9.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         color = appColors.muted.copy(alpha = if (enabled) 1f else 0.5f),

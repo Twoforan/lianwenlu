@@ -1,12 +1,14 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -210,7 +212,7 @@ fun DataBackupScreen(onBack: () -> Unit) {
                             enabled = hasExportContent && !busy,
                             modifier = Modifier.weight(1f).height(48.dp),
                             shape = RoundedCornerShape(13.dp),
-                            border = BorderStroke(1.dp, colors.border),
+                            border = uiBorderStroke(1.dp, colors.border),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accent)
                         ) {
                             if (busy) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
@@ -362,7 +364,7 @@ fun DataBackupScreen(onBack: () -> Unit) {
                                     onClick = { groupMenuExpanded = true },
                                     shape = RoundedCornerShape(11.dp),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                    border = BorderStroke(1.dp, colors.border),
+                                    border = uiBorderStroke(1.dp, colors.border),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accent)
                                 ) {
                                     Text(groupFilterLabel(groupFilter, groups), fontSize = 11.sp, maxLines = 1)
@@ -434,7 +436,7 @@ internal fun BackupStyleProfileRow(
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
             .background(if (checked) colors.selected else colors.surface)
-            .border(1.dp, if (checked) colors.accent.copy(alpha = 0.3f) else colors.border, RoundedCornerShape(13.dp))
+            .border(1.dp, if (checked) colors.accent.copy(alpha = 0.3f) else colors.border.decorativeBorder(), RoundedCornerShape(13.dp))
             .toggleable(value = checked, enabled = requiredLabel == null, role = Role.Checkbox, onValueChange = onCheckedChange)
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -503,7 +505,7 @@ internal fun BackupCheckCard(
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
             .background(if (checked) colors.selected else colors.surface)
-            .border(1.dp, if (checked) colors.accent.copy(alpha = 0.3f) else colors.border, RoundedCornerShape(13.dp))
+            .border(1.dp, if (checked) colors.accent.copy(alpha = 0.3f) else colors.border.decorativeBorder(), RoundedCornerShape(13.dp))
             .clickable(role = Role.Checkbox) { onCheckedChange(!checked) }
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -524,7 +526,7 @@ internal fun BackupCheckCard(
 internal fun BackupSearchField(value: String, onValueChange: (String) -> Unit, colors: BackupPageColors, placeholder: String = "搜索书名") {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface)
-            .border(1.dp, colors.border, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 11.dp),
+            .uiBorder(1.dp, colors.border, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -553,7 +555,7 @@ private fun BackupBookRow(
 ) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(colors.surface)
-            .border(1.dp, if (checked) colors.accent.copy(alpha = 0.25f) else colors.border, RoundedCornerShape(13.dp))
+            .border(1.dp, if (checked) colors.accent.copy(alpha = 0.25f) else colors.border.decorativeBorder(), RoundedCornerShape(13.dp))
             .clickable(role = Role.Checkbox) { onCheckedChange(!checked) }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

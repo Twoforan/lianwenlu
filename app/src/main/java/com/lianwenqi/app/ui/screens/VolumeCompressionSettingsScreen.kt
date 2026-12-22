@@ -1,8 +1,8 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -495,7 +495,7 @@ private fun CompressionIntroCard(palette: CompressionSettingsPalette) {
             .shadow(2.dp, shape)
             .clip(shape)
             .background(palette.card)
-            .border(1.dp, palette.border, shape)
+            .uiBorder(1.dp, palette.border, shape)
             .padding(horizontal = 15.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -564,7 +564,7 @@ private fun CompressionCard(
             .shadow(2.dp, shape)
             .clip(shape)
             .background(palette.card)
-            .border(1.dp, palette.border, shape)
+            .uiBorder(1.dp, palette.border, shape)
             .padding(horizontal = 15.dp, vertical = 14.dp),
         content = content
     )
@@ -643,7 +643,7 @@ private fun CompressionChoiceRow(
             .fillMaxWidth()
             .clip(shape)
             .background(background)
-            .border(1.dp, borderColor, shape)
+            .uiBorder(1.dp, borderColor, shape)
             .selectable(
                 selected = selected,
                 enabled = enabled,

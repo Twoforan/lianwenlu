@@ -1,15 +1,20 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.SliderDefaults
 import com.lianwenqi.app.ui.components.CenteredDialog
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.util.PageTurnSpeed
+import com.lianwenqi.app.util.ReaderTapGrid
+import com.lianwenqi.app.util.TapAction
+import com.lianwenqi.app.util.CurlStyle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -326,18 +331,64 @@ private fun PageTurnDialog(
     onReader: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var editingGrid by rememberSaveable { mutableStateOf(false) }
+    var cell by rememberSaveable { mutableStateOf(4) }
     var ink by rememberSaveable { mutableStateOf(reader.paperInkPercent) }
     CenteredDialog(onDismissRequest = onDismiss, modifier = Modifier.padding(24.dp)) {
         Surface(
             modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth().dialogContentTouchShield(),
             color = appColors.page,
             shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, appColors.divider)
+            border = uiBorderStroke(1.dp, appColors.divider)
         ) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("翻页设置", Modifier.weight(1f), color = appColors.text, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                    StyleTextAction(if (editingGrid) "返回" else "点击区域") { editingGrid = !editingGrid }
+                    Spacer(Modifier.width(14.dp))
                     StyleTextAction("完成", onDismiss)
+                }
+                StyleDivider()
+                if (editingGrid) {
+                    val grid = reader.tapGrid
+                    StyleLabel("选择阅读区域，再指定单击动作。所有翻页方式共用。")
+                    Spacer(Modifier.height(12.dp))
+                    repeat(3) { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            repeat(3) { col ->
+                                val index = row * 3 + col
+                                val active = cell == index
+                                Box(Modifier.weight(1f).heightIn(min = 54.dp).clip(StyleShape)
+                                    .background(if (active) appColors.surface else appColors.page)
+                                    .border(if (active) 3.dp else 1.dp,
+                                        if (active) appColors.accent else appColors.divider.decorativeBorder(), StyleShape)
+                                    .selectable(active, role = Role.RadioButton, onClick = { cell = index })
+                                    .semantics { contentDescription = "第${row + 1}行第${col + 1}列" },
+                                    contentAlignment = Alignment.Center) {
+                                    Text(grid[index].label, color = if (active) appColors.accent else appColors.text,
+                                        fontSize = 13.sp)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    val locked = grid[cell] == TapAction.MENU && grid.encoded.count { it == TapAction.MENU.code } == 1
+                    if (locked) {
+                        StyleLabel("请先把另一个区域设为菜单，再修改此处。")
+                    } else {
+                        StyleSegments(TapAction.entries.map { it.name to it.label }, grid[cell].name, true) { name ->
+                            val selected = cell
+                            onReader { it.copy(tapGrid = it.tapGrid.assign(selected, TapAction.valueOf(name))) }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    StyleTextAction("恢复默认分区") { onReader { it.copy(tapGrid = ReaderTapGrid.Default) } }
+                    return@Column
+                }
+                StyleLabel("仿真翻页样式")
+                Spacer(Modifier.height(10.dp))
+                StyleSegments(CurlStyle.entries.map { it.name to it.label }, reader.curlStyle.name, true) { name ->
+                    onReader { it.copy(curlStyle = CurlStyle.valueOf(name)) }
                 }
                 StyleDivider()
                 StyleLabel("翻页动画速度")
@@ -361,7 +412,7 @@ private fun PageTurnDialog(
                     colors = SliderDefaults.colors(thumbColor = appColors.accent, activeTrackColor = appColors.accent, inactiveTrackColor = appColors.divider),
                     modifier = Modifier.semantics { contentDescription = "纸张透字程度" }
                 )
-                StyleLabel("仅在仿真翻页时生效，0% 时纸背只显示背景。")
+                StyleLabel("仅普通和 iOS 仿真显示纸背，0% 时不透字。")
             }
         }
     }
@@ -395,7 +446,7 @@ private fun StyleSegments(
 ) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (outlinedSelection) 46.dp else 42.dp)
-            .background(appColors.page, StyleShape).border(1.dp, appColors.divider, StyleShape)
+            .background(appColors.page, StyleShape).uiBorder(1.dp, appColors.divider, StyleShape)
             .padding(5.dp).selectableGroup(),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -434,7 +485,7 @@ private fun StyleChoice(
     ) {
         Box(
             Modifier.fillMaxWidth().heightIn(min = 34.dp).background(if (selected) appColors.accentSoft else appColors.page, StyleShape)
-                .border(1.dp, if (selected) appColors.accentSoft else appColors.divider, StyleShape)
+                .border(1.dp, if (selected) appColors.accentSoft else appColors.divider.decorativeBorder(), StyleShape)
                 .padding(horizontal = 4.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -481,7 +532,7 @@ private fun StyleSizeButton(text: String, description: String, enabled: Boolean,
         contentAlignment = Alignment.Center
     ) {
         Box(
-            Modifier.size(34.dp).background(appColors.page, StyleShape).border(1.dp, appColors.divider, StyleShape),
+            Modifier.size(34.dp).background(appColors.page, StyleShape).uiBorder(1.dp, appColors.divider, StyleShape),
             contentAlignment = Alignment.Center
         ) {
             Text(text, color = appColors.muted.copy(alpha = if (enabled) 1f else 0.4f), fontSize = 14.sp, lineHeight = 22.sp)
@@ -501,7 +552,7 @@ private fun StyleColorRow(colors: List<Int>, selected: Int, label: String, onCus
                 ) {
                     Box(
                         Modifier.size(30.dp).background(appColors.surface, CircleShape)
-                            .border(if (selected == color) 2.dp else 1.dp, if (selected == color) appColors.accent else appColors.divider, CircleShape),
+                            .border(if (selected == color) 2.dp else 1.dp, if (selected == color) appColors.accent else appColors.divider.decorativeBorder(), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Box(Modifier.size(22.dp).background(Color(color), CircleShape))

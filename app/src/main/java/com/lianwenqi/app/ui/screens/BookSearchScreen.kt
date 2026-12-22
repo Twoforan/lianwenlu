@@ -1,9 +1,12 @@
 package com.lianwenqi.app.ui.screens
 
-import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
+import com.lianwenqi.app.ui.components.revealOnIme
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -171,7 +174,7 @@ private fun SearchField(
             .height(52.dp)
             .clip(fieldShape)
             .background(colors.surface)
-            .border(1.dp, colors.line, fieldShape)
+            .uiBorder(1.dp, colors.line, fieldShape)
             .semantics { contentDescription = "全书查找输入框" }
             .padding(start = 14.dp, end = 5.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -217,7 +220,7 @@ private fun SearchResultCard(
         modifier = Modifier.fillMaxWidth().testTag("book-search-result-$index"),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(if (selected) colors.soft else colors.surface),
-        border = BorderStroke(1.dp, border)
+        border = uiBorderStroke(1.dp, border)
     ) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.Top) {
             Box(
@@ -439,7 +442,7 @@ fun BookSearchScreen(
                         onClick = { searchTitle = !searchTitle },
                         shape = RoundedCornerShape(10.dp),
                         color = if (searchTitle) colors.soft else colors.surface,
-                        border = BorderStroke(1.dp, if (searchTitle) colors.accent.copy(alpha = 0.35f) else colors.line),
+                        border = BorderStroke(1.dp, if (searchTitle) colors.accent.copy(alpha = 0.35f) else colors.line.decorativeBorder()),
                         modifier = Modifier.semantics {
                             role = Role.Checkbox
                             contentDescription = "搜索章节标题"
@@ -453,7 +456,7 @@ fun BookSearchScreen(
                             Box(
                                 Modifier.size(16.dp).clip(RoundedCornerShape(5.dp))
                                     .background(if (searchTitle) colors.accent else colors.surface)
-                                    .border(1.dp, if (searchTitle) colors.accent else colors.line, RoundedCornerShape(5.dp)),
+                                    .border(1.dp, if (searchTitle) colors.accent else colors.line.decorativeBorder(), RoundedCornerShape(5.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (searchTitle) Text("✓", color = colors.onAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)

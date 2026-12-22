@@ -1,10 +1,10 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorder
 import android.app.Activity
 import android.content.ContextWrapper
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -130,7 +130,7 @@ internal fun ReaderTopBar(
                 ) {
                     IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
                         Box(
-                            Modifier.size(40.dp).border(1.dp, colors.divider, RoundedCornerShape(10.dp)),
+                            Modifier.size(40.dp).uiBorder(1.dp, colors.divider, RoundedCornerShape(10.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(

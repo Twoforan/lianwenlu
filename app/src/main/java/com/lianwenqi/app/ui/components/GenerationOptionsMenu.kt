@@ -1,8 +1,9 @@
 package com.lianwenqi.app.ui.components
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,7 +66,7 @@ internal fun GenerationOptionsMenu(
             offset = DpOffset(0.dp, 8.dp),
             shape = RoundedCornerShape(18.dp),
             containerColor = colors.surface,
-            border = BorderStroke(1.dp, colors.line),
+            border = uiBorderStroke(1.dp, colors.line),
             tonalElevation = 0.dp,
             shadowElevation = 8.dp
         ) {
@@ -139,7 +140,7 @@ private fun GenerationOptionRow(
         modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)
             .clip(shape)
             .background(if (checked) colors.soft else colors.surface)
-            .border(1.dp, if (checked) colors.accent.copy(alpha = 0.3f) else colors.line, shape)
+            .border(1.dp, if (checked) colors.accent.copy(alpha = 0.3f) else colors.line.decorativeBorder(), shape)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .semantics { stateDescription = if (checked) "已开启" else "已关闭" }
             .padding(horizontal = 13.dp, vertical = 12.dp),

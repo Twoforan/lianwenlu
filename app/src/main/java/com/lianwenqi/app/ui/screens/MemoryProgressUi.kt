@@ -1,8 +1,10 @@
 package com.lianwenqi.app.ui.screens
 
+import androidx.compose.foundation.border
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -113,7 +115,7 @@ internal fun MemoryProgressGroups(
             Box(
                 Modifier.clip(shape)
                     .background(if (selected) palette.accentSoft else palette.card)
-                    .border(1.dp, if (selected) palette.accent.copy(alpha = 0.28f) else palette.border, shape)
+                    .border(1.dp, if (selected) palette.accent.copy(alpha = 0.28f) else palette.border.decorativeBorder(), shape)
                     .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(id) })
                     .padding(horizontal = 14.dp, vertical = 11.dp),
                 contentAlignment = Alignment.Center
@@ -186,7 +188,7 @@ internal fun MemoryProgressBookCard(
         else -> palette.muted
     }
     Column(Modifier.fillMaxWidth().clip(shape).background(palette.card)
-        .border(1.dp, if (running) palette.accent.copy(alpha = 0.4f) else palette.border, shape)) {
+        .border(1.dp, if (running) palette.accent.copy(alpha = 0.4f) else palette.border.decorativeBorder(), shape)) {
         Column(Modifier.fillMaxWidth().clickable(enabled = !busy, role = Role.Button, onClickLabel = "查看章节进度", onClick = onOpen)
             .padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -219,7 +221,7 @@ internal fun MemoryProgressBookCard(
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = onRebuild, enabled = !busy && item.totalChapters > 0, modifier = Modifier.weight(1f).heightIn(min = 44.dp),
-                shape = RoundedCornerShape(9.dp), border = androidx.compose.foundation.BorderStroke(1.dp, palette.border),
+                shape = RoundedCornerShape(9.dp), border = uiBorderStroke(1.dp, palette.border),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.muted)
             ) {

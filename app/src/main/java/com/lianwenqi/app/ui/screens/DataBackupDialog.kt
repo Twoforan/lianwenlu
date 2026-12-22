@@ -1,6 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -101,7 +102,7 @@ internal fun DataBackupDialog(
                 shape = RoundedCornerShape(16.dp),
                 color = colors.surface,
                 contentColor = colors.text,
-                border = BorderStroke(1.dp, colors.line),
+                border = uiBorderStroke(1.dp, colors.line),
                 shadowElevation = 16.dp
             ) {
                 Column {
@@ -188,7 +189,7 @@ internal fun DataBackupDialog(
                                 onClick = { if (canExport) onShare() }, enabled = canExport,
                                 modifier = Modifier.weight(1f).heightIn(min = 46.dp),
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, colors.line),
+                                border = uiBorderStroke(1.dp, colors.line),
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     contentColor = colors.accent,
                                     disabledContentColor = colors.muted.copy(alpha = 0.5f)
@@ -235,7 +236,7 @@ private fun BackupOptionCard(
     Row(
         Modifier.fillMaxWidth().clip(shape)
             .background(if (checked) colors.soft.copy(alpha = 0.6f) else colors.surface)
-            .border(1.dp, if (checked) colors.accent.copy(alpha = 0.35f) else colors.line, shape)
+            .border(1.dp, if (checked) colors.accent.copy(alpha = 0.35f) else colors.line.decorativeBorder(), shape)
             .toggleable(value = checked, role = Role.Checkbox, onValueChange = onCheckedChange)
             .padding(horizontal = 12.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

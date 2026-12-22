@@ -1,6 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.decorativeBorder
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -79,7 +80,7 @@ internal fun OutlineFooter(
                     enabled = selectedCount > 0 && !busy,
                     modifier = Modifier.widthIn(min = 80.dp).heightIn(min = 48.dp),
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, if (selectedCount > 0 && !busy) error else colors.divider),
+                    border = BorderStroke(1.dp, if (selectedCount > 0 && !busy) error else colors.divider.decorativeBorder()),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = error),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                 ) { Text("删除大纲", fontSize = 12.sp, maxLines = 1) }

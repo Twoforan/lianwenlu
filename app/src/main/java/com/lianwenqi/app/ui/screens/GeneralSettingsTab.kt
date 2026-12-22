@@ -1,7 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorder
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -126,7 +126,7 @@ private fun GeneralSettingCard(
             .then(if (card.alpha < 1f) Modifier else Modifier.shadow(4.dp, shape))
             .clip(shape)
             .background(card)
-            .border(1.dp, border, shape)
+            .uiBorder(1.dp, border, shape)
             .clickable(role = Role.Button, onClick = item.onClick)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically

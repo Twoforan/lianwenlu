@@ -1,7 +1,7 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -123,7 +123,7 @@ internal fun AgentContentPreviewButton(
                     )
                     .testTag("agent_preview_button_$messageId"),
                 shape = shape,
-                border = BorderStroke(1.dp, appPalette(dark).divider),
+                border = uiBorderStroke(1.dp, appPalette(dark).divider),
                 colors = ButtonDefaults.outlinedButtonColors(
                     containerColor = appPalette(dark).accentSoft,
                     contentColor = appPalette(dark).accent
@@ -208,7 +208,7 @@ internal fun AgentContentPreviewDialog(
                         onClick = dismiss,
                         enabled = !saving,
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, colors.divider),
+                        border = uiBorderStroke(1.dp, colors.divider),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text),
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("agent_preview_cancel")
                     ) { Text("取消") }
@@ -259,7 +259,7 @@ internal fun AgentContentPreviewDialog(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
                 color = colors.page,
-                border = BorderStroke(1.dp, colors.divider)
+                border = uiBorderStroke(1.dp, colors.divider)
             ) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

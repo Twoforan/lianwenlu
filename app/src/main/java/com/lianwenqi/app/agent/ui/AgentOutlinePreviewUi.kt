@@ -1,6 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
-import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -129,7 +129,7 @@ internal fun AgentOutlinePreviewDialog(
             shape = RoundedCornerShape(10.dp),
             color = colors.page,
             contentColor = colors.text,
-            border = BorderStroke(1.dp, colors.divider)
+            border = uiBorderStroke(1.dp, colors.divider)
         ) {
             Column {
                 Row(
@@ -240,7 +240,7 @@ internal fun AgentOutlinePreviewDialog(
                                 onClick = dismiss, enabled = !saving,
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("agent_preview_cancel"),
                                 shape = buttonShape,
-                                border = BorderStroke(1.dp, colors.divider),
+                                border = uiBorderStroke(1.dp, colors.divider),
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     contentColor = if (dark) colors.secondary else appColors.muted
                                 ),

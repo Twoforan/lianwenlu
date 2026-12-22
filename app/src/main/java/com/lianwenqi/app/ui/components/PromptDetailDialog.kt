@@ -1,6 +1,6 @@
 package com.lianwenqi.app.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -93,7 +93,7 @@ internal fun PromptDetailDialog(
             shape = RoundedCornerShape(24.dp),
             color = colors.surface,
             contentColor = colors.text,
-            border = BorderStroke(1.dp, colors.line),
+            border = uiBorderStroke(1.dp, colors.line),
             shadowElevation = 18.dp
         ) {
             CompositionLocalProvider(
@@ -142,7 +142,7 @@ internal fun PromptDetailDialog(
                                 onClick = onDismiss,
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, colors.line),
+                                border = uiBorderStroke(1.dp, colors.line),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.secondary),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
                             ) {
@@ -215,7 +215,7 @@ internal fun PromptDetailNode(title: String, content: @Composable ColumnScope.()
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.line),
+        border = uiBorderStroke(1.dp, colors.line),
         shape = RoundedCornerShape(12.dp)
     ) {
         Column {
@@ -254,7 +254,7 @@ internal fun PromptDetailText(text: String) {
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(10.dp),
             color = colors.surface,
-            border = BorderStroke(1.dp, colors.line)
+            border = uiBorderStroke(1.dp, colors.line)
         ) {
             Text(text, Modifier.fillMaxWidth().padding(14.dp), color = colors.text, fontSize = 13.sp, lineHeight = 22.sp)
         }

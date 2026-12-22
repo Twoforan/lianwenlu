@@ -52,10 +52,20 @@ private val LocalBackdrop = compositionLocalOf<Backdrop?> { null }
 internal fun FrostedPage(path: String? = null, content: @Composable () -> Unit) {
     val enabled = LocalFrostedGlass.current
     val base = appColors
-    val palette = LocalThemeAccent.current.palette(base.night, enabled)
+    val original = LocalThemeAccent.current.palette(base.night, enabled)
+    val percent = LocalNavigationTransparency.current
+    val photo = if (path != null) key(path) {
+        produceState<Bitmap?>(null) {
+            value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }
+        }.value
+    } else null
+    val wallpaperOnly = !enabled && photo != null
+    val palette = remember(original, percent, wallpaperOnly) {
+        original.adjusted(percent, wallpaperOnly)
+    }
     val scheme = MaterialTheme.colorScheme
     val colors = remember(scheme, palette) {
-        if (!enabled) scheme else scheme.copy(
+        if (!enabled) scheme.copy(background = palette.page) else scheme.copy(
             background = palette.page, surface = palette.surface, surfaceVariant = palette.page,
             surfaceContainerLowest = palette.surface, surfaceContainerLow = palette.surface,
             surfaceContainer = palette.surface, surfaceBright = palette.surface, surfaceDim = palette.page,
@@ -69,11 +79,6 @@ internal fun FrostedPage(path: String? = null, content: @Composable () -> Unit) 
     }
     var size by remember { mutableStateOf(IntSize.Zero) }
     var origin by remember { mutableStateOf(Offset.Zero) }
-    val photo = if (enabled && path != null) key(path) {
-        produceState<Bitmap?>(null) {
-            value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }
-        }.value
-    } else null
     val step = with(LocalDensity.current) { 3.dp.toPx() }
     val backdrop = if (photo != null && size.width > 0 && size.height > 0) key(photo, size, step) {
         val blurred by produceState<ImageBitmap?>(null) {
@@ -100,7 +105,7 @@ internal fun FrostedPage(path: String? = null, content: @Composable () -> Unit) 
                 base.page.copy(alpha = 0.28f)
             ))))
         }
-        CompositionLocalProvider(LocalFrostedSurfaces provides enabled, LocalBackdrop provides backdrop) {
+        CompositionLocalProvider(LocalPagePalette provides palette, LocalFrostedSurfaces provides enabled, LocalBackdrop provides backdrop) {
             MaterialTheme(colorScheme = colors, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes,
                 content = content)
         }
@@ -152,8 +157,9 @@ private fun blurWallpaper(source: Bitmap, size: IntSize, step: Float): ImageBitm
 
 /** 只裁切背景绘制，不给长对话创建整卡图层。滚动坐标仅在绘制阶段读取。 */
 @Composable
-internal fun Modifier.frostedBackdrop(radius: Dp = 0.dp): Modifier {
+internal fun Modifier.frostedBackdrop(radius: Dp = 0.dp, transparency: Int = LocalNavigationTransparency.current): Modifier {
     if (!LocalFrostedSurfaces.current) return this
+    val strength = glassAlpha(1f, transparency)
     val backdrop = LocalBackdrop.current
     val night = appColors.night
     var position by remember { mutableStateOf(Offset.Zero) }
@@ -167,9 +173,9 @@ internal fun Modifier.frostedBackdrop(radius: Dp = 0.dp): Modifier {
         onDrawBehind {
             clipPath(path) {
                 if (backdrop != null) drawImage(
-                    backdrop.image, dstOffset = (backdrop.origin - position).round(), dstSize = backdrop.size
+                    backdrop.image, dstOffset = (backdrop.origin - position).round(), dstSize = backdrop.size, alpha = strength
                 )
-                drawRect(sheen)
+                drawRect(sheen, alpha = strength)
             }
         }
     }

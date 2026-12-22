@@ -1,8 +1,8 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorder
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -361,7 +361,7 @@ private fun MemoryDetailPage(
                             Modifier.fillMaxWidth()
                                 .clip(shape)
                                 .background(palette.card)
-                                .border(1.dp, palette.border, shape)
+                                .uiBorder(1.dp, palette.border, shape)
                                 .clickable(
                                     role = Role.Button,
                                     onClickLabel = if (expanded) "折叠${section.title}" else "展开${section.title}"
@@ -388,7 +388,7 @@ private fun MemoryDetailPage(
                     if (expanded) {
                         items(section.chapters, key = { "ch-${it.id}" }) { chapter ->
                             val shape = RoundedCornerShape(10.dp)
-                            Column(Modifier.clip(shape).background(palette.card).border(1.dp, palette.border, shape)) {
+                            Column(Modifier.clip(shape).background(palette.card).uiBorder(1.dp, palette.border, shape)) {
                                 MemoryChapterRow(chapter, vectorizing == null, palette) { askChapter = chapter }
                             }
                         }

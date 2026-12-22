@@ -1,0 +1,5 @@
+allprojects { p ->
+    p.pluginManager.withPlugin("com.android.application") {
+        p.androidComponents.finalizeDsl { dsl -> dsl.buildTypes.debug.applicationIdSuffix = ".teapreview" }
+    }
+}

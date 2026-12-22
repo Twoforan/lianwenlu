@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -253,7 +255,7 @@ fun OutlineDiffDialog(
                 analyzing -> Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = colors.page,
-                    border = BorderStroke(1.dp, colors.divider),
+                    border = uiBorderStroke(1.dp, colors.divider),
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Column(
@@ -378,7 +380,7 @@ fun OutlineDiffDialog(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = colors.page,
-                    border = BorderStroke(1.dp, colors.divider),
+                    border = uiBorderStroke(1.dp, colors.divider),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Column {
@@ -487,7 +489,7 @@ private fun OutlineSuggestionRow(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = colors.page,
-        border = BorderStroke(1.dp, if (checked) colors.accent else colors.divider),
+        border = BorderStroke(1.dp, if (checked) colors.accent else colors.divider.decorativeBorder()),
         shape = RoundedCornerShape(16.dp)
     ) {
         Column {
@@ -772,7 +774,7 @@ private fun OutlineOriginalContent(value: String, title: String = "原始内容"
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = colors.secondary.copy(alpha = 0.055f),
-        border = BorderStroke(1.dp, colors.divider),
+        border = uiBorderStroke(1.dp, colors.divider),
         shape = RoundedCornerShape(12.dp)
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -846,7 +848,7 @@ private fun OutlineInfoPanel(title: String, message: String, tone: Color? = null
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = tone?.copy(alpha = 0.045f) ?: colors.secondary.copy(alpha = 0.045f),
-        border = BorderStroke(1.dp, tone?.copy(alpha = 0.22f) ?: colors.divider),
+        border = uiBorderStroke(1.dp, tone?.copy(alpha = 0.22f) ?: colors.divider),
         shape = RoundedCornerShape(12.dp)
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

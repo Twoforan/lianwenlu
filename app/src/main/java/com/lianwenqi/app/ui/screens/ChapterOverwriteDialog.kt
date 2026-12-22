@@ -1,6 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,7 +64,7 @@ internal fun ChapterOverwriteDialog(
             shape = RoundedCornerShape(24.dp),
             color = colors.page,
             contentColor = colors.text,
-            border = BorderStroke(1.dp, colors.divider),
+            border = uiBorderStroke(1.dp, colors.divider),
             shadowElevation = 18.dp
         ) {
             Column {
@@ -105,7 +105,7 @@ internal fun ChapterOverwriteDialog(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                         color = colors.statusBar,
-                        border = BorderStroke(1.dp, colors.divider)
+                        border = uiBorderStroke(1.dp, colors.divider)
                     ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("目标章节", color = colors.secondary, fontSize = 11.sp, lineHeight = 17.sp)
@@ -130,7 +130,7 @@ internal fun ChapterOverwriteDialog(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, colors.divider),
+                        border = uiBorderStroke(1.dp, colors.divider),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
                     ) {

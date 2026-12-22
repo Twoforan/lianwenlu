@@ -1,11 +1,12 @@
 package com.lianwenqi.app.agent.ui
 
+import androidx.compose.foundation.border
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import android.view.WindowManager
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -188,7 +189,7 @@ internal fun AgentNovelExtractionSheet(
                         .testTag("agent_novel_book_picker"),
                     shape = RoundedCornerShape(14.dp),
                     color = colors.surface,
-                    border = BorderStroke(1.dp, colors.line)
+                    border = uiBorderStroke(1.dp, colors.line)
                 ) {
                     Row(
                         Modifier.padding(14.dp),
@@ -330,7 +331,7 @@ internal fun AgentNovelExtractionSheet(
                     enabled = !busy,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("agent_novel_send_normally"),
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, colors.line),
+                    border = uiBorderStroke(1.dp, colors.line),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.muted),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
                 ) { Text("作为普通附件", fontSize = 14.sp) }
@@ -374,7 +375,7 @@ private fun AgentNovelTargetOption(
             .fillMaxWidth()
             .clip(shape)
             .background(if (selected) colors.soft else colors.surface)
-            .border(1.dp, if (selected) colors.accent.copy(alpha = 0.45f) else colors.line, shape)
+            .border(1.dp, if (selected) colors.accent.copy(alpha = 0.45f) else colors.line.decorativeBorder(), shape)
             .toggleable(value = selected, enabled = enabled, role = Role.Checkbox) { checked ->
                 onSelectionChange(if (checked) selectedTargets + target else selectedTargets - target)
             }

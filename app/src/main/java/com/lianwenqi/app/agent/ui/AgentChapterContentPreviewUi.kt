@@ -1,7 +1,7 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -100,7 +100,7 @@ internal fun AgentChapterContentPreviewDialog(
             shape = RoundedCornerShape(10.dp),
             color = colors.page,
             contentColor = colors.text,
-            border = BorderStroke(1.dp, colors.divider)
+            border = uiBorderStroke(1.dp, colors.divider)
         ) {
             Column {
                 Row(
@@ -164,7 +164,7 @@ internal fun AgentChapterContentPreviewDialog(
                     Surface(
                         modifier = Modifier.fillMaxWidth().weight(1f),
                         shape = RoundedCornerShape(10.dp), color = colors.page,
-                        border = BorderStroke(1.dp, colors.divider)
+                        border = uiBorderStroke(1.dp, colors.divider)
                     ) {
                         Column(Modifier.clip(RoundedCornerShape(10.dp))
                             .verticalScroll(rememberScrollState()).padding(14.dp)) {
@@ -201,7 +201,7 @@ internal fun AgentChapterContentPreviewDialog(
                         OutlinedButton(
                             onClick = dismiss, enabled = !saving,
                             modifier = Modifier.weight(1f).height(actionHeight).testTag("agent_preview_cancel"),
-                            shape = buttonShape, border = BorderStroke(1.dp, colors.divider),
+                            shape = buttonShape, border = uiBorderStroke(1.dp, colors.divider),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.secondary),
                             contentPadding = PaddingValues(horizontal = 8.dp)
                         ) { Text("取消", fontSize = 12.sp) }

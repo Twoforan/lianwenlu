@@ -1,6 +1,10 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
+import com.lianwenqi.app.ui.theme.LocalShelfBorder
 import com.lianwenqi.app.ui.theme.frostedBackdrop
+import com.lianwenqi.app.ui.theme.LocalShelfTransparency
 import android.widget.Toast
 
 import androidx.activity.compose.BackHandler
@@ -355,7 +359,7 @@ fun BookshelfScreen(
                                 modifier = Modifier.width(131.dp),
                                 offset = DpOffset(0.dp, 8.dp),
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, palette.chipBorder),
+                                border = uiBorderStroke(1.dp, palette.chipBorder),
                                 containerColor = appColors.overlay,
                                 tonalElevation = 0.dp,
                                 shadowElevation = 8.dp
@@ -420,7 +424,7 @@ fun BookshelfScreen(
                                 modifier = Modifier.width(131.dp),
                                 offset = DpOffset(0.dp, 8.dp),
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, palette.chipBorder),
+                                border = uiBorderStroke(1.dp, palette.chipBorder),
                                 containerColor = appColors.overlay,
                                 tonalElevation = 0.dp,
                                 shadowElevation = 8.dp
@@ -454,7 +458,7 @@ fun BookshelfScreen(
                             modifier = Modifier.width(131.dp),
                             offset = DpOffset(0.dp, 8.dp),
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, palette.chipBorder),
+                            border = uiBorderStroke(1.dp, palette.chipBorder),
                             containerColor = appColors.overlay,
                             tonalElevation = 0.dp,
                             shadowElevation = 8.dp
@@ -934,7 +938,7 @@ private fun SquareIconButton(
         modifier = Modifier.size(36.dp).then(if (borderColor != null) Modifier.frostedBackdrop(10.dp) else Modifier),
         shape = shape,
         color = background,
-        border = borderColor?.let { BorderStroke(1.dp, it) },
+        border = borderColor?.let { uiBorderStroke(1.dp, it) },
         shadowElevation = shadowElevation
     ) {
         Box(
@@ -962,7 +966,7 @@ private fun ToolbarChip(text: String, palette: ShelfPalette, onClick: () -> Unit
             .clip(RoundedCornerShape(10.dp))
             .frostedBackdrop(10.dp)
             .background(palette.chipBg)
-            .border(1.dp, palette.chipBorder, RoundedCornerShape(10.dp))
+            .uiBorder(1.dp, palette.chipBorder, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center
@@ -995,7 +999,7 @@ private fun SortButton(
         modifier = Modifier.size(31.dp).frostedBackdrop(10.dp),
         shape = RoundedCornerShape(10.dp),
         color = palette.iconButtonBg,
-        border = BorderStroke(1.dp, palette.iconButtonBorder)
+        border = uiBorderStroke(1.dp, palette.iconButtonBorder)
     ) {
         Box(
             modifier = Modifier.fillMaxSize().clickable(onClick = onClick),
@@ -1053,18 +1057,20 @@ private fun ShelfBookRow(
     onPin: () -> Unit
 ) {
     val highlighted = batchMode && checked
+    val transparency = LocalShelfTransparency.current
+    val card = appColors.surfaceAt(transparency)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .height(128.dp)
-            .frostedBackdrop(15.dp)
+            .frostedBackdrop(15.dp, transparency)
             .combinedClickable(
                 onClick = { if (batchMode) onToggleCheck() else onClick() },
                 onLongClick = onMore
             ),
         shape = RoundedCornerShape(15.dp),
-        color = palette.card,
-        border = BorderStroke(
+        color = card,
+        border = if (!highlighted && !LocalShelfBorder.current) null else BorderStroke(
             if (highlighted) 1.5.dp else 1.dp,
             if (highlighted) palette.accent else palette.cardBorder
         ),

@@ -1,6 +1,8 @@
 package com.lianwenqi.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -106,7 +108,7 @@ private fun ChatModelSelector(
                 .testTag("chat-model-selector"),
             shape = shape,
             color = colors.page,
-            border = BorderStroke(1.dp, if (expanded) colors.accent.copy(alpha = 0.45f) else colors.divider)
+            border = BorderStroke(1.dp, if (expanded) colors.accent.copy(alpha = 0.45f) else colors.divider.decorativeBorder())
         ) {
             Row(
                 Modifier.heightIn(min = if (fullWidth) 48.dp else 36.dp)
@@ -203,7 +205,7 @@ private fun ChatModelMenu(
             Surface(
                 Modifier.width(menuWidth).heightIn(max = menuHeight).testTag("chat-model-menu"),
                 shape = RoundedCornerShape(14.dp), color = appColors.overlay,
-                border = BorderStroke(1.dp, colors.divider), shadowElevation = 12.dp
+                border = uiBorderStroke(1.dp, colors.divider), shadowElevation = 12.dp
             ) {
                 LazyColumn(
                     state = listState,

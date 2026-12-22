@@ -70,6 +70,7 @@ class ChapterEditorViewModel(
         configRepository.observePrompts(PromptType.QUICK)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val filterAiMarkdown = prefs.filterAiMarkdown
     val format: StateFlow<FormatSettings> =
         prefs.format.stateIn(viewModelScope, SharingStarted.Eagerly, FormatSettings())
 

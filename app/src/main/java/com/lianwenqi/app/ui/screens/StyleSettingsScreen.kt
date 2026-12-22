@@ -1,5 +1,9 @@
 package com.lianwenqi.app.ui.screens
 
+import androidx.compose.foundation.border
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -7,8 +11,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.border
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -951,7 +953,7 @@ internal fun StyleManagementTabBar(
             .shadow(2.dp, shape)
             .clip(shape)
             .background(palette.card)
-            .border(1.dp, palette.border, shape)
+            .uiBorder(1.dp, palette.border, shape)
             .selectableGroup()
             .padding(horizontal = 5.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1391,7 +1393,7 @@ private fun StyleProfileSortMenu(
             modifier = Modifier.size(31.dp).testTag("style-profile-sort"),
             shape = RoundedCornerShape(10.dp),
             color = palette.card,
-            border = BorderStroke(1.dp, palette.border)
+            border = uiBorderStroke(1.dp, palette.border)
         ) {
             Box(
                 Modifier.fillMaxSize().clickable(role = Role.Button, onClick = onExpand),
@@ -1411,7 +1413,7 @@ private fun StyleProfileSortMenu(
             modifier = Modifier.width(131.dp).testTag("style-profile-sort-menu"),
             offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp),
             shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, palette.border),
+            border = uiBorderStroke(1.dp, palette.border),
             containerColor = palette.card,
             tonalElevation = 0.dp,
             shadowElevation = 8.dp
@@ -1464,7 +1466,7 @@ private fun StyleCreateProfileCard(palette: StyleSettingsPalette, onClick: () ->
             .shadow(2.dp, shape)
             .clip(shape)
             .background(palette.card)
-            .border(1.dp, palette.border, shape)
+            .uiBorder(1.dp, palette.border, shape)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1598,7 +1600,7 @@ private fun StyleTagsCard(
         .fillMaxWidth()
         .shadow(2.dp, shape)
         .clip(shape)
-        .border(1.dp, palette.border, shape)
+        .uiBorder(1.dp, palette.border, shape)
     Surface(
         modifier = if (onClick == null) modifier else modifier.clickable(role = Role.Button, onClick = onClick),
         shape = shape,
@@ -1817,7 +1819,7 @@ private fun StyleProfileCard(
             .testTag("style-profile-${profile.id}")
             .shadow(2.dp, shape)
             .clip(shape)
-            .border(1.dp, if (selected) palette.accent else palette.border, shape)
+            .border(1.dp, if (selected) palette.accent else palette.border.decorativeBorder(), shape)
             .combinedClickable(
                 enabled = enabled,
                 role = if (selecting) Role.Checkbox else Role.Button,
@@ -1986,7 +1988,7 @@ internal fun StyleAnalysisDetailDialog(analysis: StyleAnalysis, onDismiss: () ->
                 modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().heightIn(max = minOf(720.dp, maxHeight))
                     .testTag("style-analysis-detail-dialog").dialogContentTouchShield(),
                 shape = RoundedCornerShape(18.dp), color = palette.card, contentColor = palette.title,
-                border = BorderStroke(1.dp, palette.border), shadowElevation = 16.dp
+                border = uiBorderStroke(1.dp, palette.border), shadowElevation = 16.dp
             ) {
                 Column {
                     Row(
@@ -2016,7 +2018,7 @@ internal fun StyleAnalysisDetailDialog(analysis: StyleAnalysis, onDismiss: () ->
                     ) {
                         Surface(
                             shape = RoundedCornerShape(12.dp), color = palette.tile,
-                            border = BorderStroke(1.dp, palette.border)
+                            border = uiBorderStroke(1.dp, palette.border)
                         ) {
                             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Text("整体风格", color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -2026,7 +2028,7 @@ internal fun StyleAnalysisDetailDialog(analysis: StyleAnalysis, onDismiss: () ->
                         analysisSections(analysis).forEach { section ->
                             Surface(
                                 shape = RoundedCornerShape(12.dp), color = palette.page,
-                                border = BorderStroke(1.dp, palette.border)
+                                border = uiBorderStroke(1.dp, palette.border)
                             ) {
                                 Column(
                                     Modifier.fillMaxWidth().padding(14.dp),
@@ -2041,7 +2043,7 @@ internal fun StyleAnalysisDetailDialog(analysis: StyleAnalysis, onDismiss: () ->
                         }
                         Surface(
                             shape = RoundedCornerShape(12.dp), color = palette.page,
-                            border = BorderStroke(1.dp, palette.border)
+                            border = uiBorderStroke(1.dp, palette.border)
                         ) {
                             Column(
                                 Modifier.fillMaxWidth().padding(14.dp),

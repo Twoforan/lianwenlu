@@ -1,9 +1,11 @@
 package com.lianwenqi.app.ui.screens
 
-import com.lianwenqi.app.ui.components.revealOnIme
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
+import com.lianwenqi.app.ui.components.revealOnIme
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -171,7 +173,7 @@ internal fun ShelfGroupManagementDialog(
         if (groups.isEmpty()) {
             Box(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(colors.card)
-                    .border(1.dp, colors.border, RoundedCornerShape(13.dp)).padding(horizontal = 16.dp, vertical = 24.dp),
+                    .uiBorder(1.dp, colors.border, RoundedCornerShape(13.dp)).padding(horizontal = 16.dp, vertical = 24.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -186,7 +188,7 @@ internal fun ShelfGroupManagementDialog(
                 groups.forEach { group ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(colors.card)
-                            .border(1.dp, colors.border, RoundedCornerShape(13.dp))
+                            .uiBorder(1.dp, colors.border, RoundedCornerShape(13.dp))
                             .padding(start = 12.dp, end = 6.dp, top = 9.dp, bottom = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -200,7 +202,7 @@ internal fun ShelfGroupManagementDialog(
                         }
                         OutlinedButton(
                             onClick = { onSelect(group) }, modifier = Modifier.height(34.dp), shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, colors.border), colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accent),
+                            border = uiBorderStroke(1.dp, colors.border), colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accent),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp)
                         ) { Text("查看", fontSize = 10.sp) }
                         IconButton(onClick = { onDelete(group) }, modifier = Modifier.size(38.dp)) {
@@ -238,7 +240,7 @@ internal fun ShelfDeleteGroupDialog(night: Boolean, groupName: String, bookCount
 private fun GroupChoiceRow(title: String, subtitle: String, selected: Boolean, colors: GroupDialogColors, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) colors.accentSoft else colors.card)
-            .border(1.dp, if (selected) colors.accent.copy(alpha = 0.55f) else colors.border, RoundedCornerShape(12.dp))
+            .border(1.dp, if (selected) colors.accent.copy(alpha = 0.55f) else colors.border.decorativeBorder(), RoundedCornerShape(12.dp))
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -265,7 +267,7 @@ private fun GroupDialogFrame(
                 modifier = Modifier.fillMaxWidth(0.96f).widthIn(max = 460.dp)
                     .dialogContentTouchShield(),
                 shape = RoundedCornerShape(15.dp),
-                color = colors.surface, border = BorderStroke(1.dp, colors.border), shadowElevation = 18.dp
+                color = colors.surface, border = uiBorderStroke(1.dp, colors.border), shadowElevation = 18.dp
             ) {
             Column(Modifier.fillMaxWidth().heightIn(max = 620.dp)) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 15.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -302,7 +304,7 @@ private fun GroupDialogFrame(
 private fun GroupDialogOutlineAction(label: String, colors: GroupDialogColors, modifier: Modifier, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick, modifier = modifier.height(44.dp), shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, colors.border), colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.body),
+        border = uiBorderStroke(1.dp, colors.border), colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.body),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)
     ) { Text(label, fontSize = 12.sp, maxLines = 1) }
 }

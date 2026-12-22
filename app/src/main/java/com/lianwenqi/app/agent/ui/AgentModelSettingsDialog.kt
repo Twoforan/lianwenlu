@@ -1,6 +1,8 @@
 package com.lianwenqi.app.agent.ui
 
 import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -159,7 +161,7 @@ private fun AgentModelSettingCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.line)
+        border = uiBorderStroke(1.dp, colors.line)
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -216,7 +218,7 @@ private fun AgentSettingsModelPicker(
             },
             shape = RoundedCornerShape(11.dp),
             color = colors.page,
-            border = BorderStroke(1.dp, if (expanded) colors.accent else colors.line)
+            border = BorderStroke(1.dp, if (expanded) colors.accent else colors.line.decorativeBorder())
         ) {
             Row(
                 Modifier.heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 10.dp),
@@ -245,7 +247,7 @@ private fun AgentSettingsModelPicker(
             shape = RoundedCornerShape(12.dp),
             containerColor = colors.surface,
             tonalElevation = 0.dp,
-            border = BorderStroke(1.dp, colors.line)
+            border = uiBorderStroke(1.dp, colors.line)
         ) {
             if (followLabel != null) {
                 AgentSettingsModelMenuItem(

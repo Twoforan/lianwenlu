@@ -1,6 +1,7 @@
 package com.lianwenqi.app.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -99,7 +100,7 @@ fun StyleProfilePickerDialog(
             shape = RoundedCornerShape(16.dp),
             color = colors.surface,
             contentColor = colors.title,
-            border = BorderStroke(1.dp, colors.border),
+            border = uiBorderStroke(1.dp, colors.border),
             shadowElevation = 18.dp
         ) {
             Column {
@@ -154,7 +155,7 @@ fun StyleProfilePickerDialog(
                         state.loading -> item(key = "loading") {
                             Surface(
                                 color = colors.surface, shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, colors.border)
+                                border = uiBorderStroke(1.dp, colors.border)
                             ) {
                                 Row(
                                     Modifier.fillMaxWidth().padding(16.dp),
@@ -240,7 +241,7 @@ fun StyleProfilePickerDialog(
                             onClick = onDismiss,
                             modifier = Modifier.weight(1f).heightIn(min = 46.dp),
                             shape = actionShape,
-                            border = BorderStroke(1.dp, colors.border),
+                            border = uiBorderStroke(1.dp, colors.border),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.body),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
                         ) {
@@ -278,7 +279,7 @@ private fun StyleOptionRow(
     Row(
         Modifier.fillMaxWidth().clip(shape)
             .background(if (selected) colors.accentSoft else colors.surface)
-            .border(1.dp, if (selected) colors.accent.copy(alpha = 0.55f) else colors.border, shape)
+            .border(1.dp, if (selected) colors.accent.copy(alpha = 0.55f) else colors.border.decorativeBorder(), shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -322,7 +323,7 @@ private fun StylePickerNotice(
         modifier = Modifier.fillMaxWidth(),
         color = colors.surface,
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, colors.border)
+        border = uiBorderStroke(1.dp, colors.border)
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -335,7 +336,7 @@ private fun StylePickerNotice(
                     onClick = onRetry,
                     modifier = Modifier.heightIn(min = 44.dp),
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, colors.border),
+                    border = uiBorderStroke(1.dp, colors.border),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accent),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
                 ) {

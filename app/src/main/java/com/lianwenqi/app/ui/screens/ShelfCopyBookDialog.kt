@@ -1,6 +1,8 @@
 package com.lianwenqi.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -107,7 +109,7 @@ internal fun ShelfCopyBookDialog(
                 shape = RoundedCornerShape(16.dp),
                 color = colors.surface,
                 contentColor = colors.title,
-                border = BorderStroke(1.dp, colors.border),
+                border = uiBorderStroke(1.dp, colors.border),
                 shadowElevation = 18.dp
             ) {
                 Column {
@@ -144,7 +146,7 @@ internal fun ShelfCopyBookDialog(
                     ) {
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                .background(colors.card).border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                                .background(colors.card).uiBorder(1.dp, colors.border, RoundedCornerShape(12.dp))
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -207,7 +209,7 @@ internal fun ShelfCopyBookDialog(
                                 onClick = onDismiss,
                                 modifier = Modifier.weight(1f).heightIn(min = 46.dp),
                                 shape = actionShape,
-                                border = BorderStroke(1.dp, colors.border),
+                                border = uiBorderStroke(1.dp, colors.border),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.body),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
                             ) {
@@ -254,7 +256,7 @@ private fun CopyBookOptionCard(
     Row(
         modifier.fillMaxWidth().clip(shape)
             .background(if (checked) colors.accentSoft else colors.surface)
-            .border(1.dp, if (checked) colors.accent.copy(alpha = 0.45f) else colors.border, shape)
+            .border(1.dp, if (checked) colors.accent.copy(alpha = 0.45f) else colors.border.decorativeBorder(), shape)
             .toggleable(value = checked, role = Role.Checkbox, onValueChange = onCheckedChange)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -1,10 +1,10 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import android.graphics.Color as AndroidColor
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -90,7 +90,7 @@ fun ReaderColorPickerDialog(
             color = colors.page,
             contentColor = colors.text,
             shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, colors.divider)
+            border = uiBorderStroke(1.dp, colors.divider)
         ) {
             Column {
                 Row(
@@ -126,7 +126,7 @@ fun ReaderColorPickerDialog(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
                         color = colors.statusBar,
-                        border = BorderStroke(1.dp, colors.divider)
+                        border = uiBorderStroke(1.dp, colors.divider)
                     ) {
                         Column(
                             Modifier.padding(16.dp),
@@ -158,7 +158,7 @@ fun ReaderColorPickerDialog(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         shape = actionShape,
-                        border = BorderStroke(1.dp, colors.divider),
+                        border = uiBorderStroke(1.dp, colors.divider),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text)
                     ) { Text("取消", fontSize = 14.sp) }
                     Button(
@@ -180,11 +180,11 @@ fun ReaderColorPickerDialog(
 private fun ColorPreview(label: String, argb: Int, colors: BookDetailColors, modifier: Modifier) {
     Column(
         modifier.background(colors.statusBar, RoundedCornerShape(12.dp))
-            .border(1.dp, colors.divider, RoundedCornerShape(12.dp)).padding(12.dp),
+            .uiBorder(1.dp, colors.divider, RoundedCornerShape(12.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(20.dp).background(Color(argb), CircleShape).border(1.dp, colors.divider, CircleShape))
+            Box(Modifier.size(20.dp).background(Color(argb), CircleShape).uiBorder(1.dp, colors.divider, CircleShape))
             Text(label, color = colors.secondary, fontSize = 12.sp, lineHeight = 18.sp)
         }
         Text(

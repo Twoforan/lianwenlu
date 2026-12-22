@@ -1,9 +1,11 @@
 package com.lianwenqi.app.ui.components
 
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
@@ -182,7 +184,7 @@ fun BookFormDialog(
                 ) { },
             shape = RoundedCornerShape(14.dp),
             color = appColors.surface,
-            border = BorderStroke(1.dp, appColors.divider),
+            border = uiBorderStroke(1.dp, appColors.divider),
             shadowElevation = 16.dp
         ) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -349,7 +351,7 @@ fun BookFormDialog(
                                             .heightIn(max = (240 * s).dp),
                                         offset = DpOffset(0.dp, (8 * s).dp),
                                         shape = RoundedCornerShape((10 * s).dp),
-                                        border = BorderStroke(1.dp, appColors.divider),
+                                        border = uiBorderStroke(1.dp, appColors.divider),
                                         containerColor = appColors.surface,
                                         tonalElevation = 0.dp,
                                         shadowElevation = 8.dp
@@ -413,7 +415,7 @@ fun BookFormDialog(
                                     .heightIn(max = (220 * s).dp)
                                     .clip(RoundedCornerShape((10 * s).dp))
                                     .background(appColors.surface)
-                                    .border(1.dp, appColors.divider, RoundedCornerShape((10 * s).dp))
+                                    .uiBorder(1.dp, appColors.divider, RoundedCornerShape((10 * s).dp))
                                     .verticalScroll(rememberScrollState())
                             ) {
                                 ModelOptionRow(
@@ -510,7 +512,7 @@ fun BookFormDialog(
                                 .height((43 * s).dp)
                                 .clip(RoundedCornerShape((13 * s).dp))
                                 .background(appColors.surface)
-                                .border(1.dp, appColors.divider, RoundedCornerShape((13 * s).dp))
+                                .uiBorder(1.dp, appColors.divider, RoundedCornerShape((13 * s).dp))
                                 .clickable { onDismiss() },
                             contentAlignment = Alignment.Center
                         ) {
@@ -642,7 +644,7 @@ private fun CoverCard(
             .height((165 * s).dp)
             .clip(RoundedCornerShape((15 * s).dp))
             .background(appColors.page)
-            .border(1.dp, appColors.divider, RoundedCornerShape((15 * s).dp))
+            .uiBorder(1.dp, appColors.divider, RoundedCornerShape((15 * s).dp))
             .padding(horizontal = (14 * s).dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -729,7 +731,7 @@ private fun CoverSwatch(color: Int, selected: Boolean, s: Float, onClick: () -> 
             )
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) appColors.accent else appColors.divider,
+                color = if (selected) appColors.accent else appColors.divider.decorativeBorder(),
                 shape = CircleShape
             )
             .clickable { onClick() }
@@ -750,7 +752,7 @@ private fun GlyphGrid(s: Float, selected: String?, onSelect: (String) -> Unit) {
                             .background(appColors.surface)
                             .border(
                                 width = 1.dp,
-                                color = if (g == selected) appColors.accent else appColors.divider,
+                                color = if (g == selected) appColors.accent else appColors.divider.decorativeBorder(),
                                 shape = RoundedCornerShape((10 * s).dp)
                             )
                             .clickable { onSelect(g) },
@@ -780,7 +782,7 @@ private fun SegmentButton(
             .background(if (selected) appColors.accentSoft else appColors.surface)
             .border(
                 width = 1.dp,
-                color = if (selected) appColors.accentSoft else appColors.divider,
+                color = if (selected) appColors.accentSoft else appColors.divider.decorativeBorder(),
                 shape = RoundedCornerShape((10 * s).dp)
             )
             .clickable { onClick() },
@@ -822,7 +824,7 @@ private fun FormInput(
             .height((heightDp * s).dp)
             .clip(shape)
             .background(appColors.surface)
-            .border(1.dp, appColors.divider, shape)
+            .uiBorder(1.dp, appColors.divider, shape)
             .padding(horizontal = (14 * s).dp, vertical = (10 * s).dp),
         contentAlignment = textAlignment
     ) {
@@ -937,7 +939,7 @@ private fun SelectBox(
             .height((39 * s).dp)
             .clip(shape)
             .background(appColors.surface)
-            .border(1.dp, if (expanded) appColors.accentSoft else appColors.divider, shape)
+            .border(1.dp, if (expanded) appColors.accentSoft else appColors.divider.decorativeBorder(), shape)
             .clickable { onClick() }
             .padding(horizontal = (14 * s).dp),
         verticalAlignment = Alignment.CenterVertically

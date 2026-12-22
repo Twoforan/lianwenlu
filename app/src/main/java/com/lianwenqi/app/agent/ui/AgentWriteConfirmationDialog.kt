@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -274,7 +275,7 @@ private fun AgentWriteDialogHeading(title: String, subtitle: String, warning: Bo
 @Composable
 private fun AgentWriteSection(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val colors = agentHistoryPalette()
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = colors.surface, border = BorderStroke(1.dp, colors.line)) {
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = colors.surface, border = uiBorderStroke(1.dp, colors.line)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 }

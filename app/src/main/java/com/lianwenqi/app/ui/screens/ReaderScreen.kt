@@ -20,9 +20,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -145,14 +145,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import ptq.mpga.ptqbookpageview.widget.PTQBookPageView
-import ptq.mpga.ptqbookpageview.widget.PTQBookPageViewRequest
-import ptq.mpga.ptqbookpageview.widget.PTQBookPageViewState
 import androidx.compose.foundation.pager.PagerDefaults
+import com.lianwenqi.app.util.ReaderTapGrid
+import com.lianwenqi.app.util.TapAction
 import com.lianwenqi.app.util.PageTurnSpeed
-import ptq.mpga.ptqbookpageview.widget.PTQBookPageViewConfig
-import ptq.mpga.ptqbookpageview.widget.LocalRefreshPaper
-import ptq.mpga.ptqbookpageview.widget.PaperTexture
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -163,13 +159,7 @@ private const val READER_FOOTER_SPACE = 22
 private const val CHAPTER_SWIPE_PX = 140f
 private const val CHAPTER_SWIPE_DP = 56
 
-/** 仿真 / 覆盖翻页的手势触发阈值（px）与单次翻页动画时长（ms） */
 private const val TURN_FLICK_PX = 70f
-private const val TURN_ANIM_MS = 420
-private const val TURN_CANCEL_MS = 180
-
-/** 仿真翻页：拖动距离超过页面宽度的该比例即提交翻页（替代组件默认的"松手点是否越过屏幕中线"） */
-private const val CURL_COMMIT_RATIO = 0.18f
 
 /** 一次性章内定位请求；每次创建新实例，以支持重复定位到同一进度。 */
 internal class ReaderSeekRequest(
@@ -735,6 +725,7 @@ fun ReaderScreen(
         ) {
             when (settings.pageStyle) {
                 ReaderPageStyle.SCROLL -> ScrollReader(
+                    tapGrid = settings.tapGrid,
                     turnSpeed = settings.pageTurnSpeed,
                     chapters = chapters,
                     initialIndex = initialIndex,
@@ -1068,7 +1059,8 @@ fun ReaderScreen(
  */
 @Composable
 internal fun ScrollReader(
-    turnSpeed: PageTurnSpeed = PageTurnSpeed.NORMAL,
+    tapGrid: ReaderTapGrid = ReaderTapGrid.Default,
+    turnSpeed: PageTurnSpeed = PageTurnSpeed.MODERATE,
     chapters: List<Chapter>,
     initialIndex: Int,
     jumpIndex: Int,
@@ -1125,11 +1117,19 @@ internal fun ScrollReader(
         }
     }
 
+    val tapScope = rememberCoroutineScope()
+    fun scrollPage(direction: Int) {
+        val viewport = listState.layoutInfo.viewportSize.height
+        if (viewport > 0) tapScope.launch {
+            listState.animateScrollBy(direction * viewport * 0.9f, tween(turnSpeed.millis))
+        }
+    }
+
     // 音量键：滚动模式按一屏滚动
     LaunchedEffect(navTick) {
         if (navTick <= 0) return@LaunchedEffect
         val viewport = listState.layoutInfo.viewportSize.height
-        if (viewport > 0) listState.animateScrollBy(navDir * viewport * 0.9f, tween(turnSpeed.duration(300)))
+        if (viewport > 0) listState.animateScrollBy(navDir * viewport * 0.9f, tween(turnSpeed.millis))
     }
 
     // 当前章节 = 可视区中线所在的章节项
@@ -1255,7 +1255,7 @@ internal fun ScrollReader(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(Unit) { detectTapGestures { onToggleMenu() } },
+            .readerTapZones(tapGrid, { scrollPage(-1) }, { scrollPage(1) }, onToggleMenu),
         contentPadding = PaddingValues(
             start = format.readerPadStart.dp,
             end = format.readerPadEnd.dp,
@@ -1485,7 +1485,7 @@ internal fun PagedReader(
                     animate(
                         initialValue = turnProgress,
                         targetValue = if (commit) 1f else 0f,
-                        animationSpec = tween(reader.pageTurnSpeed.duration(if (commit) TURN_ANIM_MS else TURN_CANCEL_MS))
+                        animationSpec = tween((reader.pageTurnSpeed.millis * abs((if (commit) 1f else 0f) - turnProgress)).toInt())
                     ) { value, _ -> turnProgress = value }
                     if (commit) {
                         commitFlip(destination)
@@ -1585,7 +1585,7 @@ internal fun PagedReader(
                     if (simplePage < pages.lastIndex) simplePage++ else nextChapter()
                 ReaderPageStyle.SLIDE ->
                     if (pagerState.currentPage < pages.lastIndex) {
-                        pageScope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1, animationSpec = tween(reader.pageTurnSpeed.duration(300))) }
+                        pageScope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1, animationSpec = tween(reader.pageTurnSpeed.millis)) }
                     } else {
                         nextChapter()
                     }
@@ -1599,7 +1599,7 @@ internal fun PagedReader(
                     if (simplePage > 0) simplePage-- else prevChapter()
                 ReaderPageStyle.SLIDE ->
                     if (pagerState.currentPage > 0) {
-                        pageScope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1, animationSpec = tween(reader.pageTurnSpeed.duration(300))) }
+                        pageScope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1, animationSpec = tween(reader.pageTurnSpeed.millis)) }
                     } else {
                         prevChapter()
                     }
@@ -1617,20 +1617,12 @@ internal fun PagedReader(
 
         /** 单页内容：纸张背景 + 正文；仿真与覆盖翻页共用同一份页面 */
         @Composable
-        fun pageSurface(index: Int, paper: PaperTexture? = null) {
+        fun pageSurface(index: Int) {
             Box(Modifier.fillMaxSize()) {
                 // 纸张背景随页面一起翻动，否则只有文字在动
-                val refreshPaper = LocalRefreshPaper.current
-                var captured by remember(paper) { mutableStateOf(false) }
-                Box(if (refreshPaper != null && paper != null) paper.capture else Modifier) {
-                    ReaderBackgroundLayer(style, reader, onReady = {
-                        if (index == flipIndex()) onBackgroundReady()
-                        if (paper != null && refreshPaper != null && !captured) {
-                            captured = true
-                            refreshPaper()
-                        }
-                    })
-                }
+                ReaderBackgroundLayer(style, reader, onReady = {
+                    if (index == flipIndex()) onBackgroundReady()
+                })
                 Box(Modifier.fillMaxSize().padding(pagePadding)) {
                     Text(
                         text = flipPages.getOrNull(index)?.text ?: AnnotatedString(""),
@@ -1661,7 +1653,7 @@ internal fun PagedReader(
                         )
                     }
                     .readerTapZones(
-                        vertical = false,
+                        grid = reader.tapGrid,
                         onPrev = { prevPage() },
                         onNext = { nextPage() },
                         onToggleMenu = { toggleMenu() }
@@ -1679,7 +1671,7 @@ internal fun PagedReader(
                 state = pagerState,
                 flingBehavior = PagerDefaults.flingBehavior(
                     state = pagerState,
-                    snapAnimationSpec = tween(reader.pageTurnSpeed.duration(300))
+                    snapAnimationSpec = tween(reader.pageTurnSpeed.millis)
                 ),
                 modifier = Modifier
                     .fillMaxSize()
@@ -1713,7 +1705,7 @@ internal fun PagedReader(
                     Modifier
                         .fillMaxSize()
                         .readerTapZones(
-                            vertical = true,
+                            grid = reader.tapGrid,
                             onPrev = { prevPage() },
                             onNext = { nextPage() },
                             onToggleMenu = { toggleMenu() }
@@ -1728,18 +1720,11 @@ internal fun PagedReader(
                 }
             }
         } else if (pageStyle == ReaderPageStyle.SIMULATION) {
-            // 仿真翻页交给 PTQFlipper 的纸张卷曲组件：拖动跟手，带网格扭曲、纸背与阴影
-            val paper = remember(reader.backgroundType, reader.backgroundImage, reader.importedImages, style.backgroundColor) {
-                if (reader.backgroundType == ReaderBackgroundType.IMAGE) PaperTexture(Color(style.backgroundColor)) else null
-            }
             CurlFlipReader(
-                config = PTQBookPageViewConfig(
-                    pageColor = Color(style.backgroundColor),
-                    paper = paper,
-                    inkPercent = reader.paperInkPercent,
-                    phaseMillis = reader.pageTurnSpeed.duration(100)
-                ),
-                pages = flipPages,
+                reader = reader,
+                pageColor = Color(style.backgroundColor),
+                pageCount = flipPages.size,
+                contentKey = flipPages,
                 currentPage = flipIndex(),
                 navTick = navTick,
                 navDir = navDir,
@@ -1747,7 +1732,7 @@ internal fun PagedReader(
                 onPrevChapter = { prevChapter() },
                 onNextChapter = { nextChapter() },
                 onToggleMenu = { toggleMenu() },
-                pageContent = { index -> pageSurface(index, paper) }
+                pageContent = { index -> pageSurface(index) }
             )
         } else {
             // 覆盖：旧页不动，新页连同背景从右侧（向后翻时从左侧）滑入
@@ -1798,7 +1783,7 @@ internal fun PagedReader(
                         )
                     }
                     .readerTapZones(
-                        vertical = false,
+                        grid = reader.tapGrid,
                         onPrev = { prevPage() },
                         onNext = { nextPage() },
                         onToggleMenu = { toggleMenu() }
@@ -1833,242 +1818,33 @@ internal fun PagedReader(
     }
 }
 
-/**
- * 阅读器点击分区（分页模式下使用）：
- * - 左/上 1/3：上一页，立即响应
- * - 右/下 1/3：下一页，立即响应
- * - 中间 1/3 的中央 1/5（0.4~0.6）：单击立即呼出/收起菜单
- * - 中间 1/3 的其余部分：单击下一页（等待双击判定超时后生效），双击呼出/收起菜单
- */
 @Composable
 private fun Modifier.readerTapZones(
-    vertical: Boolean,
+    grid: ReaderTapGrid,
     onPrev: () -> Unit,
     onNext: () -> Unit,
     onToggleMenu: () -> Unit
 ): Modifier {
-    val scope = rememberCoroutineScope()
     val latestPrev by rememberUpdatedState(onPrev)
     val latestNext by rememberUpdatedState(onNext)
     val latestMenu by rememberUpdatedState(onToggleMenu)
-    return this.pointerInput(vertical) {
-        val slop = viewConfiguration.touchSlop
-        val doubleTapTimeout = viewConfiguration.doubleTapTimeoutMillis.toLong()
-        // 中间区域的单击要等双击判定超时后才能确定，避免把双击的第一下当成翻页
-        var pendingSingleTap: Job? = null
-        var lastMiddleTapUp = 0L
-        awaitPointerEventScope {
+    return pointerInput(grid) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
             while (true) {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                val start = down.position
-                var moved = false
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if ((change.position - start).getDistance() > slop) moved = true
-                    if (!change.pressed) break
+                val event = awaitPointerEvent()
+                val change = event.changes.singleOrNull() ?: return@awaitEachGesture
+                if (change.id != down.id || change.isConsumed ||
+                    (change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                    return@awaitEachGesture
                 }
-                if (moved) continue
-                val ratio = if (vertical) {
-                    start.y / size.height.coerceAtLeast(1).toFloat()
-                } else {
-                    start.x / size.width.coerceAtLeast(1).toFloat()
-                }
-                when {
-                    ratio < 1f / 3f -> {
-                        pendingSingleTap?.cancel()
-                        pendingSingleTap = null
-                        lastMiddleTapUp = 0L
-                        latestPrev()
-                    }
-
-                    ratio > 2f / 3f -> {
-                        pendingSingleTap?.cancel()
-                        pendingSingleTap = null
-                        lastMiddleTapUp = 0L
-                        latestNext()
-                    }
-
-                    // 正中最窄的一带：单击直接开关菜单，不必等双击判定
-                    ratio in 0.4f..0.6f -> {
-                        pendingSingleTap?.cancel()
-                        pendingSingleTap = null
-                        lastMiddleTapUp = 0L
-                        latestMenu()
-                    }
-
-                    else -> {
-                        val now = System.currentTimeMillis()
-                        if (now - lastMiddleTapUp <= doubleTapTimeout) {
-                            pendingSingleTap?.cancel()
-                            pendingSingleTap = null
-                            lastMiddleTapUp = 0L
-                            latestMenu()
-                        } else {
-                            lastMiddleTapUp = now
-                            pendingSingleTap?.cancel()
-                            pendingSingleTap = scope.launch {
-                                delay(doubleTapTimeout)
-                                latestNext()
-                            }
-                        }
-                    }
-                }
+                if (!change.pressed) break
             }
-        }
-    }
-}
-
-/**
- * 仿真翻页容器：内部使用移植自 PTQFlipper（MIT，https://github.com/FantasticPornTaiQiang/PTQFlipper）
- * 的 PTQBookPageView，由它负责纸张卷曲、网格扭曲、纸背与阴影的绘制。
- *
- * - [currentPage] 为外部受控页码（可能落在前后章的跨章页上），翻页完成后通过 [onPageChange] 交回新页码
- * - 本章首页 / 末页继续翻时交给 [onPrevChapter] / [onNextChapter] 切章
- * - 左右三分之一点击翻页；中间三分之一单击翻下一页、双击呼出菜单，正中五分之一单击直接呼出菜单
- * - 拖动距离超过页面宽度的 [CURL_COMMIT_RATIO] 即提交翻页
- * - 音量键通过 [navTick] / [navDir] 触发，复用组件内部的翻页动画
- */
-@Composable
-private fun CurlFlipReader(
-    pages: List<ReaderPage>,
-    currentPage: Int,
-    config: PTQBookPageViewConfig,
-    navTick: Int,
-    navDir: Int,
-    onPageChange: (Int) -> Unit,
-    onPrevChapter: () -> Unit,
-    onNextChapter: () -> Unit,
-    onToggleMenu: () -> Unit,
-    pageContent: @Composable (Int) -> Unit
-) {
-    val pageCount = pages.size.coerceAtLeast(1)
-    val safePage = currentPage.coerceIn(0, pageCount - 1)
-    // 页码 / 页数直接派生：换章后与新页面列表在同一帧生效，
-    // 若用 LaunchedEffect 延迟写入，会先按旧页码渲染一帧旧内容，表现为翻页闪一下
-    val viewState = remember(pageCount, safePage) {
-        PTQBookPageViewState(pageCount, safePage)
-    }
-    val pageColor = config.pageColor
-    // 程序化翻页（音量键）与位图刷新入口
-    val turnRequest = remember { PTQBookPageViewRequest() }
-    val latestPageCount by rememberUpdatedState(pageCount)
-    val latestOnPageChange by rememberUpdatedState(onPageChange)
-    val latestPrevChapter by rememberUpdatedState(onPrevChapter)
-    val latestNextChapter by rememberUpdatedState(onNextChapter)
-    val latestToggleMenu by rememberUpdatedState(onToggleMenu)
-    val tapScope = rememberCoroutineScope()
-
-    // 重新分页 / 换章后页面位图需要重拍；不重建组件，避免跨章翻页时闪一下
-    LaunchedEffect(pages, config.paper, pageColor) {
-        turnRequest.refresh()
-    }
-
-    // 音量键翻页：复用组件内部的翻页动画
-    var handledNavTick by remember { mutableIntStateOf(navTick) }
-    LaunchedEffect(navTick) {
-        if (navTick == handledNavTick) return@LaunchedEffect
-        handledNavTick = navTick
-        if (navDir > 0) turnRequest.next() else turnRequest.previous()
-    }
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            // 中间三分之一：单击翻下一页、双击呼出菜单（两侧保持翻页器的即时响应）
-            .pointerInput(Unit) {
-                val slop = viewConfiguration.touchSlop
-                val doubleTapTimeout = viewConfiguration.doubleTapTimeoutMillis.toLong()
-                var pendingSingleTap: Job? = null
-                var lastMiddleTapUp = 0L
-                awaitPointerEventScope {
-                    while (true) {
-                        val down = awaitFirstDown(
-                            requireUnconsumed = false,
-                            pass = PointerEventPass.Initial
-                        )
-                        val start = down.position
-                        var moved = false
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if ((change.position - start).getDistance() > slop) moved = true
-                            if (!change.pressed) break
-                        }
-                        val third = size.width / 3f
-                        if (moved || start.x < third || start.x > third * 2f) continue
-                        // 正中最窄的一带：单击直接开关菜单
-                        if (start.x in size.width * 0.4f..size.width * 0.6f) {
-                            pendingSingleTap?.cancel()
-                            pendingSingleTap = null
-                            lastMiddleTapUp = 0L
-                            latestToggleMenu()
-                            continue
-                        }
-                        val now = System.currentTimeMillis()
-                        if (now - lastMiddleTapUp <= doubleTapTimeout) {
-                            pendingSingleTap?.cancel()
-                            pendingSingleTap = null
-                            lastMiddleTapUp = 0L
-                            latestToggleMenu()
-                        } else {
-                            lastMiddleTapUp = now
-                            pendingSingleTap?.cancel()
-                            pendingSingleTap = tapScope.launch {
-                                delay(doubleTapTimeout)
-                                turnRequest.next()
-                            }
-                        }
-                    }
-                }
-            }
-    ) {
-        PTQBookPageView(
-            modifier = Modifier.fillMaxSize(),
-            config = config,
-            state = viewState,
-            request = turnRequest
-        ) {
-            onTurnPageRequest { page, next, success ->
-                if (success) {
-                    val destination = page + if (next) 1 else -1
-                    // 页数可能因重新分页瞬间变化，避免 coerceIn 的空区间异常
-                    latestOnPageChange(destination.coerceIn(0, (latestPageCount - 1).coerceAtLeast(0)))
-                } else if (next) {
-                    latestNextChapter()
-                } else {
-                    latestPrevChapter()
-                }
-            }
-            tapBehavior { _, rightDown, touch ->
-                when {
-                    touch.x < rightDown.x / 3f -> false
-                    touch.x > rightDown.x * 2f / 3f -> true
-                    else -> null
-                }
-            }
-            // 松手判定改成"拖动距离超过页面宽度的一小段即翻页"，
-            // 不再要求手指越过屏幕中线，避免短距离滑动回弹造成卡手
-            dragBehavior { rightDown, initialTouchPoint, lastTouchPoint, isRightToLeftWhenStart ->
-                val width = rightDown.x.coerceAtLeast(1f)
-                val movedRatio = abs(lastTouchPoint.x - initialTouchPoint.x) / width
-                val commit = movedRatio > CURL_COMMIT_RATIO
-                when {
-                    commit && isRightToLeftWhenStart -> true to true
-                    commit -> false to false
-                    isRightToLeftWhenStart -> false to null
-                    else -> true to null
-                }
-            }
-            contents { page, refresh ->
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(pageColor)
-                ) {
-                    pageContent(page)
-                }
-                refresh()
+            when (grid.actionAt(down.position.x, down.position.y, size.width, size.height)) {
+                TapAction.PREVIOUS -> latestPrev()
+                TapAction.NEXT -> latestNext()
+                TapAction.MENU -> latestMenu()
+                TapAction.NONE -> Unit
             }
         }
     }

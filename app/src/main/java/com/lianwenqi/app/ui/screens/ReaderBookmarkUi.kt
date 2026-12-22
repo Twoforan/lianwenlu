@@ -1,10 +1,14 @@
 package com.lianwenqi.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -118,7 +122,7 @@ internal fun ReaderBookmarkDialog(
                 modifier = Modifier.widthIn(max = 381.dp).fillMaxWidth().heightIn(max = maxHeight)
                     .semantics { paneTitle = title },
                 shape = RoundedCornerShape(10.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, colors.divider),
+                border = uiBorderStroke(1.dp, colors.divider),
                 color = colors.surface,
                 contentColor = colors.text
             ) {
@@ -202,7 +206,7 @@ internal fun ReaderBookmarkDialog(
                     ) {
                         Box(
                             Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(13.dp))
-                                .background(colors.surface).border(1.dp, fieldBorder, RoundedCornerShape(13.dp))
+                                .background(colors.surface).uiBorder(1.dp, fieldBorder, RoundedCornerShape(13.dp))
                                 .clickable(enabled = !saving, role = Role.Button, onClick = onDismiss),
                             contentAlignment = Alignment.Center
                         ) {
@@ -266,7 +270,7 @@ private fun ReaderBookmarkField(
             Box(
                 Modifier.fillMaxWidth()
                     .then(if (singleLine) Modifier.heightIn(min = height) else Modifier.height(height))
-                    .border(1.dp, if (focused) colors.accent else borderColor, RoundedCornerShape(10.dp))
+                    .border(1.dp, if (focused) colors.accent else borderColor.decorativeBorder(), RoundedCornerShape(10.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart
             ) {
@@ -378,8 +382,8 @@ private fun ReaderBookmarkCard(
                 onLongClick = { menuOpen = true }
             ),
             shape = RoundedCornerShape(10.dp),
-            border = androidx.compose.foundation.BorderStroke(
-                1.dp, if (colors.surface.luminance() < 0.5f) colors.divider else appColors.divider
+            border = BorderStroke(
+                1.dp, if (colors.surface.luminance() < 0.5f) colors.divider else appColors.divider.decorativeBorder()
             ),
             color = colors.surface,
             contentColor = colors.text

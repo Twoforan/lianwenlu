@@ -1210,7 +1210,9 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
     ): String? {
         if (_currentSessionId.value != sessionId) return "当前会话已切换，正文未写入"
         return try {
-            container.agentPreviewRepository.writeContentDraft(sessionId, messageId, preview) {
+            container.agentPreviewRepository.writeContentDraft(
+                sessionId, messageId, preview, filterMarkdown = prefs.filterAiMarkdown.first()
+            ) {
                 _currentSessionId.value == sessionId
             }
             null

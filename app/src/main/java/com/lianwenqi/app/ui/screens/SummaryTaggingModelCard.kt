@@ -1,6 +1,8 @@
 package com.lianwenqi.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -70,7 +72,7 @@ internal fun SummaryTaggingModelCard(
         modifier = modifier.fillMaxWidth().testTag("summary-tagging-model-card"),
         shape = RoundedCornerShape(12.dp),
         color = palette.card,
-        border = BorderStroke(1.dp, palette.border),
+        border = uiBorderStroke(1.dp, palette.border),
         shadowElevation = 2.dp
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -96,7 +98,7 @@ internal fun SummaryTaggingModelCard(
                     .testTag("summary-tagging-model-selector"),
                 shape = RoundedCornerShape(10.dp),
                 color = palette.page,
-                border = BorderStroke(1.dp, palette.border)
+                border = uiBorderStroke(1.dp, palette.border)
             ) {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 12.dp, vertical = 10.dp),
@@ -172,7 +174,7 @@ private fun SummaryTaggingModelDialog(
             modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().heightIn(max = minOf(640.dp, maxHeight))
                 .testTag("summary-tagging-model-dialog").dialogContentTouchShield(),
             shape = RoundedCornerShape(20.dp), color = palette.card,
-            border = BorderStroke(1.dp, palette.border), shadowElevation = 16.dp
+            border = uiBorderStroke(1.dp, palette.border), shadowElevation = 16.dp
         ) {
             Column {
                 Row(
@@ -261,7 +263,7 @@ private fun SummaryTaggingModelOption(
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick).testTag(tag),
         shape = shape,
         color = if (selected) palette.tile else palette.page,
-        border = BorderStroke(1.dp, if (selected) palette.accent.copy(alpha = 0.45f) else palette.border)
+        border = BorderStroke(1.dp, if (selected) palette.accent.copy(alpha = 0.45f) else palette.border.decorativeBorder())
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 10.dp, vertical = 11.dp),

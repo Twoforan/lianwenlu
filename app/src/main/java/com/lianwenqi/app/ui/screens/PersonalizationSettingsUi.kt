@@ -1,8 +1,10 @@
 package com.lianwenqi.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.material.icons.outlined.Settings
+import com.lianwenqi.app.ui.theme.LocalShelfTransparency
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -84,7 +86,13 @@ internal fun PersonalizationSettingsPage(
     agentBackgroundPath: String? = null,
     onPickAgentImage: () -> Unit = {},
     onRestoreAgent: () -> Unit = {},
-    onSelectFrostedGlass: (Boolean) -> Unit = {}
+    onShelfBorder: (Boolean) -> Unit = {},
+    onUiBorder: (Boolean) -> Unit = {},
+    onSelectFrostedGlass: (Boolean) -> Unit = {},
+    onTransparency: (Boolean, Int) -> Unit = { _, _ -> },
+    settingsBackgroundPath: String? = null,
+    onPickSettingsImage: () -> Unit = {},
+    onRestoreSettings: () -> Unit = {}
 ) {
     val palette = appColors
     Scaffold(
@@ -113,7 +121,7 @@ internal fun PersonalizationSettingsPage(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             ThemeChooser(onSelectTheme, onSelectNight)
-            FrostedGlassSetting(onSelectFrostedGlass)
+            FrostedGlassSetting(onSelectFrostedGlass, onTransparency, onShelfBorder, onUiBorder)
             Text("背景图", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.semantics { heading() })
             if (busy) {
@@ -129,13 +137,15 @@ internal fun PersonalizationSettingsPage(
                     BackgroundTarget("chat", "AI 聊天", Icons.AutoMirrored.Outlined.Chat,
                         aiChatBackgroundPath, onPickAiChatImage, onRestoreAiChat),
                     BackgroundTarget("agent", "Agent", Icons.Filled.SmartToy,
-                        agentBackgroundPath, onPickAgentImage, onRestoreAgent)
+                        agentBackgroundPath, onPickAgentImage, onRestoreAgent),
+                    BackgroundTarget("settings", "设置", Icons.Outlined.Settings,
+                        settingsBackgroundPath, onPickSettingsImage, onRestoreSettings)
                 ),
                 busy, palette
             )
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.Top) {
                 Icon(Icons.Outlined.Info, null, tint = palette.muted, modifier = Modifier.padding(top = 2.dp).size(14.dp))
-                Text("三处背景可单独设置。图片保存在应用内，删除相册原图不影响使用。",
+                Text("四处背景可单独设置。图片保存在应用内，删除相册原图不影响使用。",
                     color = palette.muted, fontSize = 11.sp, lineHeight = 17.sp)
             }
         }
@@ -158,11 +168,11 @@ private fun BackgroundSettings(targets: List<BackgroundTarget>, busy: Boolean, p
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("${active.key}_background_card"),
         shape = RoundedCornerShape(16.dp), color = palette.surface,
-        border = BorderStroke(1.dp, palette.divider)
+        border = uiBorderStroke(1.dp, palette.divider)
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                val showIcon = LocalDensity.current.fontScale <= 1.15f
+                val showIcon = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 440 && LocalDensity.current.fontScale <= 1.05f
                 targets.forEach { target ->
                     val selected = active == target
                     val tint = if (selected) palette.accent else palette.muted
@@ -180,7 +190,7 @@ private fun BackgroundSettings(targets: List<BackgroundTarget>, busy: Boolean, p
                     }
                 }
             }
-            BackgroundScenePreview(active.path, active.title + "背景", active.key != "shelf", palette)
+            BackgroundScenePreview(active.path, active.title + "背景", active.key, palette)
             BackgroundActions(active.key, active.path != null, busy, palette, active.pick, active.restore)
         }
     }
@@ -188,14 +198,15 @@ private fun BackgroundSettings(targets: List<BackgroundTarget>, busy: Boolean, p
 
 /** The preview is one accessible image; its illustrative content is not interactive. */
 @Composable
-private fun BackgroundScenePreview(path: String?, title: String, chat: Boolean, palette: AppPalette) {
+private fun BackgroundScenePreview(path: String?, title: String, target: String, palette: AppPalette) {
+    val chat = target == "chat" || target == "agent"
     var loadFailed by remember(title, path) { mutableStateOf(false) }
     val shape = RoundedCornerShape(9.dp)
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(
             modifier = Modifier.fillMaxWidth().heightIn(min = 132.dp).clip(shape)
-                .background(palette.page).border(1.dp, palette.divider, shape)
-                .testTag(if (chat) "chat_background_preview" else "shelf_background_preview")
+                .background(palette.page).uiBorder(1.dp, palette.divider, shape)
+                .testTag(if (chat) "chat_background_preview" else "${target}_background_preview")
                 .clearAndSetSemantics { contentDescription = "${title}效果示意，${if (path == null || loadFailed) "默认背景" else "自定义背景"}" }
         ) {
             if (path != null && !loadFailed) {
@@ -210,14 +221,19 @@ private fun BackgroundScenePreview(path: String?, title: String, chat: Boolean, 
                     fontSize = 10.sp, lineHeight = 14.sp,
                     modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(palette.surface.copy(alpha = 0.94f))
                         .padding(horizontal = 6.dp, vertical = 3.dp))
-                if (chat) {
+                if (target == "settings") {
+                    listOf("通用", "主题").forEach { label ->
+                        Text(label, Modifier.fillMaxWidth().background(palette.surface, RoundedCornerShape(6.dp))
+                            .padding(8.dp), color = palette.text, fontSize = 11.sp)
+                    }
+                } else if (chat) {
                     PreviewChatBubble("让灵感，从这里开始。", false, palette)
                     PreviewChatBubble("一起写下新的故事", true, palette)
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("我的作品", "灵感手记", "新的篇章").forEach { label ->
-                            Surface(modifier = Modifier.weight(1f), color = if (palette.frosted) palette.surface else palette.surface.copy(alpha = 0.96f),
-                                shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, palette.divider)) {
+                            Surface(modifier = Modifier.weight(1f), color = if (palette.frosted) palette.surfaceAt(LocalShelfTransparency.current) else palette.surface.copy(alpha = 0.96f),
+                                shape = RoundedCornerShape(6.dp), border = uiBorderStroke(1.dp, palette.divider)) {
                                 Column(Modifier.padding(horizontal = 8.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = palette.accent, modifier = Modifier.size(19.dp))
                                     Text(label, color = palette.text, fontSize = 10.sp, lineHeight = 15.sp)
@@ -277,7 +293,7 @@ private fun BackgroundActions(
                 onClick = onRestore, enabled = customized && !busy,
                 modifier = modifier.heightIn(min = 48.dp).testTag("${key}_restore_default"),
                 shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                border = BorderStroke(1.dp, palette.divider),
+                border = uiBorderStroke(1.dp, palette.divider),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.muted,
                     disabledContentColor = palette.muted.copy(alpha = 0.5f))
             ) { Text("恢复默认", fontSize = 12.sp, lineHeight = 18.sp) }
@@ -301,15 +317,18 @@ internal fun PersonalizationRestoreDialog(
     chat: Boolean,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    agent: Boolean = false
+    agent: Boolean = false,
+    settings: Boolean = false
 ) {
     val palette = appColors
     val title = when {
+        settings -> "恢复设置页默认背景？"
         agent -> "恢复 Agent 默认背景？"
         chat -> "恢复 AI 聊天默认背景？"
         else -> "恢复书架默认背景？"
     }
     val message = when {
+        settings -> "将移除设置页背景图，其他页面的背景保持不变。"
         agent -> "将移除已导入的 Agent 背景图，普通 AI 聊天与书架背景保持不变。"
         chat -> "将移除已导入的 AI 聊天背景图，书架背景保持不变。"
         else -> "将移除已导入的书架背景图，AI 聊天背景保持不变。"

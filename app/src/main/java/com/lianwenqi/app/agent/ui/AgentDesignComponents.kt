@@ -1,9 +1,10 @@
 package com.lianwenqi.app.agent.ui
 
-import com.lianwenqi.app.ui.theme.frostedBackdrop
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
+import com.lianwenqi.app.ui.theme.frostedBackdrop
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -161,7 +162,7 @@ private fun AgentHeaderAction(
     Box(
         Modifier.size(36.dp).clip(shape)
             .background(if (selected) AgentAccent else appColors.surface)
-            .border(1.dp, if (selected) AgentAccent else appColors.divider, shape)
+            .border(1.dp, if (selected) AgentAccent else appColors.divider.decorativeBorder(), shape)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -189,7 +190,7 @@ private fun AgentContextPill(
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         shape = RoundedCornerShape(20.dp),
         color = appColors.surface,
-        border = BorderStroke(1.dp, appColors.divider)
+        border = uiBorderStroke(1.dp, appColors.divider)
     ) {
         Row(
             Modifier.fillMaxSize().padding(

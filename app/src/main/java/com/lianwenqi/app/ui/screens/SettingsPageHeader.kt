@@ -1,7 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorder
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -113,7 +113,7 @@ internal fun SettingsPageHeader(
                     .height(IntrinsicSize.Min)
                     .clip(shape)
                     .background(cardColor)
-                    .border(1.dp, borderColor, shape)
+                    .uiBorder(1.dp, borderColor, shape)
                     .selectableGroup()
                     .padding(horizontal = 6.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -168,7 +168,7 @@ private fun SettingsHeaderAction(
             .size(36.dp)
             .clip(shape)
             .background(background)
-            .then(if (borderColor != null) Modifier.border(1.dp, borderColor, shape) else Modifier)
+            .then(if (borderColor != null) Modifier.uiBorder(1.dp, borderColor, shape) else Modifier)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {

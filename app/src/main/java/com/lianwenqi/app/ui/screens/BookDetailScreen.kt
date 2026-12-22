@@ -1,9 +1,12 @@
 package com.lianwenqi.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -855,7 +858,7 @@ internal fun OutlineTab(
                 }
                 Box(
                     Modifier.padding(start = 6.dp).size(OUTLINE_CATEGORY_TAB_HEIGHT).clip(RoundedCornerShape(10.dp))
-                        .background(colors.page).border(1.dp, colors.divider, RoundedCornerShape(10.dp))
+                        .background(colors.page).uiBorder(1.dp, colors.divider, RoundedCornerShape(10.dp))
                         .clickable(role = Role.Button, onClick = { showAddLabel = true }),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1096,7 +1099,7 @@ internal fun OutlineCategoryTab(
             .height(OUTLINE_CATEGORY_TAB_HEIGHT)
             .clip(RoundedCornerShape(10.dp))
             .background(background)
-            .border(1.dp, if (selected) colors.accent.copy(alpha = 0.22f) else colors.divider, RoundedCornerShape(10.dp))
+            .border(1.dp, if (selected) colors.accent.copy(alpha = 0.22f) else colors.divider.decorativeBorder(), RoundedCornerShape(10.dp))
             .semantics { this.selected = selected }
             .combinedClickable(role = Role.Tab, onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 10.dp),
@@ -1180,7 +1183,7 @@ internal fun OutlineRow(
             ),
         shape = RoundedCornerShape(10.dp),
         color = if (selectionMode && selected) appColors.accentSoft else detailColors.page,
-        border = BorderStroke(1.dp, if (selectionMode && selected) detailColors.accent else detailColors.divider),
+        border = BorderStroke(1.dp, if (selectionMode && selected) detailColors.accent else detailColors.divider.decorativeBorder()),
         shadowElevation = if (selectionMode) 0.dp else 2.dp
     ) {
         Column {
@@ -1341,7 +1344,7 @@ private fun OutlineContentBlockView(block: OutlineContentBlock) {
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(6.dp))
-                    .border(
+                    .uiBorder(
                         0.5.dp,
                         MaterialTheme.colorScheme.outlineVariant,
                         RoundedCornerShape(6.dp)
@@ -1567,7 +1570,7 @@ private fun SortPage(
                         }
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (index == draggingIndex) appColors.accentSoft else colors.page)
-                        .border(1.dp, if (index == draggingIndex) colors.accent.copy(alpha = 0.4f) else colors.divider,
+                        .border(1.dp, if (index == draggingIndex) colors.accent.copy(alpha = 0.4f) else colors.divider.decorativeBorder(),
                             RoundedCornerShape(14.dp))
                         .pointerInput(Unit) {
                             detectDragGesturesAfterLongPress(
@@ -1719,7 +1722,7 @@ private fun BatchManagePage(
                         .graphicsLayer { translationY = if (index == draggingIndex) dragOffset else 0f }
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (checked || index == draggingIndex) appColors.accentSoft else colors.page)
-                        .border(1.dp, if (checked) colors.accent.copy(alpha = 0.4f) else colors.divider, RoundedCornerShape(14.dp))
+                        .border(1.dp, if (checked) colors.accent.copy(alpha = 0.4f) else colors.divider.decorativeBorder(), RoundedCornerShape(14.dp))
                         .selectable(selected = checked, role = Role.Checkbox, onClick = {
                             selected.value = if (checked) selected.value - chapter.id else selected.value + chapter.id
                         })
@@ -1806,7 +1809,7 @@ private fun BatchManagePage(
         Surface(
             color = colors.page,
             contentColor = colors.text,
-            border = BorderStroke(1.dp, colors.divider),
+            border = uiBorderStroke(1.dp, colors.divider),
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
             shadowElevation = 8.dp
         ) {

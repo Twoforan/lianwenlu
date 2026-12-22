@@ -1,5 +1,8 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.theme.frostedBackdrop
 import com.lianwenqi.app.ui.components.revealOnIme
 import android.content.Context
@@ -16,7 +19,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1300,7 +1302,7 @@ private fun AiAssistantPanel(
             .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
         shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
         color = colors.statusBar,
-        border = BorderStroke(1.dp, colors.divider),
+        border = uiBorderStroke(1.dp, colors.divider),
         shadowElevation = 8.dp
     ) {
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
@@ -1382,7 +1384,7 @@ private fun AiAssistantPanel(
                             .height(31.dp)
                             .clip(RoundedCornerShape(18.dp))
                             .background(colors.page)
-                            .border(1.dp, colors.divider, RoundedCornerShape(18.dp))
+                            .uiBorder(1.dp, colors.divider, RoundedCornerShape(18.dp))
                             .combinedClickable(
                                 onClick = { renamingChapterId = chapterId },
                                 onLongClickLabel = "修改章节名",
@@ -1727,7 +1729,7 @@ private fun AiAssistantPanel(
                         keyboard?.hide()
                         vm.send()
                     },
-                    modifier = Modifier.weight(1f).border(
+                    modifier = Modifier.weight(1f).uiBorder(
                         1.dp,
                         colors.divider,
                         RoundedCornerShape(10.dp)
@@ -2011,7 +2013,7 @@ private fun SelectorButton(label: String, open: Boolean, modifier: Modifier = Mo
         modifier.height(32.dp)
             .clip(shape)
             .background(if (open) appColors.accentSoft else colors.page)
-            .border(1.dp, if (open) colors.accent.copy(alpha = 0.45f) else colors.divider, shape)
+            .border(1.dp, if (open) colors.accent.copy(alpha = 0.45f) else colors.divider.decorativeBorder(), shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2150,7 +2152,7 @@ private fun ReferenceAssistantIconButton(
             .size(36.dp)
             .clip(shape)
             .background(if (filled) colors.accent else colors.page)
-            .border(1.dp, if (filled) Color.Transparent else colors.divider, shape)
+            .border(1.dp, if (filled) Color.Transparent else colors.divider.decorativeBorder(), shape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -2167,7 +2169,7 @@ private fun ChapterSwitchArrow(icon: ImageVector, desc: String, onClick: () -> U
             .size(31.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(colors.page)
-            .border(1.dp, colors.divider, RoundedCornerShape(10.dp))
+            .uiBorder(1.dp, colors.divider, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -2190,7 +2192,7 @@ private fun SmallChip(
         modifier.height(32.dp)
             .clip(shape)
             .background(if (selected) appColors.accentSoft else colors.page)
-            .border(1.dp, if (selected) colors.accent.copy(alpha = 0.45f) else colors.divider, shape)
+            .border(1.dp, if (selected) colors.accent.copy(alpha = 0.45f) else colors.divider.decorativeBorder(), shape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2572,7 +2574,7 @@ internal fun ContextPicker(
                     .height(52.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(appColors.surface)
-                    .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
+                    .uiBorder(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -2607,7 +2609,7 @@ internal fun ContextPicker(
                     if (embedded) Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(appColors.surface)
-                        .border(1.dp, appColors.divider, RoundedCornerShape(10.dp))
+                        .uiBorder(1.dp, appColors.divider, RoundedCornerShape(10.dp))
                     else Modifier
                 )
         ) {
@@ -2711,7 +2713,7 @@ private fun ContextQuickFilter(label: String, selected: Boolean, onClick: () -> 
             .widthIn(min = 37.dp)
             .clip(shape)
             .background(if (selected) appColors.accentSoft else appColors.surface)
-            .border(1.dp, if (selected) appColors.accentSoft else appColors.divider, shape)
+            .border(1.dp, if (selected) appColors.accentSoft else appColors.divider.decorativeBorder(), shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 7.dp),
         contentAlignment = Alignment.Center
@@ -2995,7 +2997,7 @@ private fun ChatHeaderAction(
             .size(36.dp)
             .clip(shape)
             .background(appColors.surface)
-            .border(1.dp, appColors.divider, shape)
+            .uiBorder(1.dp, appColors.divider, shape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -3027,7 +3029,7 @@ private fun ChatContextPill(
             .clickable(enabled = enabled, onClick = onClick),
         shape = shape,
         color = appColors.surface,
-        border = BorderStroke(1.dp, appColors.divider)
+        border = uiBorderStroke(1.dp, appColors.divider)
     ) {
         Row(
             Modifier.fillMaxSize(),
@@ -3393,7 +3395,7 @@ internal fun ChapterGroupCard(
             }
             .frostedBackdrop(15.dp)
             .background(background, shape)
-            .border(1.dp, border, shape)
+            .uiBorder(1.dp, border, shape)
             .padding(horizontal = 14.dp)
     ) {
         Row(
@@ -3434,7 +3436,7 @@ internal fun ChapterGroupCard(
                 Modifier
                     .size(20.dp)
                     .background(background, RoundedCornerShape(5.dp))
-                    .border(1.dp, border, RoundedCornerShape(5.dp)),
+                    .uiBorder(1.dp, border, RoundedCornerShape(5.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -3645,7 +3647,7 @@ private fun EditPromptBanner(modifier: Modifier = Modifier, onCancel: () -> Unit
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         color = colors.statusBar,
-        border = BorderStroke(1.dp, colors.divider)
+        border = uiBorderStroke(1.dp, colors.divider)
     ) {
         Row(
             Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -3690,7 +3692,7 @@ private fun EditPromptBanner(modifier: Modifier = Modifier, onCancel: () -> Unit
                 shape = RoundedCornerShape(24.dp),
                 color = colors.page,
                 contentColor = colors.accent,
-                border = BorderStroke(1.dp, colors.divider)
+                border = uiBorderStroke(1.dp, colors.divider)
             ) {
                 Box(
                     Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -4126,7 +4128,7 @@ internal fun MessageCard(
             // 背景/描边自带圆角，无需裁剪即可正确显示圆角。
             .frostedBackdrop(10.dp)
             .background(background, shape)
-            .border(1.dp, borderColor, shape)
+            .uiBorder(1.dp, borderColor, shape)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(start = 15.dp, end = 13.dp, top = 10.dp, bottom = 10.dp),
@@ -4577,7 +4579,7 @@ private fun ContextManifestDialog(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                border = uiBorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shadowElevation = 18.dp
             ) {
                 Column(Modifier.fillMaxWidth()) {
@@ -4654,7 +4656,7 @@ private fun ContextManifestCard(
             .fillMaxWidth()
             .clip(shape)
             .background(if (dark) MaterialTheme.colorScheme.surfaceVariant else appColors.page)
-            .border(
+            .uiBorder(
                 1.dp,
                 if (dark) MaterialTheme.colorScheme.outlineVariant
                 else appColors.divider,
@@ -4846,7 +4848,7 @@ private fun ContextManifestContent(
                     .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 12.dp)
                     .clip(shape)
                     .background(if (dark) MaterialTheme.colorScheme.surface else appColors.surface)
-                    .border(1.dp, if (dark) MaterialTheme.colorScheme.outlineVariant else appColors.divider, shape)
+                    .uiBorder(1.dp, if (dark) MaterialTheme.colorScheme.outlineVariant else appColors.divider, shape)
                     .heightIn(min = 72.dp, max = maxContentHeight)
                     .verticalScroll(rememberScrollState())
             ) {
@@ -4998,7 +5000,7 @@ internal fun BookPickerDialog(
                     .heightIn(max = maxCardHeight)
                     .clip(RoundedCornerShape(16.dp))
                     .background(appColors.surface)
-                    .border(1.dp, appColors.divider, RoundedCornerShape(16.dp))
+                    .uiBorder(1.dp, appColors.divider, RoundedCornerShape(16.dp))
                     .dialogContentTouchShield()
             ) {
                 Row(
@@ -5167,7 +5169,7 @@ internal fun BookPickerDialog(
                             .height(44.dp)
                             .clip(RoundedCornerShape(13.dp))
                             .background(appColors.surface)
-                            .border(1.dp, appColors.divider, RoundedCornerShape(13.dp))
+                            .uiBorder(1.dp, appColors.divider, RoundedCornerShape(13.dp))
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
@@ -5335,7 +5337,7 @@ internal fun ChapterPickerDialog(
                     .heightIn(max = maxCardHeight)
                     .clip(RoundedCornerShape(14.dp))
                     .background(appColors.surface)
-                    .border(1.dp, appColors.divider, RoundedCornerShape(14.dp))
+                    .uiBorder(1.dp, appColors.divider, RoundedCornerShape(14.dp))
                     .dialogContentTouchShield()
             ) {
                 Row(
@@ -5403,7 +5405,7 @@ internal fun ChapterPickerDialog(
                             .height(44.dp)
                             .clip(RoundedCornerShape(13.dp))
                             .background(appColors.surface)
-                            .border(1.dp, appColors.divider, RoundedCornerShape(13.dp))
+                            .uiBorder(1.dp, appColors.divider, RoundedCornerShape(13.dp))
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
@@ -5470,7 +5472,7 @@ internal fun OutlinePickerDialog(
                     .heightIn(max = maxCardHeight)
                     .clip(RoundedCornerShape(16.dp))
                     .background(appColors.surface)
-                    .border(1.dp, appColors.divider, RoundedCornerShape(16.dp))
+                    .uiBorder(1.dp, appColors.divider, RoundedCornerShape(16.dp))
                     .dialogContentTouchShield()
             ) {
                 // 标题与说明。
@@ -5638,7 +5640,7 @@ internal fun OutlinePickerDialog(
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(13.dp))
                                 .background(appColors.surface)
-                                .border(1.dp, appColors.divider, RoundedCornerShape(13.dp))
+                                .uiBorder(1.dp, appColors.divider, RoundedCornerShape(13.dp))
                                 .clickable(onClick = onDismiss),
                             contentAlignment = Alignment.Center
                         ) {

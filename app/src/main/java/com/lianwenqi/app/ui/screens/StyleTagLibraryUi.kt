@@ -1,7 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -283,7 +283,7 @@ internal fun TagEditDialog(
                     .heightIn(max = minOf(640.dp, maxHeight)).testTag("style-tag-edit-dialog")
                     .dialogContentTouchShield(),
                 shape = RoundedCornerShape(16.dp), color = palette.card, contentColor = palette.title,
-                border = BorderStroke(1.dp, palette.border), shadowElevation = 18.dp
+                border = uiBorderStroke(1.dp, palette.border), shadowElevation = 18.dp
             ) {
                 Column {
                     Row(
@@ -353,7 +353,7 @@ internal fun TagEditDialog(
                         OutlinedButton(
                             onClick = onDismiss,
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("style-tag-cancel"),
-                            shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, palette.border),
+                            shape = RoundedCornerShape(10.dp), border = uiBorderStroke(1.dp, palette.border),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.secondary),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                         ) { Text("取消", fontSize = 12.sp, lineHeight = 18.sp) }
@@ -423,7 +423,7 @@ internal fun StyleTagUsageDialog(tag: StyleTag, chunks: List<StyleSampleChunk>?,
 private fun TagLibraryCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val palette = rememberStyleSettingsPalette()
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = palette.card,
-        border = BorderStroke(1.dp, palette.border), shadowElevation = 2.dp, content = content)
+        border = uiBorderStroke(1.dp, palette.border), shadowElevation = 2.dp, content = content)
 }
 
 @Composable

@@ -1,8 +1,8 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.theme.frostedBackdrop
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -63,7 +63,7 @@ internal fun AgentMessageCard(
             }
             .frostedBackdrop(15.dp)
             .background(background, shape)
-            .border(1.dp, borderColor, shape)
+            .uiBorder(1.dp, borderColor, shape)
     ) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 14.dp),

@@ -1,7 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -337,7 +337,7 @@ internal fun StyleNewProfilePage(
                 Surface(
                     modifier = Modifier.fillMaxWidth().testTag("style-background-task-status"),
                     shape = RoundedCornerShape(12.dp), color = palette.card,
-                    border = BorderStroke(1.dp, palette.border), shadowElevation = 1.dp
+                    border = uiBorderStroke(1.dp, palette.border), shadowElevation = 1.dp
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -418,7 +418,7 @@ internal fun StyleNewProfilePage(
                                 enabled = !taskCommandBusy,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, palette.border),
+                                border = uiBorderStroke(1.dp, palette.border),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.accent)
                             ) {
                                 Text(when (backgroundTask.status) {
@@ -468,7 +468,7 @@ internal fun StyleNewProfilePage(
                         onClick = onImport, enabled = !processing && !locked,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                         shape = RoundedCornerShape(9.dp),
-                        border = BorderStroke(1.dp, palette.border),
+                        border = uiBorderStroke(1.dp, palette.border),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.accent)
                     ) {
                         Icon(Icons.Filled.Add, null, modifier = Modifier.size(18.dp))
@@ -647,7 +647,7 @@ internal fun StyleNewProfilePage(
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(10.dp), color = palette.card,
-                                    border = BorderStroke(1.dp, palette.border)
+                                    border = uiBorderStroke(1.dp, palette.border)
                                 ) {
                                     Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                         Text("本批来源（仅显示文件名和字符范围）", color = palette.title,
@@ -669,7 +669,7 @@ internal fun StyleNewProfilePage(
                                     enabled = !taskMutationBusy,
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("style-skip-distillation-batch"),
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, palette.border),
+                                    border = uiBorderStroke(1.dp, palette.border),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.accent)
                                 ) { Text("跳过本批并继续", fontSize = 12.sp) }
                             }
@@ -754,7 +754,7 @@ internal fun StyleNewProfilePage(
 @Composable
 private fun NewStyleCard(palette: StyleSettingsPalette, content: @Composable ColumnScope.() -> Unit) {
     Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-        color = palette.card, border = BorderStroke(1.dp, palette.border), shadowElevation = 2.dp) {
+        color = palette.card, border = uiBorderStroke(1.dp, palette.border), shadowElevation = 2.dp) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
@@ -839,7 +839,7 @@ private fun NewStyleSampleRow(
 ) {
     val failed = sample.status == StyleSampleStatus.FAILED || sample.isTooShort
     val statusColor = if (failed) MaterialTheme.colorScheme.error else if (sample.isUsable) palette.accent else palette.secondary
-    Surface(shape = RoundedCornerShape(9.dp), color = palette.page, border = BorderStroke(1.dp, palette.border)) {
+    Surface(shape = RoundedCornerShape(9.dp), color = palette.page, border = uiBorderStroke(1.dp, palette.border)) {
         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Description, null, tint = palette.accent, modifier = Modifier.size(20.dp))
@@ -1064,7 +1064,7 @@ private fun BackgroundDistillationActionBar(
                         onClick = onSaveSnapshot,
                         enabled = !commandBusy && (retryPendingSave || (task.pendingSave == null && task.canSaveCurrent)),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("style-save-current-action"),
-                        shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, palette.border),
+                        shape = RoundedCornerShape(10.dp), border = uiBorderStroke(1.dp, palette.border),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.accent)
                     ) {

@@ -1,6 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -224,12 +224,12 @@ private fun BookDetailActions(
         val buttonColors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text)
         OutlinedButton(
             onClick = onNewChapter, modifier = buttonModifier, shape = shape,
-            border = BorderStroke(1.dp, colors.divider), colors = buttonColors,
+            border = uiBorderStroke(1.dp, colors.divider), colors = buttonColors,
             contentPadding = PaddingValues(horizontal = 2.dp, vertical = 5.dp)
         ) { Text("新建", fontSize = 12.sp, maxLines = 1) }
         OutlinedButton(
             onClick = onNewVolume, modifier = buttonModifier, shape = shape,
-            border = BorderStroke(1.dp, colors.divider), colors = buttonColors,
+            border = uiBorderStroke(1.dp, colors.divider), colors = buttonColors,
             contentPadding = PaddingValues(horizontal = 2.dp, vertical = 5.dp)
         ) { Text("新建分卷", fontSize = 12.sp, maxLines = 1) }
         Button(

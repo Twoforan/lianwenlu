@@ -131,6 +131,7 @@ class AppContainer(val app: Application) {
         storageDirectory = "ai_chat_bg",
         filePrefix = "ai_chat_bg"
     )
+    val settingsBackgroundStore = ShelfBackgroundStore(app, storageDirectory = "settings_bg", filePrefix = "settings_bg")
     /** Agent 会话背景图：与普通 AI 聊天背景独立保存，仅在 Agent 模式使用 */
     val agentBackgroundStore: ShelfBackgroundStore = ShelfBackgroundStore(
         app,

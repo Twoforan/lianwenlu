@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -452,7 +453,7 @@ private fun PrefixCard(
             .shadow(2.dp, shape)
             .clip(shape)
             .background(palette.card)
-            .border(1.dp, palette.border, shape)
+            .uiBorder(1.dp, palette.border, shape)
     ) {
         content()
     }

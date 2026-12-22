@@ -1,9 +1,11 @@
 package com.lianwenqi.app.ui.screens
 
-import com.lianwenqi.app.ui.components.revealOnIme
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
+import com.lianwenqi.app.ui.components.revealOnIme
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -123,7 +125,7 @@ internal fun StyleSamplesTab(
         if (samples.isEmpty()) {
             Surface(
                 modifier = Modifier.fillMaxWidth().testTag("style-samples-empty"),
-                color = palette.card, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, palette.border)
+                color = palette.card, shape = RoundedCornerShape(12.dp), border = uiBorderStroke(1.dp, palette.border)
             ) {
                 Column(Modifier.padding(horizontal = 22.dp, vertical = 28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
@@ -158,7 +160,7 @@ private fun SampleEntryCard(
     val shape = RoundedCornerShape(12.dp)
     Row(
         modifier.fillMaxWidth().shadow(2.dp, shape).clip(shape).background(palette.card)
-            .border(1.dp, palette.border, shape).clickable(role = Role.Button, onClick = onClick)
+            .uiBorder(1.dp, palette.border, shape).clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -189,7 +191,7 @@ internal fun StyleSampleStyleCard(
     Surface(
         modifier = Modifier.fillMaxWidth().shadow(2.dp, shape).clip(shape)
             .clickable(role = Role.Button, onClick = onClick).testTag("style-sample-${sample.id}"),
-        shape = shape, color = palette.card, border = BorderStroke(1.dp, palette.border)
+        shape = shape, color = palette.card, border = uiBorderStroke(1.dp, palette.border)
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -369,7 +371,7 @@ private fun SampleProfileOption(
 ) {
     val shape = RoundedCornerShape(12.dp)
     Row(Modifier.fillMaxWidth().clip(shape).background(if (selected) palette.tile else palette.card)
-        .border(1.dp, if (selected) palette.accent.copy(alpha = 0.45f) else palette.border, shape)
+        .border(1.dp, if (selected) palette.accent.copy(alpha = 0.45f) else palette.border.decorativeBorder(), shape)
         .then(if (showArrow) Modifier.clickable(role = Role.Button, onClick = onClick)
             else Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick))
         .padding(13.dp), verticalAlignment = Alignment.CenterVertically,
@@ -417,7 +419,7 @@ private fun SampleDialog(
                 Modifier.widthIn(max = 460.dp).fillMaxWidth().heightIn(max = minOf(720.dp, maxHeight))
                     .testTag(tag).dialogContentTouchShield(),
                 shape = RoundedCornerShape(16.dp), color = palette.card, contentColor = palette.title,
-                border = BorderStroke(1.dp, palette.border), shadowElevation = 18.dp
+                border = uiBorderStroke(1.dp, palette.border), shadowElevation = 18.dp
             ) {
                 Column {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),

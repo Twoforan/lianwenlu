@@ -1,7 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorder
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -221,7 +221,7 @@ private fun ManualInfoCard(
             .shadow(3.dp, shape)
             .clip(shape)
             .background(card)
-            .border(1.dp, stroke, shape)
+            .uiBorder(1.dp, stroke, shape)
             .padding(15.dp),
         horizontalArrangement = Arrangement.spacedBy(13.dp),
         verticalAlignment = Alignment.Top
@@ -277,7 +277,7 @@ private fun ManualStepsCard(
             .shadow(3.dp, shape)
             .clip(shape)
             .background(card)
-            .border(1.dp, stroke, shape)
+            .uiBorder(1.dp, stroke, shape)
             .padding(horizontal = 15.dp, vertical = 6.dp)
     ) {
         ManualGuideStep(

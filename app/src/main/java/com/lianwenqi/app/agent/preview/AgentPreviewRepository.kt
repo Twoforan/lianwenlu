@@ -107,6 +107,7 @@ class AgentPreviewRepository(private val db: AppDatabase) {
         sessionId: Long,
         messageId: Long,
         edited: AgentContentPreview,
+        filterMarkdown: Boolean = true,
         stillCurrent: () -> Boolean = { true }
     ) = db.withTransaction {
         require(stillCurrent()) { "当前会话已切换，正文未写入" }
@@ -125,7 +126,8 @@ class AgentPreviewRepository(private val db: AppDatabase) {
         val chapter = requireNotNull(db.chapterDao().getById(original.chapterId)) { "目标章节已不存在，正文未写入" }
         require(chapter.bookId == bookId) { "目标章节不属于当前书籍，正文未写入" }
         // 同一份已成功保存的草稿重复提交时，正文已是目标文本，作为 no-op 幂等成功。
-        val alreadyApplied = chapter.content == edited.text
+        val body = com.lianwenqi.app.ai.aiChapterBody(edited.text, filterMarkdown)
+        val alreadyApplied = chapter.content == body
         require(original.sourceContentHash != null || alreadyApplied) {
             "这份历史草稿没有可靠的章节快照，无法安全覆盖正文"
         }
@@ -135,10 +137,10 @@ class AgentPreviewRepository(private val db: AppDatabase) {
                 "生成期间本章正文已修改，已保留当前正文；请重新生成或手动处理冲突"
             }
         }
-        val savedPreview = edited.copy(sourceContentHash = contentHash(edited.text))
+        val savedPreview = edited.copy(sourceContentHash = contentHash(body))
         AgentContentPreviewCodec.validate(savedPreview)
         val now = System.currentTimeMillis()
-        if (!alreadyApplied) db.chapterDao().updateContent(chapter.id, edited.text, now)
+        if (!alreadyApplied) db.chapterDao().updateContent(chapter.id, body, now)
         require(stillCurrent()) { "当前会话已切换，正文未写入" }
         messages.updateMessageContent(messageId, AgentContentPreviewCodec.encode(savedPreview))
         messages.touchSession(sessionId, now, session.lastMessageAt)

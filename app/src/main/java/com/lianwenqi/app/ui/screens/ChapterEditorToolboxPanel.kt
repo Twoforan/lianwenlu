@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -108,7 +110,7 @@ fun ToolboxPanel(
         Spacer(Modifier.height(6.dp))
         Row(
             Modifier.fillMaxWidth().clip(ToolboxShape)
-                .background(appColors.page).border(1.dp, appColors.divider, ToolboxShape)
+                .background(appColors.page).uiBorder(1.dp, appColors.divider, ToolboxShape)
                 .padding(5.dp)
         ) {
             ToolboxType("地名生成", selected = placeNames, Modifier.weight(1f)) { placeNames = true }
@@ -130,7 +132,7 @@ fun ToolboxPanel(
         Box(
             Modifier.fillMaxWidth().heightIn(min = 42.dp)
                 .clip(ToolboxShape).background(appColors.page)
-                .border(1.dp, appColors.divider, ToolboxShape)
+                .uiBorder(1.dp, appColors.divider, ToolboxShape)
                 .padding(horizontal = 12.dp, vertical = 10.dp)
                 .testTag("chapter-toolbox-result")
         ) {
@@ -244,7 +246,7 @@ private fun ToolboxOption(text: String, selected: Boolean, modifier: Modifier, o
         Box(
             Modifier.size(17.dp).clip(RoundedCornerShape(5.dp))
                 .background(if (selected) appColors.accent else Color.Transparent)
-                .border(1.dp, if (selected) appColors.accent else appColors.divider, RoundedCornerShape(5.dp)),
+                .border(1.dp, if (selected) appColors.accent else appColors.divider.decorativeBorder(), RoundedCornerShape(5.dp)),
             contentAlignment = Alignment.Center
         ) {
             if (selected) Icon(Icons.Filled.Check, null, tint = appColors.onAccent, modifier = Modifier.size(11.dp))
@@ -259,7 +261,7 @@ private fun ToolboxButton(text: String, modifier: Modifier, primary: Boolean = f
     Box(
         modifier.heightIn(min = 34.dp).clip(ToolboxShape)
             .background(if (primary) appColors.accent else appColors.page)
-            .then(if (primary) Modifier else Modifier.border(1.dp, appColors.divider, ToolboxShape))
+            .then(if (primary) Modifier else Modifier.uiBorder(1.dp, appColors.divider, ToolboxShape))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center

@@ -1,9 +1,11 @@
 package com.lianwenqi.app.agent.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -91,7 +93,7 @@ internal fun AgentPreferenceRulesCard(state: AgentPreferenceRulesUiState, onMana
     val colors = agentHistoryPalette()
     Surface(
         modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
-        color = colors.surface, border = BorderStroke(1.dp, colors.line)
+        color = colors.surface, border = uiBorderStroke(1.dp, colors.line)
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -224,7 +226,7 @@ internal fun AgentPreferenceRulesDialog(
         Surface(
             modifier = Modifier.widthIn(max = 381.dp).fillMaxWidth().height(minOf(535.dp, maxHeight))
                 .testTag("agent-preference-rules-dialog").dialogContentTouchShield(),
-            shape = RoundedCornerShape(10.dp), color = colors.page, border = BorderStroke(1.dp, colors.line)
+            shape = RoundedCornerShape(10.dp), color = colors.page, border = uiBorderStroke(1.dp, colors.line)
         ) {
             Column {
                 AgentPreferenceRulesHeading(
@@ -381,7 +383,7 @@ private fun AgentPreferenceRuleItem(
                 onLongClickLabel = "批量编辑规则", onLongClick = onLongPress
             ),
         shape = shape, color = colors.surface,
-        border = BorderStroke(1.dp, if (selected) colors.accent else colors.line)
+        border = BorderStroke(1.dp, if (selected) colors.accent else colors.line.decorativeBorder())
     ) {
         Column {
             Row(
@@ -398,7 +400,7 @@ private fun AgentPreferenceRuleItem(
                         Box(
                             Modifier.size(20.dp).clip(CircleShape)
                                 .background(if (selected) colors.accent else colors.surface)
-                                .border(1.dp, if (selected) colors.accent else colors.line, CircleShape),
+                                .border(1.dp, if (selected) colors.accent else colors.line.decorativeBorder(), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             if (selected) Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = colors.surface)
@@ -492,7 +494,7 @@ private fun RuleFooterButton(
     Box(
         modifier.heightIn(min = 48.dp).clip(shape)
             .background(if (primary) accent.copy(alpha = if (enabled) 1f else .45f) else colors.surface)
-            .border(1.dp, if (primary) Color.Transparent else if (destructive) accent else colors.line, shape)
+            .border(1.dp, if (primary) Color.Transparent else if (destructive) accent else colors.line.decorativeBorder(), shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {

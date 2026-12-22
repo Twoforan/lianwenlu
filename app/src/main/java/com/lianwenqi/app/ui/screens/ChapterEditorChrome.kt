@@ -1,6 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -223,7 +223,7 @@ internal fun EditorPanelSheet(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         color = appColors.surface,
-        border = BorderStroke(1.dp, appColors.divider)
+        border = uiBorderStroke(1.dp, appColors.divider)
     ) {
         Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
             Box(

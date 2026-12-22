@@ -1,6 +1,8 @@
 package com.lianwenqi.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -98,7 +100,7 @@ internal fun ChatToolsDialog(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                         color = colors.surface,
-                        border = BorderStroke(1.dp, colors.line)
+                        border = uiBorderStroke(1.dp, colors.line)
                     ) {
                         Text("暂无可用工具", Modifier.padding(20.dp), color = colors.muted, fontSize = 13.sp)
                     }
@@ -134,7 +136,7 @@ private fun ChatToolCard(tool: ChatToolOption, selected: Boolean, onToggle: ((St
         modifier = Modifier.fillMaxWidth().clip(shape).then(interaction),
         shape = shape,
         color = if (selected) colors.soft else colors.surface,
-        border = BorderStroke(1.dp, if (selected) colors.accent.copy(alpha = 0.3f) else colors.line)
+        border = BorderStroke(1.dp, if (selected) colors.accent.copy(alpha = 0.3f) else colors.line.decorativeBorder())
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(14.dp),

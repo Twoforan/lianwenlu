@@ -1,8 +1,10 @@
 package com.lianwenqi.app.creativepersona.ui
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import com.lianwenqi.app.ui.theme.decorativeBorder
+import com.lianwenqi.app.ui.theme.uiBorder
+import com.lianwenqi.app.ui.theme.uiBorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -206,7 +208,7 @@ internal fun PersonaHistoryDialog(history: CreativePersonaHistory, onDismiss: ()
                                     Box(
                                         Modifier.widthIn(max = 220.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
                                             .background(if (selected) palette.tile else palette.card)
-                                            .border(1.dp, if (selected) palette.accent.copy(alpha = .45f) else palette.border, RoundedCornerShape(10.dp))
+                                            .border(1.dp, if (selected) palette.accent.copy(alpha = .45f) else palette.border.decorativeBorder(), RoundedCornerShape(10.dp))
                                             .selectable(selected, role = Role.Tab, onClick = { tableIndex = index })
                                             .testTag("persona-history-table-$name").padding(horizontal = 12.dp, vertical = 10.dp),
                                         contentAlignment = Alignment.Center
@@ -224,7 +226,7 @@ internal fun PersonaHistoryDialog(history: CreativePersonaHistory, onDismiss: ()
                             IconButton(
                                 onClick = { rowIndex-- }, enabled = rowIndex > 0,
                                 modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(palette.card)
-                                    .border(1.dp, palette.border, RoundedCornerShape(10.dp)).testTag("persona-history-row-previous")
+                                    .uiBorder(1.dp, palette.border, RoundedCornerShape(10.dp)).testTag("persona-history-row-previous")
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "上一条", Modifier.size(20.dp),
                                     tint = if (rowIndex > 0) palette.accent else palette.secondary.copy(alpha = .4f))
@@ -241,7 +243,7 @@ internal fun PersonaHistoryDialog(history: CreativePersonaHistory, onDismiss: ()
                             IconButton(
                                 onClick = { rowIndex++ }, enabled = rowIndex + 1 < rows.size,
                                 modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(palette.card)
-                                    .border(1.dp, palette.border, RoundedCornerShape(10.dp)).testTag("persona-history-row-next")
+                                    .uiBorder(1.dp, palette.border, RoundedCornerShape(10.dp)).testTag("persona-history-row-next")
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowForward, "下一条", Modifier.size(20.dp),
                                     tint = if (rowIndex + 1 < rows.size) palette.accent else palette.secondary.copy(alpha = .4f))
@@ -252,7 +254,7 @@ internal fun PersonaHistoryDialog(history: CreativePersonaHistory, onDismiss: ()
                     Surface(
                         modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                         shape = RoundedCornerShape(12.dp), color = palette.card, contentColor = palette.title,
-                        border = BorderStroke(1.dp, palette.border)
+                        border = uiBorderStroke(1.dp, palette.border)
                     ) {
                         SelectionContainer(Modifier.fillMaxSize().verticalScroll(scroll).testTag("persona-history-reader").padding(16.dp)) {
                             Text(window.ifBlank { "暂无可展示内容" },
@@ -271,7 +273,7 @@ internal fun PersonaHistoryDialog(history: CreativePersonaHistory, onDismiss: ()
                 IconButton(
                     onClick = { pageIndex-- }, enabled = pageIndex > 0,
                     modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(palette.card)
-                        .border(1.dp, palette.border, RoundedCornerShape(10.dp)).testTag("persona-history-previous")
+                        .uiBorder(1.dp, palette.border, RoundedCornerShape(10.dp)).testTag("persona-history-previous")
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "上一段", Modifier.size(20.dp),
                         tint = if (pageIndex > 0) palette.accent else palette.secondary.copy(alpha = .4f))
@@ -287,7 +289,7 @@ internal fun PersonaHistoryDialog(history: CreativePersonaHistory, onDismiss: ()
                 IconButton(
                     onClick = { pageIndex++ }, enabled = pageIndex + 1 < pageCount,
                     modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(palette.card)
-                        .border(1.dp, palette.border, RoundedCornerShape(10.dp)).testTag("persona-history-next")
+                        .uiBorder(1.dp, palette.border, RoundedCornerShape(10.dp)).testTag("persona-history-next")
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowForward, "下一段", Modifier.size(20.dp),
                         tint = if (pageIndex + 1 < pageCount) palette.accent else palette.secondary.copy(alpha = .4f))

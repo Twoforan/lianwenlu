@@ -1,7 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -209,7 +209,7 @@ private fun ModelPromptPreviewCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = colors.card,
-        border = BorderStroke(1.dp, colors.line)
+        border = uiBorderStroke(1.dp, colors.line)
     ) {
         Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -254,7 +254,7 @@ private fun ModelPromptEmptyState(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("model-prompt-empty"),
         shape = RoundedCornerShape(16.dp),
         color = colors.card,
-        border = BorderStroke(1.dp, colors.line)
+        border = uiBorderStroke(1.dp, colors.line)
     ) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 24.dp),
@@ -305,7 +305,7 @@ private fun ModelPromptDialogFrame(
                 shape = RoundedCornerShape(16.dp),
                 color = colors.surface,
                 contentColor = colors.title,
-                border = BorderStroke(1.dp, colors.line),
+                border = uiBorderStroke(1.dp, colors.line),
                 shadowElevation = 18.dp
             ) { Column(content = content) }
         }
@@ -356,7 +356,7 @@ private fun ModelPromptAction(
     } else {
         OutlinedButton(
             onClick = onClick, modifier = modifier.heightIn(min = 46.dp), shape = shape,
-            border = BorderStroke(1.dp, colors.line),
+            border = uiBorderStroke(1.dp, colors.line),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.body),
             contentPadding = padding
         ) { Text(label, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center) }

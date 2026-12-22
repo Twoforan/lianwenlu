@@ -1,5 +1,7 @@
 package com.lianwenqi.app.util
 
+import io.legado.app.feature.reader.core.transition.ReaderPageTurnSpeed
+
 import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
@@ -59,10 +61,29 @@ object ReaderBackgroundType {
     const val IMAGE = "image"
 }
 
-enum class PageTurnSpeed(val label: String, private val percent: Int) {
-    VERY_SLOW("极慢", 180), SLOW("慢", 135), NORMAL("正常", 100), FAST("快", 75), VERY_FAST("极快", 50);
+enum class CurlStyle(val label: String) {
+    CLASSIC("普通"), IOS("iOS"), GOOGLE("Google");
 
-    fun duration(baseMillis: Int) = baseMillis * percent / 100
+    companion object {
+        fun restore(key: String?) = entries.find { it.name == key } ?: CLASSIC
+    }
+}
+
+enum class PageTurnSpeed(val label: String, val timing: ReaderPageTurnSpeed) {
+    FASTEST("极速", ReaderPageTurnSpeed.FASTEST),
+    FAST("快速", ReaderPageTurnSpeed.FAST),
+    MODERATE("适中", ReaderPageTurnSpeed.MODERATE),
+    ELEGANT("优雅", ReaderPageTurnSpeed.ELEGANT);
+
+    val millis get() = timing.baseDurationMillis
+
+    companion object {
+        fun restore(key: String?) = when (key) {
+            "VERY_FAST" -> FASTEST
+            "VERY_SLOW", "SLOW" -> ELEGANT
+            else -> entries.find { it.name == key } ?: MODERATE
+        }
+    }
 }
 
 /** 阅读器行为类设置：翻页动画、音量键、背景、导入资源 */
@@ -76,8 +97,10 @@ data class ReaderSettings(
     val importedFonts: Set<String> = emptySet(),
     /** 已导入背景图，元素格式 "显示名|绝对路径" */
     val importedImages: Set<String> = emptySet(),
-    val pageTurnSpeed: PageTurnSpeed = PageTurnSpeed.NORMAL,
-    val paperInkPercent: Int = 20
+    val pageTurnSpeed: PageTurnSpeed = PageTurnSpeed.MODERATE,
+    val paperInkPercent: Int = 20,
+    val curlStyle: CurlStyle = CurlStyle.CLASSIC,
+    val tapGrid: ReaderTapGrid = ReaderTapGrid.Default
 )
 
 /**

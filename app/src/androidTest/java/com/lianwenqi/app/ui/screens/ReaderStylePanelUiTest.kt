@@ -43,6 +43,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.lianwenqi.app.util.IMPORTED_FONT_PREFIX
 import com.lianwenqi.app.util.ReaderBackgroundType
 import com.lianwenqi.app.util.PageTurnSpeed
+import com.lianwenqi.app.util.CurlStyle
 import com.lianwenqi.app.util.ReaderPageStyle
 import com.lianwenqi.app.util.ReaderSettings
 import com.lianwenqi.app.util.StyleSettings
@@ -57,18 +58,34 @@ class ReaderStylePanelUiTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    fun tapGridMovesMenuAndResets() {
+        val state = showPanel(width = 360.dp, fontScale = 1f)
+        compose.onNodeWithText("翻页设置").performClick()
+        compose.onNodeWithText("点击区域").performClick()
+        compose.onNodeWithContentDescription("第1行第1列").performClick()
+        compose.onNodeWithText("无操作").performClick()
+        compose.runOnIdle { assertEquals('-', state.reader.tapGrid.encoded.first()) }
+        compose.onNodeWithText("恢复默认分区").performClick()
+        compose.runOnIdle { assertEquals(state.initialReader, state.reader) }
+    }
+
+    @Test
     fun turnSettingsKeepModeAndRememberInkIndependently() {
         val state = showPanel(width = 440.dp, fontScale = 1f)
         compose.onNodeWithText("翻页设置").performClick()
-        compose.onNodeWithText("快").performClick().assertIsSelected()
+        compose.onNodeWithText("普通").assertIsSelected()
+        compose.onNodeWithText("Google").performClick().assertIsSelected()
+        compose.onNodeWithText("iOS").performClick().assertIsSelected()
+        compose.onNodeWithText("快速").performClick().assertIsSelected()
         compose.onNodeWithContentDescription("纸张透字程度")
             .performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
         compose.onNodeWithText("完成").performClick()
         compose.runOnIdle {
-            assertEquals(state.initialReader.copy(pageTurnSpeed = PageTurnSpeed.FAST, paperInkPercent = 0), state.reader)
+            assertEquals(state.initialReader.copy(curlStyle = CurlStyle.IOS, pageTurnSpeed = PageTurnSpeed.FAST, paperInkPercent = 0), state.reader)
         }
         compose.onNodeWithText("翻页设置").performClick()
-        compose.onNodeWithText("快").assertIsSelected()
+        compose.onNodeWithText("iOS").assertIsSelected()
+        compose.onNodeWithText("快速").assertIsSelected()
         compose.onNodeWithText("0%").assertIsDisplayed()
     }
 

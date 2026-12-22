@@ -1,5 +1,12 @@
 # 验证记录
 
+## Android 5.1.2（2026-12-22）
+
+本次发布只包含 Android APK，版本为 5.1.2 / versionCode 119；Windows 桌面版 1.0.0 的安装包和便携版未修改、未重新上传。
+
+- 使用 JDK 17.0.20.1、Gradle 8.9，离线执行 `:app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintRelease`，BUILD SUCCESSFUL（5 分 55 秒，62 个任务中 33 个执行、2 个来自缓存、27 个为最新）。JVM 测试 153 套件、1,294 项：1,293 通过、0 失败／错误，唯一跳过项为需要真实供应商配置的 `CacheHitProbeTest.probeRealProviderCache`。AndroidTest Kotlin 编译通过（UP-TO-DATE）；Release Lint 为 0 errors、40 warnings、37 information。
+- 本包纳入工作区的三种仿真翻页样式、九宫格阅读点击动作、四档翻页速度、书架／导航栏独立透明度与描边开关、独立设置页背景、AI 写入过滤 Markdown、启动自动检查更新、更新信息缓存回退和作者赞赏入口，并同步 README、CHANGELOG、内置说明书和开源许可声明。未做实体机覆盖安装、真实供应商请求或设备 UI 回归；正式包沿用既有签名，供实机审查时请先备份书库并覆盖安装。
+
 ## Android 5.11（2026-12-22）
 
 本次发布只包含 Android APK，版本为 5.11 / versionCode 118；Windows 桌面版 1.0.0 的安装包和便携版未修改、未重新上传。

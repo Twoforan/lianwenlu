@@ -1,7 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.uiBorder
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -136,7 +136,7 @@ internal fun ShelfBatchManagementPanel(
                 Row(
                     Modifier.fillMaxWidth()
                         .background(colors.card, RoundedCornerShape(16.dp))
-                        .border(1.dp, colors.border, RoundedCornerShape(16.dp))
+                        .uiBorder(1.dp, colors.border, RoundedCornerShape(16.dp))
                         .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -238,7 +238,7 @@ internal fun ShelfBookMoreSheet(
                 Row(
                     Modifier.fillMaxWidth()
                         .background(colors.card, RoundedCornerShape(16.dp))
-                        .border(1.dp, colors.border, RoundedCornerShape(16.dp))
+                        .uiBorder(1.dp, colors.border, RoundedCornerShape(16.dp))
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -260,7 +260,7 @@ internal fun ShelfBookMoreSheet(
                 Column(
                     Modifier.fillMaxWidth()
                         .background(colors.card, RoundedCornerShape(16.dp))
-                        .border(1.dp, colors.border, RoundedCornerShape(16.dp))
+                        .uiBorder(1.dp, colors.border, RoundedCornerShape(16.dp))
                         .padding(horizontal = 6.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
