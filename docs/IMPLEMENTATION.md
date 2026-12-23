@@ -1,6 +1,6 @@
 # 当前实现索引
 
-本索引描述仓库源码中已有的功能，便于从需求找到代码和测试。当前源码版本为 **v5.1.2 修订包 / versionCode 120**，Room 为 **v46**（含 45 → 46 的书稿标识与同步指纹迁移）。历史与本次变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
+本索引描述仓库源码中已有的功能，便于从需求找到代码和测试。当前源码版本为 **v5.1.3 / versionCode 121**，Room 为 **v47**（45 → 46 增加书稿标识与同步指纹，46 → 47 新增独立阅读笔记表）。历史与本次变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
 
 以下源码路径除特别标注外，均相对于 `app/src/main/java/com/lianwenqi/app/`。使用方法见 [项目 README](../README.md) 与 [内置说明书](../app/src/main/assets/manual.txt)，目录和构建规范见 [工作区说明](WORKSPACE.md)。
 
@@ -34,8 +34,9 @@ MainActivity / LianWenQiApplication
 | 目录与分卷 | `BookDetailScreen`、`BookDetailCatalogUi`、`BookDetailManagementUi`：卷章创建、移动、排序、合并与批量管理 | `BookDetailViewModel` / `BookRepository`；大纲展开与最近章节偏好在 `Prefs` |
 | 作品大纲 | `BookDetailOutlineUi` / `BookDetailOutlineCreationUi`：分类、字段、常驻/可更新标记和条目编辑 | `OutlineRepository`、`OutlineFields`、`OutlineWritePlanner`；AI 导入在 `AiOutlineImporter` |
 | 章节编辑 | `ChapterEditorScreen` / `ChapterEditorViewModel`：标题/梗概/正文、自动保存、撤销/重做、查找替换、排版与工具箱 | `TextTool` / `ReaderSettings` / `Prefs`；各工具面板拆在 `ChapterEditor*` |
-| 阅读器 | `ReaderScreen`、`ReaderChrome`、`Reader*Panel`：五种翻页、跨章、目录、进度、导入字体/背景及独立样式 | `ReaderSettings`；仿真翻页在主包外 `ptq/mpga/ptqbookpageview/widget/` |
-| 阅读书签 | [添加/编辑与列表](../app/src/main/java/com/lianwenqi/app/ui/screens/ReaderBookmarkUi.kt)、[正文字符映射](../app/src/main/java/com/lianwenqi/app/ui/screens/ReaderBookmarkPosition.kt)：顶栏当前页紫色描边状态，目录 / 书签页签为 12sp、34dp 高、左右各占一半宽度，支持排序、跳转与通用删除确认；输入框提示与光标按首行基线对齐；滚动重排等待匹配布局，短章定位保留有效目标 | [仓储](../app/src/main/java/com/lianwenqi/app/data/ReaderBookmarkRepository.kt)、[DAO](../app/src/main/java/com/lianwenqi/app/data/dao/ReaderBookmarkDao.kt)、[42→43 迁移](../app/src/main/java/com/lianwenqi/app/data/ReaderBookmarkMigration42To43.kt)：按书/章/字符位置唯一，级联删章/删书；暂不接入书籍复制或备份 ZIP |
+| 阅读器 | [ReaderScreen](../app/src/main/java/com/lianwenqi/app/ui/screens/ReaderScreen.kt)、`ReaderChrome`、`Reader*Panel`。支持五种翻页方式、跨章、目录、进度、导入字体和背景。分页模式保留原阅读字符位置，系统栏或键盘改变高度时据此重排。滚动模式优先恢复列表位置，原文已离开视口时按字符定位 | `ReaderSettings`、[CurlFlipReader](../app/src/main/java/com/lianwenqi/app/ui/screens/CurlFlipReader.kt)。视窗失焦、打开编辑弹窗或退出全书预览时，提交最后一次有效翻页的进度 |
+| 阅读书签 | [添加/编辑与列表](../app/src/main/java/com/lianwenqi/app/ui/screens/ReaderBookmarkUi.kt)、[正文字符映射](../app/src/main/java/com/lianwenqi/app/ui/screens/ReaderBookmarkPosition.kt)。可从顶栏或选文添加书签，当前页已有书签时图标显示紫色描边。[目录抽屉](../app/src/main/java/com/lianwenqi/app/ui/screens/ReaderCatalogDrawer.kt)的目录、书签、笔记三个页签等宽，字号 12sp，最小高度 34dp。书签可排序，点卡片跳转，长按可编辑或删除。输入框提示与光标按首行基线对齐。滚动重排等待匹配布局，短章定位保留有效目标 | [仓储](../app/src/main/java/com/lianwenqi/app/data/ReaderBookmarkRepository.kt)、[DAO](../app/src/main/java/com/lianwenqi/app/data/dao/ReaderBookmarkDao.kt)、[42→43 迁移](../app/src/main/java/com/lianwenqi/app/data/ReaderBookmarkMigration42To43.kt)。书、章、字符位置共同确定一条书签，摘录和备注仍归原书签所有 |
+| 阅读笔记 | [选文操作](../app/src/main/java/com/lianwenqi/app/ui/screens/ReaderSelectionOverlay.kt)、[笔记编辑](../app/src/main/java/com/lianwenqi/app/ui/screens/ReaderNoteEditor.kt)、[七种标注效果](../app/src/main/java/com/lianwenqi/app/ui/screens/ReaderNoteDrawing.kt)、[笔记列表](../app/src/main/java/com/lianwenqi/app/ui/screens/ReaderNoteList.kt)。正文浮窗自动保存，目录编辑需确认。点笔记卡片编辑，长按跳转。[原文定位](../app/src/main/java/com/lianwenqi/app/ui/screens/ReaderNotePosition.kt)优先检查原位置，文本移动后结合前后文匹配，无法唯一定位则跳转前提示 | [仓储](../app/src/main/java/com/lianwenqi/app/data/ReaderNoteRepository.kt)、[DAO](../app/src/main/java/com/lianwenqi/app/data/dao/ReaderNoteDao.kt)、[46→47 迁移](../app/src/main/java/com/lianwenqi/app/data/ReaderNoteMigration46To47.kt)。书、章、原文 UTF-16 起点和选文共同确定一条笔记。选文、前后文和备注合计最多 256 KiB（UTF-8）。删除章节或书籍会级联删除所属书签和笔记，两者均不随书籍复制、局域网同步或备份 ZIP 导出 |
 | 普通 AI 对话 | `AiChatScreen` / `AiChatViewModel`：会话换绑、章节分组、回复版本、编辑重发、附件、日志与用量 | `ChatRepository` / `SendChatMessageUseCase`；上下文与会话前缀在 `ContextSnapshot` / `SessionPrefix` |
 | 梗概/正文生成 | 章节编辑器侧边 AI 入口、`AiChatViewModel`；先收集输入，再按设置生成，正文由用户决定是否写入 | `ChapterGenerationService`、`GenerationPlan`、`GenerationPrompt`；普通 AI 与 Agent 工具复用生成服务 |
 | 正文尾部衔接 | 普通 / 侧边 AI 的 `GenerationOptionsMenu` 控制开关并回显段数；`AiToolsScreen` 正文设置仅保留始终可用的左右段数控件；默认关闭、2 段，可选 1～20 | `ChapterTailContext` 按书籍卷章顺序取紧邻上一章末尾完整自然段，仅供了解前情，开篇按本章梗概和用户要求决定，不强制接续；`GenerationPlan` 快照设置；仅本轮正文临时资料与 `PromptLog.tailContext`，不写会话前缀或历史重放，不进入梗概子调用 |
@@ -51,7 +52,7 @@ MainActivity / LianWenQiApplication
 | 自动化 Agent | `agent/ui/`：独立会话、任务/计划历史、执行过程、参考资料、模型与写入确认 | `agent/` 下规划、执行、工具、规则、写入、恢复分层，详见下一节 |
 | 个性化与后台 | `PersonalizationSettings*` / `BackgroundRunningSettings*`：书架/聊天/Agent 独立背景、字体颜色、后台运行开关 | `Prefs` / `ShelfBackgroundStore`；`BackgroundRunningController` 与前台状态服务管理权限及请求保护 |
 | 存储管理 | `StorageManagementScreen` / `StorageManagementUi` / `StorageManagementPresenter`：六类占用、估算、确认与结果反馈 | `StorageManagementService` / `data/storage/StorageRepository`；`filesDir/updates/` 完整 APK 与残片物理占用统一归临时文件；临时文件、导出/分享副本及更新残片无保留天数，完整 APK 须核对同应用包名/签名及实际 `versionCode <= 已安装版本`（含同版本安装后副本）才可手动清理，兼容早期缓存目录遗留更新包并采用相同核对规则，较新/无法解析/其他包或签名/正在使用的 APK 保留；附件 24 小时并复核引用，模型与索引维护互斥 |
-| 备份、恢复、导出、说明书 | `DataBackupScreen` / `DataRecoveryScreen`：独立页面；备份可按分组筛选并多选书籍，逐项选择大纲、章节梗概、正文与卷梗概；恢复可选分区与书籍，同名书默认跳过、确认后整本覆盖；另有 `BookExportDialog`、书架/编辑器分享、`ManualGuideScreen` | `BackupRestoreViewModel` / `BackupRepository` 保留旧格式兼容、内置封面配置与导入封面附件，书籍事务恢复与部分备份数据损失提醒；提示词库、系统设置可单独选择。`ExportUtil` / `ExportFileNames` / `FileUtil` 支持整本 TXT/Word/PDF 与大纲 JSON/标签 ZIP；`ManualSeeder` 按版本和内容签名导入 `assets/manual.txt` |
+| 备份、恢复、导出、说明书 | `DataBackupScreen` / `DataRecoveryScreen`：独立页面；备份可按分组筛选并多选书籍，逐项选择大纲、章节梗概、正文与卷梗概；恢复可选分区与书籍，同名书默认跳过，确认覆盖后会整本替换并删除原书的本机书签和笔记；另有 `BookExportDialog`、书架/编辑器分享、`ManualGuideScreen` | `BackupRestoreViewModel` / `BackupRepository` 保留旧格式兼容、内置封面配置与导入封面附件，书籍事务恢复与部分备份数据损失提醒；提示词库、系统设置可单独选择。`ExportUtil` / `ExportFileNames` / `FileUtil` 支持整本 TXT/Word/PDF 与大纲 JSON/标签 ZIP；`ManualSeeder` 按版本和内容签名导入 `assets/manual.txt` |
 | 应用更新 | `CheckUpdateScreen`：检查版本、下载状态、权限引导与安装；更新内容支持长按选择及一键复制完整说明 | `update/`：唯一 WorkManager 任务、文件/ZIP/包名/签名校验，发布提供哈希时校验 SHA-256 |
 
 4.9.2 的大纲多选入口与操作栏位于 `BookDetailOutlineSelectionUi`，批量事务在 `OutlineRepository`；书架与向量化进度通过 `PersistentGroupFilter` 和 `GroupFilterPreference` 分页保存筛选。`CheckUpdateScreen` 在下载成功入队后保留弹窗，后台下载收起后继续，右上角 X 显式取消并关闭，再次进入重新检查；下载时拦截被动关闭。`AuthorQqContactCard` 共用联系信息；`MainActivity`、`UpdateAnnouncementPolicy` / `UpdateAnnouncementStore` 与 `UpdateAnnouncementDialog` 负责升级后的一次性公告，全新安装不显示。
@@ -88,7 +89,7 @@ MainActivity / LianWenQiApplication
 
 ## 4. 数据与兼容边界
 
-- **Room v46**：迁移链 1→…→46。45→46 新增 `lan_identity` 和 `lan_baseline`，分别保存跨端 UUID 与按书籍、电脑书库隔离的逐条目指纹。39→40为断流草稿，40→41创建独立创作人格基础表，41→42归档并替换历史报告结构，42→43新增阅读书签，43→44增加全局规则名称，44→45为模型增加可空 `creativePersonaProfileId`，历史模型默认不绑定。创作人格 V3 使用处理版本4，`analysis_v3` 保存探索报告、修订、启用观点和覆盖，`writing_persona` 保留旧正文/人工稿并记录来源；历史及当前大报告按字节分块读取。未增加实体列或表，旧六维保留历史，升级不自动请求。数据库版本与App versionCode不同。
+- **Room v47** 的迁移链为 1→…→47。46→47 新增独立的 `reader_note` 表及索引，保留原书签表中的摘录和备注。45→46 新增 `lan_identity` 和 `lan_baseline`，分别保存跨端 UUID 与按书籍、电脑书库隔离的逐条目指纹。39→40为断流草稿，40→41创建独立创作人格基础表，41→42归档并替换历史报告结构，42→43新增阅读书签，43→44增加全局规则名称，44→45为模型增加可空 `creativePersonaProfileId`，历史模型默认不绑定。创作人格 V3 使用处理版本4，`analysis_v3` 保存探索报告、修订、启用观点和覆盖，`writing_persona` 保留旧正文/人工稿并记录来源；历史及当前大报告按字节分块读取。创作人格 V3 本身未增加实体列或表，旧六维保留历史，升级不自动请求。数据库版本与App versionCode不同。
 - **DataStore**：`Prefs` 保存显示、生成、上下文、模型选择及按书籍/会话分隔的 UI 偏好；ID 相关偏好与业务实体不混为同一种数据迁移。
 - **作品备份**：`BackupPayload` 支持书籍内容、提示词库、系统设置与独立文风方案分区；文风方案可多选已分析结果、仅文风导出及逐项恢复，选择规则由 `BackupStyleSelection` 复用。旧清单文风也独立识别，按清单下标选择以兼容无原 ID 的档案；同名方案复用不覆盖，绑定依赖随所选书籍携带并重映射。书籍分区含当前与最近一个历史卷梗概。
 - **不在作品备份内**：创作人格档案、原文与分析数据，供应商/模型配置、普通/Agent 会话与任务、Agent 规则和运行记录、向量、文风样本库与标签、未保存分析任务、背景图与导入字体。书籍导入封面图片会进入 ZIP；其他 DataStore 路径或 ID 不代表对应二进制文件或业务数据已经导出，设置过滤以 `Prefs.exportSettings` 为准。
@@ -108,6 +109,8 @@ MainActivity / LianWenQiApplication
 | 分卷压缩/大纲同步 | `data/volume/` 的切片、规划、阶段、用量、差异及选择测试 | `VolumeSummary*Test`、`BookDetailSummaryManagementUiTest`、`BookDetailOutlineDiffManagementUiTest` |
 | Agent | `agent/` 的上下文、规划、执行策略、恢复规划、工具、规则、写入策略和 UI diff | `agent/` 的仓储、运行/恢复/写入、引用与 Compose UI；跨进程 Seed/Verify 用例需配套运行 |
 | 数据升级/备份/配置 | `PromptBackupCompatTest`、`StyleProfileRulesTest` | `data/` 的 Agent/文风/整卷迁移、模型绑定、Key 协议、文风备份恢复 |
+| 阅读笔记 | `ReaderNoteTextCapacityTest`、`ReaderNoteEditorTest`、`ReaderNotePositionTest` | `ReaderNoteMigrationTest`、`ReaderNoteRepositoryTest`、`ReaderNoteDrawingUiTest`、`ReaderNoteEditorUiTest`、`ReaderNoteListUiTest`、`ReaderNoteScreenUiTest` |
+| 选文返回和阅读位置 | `ReaderBookmarkPositionTest` | `ReaderSelectionReturnUiTest`、`ReaderPageReflowUiTest`、`ReaderTextSelectionUiTest`、`ReaderBookmarkScrollBoundaryUiTest` |
 | 阅读器/更新/后台 | `PageCurlMeshTest`、`ReaderFontCmapTest`、`update/`、`background/` | 翻页组件、字体/音量键、阅读面板、APK 校验、后台开关与更新调度 |
 
 测试目录：[JVM](../app/src/test/java/)、[设备与集成](../app/src/androidTest/java/)。不连接外部供应商时，真实缓存探测 `CacheHitProbeTest` 需要跳过；不要在文档整理中填入真实 API Key。

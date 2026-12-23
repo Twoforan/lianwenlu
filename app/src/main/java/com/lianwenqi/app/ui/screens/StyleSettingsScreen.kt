@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import androidx.compose.foundation.border
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorder
@@ -950,7 +952,7 @@ internal fun StyleManagementTabBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 8.dp)
-            .shadow(2.dp, shape)
+            .shadow(surfaceElevation(2.dp), shape)
             .clip(shape)
             .background(palette.card)
             .uiBorder(1.dp, palette.border, shape)
@@ -1318,7 +1320,7 @@ internal fun StyleProfilesTab(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     color = palette.card,
-                    shadowElevation = 1.dp
+                    shadowElevation = surfaceElevation(1.dp)
                 ) {
                     Column(Modifier.padding(16.dp)) {
                         Text(
@@ -1414,9 +1416,9 @@ private fun StyleProfileSortMenu(
             offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp),
             shape = RoundedCornerShape(10.dp),
             border = uiBorderStroke(1.dp, palette.border),
-            containerColor = palette.card,
+            containerColor = overlayColor(palette.card),
             tonalElevation = 0.dp,
-            shadowElevation = 8.dp
+            shadowElevation = surfaceElevation(8.dp)
         ) {
             listOf("按时间", "按名称", "正序", "倒序").forEachIndexed { index, label ->
                 if (index > 0) HorizontalDivider(color = palette.border, thickness = 1.dp)
@@ -1463,7 +1465,7 @@ private fun StyleCreateProfileCard(palette: StyleSettingsPalette, onClick: () ->
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(2.dp, shape)
+            .shadow(surfaceElevation(2.dp), shape)
             .clip(shape)
             .background(palette.card)
             .uiBorder(1.dp, palette.border, shape)
@@ -1598,7 +1600,7 @@ private fun StyleTagsCard(
     val shape = RoundedCornerShape(12.dp)
     val modifier = Modifier
         .fillMaxWidth()
-        .shadow(2.dp, shape)
+        .shadow(surfaceElevation(2.dp), shape)
         .clip(shape)
         .uiBorder(1.dp, palette.border, shape)
     Surface(
@@ -1817,7 +1819,7 @@ private fun StyleProfileCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("style-profile-${profile.id}")
-            .shadow(2.dp, shape)
+            .shadow(surfaceElevation(2.dp), shape)
             .clip(shape)
             .border(1.dp, if (selected) palette.accent else palette.border.decorativeBorder(), shape)
             .combinedClickable(
@@ -1935,7 +1937,7 @@ private fun StyleLibraryEmptyState(palette: StyleSettingsPalette) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         color = palette.card,
-        shadowElevation = 1.dp
+        shadowElevation = surfaceElevation(1.dp)
     ) {
         Column(
             Modifier
@@ -1987,8 +1989,8 @@ internal fun StyleAnalysisDetailDialog(analysis: StyleAnalysis, onDismiss: () ->
             Surface(
                 modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().heightIn(max = minOf(720.dp, maxHeight))
                     .testTag("style-analysis-detail-dialog").dialogContentTouchShield(),
-                shape = RoundedCornerShape(18.dp), color = palette.card, contentColor = palette.title,
-                border = uiBorderStroke(1.dp, palette.border), shadowElevation = 16.dp
+                shape = RoundedCornerShape(18.dp), color = overlayColor(palette.card), contentColor = palette.title,
+                border = uiBorderStroke(1.dp, palette.border), shadowElevation = surfaceElevation(16.dp)
             ) {
                 Column {
                     Row(

@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
@@ -104,10 +106,10 @@ internal fun OutlineCreationForm(
                     .heightIn(max = minOf(maxHeight, 720.dp)).testTag("outline-creation-dialog")
                     .dialogContentTouchShield(),
                 shape = RoundedCornerShape(14.dp),
-                color = colors.page,
+                color = overlayColor(colors.page),
                 contentColor = colors.text,
                 border = uiBorderStroke(1.dp, colors.divider),
-                shadowElevation = 16.dp
+                shadowElevation = surfaceElevation(16.dp)
             ) {
                 Column {
                     Row(
@@ -352,7 +354,7 @@ internal fun OutlineLabelCreationDialog(
         ) {
             Surface(
                 Modifier.widthIn(max = 480.dp).fillMaxWidth().dialogContentTouchShield(),
-                color = colors.page, contentColor = colors.text,
+                color = overlayColor(colors.page), contentColor = colors.text,
                 shape = RoundedCornerShape(24.dp)
             ) {
                 Column {

@@ -17,6 +17,12 @@
     <!-- 「检查更新」下载安装包后调起系统安装器 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".LianWenQiApplication"
         android:allowBackup="true"

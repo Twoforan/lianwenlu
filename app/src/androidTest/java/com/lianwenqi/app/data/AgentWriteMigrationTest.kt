@@ -44,7 +44,7 @@ class AgentWriteMigrationTest {
     fun v29升级到v30后写入表存在且旧数据完整() = runBlocking {
         val db = openV30()
         try {
-            assertEquals(46, db.openHelper.writableDatabase.version)
+            assertEquals(47, db.openHelper.writableDatabase.version)
             assertTrue(tableExists(db, "agent_write_operation"))
             assertTrue(indexExists(db, "index_agent_write_operation_idempotencyKey"))
             assertTrue(indexExists(db, "index_agent_write_operation_taskId_executionStatus"))
@@ -144,7 +144,8 @@ class AgentWriteMigrationTest {
                 AppDatabase.MIGRATION_42_43,
                 AppDatabase.MIGRATION_43_44,
                 AppDatabase.MIGRATION_44_45,
-                AppDatabase.MIGRATION_45_46
+                AppDatabase.MIGRATION_45_46,
+                AppDatabase.MIGRATION_46_47
             )
             .allowMainThreadQueries()
             .build()

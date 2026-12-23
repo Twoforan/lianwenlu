@@ -32,6 +32,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -203,6 +204,7 @@ class AgentHistoryUiTest {
         compose.waitUntil(5_000) {
             compose.onAllNodes(hasTestTag("agent-history-actions")).fetchSemanticsNodes().isEmpty()
         }
+        compose.waitUntil(5_000) { compose.onNodeWithText("Agent 历史").isDisplayed() }
         compose.onNodeWithText("Agent 历史").assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, opened); assertEquals(0, dismissed) }
 
@@ -279,10 +281,10 @@ class AgentHistoryUiTest {
         compose.onNodeWithContentDescription("会话操作：${sessions[0].title}").performClick()
         compose.onNodeWithText("改名").performClick()
         compose.onNodeWithTag("agent-history-actions").assertDoesNotExist()
-        compose.onNodeWithText("会话标题").performTextReplacement("   ")
+        compose.onNodeWithContentDescription("会话标题").performTextReplacement("   ")
         compose.onNodeWithText("保存").assertIsNotEnabled()
         compose.runOnIdle { assertEquals(null, renamed) }
-        compose.onNodeWithText("会话标题").performTextReplacement("  新的剧情计划  ")
+        compose.onNodeWithContentDescription("会话标题").performTextReplacement("  新的剧情计划  ")
         compose.runOnIdle { assertEquals(null, renamed) }
         compose.onNodeWithText("保存").performClick()
         compose.runOnIdle { assertEquals(1L to "新的剧情计划", renamed) }

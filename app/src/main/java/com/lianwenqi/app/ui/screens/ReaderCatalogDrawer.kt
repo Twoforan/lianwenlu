@@ -70,6 +70,7 @@ import com.lianwenqi.app.R
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.data.entity.ReaderBookmark
+import com.lianwenqi.app.data.entity.ReaderNote
 import com.lianwenqi.app.data.entity.Volume
 import com.lianwenqi.app.ui.components.BookCover
 
@@ -89,7 +90,11 @@ internal fun ReaderCatalogDrawer(
     bookmarksEnabled: Boolean = true,
     onSelectBookmark: (ReaderBookmark) -> Unit = {},
     onEditBookmark: (ReaderBookmark) -> Unit = {},
-    onDeleteBookmark: (ReaderBookmark) -> Unit = {}
+    onDeleteBookmark: (ReaderBookmark) -> Unit = {},
+    notes: List<ReaderNote> = emptyList(),
+    onSelectNote: (ReaderNote) -> Unit = {},
+    onEditNote: (ReaderNote) -> Unit = {},
+    onDeleteNote: (ReaderNote) -> Unit = {}
 ) {
     var descending by rememberSaveable(book?.id) { mutableStateOf(false) }
     val colors = readerChromeColors()
@@ -137,11 +142,19 @@ internal fun ReaderCatalogDrawer(
                     onSelectBookmark = onSelectBookmark,
                     onEditBookmark = onEditBookmark,
                     onDeleteBookmark = onDeleteBookmark,
+                    notes = notes,
+                    onSelectNote = onSelectNote,
+                    onEditNote = onEditNote,
+                    onDeleteNote = onDeleteNote,
                     modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
                 )
             }
         }
     }
+}
+
+private enum class ReaderCatalogTab(val label: String) {
+    Chapters("目录"), Bookmarks("书签"), Notes("笔记")
 }
 
 private sealed interface ReaderCatalogEntry {
@@ -172,11 +185,15 @@ internal fun ReaderCatalogPanel(
     bookmarksEnabled: Boolean = true,
     onSelectBookmark: (ReaderBookmark) -> Unit = {},
     onEditBookmark: (ReaderBookmark) -> Unit = {},
-    onDeleteBookmark: (ReaderBookmark) -> Unit = {}
+    onDeleteBookmark: (ReaderBookmark) -> Unit = {},
+    notes: List<ReaderNote> = emptyList(),
+    onSelectNote: (ReaderNote) -> Unit = {},
+    onEditNote: (ReaderNote) -> Unit = {},
+    onDeleteNote: (ReaderNote) -> Unit = {}
 ) {
     val colors = readerChromeColors()
-    var bookmarkTab by rememberSaveable(book?.id) { mutableStateOf(false) }
-    val showingBookmarks = bookmarkTab && bookmarksEnabled
+    var selectedTab by rememberSaveable(book?.id, bookmarksEnabled) { mutableStateOf(ReaderCatalogTab.Chapters) }
+    val activeTab = if (bookmarksEnabled) selectedTab else ReaderCatalogTab.Chapters
     val orderedChapters = remember(chapters, volumes) { readerOrderedChapters(chapters, volumes) }
     val chapterNumbers = remember(orderedChapters) {
         orderedChapters.mapIndexed { index, chapter -> chapter.id to index + 1 }.toMap()
@@ -227,7 +244,7 @@ internal fun ReaderCatalogPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                if (showingBookmarks) "书籍详情" else "章节目录",
+                if (activeTab == ReaderCatalogTab.Chapters) "章节目录" else "书籍详情",
                 Modifier.weight(1f).semantics { heading() },
                 fontSize = 20.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium,
                 color = colors.text, maxLines = 1
@@ -287,14 +304,14 @@ internal fun ReaderCatalogPanel(
                 Modifier.fillMaxWidth().selectableGroup(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("目录", "书签").forEachIndexed { index, label ->
-                    val selected = showingBookmarks == (index == 1)
+                ReaderCatalogTab.entries.forEach { tab ->
+                    val selected = activeTab == tab
                     Box(
                         Modifier.weight(1f).heightIn(min = 34.dp)
-                            .selectable(selected = selected, role = Role.Tab, onClick = { bookmarkTab = index == 1 }),
+                            .selectable(selected = selected, role = Role.Tab, onClick = { selectedTab = tab }),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(label, color = if (selected) colors.accent else colors.text, fontSize = 12.sp, lineHeight = 18.sp)
+                        Text(tab.label, color = if (selected) colors.accent else colors.text, fontSize = 12.sp, lineHeight = 18.sp)
                         if (selected) Box(
                             Modifier.align(Alignment.BottomCenter).width(24.dp).height(2.dp)
                                 .background(colors.accent, RoundedCornerShape(1.dp))
@@ -304,7 +321,19 @@ internal fun ReaderCatalogPanel(
             }
             Spacer(Modifier.height(8.dp))
         }
-        if (showingBookmarks) {
+        if (activeTab == ReaderCatalogTab.Notes) {
+            ReaderNoteList(
+                notes = notes,
+                chapters = chapters,
+                chapterNumbers = chapterNumbers,
+                currentId = currentId,
+                descending = descending,
+                onSelect = onSelectNote,
+                onEdit = onEditNote,
+                onDelete = onDeleteNote,
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            )
+        } else if (activeTab == ReaderCatalogTab.Bookmarks) {
             ReaderBookmarkList(
                 bookmarks = bookmarks,
                 chapters = chapters,

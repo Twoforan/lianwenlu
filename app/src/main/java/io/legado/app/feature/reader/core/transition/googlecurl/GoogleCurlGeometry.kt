@@ -22,6 +22,11 @@ internal class GoogleCurlGeometry(radiusFraction: Float) {
     private var columnPerspective = 1.0
     private var columnX = 0.0
     private var columnBrightness = 255
+    /** The sheet's right edge at mid-height and its horizontal travel from top to bottom. */
+    var edgeX = 1.0
+        private set
+    var edgeTilt = 0.0
+        private set
 
     init {
         require(radiusFraction.isFinite() && radiusFraction in 0.005f..0.3f)
@@ -40,30 +45,37 @@ internal class GoogleCurlGeometry(radiusFraction: Float) {
         exitTravel = high
     }
 
-    fun update(controlProgress: Float) {
-        travel = exitTravel * controlProgress.coerceIn(0f, 1f)
+    fun update(controlProgress: Float, tilt: Float = 0f, forward: Boolean = true) {
+        val p = controlProgress.coerceIn(0f, 1f)
+        travel = exitTravel * (if (forward) p else 1f - p)
         amplitude = peakAmplitude * minOf(1.0, travel * 5.0)
         movement = maxOf(0.0, travel - 0.05)
-        columnU = Float.NaN
+        projectColumn(1f)
+        edgeX = columnX.coerceIn(0.0, 1.0)
+        // The previous sheet enters from the left, so the same drag tilts it the other way.
+        // Taper the tilt at both limits to keep the visible edge inside the viewport.
+        val drag = (if (forward) tilt else -tilt).coerceIn(-1f, 1f)
+        edgeTilt = 2.0 * drag * edgeX * (1.0 - edgeX)
+    }
+
+    private fun projectColumn(u: Float) {
+        val z = depth(u.toDouble(), travel, amplitude)
+        columnPerspective = 2.0 / (2.0 - z)
+        columnX = (u * (1.0 - amplitude) - movement - 0.5) * columnPerspective + 0.5
+        // Nearest-level quantization keeps vanishing depth at full brightness.
+        columnBrightness = (255.0 - z * 90.0).roundToInt().coerceIn(0, 255)
+        columnU = u
     }
 
     /** Writes a material point; returns the reference front-face brightness. */
     fun project(u: Float, v: Float, width: Float, height: Float,
         vertices: FloatArray, offset: Int): Int {
-        // The reference wave's depth, perspective, x and lighting depend on u only.
-        // Reuse those terms while visiting a column, retaining all vertical samples
-        // for the mesh's piecewise-affine texture mapping. update invalidates them.
-        if (u != columnU) {
-            val z = depth(u.toDouble(), travel, amplitude)
-            columnPerspective = 2.0 / (2.0 - z)
-            columnX = (u * (1.0 - amplitude) - movement - 0.5) * columnPerspective + 0.5
-            // Nearest-level quantization keeps vanishing depth at full brightness.
-            // Truncation darkened the entire sheet as soon as z became positive.
-            columnBrightness = (255.0 - z * 90.0).roundToInt().coerceIn(0, 255)
-            columnU = u
-        }
-        vertices[offset] = (columnX * width).toFloat()
-        vertices[offset + 1] = (((v - 0.5) * columnPerspective + 0.5) * height).toFloat()
+        if (u != columnU) projectColumn(u)
+        // Use projected height so the edge meets its shadow even with perspective.
+        // Weighting by u leaves the bound side fixed throughout the drag.
+        val dy = (v - 0.5) * columnPerspective
+        vertices[offset] = ((columnX + u * dy * edgeTilt) * width).toFloat()
+        vertices[offset + 1] = ((dy + 0.5) * height).toFloat()
         return columnBrightness
     }
 

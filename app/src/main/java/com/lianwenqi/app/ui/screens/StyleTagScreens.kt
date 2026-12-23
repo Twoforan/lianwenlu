@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import androidx.compose.foundation.BorderStroke
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -947,7 +949,7 @@ private fun SampleCard(
         shape = shape,
         color = palette.card,
         border = uiBorderStroke(1.dp, palette.border),
-        shadowElevation = 1.dp
+        shadowElevation = surfaceElevation(1.dp)
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
@@ -1053,7 +1055,7 @@ private fun AnalyzeSampleDialog(
                     OutlinedButton(onClick = { showModelMenu = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                         Text("分析模型：$modelLabel")
                     }
-                    DropdownMenu(expanded = showModelMenu, onDismissRequest = { showModelMenu = false }) {
+                    DropdownMenu(expanded = showModelMenu, onDismissRequest = { showModelMenu = false }, containerColor = overlayColor(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer)) {
                         models.forEach { (id, name) ->
                             DropdownMenuItem(
                                 text = { Text(name) },
@@ -1476,7 +1478,7 @@ private fun SummarySegmentTagDialog(
             Surface(
                 Modifier.widthIn(max = 480.dp).fillMaxWidth().heightIn(max = 680.dp)
                     .dialogContentTouchShield(),
-                color = colors.page,
+                color = overlayColor(colors.page),
                 contentColor = colors.text,
                 shape = RoundedCornerShape(24.dp)
             ) {

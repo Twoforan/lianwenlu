@@ -1,5 +1,7 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -164,9 +166,9 @@ private fun AgentTaskCard(
     Surface(
         modifier = Modifier.width(178.dp),
         shape = RoundedCornerShape(10.dp),
-        color = appColors.surface,
+        color = overlayColor(appColors.surface),
         border = uiBorderStroke(1.dp, appColors.divider),
-        shadowElevation = 4.dp
+        shadowElevation = surfaceElevation(4.dp)
     ) {
         Column {
             Row(

@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -108,7 +109,7 @@ internal fun BookDetailWorkspaceDialog(
                     .heightIn(max = minOf(maxHeight, 720.dp))
                     .dialogContentTouchShield(),
                 shape = RoundedCornerShape(24.dp),
-                color = colors.page,
+                color = overlayColor(colors.page),
                 contentColor = colors.text
             ) {
                 Column {
@@ -176,7 +177,7 @@ internal fun BookDetailActionMenu(
         Surface(
             Modifier.widthIn(max = 440.dp).fillMaxWidth()
                 .heightIn(max = minOf(maxHeight, 640.dp)).dialogContentTouchShield(),
-            shape = RoundedCornerShape(24.dp), color = colors.page, contentColor = colors.text
+            shape = RoundedCornerShape(24.dp), color = overlayColor(colors.page), contentColor = colors.text
         ) {
             Column {
                 Row(

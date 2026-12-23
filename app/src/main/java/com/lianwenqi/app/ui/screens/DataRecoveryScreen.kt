@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import android.net.Uri
 import android.widget.Toast
@@ -170,7 +172,7 @@ fun DataRecoveryScreen(onBack: () -> Unit) {
             )
         },
         bottomBar = {
-            Surface(color = colors.surface, shadowElevation = 12.dp, tonalElevation = 2.dp) {
+            Surface(color = colors.surface, shadowElevation = surfaceElevation(12.dp), tonalElevation = 2.dp) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 18.dp, vertical = 12.dp)) {
                     Text(
                         if (payload == null) "先选择一个本应用生成的 ZIP 备份文件" else "已选 ${selectedSections.size} 类内容 · ${if (BackupSections.BOOKS in selectedSections) "$selectedBookCount 本书" else "不恢复书籍"} · $selectedStyleProfileCount 个文风方案",
@@ -371,7 +373,7 @@ fun DataRecoveryScreen(onBack: () -> Unit) {
 @Composable
 private fun RecoveryPickerCard(colors: BackupPageColors, loaded: Boolean, busy: Boolean, onPick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.soft)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).frostedBackdrop().background(colors.soft)
             .border(1.dp, colors.accent.copy(alpha = 0.16f), RoundedCornerShape(16.dp)).padding(15.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -397,7 +399,8 @@ private fun BackupManifestCard(payload: BackupPayload, colors: BackupPageColors)
         runCatching { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(payload.exportedAt)) }
             .getOrDefault("未知时间")
     }
-    Card(colors = CardDefaults.cardColors(containerColor = colors.surface), shape = RoundedCornerShape(14.dp)) {
+    Card(Modifier.frostedBackdrop(14.dp), colors = CardDefaults.cardColors(containerColor = colors.surface),
+        shape = RoundedCornerShape(14.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
@@ -423,6 +426,7 @@ private fun RecoverySectionRow(
 ) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+            .frostedBackdrop()
             .background(if (checked) colors.selected else colors.surface)
             .border(1.dp, if (checked) colors.accent.copy(alpha = 0.3f) else colors.border.decorativeBorder(), RoundedCornerShape(13.dp))
             .clickable(role = Role.Checkbox) { onCheckedChange(!checked) }
@@ -450,7 +454,7 @@ private fun RecoveryBookRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(colors.surface)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).frostedBackdrop().background(colors.surface)
             .border(1.dp, if (conflict) MaterialTheme.colorScheme.error.copy(alpha = 0.45f) else colors.border.decorativeBorder(), RoundedCornerShape(13.dp))
             .clickable(role = Role.Checkbox) { onCheckedChange(!checked) }
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -470,7 +474,8 @@ private fun RecoveryBookRow(
 private fun WarningCard(colors: BackupPageColors, message: String, warning: Boolean) {
     val color = if (warning) appColors.warning else colors.muted
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (warning) color.copy(alpha = 0.09f) else colors.surface)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).frostedBackdrop()
+            .background(if (warning) color.copy(alpha = 0.09f) else colors.surface)
             .padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically
     ) {

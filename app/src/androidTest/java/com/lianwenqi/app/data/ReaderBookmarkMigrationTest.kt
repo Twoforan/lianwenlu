@@ -67,11 +67,12 @@ class ReaderBookmarkMigrationTest {
             legacy.execSQL("DROP TABLE reader_bookmark")
             AgentMigrationFixture.removePreferenceRuleNameColumn(legacy)
             AgentMigrationFixture.removeAiModelCreativePersonaColumn(legacy)
+            legacy.execSQL("DROP TABLE IF EXISTS reader_note")
             legacy.version = 42
         }
 
         val bookmark = withDatabase { migrated ->
-            assertEquals(46, migrated.openHelper.writableDatabase.version)
+            assertEquals(47, migrated.openHelper.writableDatabase.version)
             assertEquals(book, migrated.bookDao().getById(book.id))
             assertEquals(chapter, migrated.chapterDao().getById(chapter.id))
             assertEquals(style, migrated.styleProfileDao().getById(style.id))
@@ -123,10 +124,11 @@ class ReaderBookmarkMigrationTest {
                 AppDatabase.MIGRATION_42_43,
                 AppDatabase.MIGRATION_43_44,
                 AppDatabase.MIGRATION_44_45,
-                AppDatabase.MIGRATION_45_46
+                AppDatabase.MIGRATION_45_46,
+                AppDatabase.MIGRATION_46_47
             ).allowMainThreadQueries().build()
         try {
-            assertEquals(46, migrated.openHelper.writableDatabase.version)
+            assertEquals(47, migrated.openHelper.writableDatabase.version)
             assertEquals("旧书", migrated.bookDao().getById(1)!!.title)
             assertEquals("旧正文", migrated.chapterDao().getById(1)!!.content)
             assertEquals("旧任务", migrated.agentTaskDao().getTask(1)!!.title)
@@ -164,7 +166,7 @@ class ReaderBookmarkMigrationTest {
 
     private suspend fun <T> withDatabase(block: suspend (AppDatabase) -> T): T {
         val db = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-            .addMigrations(AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44, AppDatabase.MIGRATION_44_45, AppDatabase.MIGRATION_45_46).allowMainThreadQueries().build()
+            .addMigrations(AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44, AppDatabase.MIGRATION_44_45, AppDatabase.MIGRATION_45_46, AppDatabase.MIGRATION_46_47).allowMainThreadQueries().build()
         return try { block(db) } finally { db.close() }
     }
 }

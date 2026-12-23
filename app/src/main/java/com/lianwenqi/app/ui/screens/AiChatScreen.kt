@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -33,6 +35,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -186,6 +190,7 @@ import com.lianwenqi.app.agent.ui.AgentChatMode
 import com.lianwenqi.app.agent.ui.AgentChatScreen
 import com.lianwenqi.app.agent.preview.AgentPreviewReaderTarget
 import com.lianwenqi.app.ai.CacheRateCalculator
+import com.lianwenqi.app.ai.CacheRateState
 import com.lianwenqi.app.ai.describe
 import com.lianwenqi.app.ai.GenerationDialog
 import com.lianwenqi.app.ai.MemoryScopePick
@@ -581,16 +586,9 @@ private fun NormalAiChatScreen(
                         val title = groupTitle(group, chapters)
                         ChapterGroupCard(
                             title = title,
-                            // 组内「对话」条数（一问一答算一条）与回答字数
                             rounds = group.entries.size,
-                            words = group.entries.sumOf { e ->
-                                // 回答作为「用户消息的版本」随用户条目展示，字数从当前展示的版本取
-                                when (e) {
-                                    is ChatEntry.User ->
-                                        e.variants.getOrNull(e.activeIndex)?.content?.length ?: 0
-                                    is ChatEntry.Assistant -> e.msg.content.length
-                                }
-                            },
+                            words = group.replyWords,
+                            lastReply = group.lastReply(pendingReplyTo),
                             preview = groupPreview(group),
                             collapsed = collapsed,
                             onToggle = { vm.setChatGroupExpanded(group.key, collapsed) },
@@ -1303,7 +1301,7 @@ private fun AiAssistantPanel(
         shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
         color = colors.statusBar,
         border = uiBorderStroke(1.dp, colors.divider),
-        shadowElevation = 8.dp
+        shadowElevation = surfaceElevation(8.dp)
     ) {
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
         // 设计稿顶部是紧凑的 AI / 模型 / 操作行，聊天区从章节胶囊下方开始。
@@ -1541,13 +1539,8 @@ private fun AiAssistantPanel(
                         ChapterGroupCard(
                             title = title,
                             rounds = group.entries.size,
-                            words = group.entries.sumOf { e ->
-                                when (e) {
-                                    is ChatEntry.User ->
-                                        e.variants.getOrNull(e.activeIndex)?.content?.length ?: 0
-                                    is ChatEntry.Assistant -> e.msg.content.length
-                                }
-                            },
+                            words = group.replyWords,
+                            lastReply = group.lastReply(pendingReplyTo),
                             preview = groupPreview(group),
                             collapsed = collapsed,
                             // 当前收起时点击 → 展开；当前展开时点击 → 收起
@@ -2374,7 +2367,7 @@ private fun FloatingStatusBubble(text: String, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(50)
     Row(
         modifier
-            .shadow(6.dp, shape)
+            .shadow(surfaceElevation(6.dp), shape)
             .clip(shape)
             .background(appColors.surface)
             .border(1.dp, appColors.accentSoft, shape)
@@ -2486,7 +2479,7 @@ private fun Modifier.sidebarPickerCard(): Modifier {
     return fillMaxWidth()
         .padding(horizontal = 16.dp, vertical = 6.dp)
         .clip(shape)
-        .background(appColors.surface)
+        .background(overlayColor(appColors.surface))
         .border(1.dp, appColors.accent.copy(alpha = 0.55f), shape)
         .dialogContentTouchShield()
         .padding(bottom = 14.dp)
@@ -3092,13 +3085,19 @@ private fun ChatContextPill(
 
 /** 对话列表中的一项：用户消息（含其回答的多个版本）或独立的助手消息 */
 private sealed interface ChatEntry {
+    val activeReply: ChatMessage?
+
     data class User(
         val msg: ChatMessage,
         val variants: List<ChatMessage>,
         val activeIndex: Int
-    ) : ChatEntry
+    ) : ChatEntry {
+        override val activeReply get() = variants.getOrNull(activeIndex)
+    }
 
-    data class Assistant(val msg: ChatMessage, val replyToUserId: Long) : ChatEntry
+    data class Assistant(val msg: ChatMessage, val replyToUserId: Long) : ChatEntry {
+        override val activeReply get() = msg
+    }
 }
 
 /**
@@ -3291,7 +3290,16 @@ private class ChatChapterGroup(
     val key: String,
     /** 未绑定章节时：本轮序号（从 1 开始）；绑定章节时为 0 */
     val roundIndex: Int = 0
-)
+) {
+    val replyWords get() = entries.sumOf { it.activeReply?.content?.length ?: 0 }
+
+    // 末轮尚未回答或正在重新生成时，不借用上一轮或旧版本的用量。
+    fun lastReply(pendingReplyTo: Long): ChatMessage? {
+        val last = entries.last()
+        if (last is ChatEntry.User && last.msg.id == pendingReplyTo) return null
+        return last.activeReply
+    }
+}
 
 /**
  * 把展示项分组：
@@ -3368,6 +3376,7 @@ internal fun ChapterGroupCard(
     collapsed: Boolean,
     onToggle: () -> Unit,
     onLongPressTitle: (() -> Unit)? = null,
+    lastReply: ChatMessage? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -3449,18 +3458,22 @@ internal fun ChapterGroupCard(
         }
         HorizontalDivider(color = border)
         if (collapsed) {
-            Text(
-                preview,
-                modifier = Modifier
+            Column(
+                Modifier
                     .fillMaxWidth()
                     .clickable(onClickLabel = "展开会话", onClick = onToggle)
-                    .padding(start = 2.dp, end = 2.dp, top = 5.dp, bottom = 10.dp),
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-                color = muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+                    .padding(start = 2.dp, end = 2.dp, top = 5.dp, bottom = 10.dp)
+            ) {
+                Text(
+                    preview,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (lastReply != null) CollapsedUsageLine(lastReply, showLastRound = rounds > 1)
+            }
         } else {
             Column(
                 Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp),
@@ -3760,7 +3773,7 @@ private fun ChatMessageItem(
             // 单条消息的「小收起」随消息持久化，不受列表回收或整组收起影响
             val collapsed = msg.contentCollapsed
             // 顶部 AI 按钮与回答操作栏共用当前回复版本的收起状态
-            val activeReply = entry.variants.getOrNull(entry.activeIndex)
+            val activeReply = entry.activeReply
             val replyCollapsed = activeReply?.contentCollapsed ?: false
             // 「用户气泡 → 文件清单 → AI 回答」收进同一条块，块内间距收紧；
             // 外层 14dp 的分组间距只负责分隔不同轮次，避免清单与回答之间被撑出大片空白
@@ -3885,7 +3898,7 @@ private fun ChatMessageItem(
                         onStop = onStop
                     )
                 } else {
-                    entry.variants.getOrNull(entry.activeIndex)?.let { active ->
+                    activeReply?.let { active ->
                         AssistantBlock(
                             msg = active,
                             userMessageId = msg.id,
@@ -4050,7 +4063,7 @@ private fun AssistantBlock(
             }
         ) {
             if (collapsed) {
-                // 小收起：只保留一行内容预览，点操作栏的展开图标恢复
+                // 只折叠正文和思考过程，用量仍随当前版本显示。
                 Text(
                     text = msg.content.replace('\n', ' ').trim(),
                     style = MaterialTheme.typography.bodyMedium,
@@ -4058,6 +4071,7 @@ private fun AssistantBlock(
                     overflow = TextOverflow.Ellipsis,
                     color = bodyTextColor ?: MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                CollapsedUsageLine(msg)
             } else {
                 if (msg.reasoning.isNotBlank()) {
                     ThinkingBlock(msg.reasoning)
@@ -4078,10 +4092,7 @@ private fun AssistantBlock(
                 )
                 val promptKnown = msg.promptTokens >= 0
                 val tokens = (if (promptKnown) msg.promptTokens else 0) + msg.completionTokens
-                // 旧记录可能全是 0（当时没有可用统计），保持原来的「不显示」行为
-                val hasStats = msg.promptTokens > 0 || msg.completionTokens > 0 ||
-                    msg.cachedTokens > 0 || msg.promptTokens < 0 || msg.cachedTokens < 0
-                if (hasStats) {
+                if (msg.hasUsageStats) {
                     Spacer(Modifier.height(2.dp))
                     Text(
                         buildString {
@@ -4101,6 +4112,49 @@ private fun AssistantBlock(
                     )
                 }
             }
+        }
+    }
+}
+
+// 旧记录三个字段全为 0 时没有可展示的用量。负数哨兵表示供应商未提供该项。
+private val ChatMessage.hasUsageStats: Boolean
+    get() = promptTokens != 0 || completionTokens > 0 || cachedTokens != 0
+
+internal fun ChatMessage.collapsedUsageLabels(): List<String> {
+    if (!hasUsageStats) return emptyList()
+    val rate = CacheRateCalculator.of(promptTokens, cachedTokens)
+    val hitRate = when (rate.state) {
+        CacheRateState.HIT, CacheRateState.ZERO -> "${rate.percent}%"
+        CacheRateState.NO_REQUEST, CacheRateState.UNKNOWN -> "未知"
+        CacheRateState.INCOMPLETE -> "无法计算"
+        CacheRateState.ANOMALY -> "数据异常"
+    }
+    return listOf(
+        "输入 ${if (promptTokens >= 0) promptTokens else "未知"}",
+        "输出 $completionTokens",
+        "缓存读取 ${if (cachedTokens >= 0) cachedTokens else "未知"}",
+        "命中率 $hitRate"
+    )
+}
+
+/** 窄屏或大字体下按整项换行，避免命中率随正文预览一起被截断。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CollapsedUsageLine(msg: ChatMessage, showLastRound: Boolean = false) {
+    val labels = msg.collapsedUsageLabels()
+    if (labels.isEmpty()) return
+    val style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp)
+    FlowRow(
+        Modifier.fillMaxWidth().padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (showLastRound) Text("末轮", style = style, color = appColors.muted)
+        labels.forEachIndexed { index, label ->
+            Text(
+                label,
+                style = style,
+                color = if (index == labels.lastIndex) appColors.accent else appColors.muted
+            )
         }
     }
 }
@@ -4577,10 +4631,10 @@ private fun ContextManifestDialog(
                     .heightIn(max = maxCardHeight)
                     .dialogContentTouchShield(),
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
+                color = overlayColor(MaterialTheme.colorScheme.surface),
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 border = uiBorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shadowElevation = 18.dp
+                shadowElevation = surfaceElevation(18.dp)
             ) {
                 Column(Modifier.fillMaxWidth()) {
                     Row(
@@ -4999,7 +5053,7 @@ internal fun BookPickerDialog(
                     .padding(horizontal = 16.dp)
                     .heightIn(max = maxCardHeight)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(appColors.surface)
+                    .background(overlayColor(appColors.surface))
                     .uiBorder(1.dp, appColors.divider, RoundedCornerShape(16.dp))
                     .dialogContentTouchShield()
             ) {
@@ -5336,7 +5390,7 @@ internal fun ChapterPickerDialog(
                     .padding(horizontal = 16.dp)
                     .heightIn(max = maxCardHeight)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(appColors.surface)
+                    .background(overlayColor(appColors.surface))
                     .uiBorder(1.dp, appColors.divider, RoundedCornerShape(14.dp))
                     .dialogContentTouchShield()
             ) {
@@ -5471,7 +5525,7 @@ internal fun OutlinePickerDialog(
                     .padding(horizontal = 16.dp)
                     .heightIn(max = maxCardHeight)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(appColors.surface)
+                    .background(overlayColor(appColors.surface))
                     .uiBorder(1.dp, appColors.divider, RoundedCornerShape(16.dp))
                     .dialogContentTouchShield()
             ) {
@@ -5700,7 +5754,7 @@ private fun MemoryScopePickerDialog(
                     .padding(horizontal = 20.dp)
                     .heightIn(max = maxCardHeight)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(appColors.surface)
+                    .background(overlayColor(appColors.surface))
                     .dialogContentTouchShield()
             ) {
                 // 头部：圆形图标 + 标题 + 已选数量 + 关闭

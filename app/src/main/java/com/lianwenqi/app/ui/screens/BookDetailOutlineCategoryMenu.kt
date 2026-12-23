@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -43,9 +45,9 @@ internal fun OutlineCategoryMenu(
         offset = DpOffset(0.dp, 8.dp),
         shape = RoundedCornerShape(10.dp),
         border = uiBorderStroke(1.dp, borderColor),
-        containerColor = colors.page,
+        containerColor = overlayColor(colors.page),
         tonalElevation = 0.dp,
-        shadowElevation = 8.dp
+        shadowElevation = surfaceElevation(8.dp)
     ) {
         OutlineCategoryMenuItem(if (pinned) "取消常驻化" else "常驻化", colors.text, onTogglePinned)
         HorizontalDivider(color = borderColor, thickness = 1.dp)

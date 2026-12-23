@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -123,8 +125,9 @@ private fun GeneralSettingCard(
         modifier = Modifier
             .fillMaxWidth()
             .height(79.dp)
-            .then(if (card.alpha < 1f) Modifier else Modifier.shadow(4.dp, shape))
+            .shadow(surfaceElevation(4.dp), shape, clip = false)
             .clip(shape)
+            .frostedBackdrop()
             .background(card)
             .uiBorder(1.dp, border, shape)
             .clickable(role = Role.Button, onClick = item.onClick)

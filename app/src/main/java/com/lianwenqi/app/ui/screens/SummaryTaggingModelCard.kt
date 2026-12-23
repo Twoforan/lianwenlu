@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import androidx.compose.foundation.BorderStroke
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -73,7 +75,7 @@ internal fun SummaryTaggingModelCard(
         shape = RoundedCornerShape(12.dp),
         color = palette.card,
         border = uiBorderStroke(1.dp, palette.border),
-        shadowElevation = 2.dp
+        shadowElevation = surfaceElevation(2.dp)
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -173,8 +175,8 @@ private fun SummaryTaggingModelDialog(
         Surface(
             modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().heightIn(max = minOf(640.dp, maxHeight))
                 .testTag("summary-tagging-model-dialog").dialogContentTouchShield(),
-            shape = RoundedCornerShape(20.dp), color = palette.card,
-            border = uiBorderStroke(1.dp, palette.border), shadowElevation = 16.dp
+            shape = RoundedCornerShape(20.dp), color = overlayColor(palette.card),
+            border = uiBorderStroke(1.dp, palette.border), shadowElevation = surfaceElevation(16.dp)
         ) {
             Column {
                 Row(

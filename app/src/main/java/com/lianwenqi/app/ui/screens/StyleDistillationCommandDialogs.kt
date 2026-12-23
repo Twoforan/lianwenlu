@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import androidx.compose.foundation.BorderStroke
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -241,8 +243,8 @@ private fun DistillationCommandDialog(
             Surface(
                 modifier = Modifier.widthIn(max = 500.dp).fillMaxWidth().heightIn(max = maxHeight)
                     .testTag(tag).dialogContentTouchShield(),
-                color = palette.card, contentColor = palette.title,
-                shape = RoundedCornerShape(24.dp), border = uiBorderStroke(1.dp, palette.border), shadowElevation = 18.dp
+                color = overlayColor(palette.card), contentColor = palette.title,
+                shape = RoundedCornerShape(24.dp), border = uiBorderStroke(1.dp, palette.border), shadowElevation = surfaceElevation(18.dp)
             ) {
                 Column {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),

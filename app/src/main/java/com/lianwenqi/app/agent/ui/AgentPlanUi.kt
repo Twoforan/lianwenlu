@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import androidx.compose.foundation.border
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -587,6 +588,7 @@ private fun CapabilityPicker(currentKey: String, onSelect: (String) -> Unit) {
             Icon(Icons.Filled.ArrowDropDown, contentDescription = "选择能力")
         }
         DropdownMenu(
+            containerColor = overlayColor(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer),
             expanded = expanded,
             onDismissRequest = { expanded = false },
             modifier = Modifier
@@ -842,7 +844,7 @@ fun AgentClarificationSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         sheetMaxWidth = 720.dp,
         shape = RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp),
-        containerColor = colors.page,
+        containerColor = overlayColor(colors.page),
         tonalElevation = 0.dp,
         dragHandle = null
     ) {
@@ -1222,7 +1224,7 @@ fun AgentPlanLibraryDialog(
         Surface(
             modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
                 .heightIn(max = minOf(maxHeight, 560.dp)).dialogContentTouchShield(),
-            shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp
+            shape = RoundedCornerShape(16.dp), color = overlayColor(MaterialTheme.colorScheme.surface), tonalElevation = 6.dp
         ) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

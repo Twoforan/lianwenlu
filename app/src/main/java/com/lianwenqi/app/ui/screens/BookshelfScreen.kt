@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.theme.LocalShelfBorder
@@ -341,7 +342,7 @@ fun BookshelfScreen(
                             background = palette.accent,
                             borderColor = null,
                             shape = RoundedCornerShape(13.dp),
-                            shadowElevation = 7.dp
+                            shadowElevation = surfaceElevation(7.dp)
                         ) { showCreate = true }
                         Box {
                             SquareIconButton(
@@ -362,7 +363,7 @@ fun BookshelfScreen(
                                 border = uiBorderStroke(1.dp, palette.chipBorder),
                                 containerColor = appColors.overlay,
                                 tonalElevation = 0.dp,
-                                shadowElevation = 8.dp
+                                shadowElevation = surfaceElevation(8.dp)
                             ) {
                                 ShelfMoreMenuItem(
                                     text = if (listMode) "图墙模式" else "列表模式",
@@ -427,7 +428,7 @@ fun BookshelfScreen(
                                 border = uiBorderStroke(1.dp, palette.chipBorder),
                                 containerColor = appColors.overlay,
                                 tonalElevation = 0.dp,
-                                shadowElevation = 8.dp
+                                shadowElevation = surfaceElevation(8.dp)
                             ) {
                                 CompositionLocalProvider(LocalLayoutDirection provides menuContentDirection) {
                                     ShelfMoreMenuItem(
@@ -461,7 +462,7 @@ fun BookshelfScreen(
                             border = uiBorderStroke(1.dp, palette.chipBorder),
                             containerColor = appColors.overlay,
                             tonalElevation = 0.dp,
-                            shadowElevation = 8.dp
+                            shadowElevation = surfaceElevation(8.dp)
                         ) {
                             ShelfMoreMenuItem(
                                 text = "按时间",
@@ -1022,7 +1023,7 @@ private fun ShelfModeButton(previewMode: Boolean, palette: ShelfPalette, onClick
         modifier = Modifier.size(31.dp),
         shape = RoundedCornerShape(10.dp),
         color = palette.accent,
-        shadowElevation = 5.dp
+        shadowElevation = surfaceElevation(5.dp)
     ) {
         Box(
             modifier = Modifier

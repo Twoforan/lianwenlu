@@ -10,6 +10,17 @@ import org.junit.Test
 
 class AppPaletteTest {
     @Test
+    fun offSwitchColorsStayOpaqueAcrossThemesAndGlassSettings() {
+        for (theme in ThemeAccent.entries) for (night in listOf(false, true)) {
+            val glass = theme.palette(night, frosted = true)
+            for (palette in listOf(theme.palette(night), glass.adjusted(72, false), glass.adjusted(100, false))) {
+                assertEquals(Color(0xFFC6C9D2), palette.switchOffTrack)
+                assertEquals(Color.White, palette.switchOffThumb)
+            }
+        }
+    }
+
+    @Test
     fun savedIdsAreStableAndMissingOrUnknownIdsKeepTheOriginalPalette() {
         assertEquals(ThemeAccent.WISTERIA, ThemeAccent.fromId(null))
         assertEquals(ThemeAccent.WISTERIA, ThemeAccent.fromId("unknown"))

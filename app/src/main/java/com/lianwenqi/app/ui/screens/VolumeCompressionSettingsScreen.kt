@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.background
@@ -492,8 +494,9 @@ private fun CompressionIntroCard(palette: CompressionSettingsPalette) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(2.dp, shape)
+            .shadow(surfaceElevation(2.dp), shape)
             .clip(shape)
+            .frostedBackdrop()
             .background(palette.card)
             .uiBorder(1.dp, palette.border, shape)
             .padding(horizontal = 15.dp, vertical = 15.dp),
@@ -561,8 +564,9 @@ private fun CompressionCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(2.dp, shape)
+            .shadow(surfaceElevation(2.dp), shape)
             .clip(shape)
+            .frostedBackdrop()
             .background(palette.card)
             .uiBorder(1.dp, palette.border, shape)
             .padding(horizontal = 15.dp, vertical = 14.dp),

@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -135,8 +137,9 @@ internal fun MemorySettingsCard(palette: MemorySettingsPalette, content: @Compos
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(3.dp, shape)
+            .shadow(surfaceElevation(3.dp), shape)
             .clip(shape)
+            .frostedBackdrop()
             .background(palette.card)
             .uiBorder(1.dp, palette.border, shape)
             .padding(16.dp),

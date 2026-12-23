@@ -297,10 +297,11 @@ private fun SettingsToggle(title: String, subtitle: String, checked: Boolean, on
         Box(
             Modifier
                 .size(width = 39.dp, height = 22.dp)
-                .background(if (checked) appColors.accent else appColors.divider, CircleShape),
+                .background(if (checked) appColors.accent else appColors.switchOffTrack, CircleShape),
             contentAlignment = Alignment.CenterStart
         ) {
-            Box(Modifier.offset(x = thumbOffset).size(16.dp).background(appColors.surface, CircleShape))
+            Box(Modifier.offset(x = thumbOffset).size(16.dp)
+                .background(if (checked) appColors.surface else appColors.switchOffThumb, CircleShape))
         }
     }
 }

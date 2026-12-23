@@ -2,6 +2,7 @@ package com.lianwenqi.app.ui.screens
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,6 +29,8 @@ import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.ui.components.BookCover
 import com.lianwenqi.app.ui.theme.FrostedPage
 import com.lianwenqi.app.ui.theme.LianWenQiTheme
+import com.lianwenqi.app.ui.theme.LocalNavigationTransparency
+import com.lianwenqi.app.ui.theme.LocalShelfTransparency
 import com.lianwenqi.app.ui.theme.appColors
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -36,6 +40,52 @@ import org.junit.Test
 
 class FrostedGlassUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun settingsCardsBlurWallpaperIndependentlyOfShelfTransparency() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val wallpaper = File.createTempFile("settings-stripes", ".png", context.cacheDir)
+        try {
+            val stripes = Bitmap.createBitmap(480, 960, Bitmap.Config.ARGB_8888)
+            val row = IntArray(stripes.width) { x -> Color.rgb(if (x % 12 < 6) 0 else 255, 150, 235) }
+            for (y in 0 until stripes.height) stripes.setPixels(row, 0, row.size, 0, y, row.size, 1)
+            wallpaper.outputStream().use { stripes.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            var navigation by mutableStateOf(100)
+            var opened = false
+            compose.setContent {
+                LianWenQiTheme(darkTheme = false, frosted = true) {
+                    CompositionLocalProvider(LocalNavigationTransparency provides navigation,
+                        LocalShelfTransparency provides 100) {
+                        FrostedPage(wallpaper.absolutePath) {
+                            Column(Modifier.fillMaxSize().background(settingsPageBackground(false))) {
+                                SettingsPageHeader(2, false, {}, {}, {})
+                                GeneralSettingsTab(false, { opened = true }, {}, {}, {}, {}, {}, {}, {}, {})
+                            }
+                        }
+                    }
+                }
+            }
+            val card = compose.onNodeWithText("使用说明")
+            // 只测卡片顶部空白处的局部边缘，避免把玻璃高光的缓慢渐变当成壁纸条纹。
+            fun stripeEdge(): Int {
+                val image = card.captureToImage().asAndroidBitmap()
+                val step = (image.width / 240).coerceAtLeast(1)
+                fun red(x: Int) = Color.red(image.getPixel(x, image.height / 10))
+                return (image.width / 3 until image.width * 2 / 3).maxOf { x ->
+                    kotlin.math.abs(red(x + step) - red(x))
+                }
+            }
+            compose.waitUntil(8_000) { stripeEdge() > 60 }
+            compose.runOnIdle { navigation = 50 }
+            compose.waitUntil(8_000) { stripeEdge() < 8 }
+            compose.runOnIdle { navigation = 100 }
+            compose.waitUntil(8_000) { stripeEdge() > 60 }
+            card.performClick()
+            compose.runOnIdle { assertTrue(opened) }
+        } finally {
+            wallpaper.delete()
+        }
+    }
 
     @Test
     fun glassKeepsImportedPixelsAndExpandableReplies() {

@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import android.graphics.Color as AndroidColor
@@ -87,7 +88,7 @@ fun ReaderColorPickerDialog(
         Surface(
             modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth().heightIn(max = maxHeight)
                 .testTag("reader-color-picker-dialog").dialogContentTouchShield(),
-            color = colors.page,
+            color = overlayColor(colors.page),
             contentColor = colors.text,
             shape = RoundedCornerShape(24.dp),
             border = uiBorderStroke(1.dp, colors.divider)

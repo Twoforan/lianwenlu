@@ -50,6 +50,7 @@ import com.lianwenqi.app.data.dao.PromptDao
 import com.lianwenqi.app.data.dao.ProviderDao
 import com.lianwenqi.app.data.dao.ProviderKeyDao
 import com.lianwenqi.app.data.dao.ReaderBookmarkDao
+import com.lianwenqi.app.data.dao.ReaderNoteDao
 import com.lianwenqi.app.data.dao.StyleProfileDao
 import com.lianwenqi.app.data.dao.StyleTagDao
 import com.lianwenqi.app.data.dao.VolumeCompressionDao
@@ -69,6 +70,7 @@ import com.lianwenqi.app.data.entity.Prompt
 import com.lianwenqi.app.data.entity.Provider
 import com.lianwenqi.app.data.entity.ProviderKey
 import com.lianwenqi.app.data.entity.ReaderBookmark
+import com.lianwenqi.app.data.entity.ReaderNote
 import com.lianwenqi.app.data.entity.StyleProfile
 import com.lianwenqi.app.data.entity.StyleSampleChunk
 import com.lianwenqi.app.data.entity.StyleSampleRecord
@@ -91,6 +93,7 @@ import kotlinx.coroutines.flow.flowOf
         Volume::class,
         Chapter::class,
         ReaderBookmark::class,
+        ReaderNote::class,
         OutlineItem::class,
         Prompt::class,
         Provider::class,
@@ -137,7 +140,7 @@ import kotlinx.coroutines.flow.flowOf
         LanIdentity::class,
         LanBaseline::class
     ],
-    version = 46,
+    version = 47,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -150,6 +153,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun volumeDao(): VolumeDao
     abstract fun chapterDao(): ChapterDao
     abstract fun readerBookmarkDao(): ReaderBookmarkDao
+    abstract fun readerNoteDao(): ReaderNoteDao
     abstract fun outlineDao(): OutlineDao
     abstract fun promptDao(): PromptDao
     abstract fun providerDao(): ProviderDao
@@ -1423,6 +1427,9 @@ abstract class AppDatabase : RoomDatabase() {
         /** 45 → 46：LAN 书稿 UUID 与按桌面实例隔离的上次同步指纹。 */
         internal val MIGRATION_45_46: Migration = LanMigration45To46
 
+        /** 46 → 47：阅读笔记单独建表，原有书签与备注保持不变。 */
+        internal val MIGRATION_46_47: Migration = ReaderNoteMigration46To47
+
         /**
          * 修复历史遗留的超长行：整本正文被冻结进会话前缀、超长提示词日志 / 正文等，
          * 单行超过 SQLite CursorWindow（2MB）上限后读取会抛 SQLiteBlobTooBigException 直接闪退。
@@ -1450,7 +1457,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "lianwenqi.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39, MIGRATION_39_40, MIGRATION_40_41, MIGRATION_41_42, MIGRATION_42_43, MIGRATION_43_44, MIGRATION_44_45, MIGRATION_45_46).addCallback(REPAIR_OVERSIZED_ROWS).build().also {
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39, MIGRATION_39_40, MIGRATION_40_41, MIGRATION_41_42, MIGRATION_42_43, MIGRATION_43_44, MIGRATION_44_45, MIGRATION_45_46, MIGRATION_46_47).addCallback(REPAIR_OVERSIZED_ROWS).build().also {
                     it.manualBookId = Prefs(context.applicationContext).manualBookId
                     INSTANCE = it
                 }

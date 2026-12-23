@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import androidx.compose.foundation.BorderStroke
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -71,10 +73,10 @@ internal fun CompressionTaskDialog(
                 modifier = Modifier.widthIn(max = 500.dp).fillMaxWidth()
                     .heightIn(max = minOf(720.dp, maxHeight)).dialogContentTouchShield(),
                 shape = RoundedCornerShape(24.dp),
-                color = colors.page,
+                color = overlayColor(colors.page),
                 contentColor = colors.text,
                 border = uiBorderStroke(1.dp, colors.divider),
-                shadowElevation = 18.dp
+                shadowElevation = surfaceElevation(18.dp)
             ) {
                 Column {
                     Row(

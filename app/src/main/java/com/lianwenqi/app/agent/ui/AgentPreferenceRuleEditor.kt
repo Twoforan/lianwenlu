@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import androidx.compose.foundation.border
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -91,7 +92,7 @@ internal fun AgentPreferenceRuleEditor(
                 .heightIn(max = minOf(600.dp, maxHeight))
                 .testTag("agent-preference-rule-editor")
                 .dialogContentTouchShield(),
-            shape = RoundedCornerShape(10.dp), color = colors.surface,
+            shape = RoundedCornerShape(10.dp), color = overlayColor(colors.surface),
             border = uiBorderStroke(1.dp, colors.line)
         ) {
             Column {
@@ -158,10 +159,10 @@ internal fun AgentPreferenceRuleEditor(
                                 // 整行提供开关语义及点击区域，避免两个独立的切换控件。
                                 Box(
                                     Modifier.size(width = 40.dp, height = 25.dp)
-                                        .background(if (enabled) colors.accent else colors.line, CircleShape).padding(4.dp),
+                                        .background(if (enabled) colors.accent else appColors.switchOffTrack, CircleShape).padding(4.dp),
                                     contentAlignment = if (enabled) Alignment.CenterEnd else Alignment.CenterStart
                                 ) {
-                                    Box(Modifier.size(16.dp).background(appColors.onAccent, CircleShape))
+                                    Box(Modifier.size(16.dp).background(if (enabled) appColors.onAccent else appColors.switchOffThumb, CircleShape))
                                 }
                             }
                         }

@@ -1,5 +1,8 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
@@ -367,8 +370,9 @@ private fun AiToolCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(2.dp, shape)
+            .shadow(surfaceElevation(2.dp), shape)
             .clip(shape)
+            .frostedBackdrop()
             .background(palette.card)
             .uiBorder(1.dp, palette.border, shape)
     ) {
@@ -466,8 +470,9 @@ private fun AiToolActionCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(2.dp, shape)
+            .shadow(surfaceElevation(2.dp), shape)
             .clip(shape)
+            .frostedBackdrop()
             .background(palette.card)
             .uiBorder(1.dp, palette.border, shape)
             .clickable(onClick = onClick)
@@ -1159,8 +1164,9 @@ private fun GenCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(2.dp, shape)
+            .shadow(surfaceElevation(2.dp), shape)
             .clip(shape)
+            .frostedBackdrop()
             .background(palette.card)
             .uiBorder(1.dp, palette.border, shape)
             .padding(horizontal = 16.dp, vertical = 16.dp),
@@ -1288,8 +1294,9 @@ private fun GenToggleCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(2.dp, shape)
+            .shadow(surfaceElevation(2.dp), shape)
             .clip(shape)
+            .frostedBackdrop()
             .background(palette.card)
             .uiBorder(1.dp, palette.border, shape)
             .clickable { onCheckedChange(!checked) }
@@ -1472,10 +1479,10 @@ private fun AiTextImportDialog(vm: AiToolsViewModel, isChapter: Boolean, onDismi
                 modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth()
                     .heightIn(max = minOf(maxHeight, 700.dp)).dialogContentTouchShield(),
                 shape = RoundedCornerShape(18.dp),
-                color = palette.card,
+                color = overlayColor(palette.card),
                 contentColor = palette.title,
                 border = uiBorderStroke(1.dp, palette.border),
-                shadowElevation = 18.dp
+                shadowElevation = surfaceElevation(18.dp)
             ) {
                 Column {
                     Row(

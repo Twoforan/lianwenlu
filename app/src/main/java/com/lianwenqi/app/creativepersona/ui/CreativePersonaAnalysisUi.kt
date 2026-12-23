@@ -1,5 +1,6 @@
 package com.lianwenqi.app.creativepersona.ui
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -141,7 +142,7 @@ internal fun PersonaLongTextEditor(
     val requestDismiss = { if (!busy) { if (draft != original) discard = true else onDismiss() } }
     Dialog(onDismissRequest = requestDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BackHandler { requestDismiss() }
-        Surface(Modifier.fillMaxSize(), color = palette.page) {
+        Surface(Modifier.fillMaxSize(), color = overlayColor(palette.page)) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, color = palette.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 2)

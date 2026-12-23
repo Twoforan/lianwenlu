@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import androidx.compose.foundation.border
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -107,7 +108,7 @@ internal fun AgentNovelExtractionSheet(
         ),
         sheetMaxWidth = 720.dp,
         shape = RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp),
-        containerColor = colors.page,
+        containerColor = overlayColor(colors.page),
         tonalElevation = 0.dp,
         dragHandle = null
     ) {

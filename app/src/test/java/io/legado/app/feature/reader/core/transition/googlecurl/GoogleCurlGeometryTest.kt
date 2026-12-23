@@ -57,6 +57,37 @@ class GoogleCurlGeometryTest {
         assertEquals(200f, point[1], .001f)
     }
 
+    @Test fun diagonalDragRevealsTheTouchedCornerAndKeepsShadowOnTheEdge() {
+        val geometry = GoogleCurlGeometry(.08f)
+        val point = FloatArray(2)
+        for (forward in listOf(true, false)) for (tilt in listOf(-.7f, .7f)) {
+            geometry.update(.54f, tilt, forward)
+            fun revealedWidth(v: Float): Float {
+                geometry.project(1f, v, 400f, 800f, point, 0)
+                val shadowX = geometry.edgeX + geometry.edgeTilt * (point[1] / 800.0 - .5)
+                assertEquals((shadowX * 400).toFloat(), point[0], .001f)
+                return if (forward) 400f - point[0] else point[0]
+            }
+            val top = revealedWidth(.25f)
+            val bottom = revealedWidth(.75f)
+            if (tilt > 0f) assertTrue(top > bottom) else assertTrue(bottom > top)
+        }
+    }
+
+    @Test fun diagonalDragPreservesTheBindingAndFlattensAtBothEndpoints() {
+        val geometry = GoogleCurlGeometry(.08f)
+        val point = FloatArray(4)
+        for (step in 0..100) {
+            geometry.update(step / 100f, tilt = 2f)
+            assertTrue(geometry.edgeX - geometry.edgeTilt * .5 >= 0.0)
+            assertTrue(geometry.edgeX + geometry.edgeTilt * .5 <= 1.0)
+            if (step == 0 || step == 100) assertEquals(0.0, geometry.edgeTilt, .00001)
+            geometry.project(0f, 0f, 400f, 800f, point, 0)
+            geometry.project(0f, 1f, 400f, 800f, point, 2)
+            assertEquals(point[0], point[2], 0f)
+        }
+    }
+
     @Test fun progressClampsToTheEndpoints() {
         val geometry = GoogleCurlGeometry(.08f)
         val point = FloatArray(2)

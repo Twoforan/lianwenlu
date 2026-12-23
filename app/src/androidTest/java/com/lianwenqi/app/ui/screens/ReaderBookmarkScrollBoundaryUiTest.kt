@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -54,12 +55,16 @@ class ReaderBookmarkScrollBoundaryUiTest {
             assertEquals(1, state.index)
             assertEquals(0, requireNotNull(state.page).startOffset)
         }
-        val target = compose.onAllNodesWithText("Chapter 2", substring = true, useUnmergedTree = true)
+        // 顶栏也显示章名，用正文首行区分阅读内容与顶栏。
+        val target = compose.onAllNodesWithText("Chapter 2\n\nLine 0", substring = true, useUnmergedTree = true)
             .fetchSemanticsNodes().single()
-        val expectedTop = with(compose.density) { 40.dp.toPx() } // 12dp 上边距 + 28dp 章间距
+        // 以滚动视口为基准，排除不同设备的状态栏高度。
+        val viewportTop = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
+            .fetchSemanticsNode().boundsInRoot.top
+        val expectedTop = viewportTop + with(compose.density) { 40.dp.toPx() } // 12dp 上边距 + 28dp 章间距
         assertEquals(expectedTop, target.boundsInRoot.top, 1f)
-        val contentTop = with(compose.density) { 12.dp.toPx() }
-        compose.onAllNodesWithText("Chapter 1", substring = true, useUnmergedTree = true)
+        val contentTop = viewportTop + with(compose.density) { 12.dp.toPx() }
+        compose.onAllNodesWithText("Chapter 1\n\nLine 0", substring = true, useUnmergedTree = true)
             .fetchSemanticsNodes().forEach { previous ->
                 org.junit.Assert.assertTrue(previous.boundsInRoot.bottom <= contentTop + 1f)
             }
@@ -134,6 +139,26 @@ class ReaderBookmarkScrollBoundaryUiTest {
         }
         waitForAnchor(state, anchor)
         compose.onNodeWithTag("reader-bookmark-button").assertIsEnabled().assertIsSelected()
+    }
+
+    @Test
+    fun restoredScrollRetainsVisiblePixelsAndRecoversTheTextAfterWidthChange() {
+        val state = State(listOf(chapter(1, longText)))
+        state.seek = ReaderSeekRequest(1L, .55f)
+        show(state)
+        compose.waitUntil(10_000) { state.seek == null && state.page != null }
+        val original = compose.runOnIdle { requireNotNull(state.page) }
+        val anchor = original.startOffset + 24
+        val restore = { ReaderSeekRequest(1L, 0f, characterOffset = anchor, keepIfVisible = true) }
+        compose.runOnIdle { state.seek = restore() }
+        waitForAnchor(state, anchor)
+        compose.runOnIdle { assertEquals(original, state.page) }
+        compose.runOnIdle {
+            state.width = 190
+            state.seek = restore()
+        }
+        waitForAnchor(state, anchor)
+        compose.runOnIdle { assertEquals(true, state.page!!.contains(anchor)) }
     }
 
     private fun waitForAnchor(state: State, anchor: Int) {

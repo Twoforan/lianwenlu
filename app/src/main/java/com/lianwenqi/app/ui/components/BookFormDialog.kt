@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.components
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -183,9 +185,9 @@ fun BookFormDialog(
                     indication = null
                 ) { },
             shape = RoundedCornerShape(14.dp),
-            color = appColors.surface,
+            color = overlayColor(appColors.surface),
             border = uiBorderStroke(1.dp, appColors.divider),
-            shadowElevation = 16.dp
+            shadowElevation = surfaceElevation(16.dp)
         ) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val s = (maxWidth.value / 381f).coerceIn(0.9f, 1.5f)
@@ -352,9 +354,9 @@ fun BookFormDialog(
                                         offset = DpOffset(0.dp, (8 * s).dp),
                                         shape = RoundedCornerShape((10 * s).dp),
                                         border = uiBorderStroke(1.dp, appColors.divider),
-                                        containerColor = appColors.surface,
+                                        containerColor = overlayColor(appColors.surface),
                                         tonalElevation = 0.dp,
-                                        shadowElevation = 8.dp
+                                        shadowElevation = surfaceElevation(8.dp)
                                     ) {
                                         GroupMenuItem(
                                             text = "不分组",

@@ -39,6 +39,7 @@ import com.lianwenqi.app.agent.planning.AgentPlanningResult
 import com.lianwenqi.app.agent.planning.AgentPlanningTrace
 import com.lianwenqi.app.agent.planning.AgentPromptLog
 import com.lianwenqi.app.agent.tool.AgentToolPermission
+import com.lianwenqi.app.ai.AiConversation
 import com.lianwenqi.app.ai.PromptDiagnostics
 import com.lianwenqi.app.data.AttachmentStore
 import com.lianwenqi.app.data.ChatAttachment
@@ -2659,16 +2660,18 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
                 }
                 val session = sessionRepository.getSession(sessionId)
                 val book = session?.bookId?.let { bookRepository.getBook(it) }
-                val result = planner.plan(
-                    modelId = modelId,
-                    goal = task.userGoal,
-                    sessionTitle = session?.title.orEmpty(),
-                    book = book,
-                    attachmentText = attachmentContext.text,
-                    imageDataUrls = attachmentContext.imageDataUrls,
-                    clarificationAnswers = clarificationAnswers,
-                    previousPlanJson = previousPlanJson
-                )
+                val result = withContext(AiConversation.agent(sessionId, session?.createdAt)) {
+                    planner.plan(
+                        modelId = modelId,
+                        goal = task.userGoal,
+                        sessionTitle = session?.title.orEmpty(),
+                        book = book,
+                        attachmentText = attachmentContext.text,
+                        imageDataUrls = attachmentContext.imageDataUrls,
+                        clarificationAnswers = clarificationAnswers,
+                        previousPlanJson = previousPlanJson
+                    )
+                }
                 when (result) {
                     is AgentPlanningResult.Success -> {
                         val log = encodePromptLog(

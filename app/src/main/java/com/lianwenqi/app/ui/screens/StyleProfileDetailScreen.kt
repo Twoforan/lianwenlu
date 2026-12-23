@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.background
@@ -595,7 +596,7 @@ private fun StyleProfileHeader(
 ) {
     val shape = RoundedCornerShape(16.dp)
     Surface(
-        modifier = Modifier.fillMaxWidth().shadow(2.dp, shape),
+        modifier = Modifier.fillMaxWidth().shadow(surfaceElevation(2.dp), shape),
         shape = shape,
         color = palette.card,
         border = uiBorderStroke(1.dp, palette.border)
@@ -747,7 +748,7 @@ private fun StyleProfileReadonlyContent(
 private fun StyleDetailOverview(overview: String, palette: StyleSettingsPalette, empty: Boolean = false) {
     val shape = RoundedCornerShape(14.dp)
     Surface(
-        modifier = Modifier.fillMaxWidth().shadow(1.dp, shape),
+        modifier = Modifier.fillMaxWidth().shadow(surfaceElevation(1.dp), shape),
         shape = shape,
         color = palette.card,
         border = uiBorderStroke(1.dp, palette.border)
@@ -792,7 +793,7 @@ private fun StyleDetailInlineAction(text: String, palette: StyleSettingsPalette,
 private fun StyleDetailSection(title: String, items: List<String>, palette: StyleSettingsPalette) {
     val shape = RoundedCornerShape(14.dp)
     Surface(
-        modifier = Modifier.fillMaxWidth().shadow(1.dp, shape),
+        modifier = Modifier.fillMaxWidth().shadow(surfaceElevation(1.dp), shape),
         shape = shape,
         color = palette.card,
         border = uiBorderStroke(1.dp, palette.border)
@@ -830,7 +831,7 @@ private fun StyleAnalysisEditForm(
 ) {
     val shape = RoundedCornerShape(16.dp)
     Surface(
-        modifier = Modifier.fillMaxWidth().shadow(2.dp, shape),
+        modifier = Modifier.fillMaxWidth().shadow(surfaceElevation(2.dp), shape),
         shape = shape,
         color = palette.card,
         border = uiBorderStroke(1.dp, palette.border)
@@ -918,7 +919,7 @@ private fun StyleProfileTagEntry(
 ) {
     val shape = RoundedCornerShape(12.dp)
     Surface(
-        modifier = Modifier.fillMaxWidth().shadow(1.dp, shape).clip(shape).clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().shadow(surfaceElevation(1.dp), shape).clip(shape).clickable(onClick = onClick),
         shape = shape,
         color = palette.card,
         border = uiBorderStroke(1.dp, palette.border)

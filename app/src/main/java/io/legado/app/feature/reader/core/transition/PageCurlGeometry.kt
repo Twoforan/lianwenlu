@@ -4,6 +4,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.sqrt
 
 data class CurlPoint(val x: Float, val y: Float) {
     val isFinite: Boolean get() = x.isFinite() && y.isFinite()
@@ -97,70 +98,59 @@ object ReaderCurlTouchPolicy {
         }
     }
 
-    /** Interpolates the first safe fold out of its corner so the entering page does not pop in. */
-    fun revealX(
-        direction: ReaderTurnDirection,
-        targetX: Float,
-        pageWidth: Float,
-        revealProgress: Float,
-    ): Float {
-        if (pageWidth <= 0f) return targetX
-        val cornerX = if (direction == ReaderTurnDirection.NEXT) pageWidth else 0f
-        val progress = revealProgress.coerceIn(0f, 1f)
-        return cornerX + (targetX - cornerX) * progress
-    }
-
-    fun programmaticX(
-        direction: ReaderTurnDirection,
-        pageWidth: Float,
-    ): Float = when (direction) {
-        ReaderTurnDirection.PREVIOUS -> 0f
-        ReaderTurnDirection.NEXT -> pageWidth * .9f
-    }
-
     fun settledX(
         direction: ReaderTurnDirection,
         committed: Boolean,
         pageWidth: Float,
-    ): Float = when (direction) {
-        ReaderTurnDirection.PREVIOUS -> if (committed) pageWidth else -pageWidth
-        ReaderTurnDirection.NEXT -> if (committed) -pageWidth else pageWidth
+        cornerX: Float = pageWidth,
+    ): Float = when {
+        // A left-hand fold travels twice the sheet width to clear the right edge.
+        cornerX == 0f -> if (committed) 2f * pageWidth else 0f
+        direction == ReaderTurnDirection.PREVIOUS -> if (committed) pageWidth else -pageWidth
+        else -> if (committed) -pageWidth else pageWidth
     }
 
-    fun cornerY(
+    fun isCornerDrag(capturedY: Float, pageHeight: Float): Boolean =
+        capturedY <= pageHeight / 3f || capturedY >= pageHeight * 2f / 3f
+
+    /** Lock the physical corner on down. A tap or a middle-band back turn brings the previous sheet in. */
+    fun corner(
         direction: ReaderTurnDirection,
         capturedY: Float,
+        pageWidth: Float,
         pageHeight: Float,
-    ): Float = when (direction) {
-        ReaderTurnDirection.PREVIOUS -> pageHeight
-        ReaderTurnDirection.NEXT -> if (capturedY <= pageHeight / 2f) 0f else pageHeight
+        automatic: Boolean,
+    ): CurlPoint {
+        val previous = direction == ReaderTurnDirection.PREVIOUS
+        if (previous && (automatic || !isCornerDrag(capturedY, pageHeight))) {
+            return CurlPoint(pageWidth, pageHeight)
+        }
+        return CurlPoint(if (previous) 0f else pageWidth, if (capturedY <= pageHeight / 2f) 0f else pageHeight)
     }
 
     fun settledY(cornerY: Float, pageHeight: Float): Float =
         if (cornerY <= pageHeight / 2f) 1f else pageHeight
 
     fun dragY(
-        direction: ReaderTurnDirection,
+        corner: CurlPoint,
         capturedY: Float,
+        currentX: Float,
         currentY: Float,
+        pageWidth: Float,
         pageHeight: Float,
     ): Float {
-        if (pageHeight <= 0f) return currentY
-        if (direction == ReaderTurnDirection.PREVIOUS) return pageHeight
-        return when {
-            capturedY > pageHeight / 3f && capturedY < pageHeight / 2f -> 1f
-            capturedY >= pageHeight / 2f && capturedY < pageHeight * 2f / 3f -> pageHeight
-            else -> currentY
-        }
+        if (!isCornerDrag(capturedY, pageHeight)) return settledY(corner.y, pageHeight)
+        // The first Bezier start lies 3/4 * (dx + dy² / dx) from the gripped edge.
+        // Limit only the height so a steep drag never pulls the fold back horizontally.
+        val dx = abs(currentX - corner.x).coerceAtMost(pageWidth)
+        val reach = sqrt(dx * (4f * pageWidth / 3f - dx)) * .999f
+        return currentY.coerceIn(corner.y - reach, corner.y + reach)
     }
 
-    fun programmaticY(
-        direction: ReaderTurnDirection,
-        sourceY: Float,
-        pageHeight: Float,
-    ): Float = when (direction) {
-        ReaderTurnDirection.PREVIOUS -> pageHeight
-        ReaderTurnDirection.NEXT -> if (sourceY > pageHeight / 2f) pageHeight * .9f else 1f
+    /** A tap starts and ends flat. Lift the paper only while the fold is crossing the page. */
+    fun automaticY(cornerY: Float, width: Float, height: Float, fraction: Float): Float {
+        val lift = minOf(height * .1f, width * .2f) * 4f * fraction * (1f - fraction)
+        return if (cornerY == 0f) lift else height - lift
     }
 }
 
@@ -208,8 +198,10 @@ object PageCurlGeometry {
             start1 = CurlPoint(control1.x - (corner.x - control1.x) / 2f, corner.y)
         }
         val start2 = CurlPoint(corner.x, control2.y - (corner.y - control2.y) / 2f)
-        val end1 = cross(touch, control1, start1, start2) ?: return null
-        val end2 = cross(touch, control2, start1, start2) ?: return null
+        // The start1–start2 line bisects both touch-to-control segments. Taking their
+        // midpoints also works at 45°, where one segment is vertical and has no slope.
+        val end1 = midpoint(touch, control1)
+        val end2 = midpoint(touch, control2)
         val vertex1 = CurlPoint((start1.x + 2f * control1.x + end1.x) / 4f, (2f * control1.y + start1.y + end1.y) / 4f)
         val vertex2 = CurlPoint((start2.x + 2f * control2.x + end2.x) / 4f, (2f * control2.y + start2.y + end2.y) / 4f)
         val distance = hypot((touch.x - corner.x).toDouble(), (touch.y - corner.y).toDouble()).toFloat()
@@ -218,18 +210,7 @@ object PageCurlGeometry {
         return PageCurlFrame(touch, corner, control1, control2, start1, start2, end1, end2, vertex1, vertex2, degrees, distance, mirror).takeIf(PageCurlFrame::isValid)
     }
 
-    private fun cross(p1: CurlPoint, p2: CurlPoint, p3: CurlPoint, p4: CurlPoint): CurlPoint? {
-        val dx1 = p2.x - p1.x
-        val dx2 = p4.x - p3.x
-        if (abs(dx1) < .0001f || abs(dx2) < .0001f) return null
-        val a1 = (p2.y - p1.y) / dx1
-        val b1 = p1.y - a1 * p1.x
-        val a2 = (p4.y - p3.y) / dx2
-        val b2 = p3.y - a2 * p3.x
-        if (abs(a1 - a2) < .0001f) return null
-        val x = (b2 - b1) / (a1 - a2)
-        return CurlPoint(x, a1 * x + b1)
-    }
+    private fun midpoint(a: CurlPoint, b: CurlPoint) = CurlPoint((a.x + b.x) / 2f, (a.y + b.y) / 2f)
 
     private fun mirror(corner: CurlPoint, c1: CurlPoint, c2: CurlPoint): CurlMirror {
         val distance = hypot((corner.x - c1.x).toDouble(), (c2.y - corner.y).toDouble()).toFloat().coerceAtLeast(.0001f)

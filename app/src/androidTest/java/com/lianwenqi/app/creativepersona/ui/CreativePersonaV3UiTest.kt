@@ -85,7 +85,7 @@ class CreativePersonaV3UiTest {
             }
         }
         for (tab in PersonaTab.entries) {
-            compose.onNodeWithTag("persona-tab-${tab.name}").performScrollTo().performClick()
+            compose.onNodeWithTag("persona-tab-${tab.name}").assertIsDisplayed().performClick()
             compose.onNodeWithTag("persona-detail-${tab.name}").assertIsDisplayed()
             capture("12-analysis-${tab.name}-360-large", compose.onNodeWithTag("persona-detail-${tab.name}"))
             if (tab == PersonaTab.Psychology) {

@@ -96,7 +96,7 @@ class CreativePersonaUiTest {
                 )
             }
         }
-        listOf("Overview", "Portrait", "Psychology", "Values").forEach { compose.onNodeWithTag("persona-tab-$it").performScrollTo().assertIsDisplayed() }
+        listOf("Overview", "Portrait", "Psychology", "Values").forEach { compose.onNodeWithTag("persona-tab-$it").assertIsDisplayed() }
         compose.onNodeWithTag("persona-tab-History").assertDoesNotExist()
         listOf("Dimensions", "Hypotheses", "Motifs", "Rules", "Characters", "Evidence").forEach { compose.onNodeWithTag("persona-tab-$it").assertDoesNotExist() }
         compose.onNodeWithTag("persona-analysis-toggle").assertDoesNotExist()

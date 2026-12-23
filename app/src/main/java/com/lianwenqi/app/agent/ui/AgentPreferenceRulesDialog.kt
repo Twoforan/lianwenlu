@@ -1,5 +1,7 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import com.lianwenqi.app.ui.theme.decorativeBorder
@@ -226,7 +228,7 @@ internal fun AgentPreferenceRulesDialog(
         Surface(
             modifier = Modifier.widthIn(max = 381.dp).fillMaxWidth().height(minOf(535.dp, maxHeight))
                 .testTag("agent-preference-rules-dialog").dialogContentTouchShield(),
-            shape = RoundedCornerShape(10.dp), color = colors.page, border = uiBorderStroke(1.dp, colors.line)
+            shape = RoundedCornerShape(10.dp), color = overlayColor(colors.page), border = uiBorderStroke(1.dp, colors.line)
         ) {
             Column {
                 AgentPreferenceRulesHeading(
@@ -375,7 +377,7 @@ private fun AgentPreferenceRuleItem(
     }
     val shape = RoundedCornerShape(10.dp)
     Surface(
-        modifier = Modifier.fillMaxWidth().shadow(3.dp, shape)
+        modifier = Modifier.fillMaxWidth().shadow(surfaceElevation(3.dp), shape)
             .testTag("agent-preference-rule-${rule.id}")
             .combinedClickable(
                 enabled = enabled, onClickLabel = if (batchEditing) "选择规则" else "展开或收起规则",
@@ -457,11 +459,11 @@ private fun RuleQuickSwitch(rule: AgentPreferenceRule, enabled: Boolean, onToggl
     ) {
         Box(
             Modifier.size(32.dp, 18.dp).clip(CircleShape)
-                .background((if (rule.enabled) colors.accent else colors.line).copy(alpha = if (enabled) 1f else .45f))
+                .background(if (rule.enabled) colors.accent.copy(alpha = if (enabled) 1f else .45f) else appColors.switchOffTrack)
                 .padding(2.dp),
             contentAlignment = if (rule.enabled) Alignment.CenterEnd else Alignment.CenterStart
         ) {
-            Box(Modifier.size(14.dp).background(appColors.surface, CircleShape))
+            Box(Modifier.size(14.dp).background(if (rule.enabled) appColors.surface else appColors.switchOffThumb, CircleShape))
         }
     }
 }

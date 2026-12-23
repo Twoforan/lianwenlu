@@ -37,21 +37,58 @@ class PageCurlGeometryTest {
 
     @Test fun legacyMiddleZonesChooseStableCurlCorners() {
         val height = 900f
-        assertEquals(height, ReaderCurlTouchPolicy.dragY(ReaderTurnDirection.PREVIOUS, 100f, 120f, height))
-        assertEquals(1f, ReaderCurlTouchPolicy.dragY(ReaderTurnDirection.NEXT, 350f, 430f, height))
-        assertEquals(height, ReaderCurlTouchPolicy.dragY(ReaderTurnDirection.NEXT, 500f, 430f, height))
-        assertEquals(100f, ReaderCurlTouchPolicy.dragY(ReaderTurnDirection.NEXT, 100f, 100f, height))
+        for (direction in ReaderTurnDirection.entries) for (downY in listOf(350f, 450f, 500f)) {
+            val corner = ReaderCurlTouchPolicy.corner(direction, downY, 500f, height, automatic = false)
+            val y = ReaderCurlTouchPolicy.dragY(corner, downY, 250f, 430f, 500f, height)
+            assertEquals(500f, corner.x)
+            assertEquals(ReaderCurlTouchPolicy.settledY(corner.y, height), y)
+        }
     }
 
-    @Test fun programmaticSimulationUsesLegacyTopAndBottomAnchors() {
-        assertEquals(900f, ReaderCurlTouchPolicy.programmaticY(ReaderTurnDirection.PREVIOUS, 20f, 900f))
-        assertEquals(1f, ReaderCurlTouchPolicy.programmaticY(ReaderTurnDirection.NEXT, 200f, 900f))
-        assertEquals(810f, ReaderCurlTouchPolicy.programmaticY(ReaderTurnDirection.NEXT, 700f, 900f))
+    @Test fun steepDragsFromAllFourCornersKeepTheGripAndFollowTheFinger() {
+        val width = 1080f
+        val height = 2400f
+        for (direction in ReaderTurnDirection.entries) for (top in listOf(true, false)) {
+            val left = direction == ReaderTurnDirection.PREVIOUS
+            val downY = if (top) 80f else height - 80f
+            val corner = ReaderCurlTouchPolicy.corner(direction, downY, width, height, automatic = false)
+            assertEquals(CurlPoint(if (left) 0f else width, if (top) 0f else height), corner)
+            val x = if (left) 300f else width - 300f
+            for (dy in listOf(200f, 300f, 1900f)) {
+                val rawY = if (top) dy else height - dy
+                val y = ReaderCurlTouchPolicy.dragY(corner, downY, x, rawY, width, height)
+                if (dy <= 300f) assertEquals(rawY, y)
+                val frame = PageCurlGeometry.calculate(width, height, x, y, corner)!!
+                assertEquals(CurlPoint(x, y), frame.touch)
+                assertTrue(frame.start1.x in 0f..width)
+                if (dy == 300f) assertEquals(x, frame.end1.x, .001f)
+            }
+        }
     }
 
-    @Test fun programmaticSimulationUsesLegacyHorizontalTouchAnchors() {
-        assertEquals(0f, ReaderCurlTouchPolicy.programmaticX(ReaderTurnDirection.PREVIOUS, 1000f))
-        assertEquals(900f, ReaderCurlTouchPolicy.programmaticX(ReaderTurnDirection.NEXT, 1000f))
+    @Test fun leftCornerBackTurnCommitsOffTheRightEdgeOrReturnsToItsOrigin() {
+        val direction = ReaderTurnDirection.PREVIOUS
+        val width = 1080f
+        val height = 1920f
+        for (y in listOf(50f, height - 50f)) {
+            val corner = ReaderCurlTouchPolicy.corner(direction, y, width, height, automatic = false)
+            val target = ReaderCurlTouchPolicy.settledX(direction, true, width, corner.x)
+            assertEquals(2f * width, target)
+            val frame = PageCurlGeometry.calculate(width, height, target,
+                ReaderCurlTouchPolicy.settledY(corner.y, height), corner)!!
+            assertTrue(frame.start1.x > width)
+            assertEquals(0f, ReaderCurlTouchPolicy.settledX(direction, false, width, corner.x))
+        }
+    }
+
+    @Test fun automaticTurnsLiftTheSheetBetweenTwoFlatEndpoints() {
+        for (corner in listOf(0f, 900f)) {
+            fun y(t: Float) = ReaderCurlTouchPolicy.automaticY(corner, 500f, 900f, t)
+            assertEquals(corner, y(0f))
+            assertEquals(corner, y(1f))
+            assertEquals(y(.25f), y(.75f))
+            assertEquals(if (corner == 0f) 90f else 810f, y(.5f))
+        }
     }
 
     @Test fun simulationSettleCrossesTheLegacyHorizontalViewportBoundary() {
@@ -120,19 +157,13 @@ class PageCurlGeometryTest {
     }
 
     @Test
-    fun simulationCurlRevealsTheSafeSnapContinuouslyFromTheTouchedCorner() {
-        assertEquals(
-            1000f,
-            ReaderCurlTouchPolicy.revealX(ReaderTurnDirection.NEXT, 960f, 1000f, 0f)
-        )
-        assertEquals(
-            980f,
-            ReaderCurlTouchPolicy.revealX(ReaderTurnDirection.NEXT, 960f, 1000f, .5f)
-        )
-        assertEquals(
-            40f,
-            ReaderCurlTouchPolicy.revealX(ReaderTurnDirection.PREVIOUS, 80f, 1000f, .5f)
-        )
+    fun automaticBackTurnStartsWithTheIncomingFoldEntirelyOffscreen() {
+        val direction = ReaderTurnDirection.PREVIOUS
+        val corner = ReaderCurlTouchPolicy.corner(direction, 20f, 500f, 900f, automatic = true)
+        val startX = ReaderCurlTouchPolicy.settledX(direction, false, 500f, corner.x)
+        val frame = PageCurlGeometry.calculate(500f, 900f, startX, corner.y, corner)!!
+        assertTrue(frame.vertex1.x < 0f)
+        assertTrue(frame.start1.x < 0f)
     }
 
     @Test
@@ -155,9 +186,8 @@ class PageCurlGeometryTest {
     }
 
     @Test fun curlSettleAnchorMatchesTheCapturedLegacyCorner() {
-        assertEquals(0f, ReaderCurlTouchPolicy.cornerY(ReaderTurnDirection.NEXT, 200f, 900f))
-        assertEquals(900f, ReaderCurlTouchPolicy.cornerY(ReaderTurnDirection.NEXT, 700f, 900f))
-        assertEquals(900f, ReaderCurlTouchPolicy.cornerY(ReaderTurnDirection.PREVIOUS, 200f, 900f))
+        assertEquals(CurlPoint(500f, 900f), ReaderCurlTouchPolicy.corner(
+            ReaderTurnDirection.PREVIOUS, 200f, 500f, 900f, automatic = true))
         assertEquals(1f, ReaderCurlTouchPolicy.settledY(0f, 900f))
         assertEquals(900f, ReaderCurlTouchPolicy.settledY(900f, 900f))
     }

@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import com.lianwenqi.app.data.entity.Book
@@ -43,10 +44,10 @@ class ReaderBookmarkUiTest {
             }
         }
         compose.onNodeWithContentDescription("书签内容").assertIsDisplayed().performTextReplacement("自己编辑的摘录")
-        compose.onNode(hasText("添加书签") and hasClickAction()).performClick()
+        compose.onNode(hasText("添加书签") and hasClickAction()).performScrollTo().performClick()
         compose.runOnIdle { assertEquals("" to "自己编辑的摘录", saved) }
-        compose.onNodeWithContentDescription("书签备注，可留空").performTextReplacement("转折点")
-        compose.onNode(hasText("添加书签") and hasClickAction()).performClick()
+        compose.onNodeWithContentDescription("书签备注，可留空").performScrollTo().performTextReplacement("转折点")
+        compose.onNode(hasText("添加书签") and hasClickAction()).performScrollTo().performClick()
         compose.runOnIdle { assertEquals("转折点" to "自己编辑的摘录", saved) }
     }
 

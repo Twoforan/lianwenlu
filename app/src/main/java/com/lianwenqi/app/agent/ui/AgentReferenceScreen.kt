@@ -1,5 +1,7 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.BorderStroke
@@ -123,7 +125,7 @@ fun AgentReferenceScreen(
                     .heightIn(max = minOf(maxHeight, 720.dp))
                     .dialogContentTouchShield(),
                 shape = RoundedCornerShape(24.dp),
-                color = AgentPageBackground
+                color = overlayColor(AgentPageBackground)
             ) {
                 Column(Modifier.fillMaxWidth()) {
                     ReferencePageHeader(
@@ -213,7 +215,7 @@ private fun ReferencePageHeader(
 ) {
     Surface(
         color = appColors.surface,
-        shadowElevation = 2.dp,
+        shadowElevation = surfaceElevation(2.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -586,7 +588,7 @@ private fun AgentExtraPreviewDialog(
             modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
                 .heightIn(max = minOf(maxHeight, 560.dp)).dialogContentTouchShield(),
             shape = RoundedCornerShape(20.dp),
-            tonalElevation = 6.dp
+            color = overlayColor(MaterialTheme.colorScheme.surface), tonalElevation = 6.dp
         ) {
             Column(Modifier.fillMaxWidth()) {
                 Row(
@@ -1420,7 +1422,7 @@ private fun <T> PickerDropdown(
         OutlinedButton(onClick = { expanded = true }) {
             Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, containerColor = overlayColor(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer)) {
             items.forEach { item ->
                 DropdownMenuItem(
                     text = { Text(itemLabel(item)) },

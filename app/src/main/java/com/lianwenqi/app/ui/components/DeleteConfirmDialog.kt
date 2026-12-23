@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.components
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -78,9 +80,9 @@ fun DeleteConfirmDialog(
                         indication = null
                     ) { },
                 shape = RoundedCornerShape(24.dp),
-                color = appColors.surface,
+                color = overlayColor(appColors.surface),
                 border = uiBorderStroke(1.dp, appColors.divider),
-                shadowElevation = 10.dp
+                shadowElevation = surfaceElevation(10.dp)
             ) {
                 Column(
                     Modifier

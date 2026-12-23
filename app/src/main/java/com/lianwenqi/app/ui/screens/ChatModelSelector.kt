@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import androidx.compose.foundation.BorderStroke
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -205,7 +206,7 @@ private fun ChatModelMenu(
             Surface(
                 Modifier.width(menuWidth).heightIn(max = menuHeight).testTag("chat-model-menu"),
                 shape = RoundedCornerShape(14.dp), color = appColors.overlay,
-                border = uiBorderStroke(1.dp, colors.divider), shadowElevation = 12.dp
+                border = uiBorderStroke(1.dp, colors.divider), shadowElevation = surfaceElevation(12.dp)
             ) {
                 LazyColumn(
                     state = listState,

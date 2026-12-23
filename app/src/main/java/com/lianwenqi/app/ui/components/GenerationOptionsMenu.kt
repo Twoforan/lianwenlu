@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.components
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import androidx.compose.foundation.border
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -65,10 +67,10 @@ internal fun GenerationOptionsMenu(
             modifier = Modifier.widthIn(min = 280.dp, max = 340.dp).heightIn(max = 440.dp),
             offset = DpOffset(0.dp, 8.dp),
             shape = RoundedCornerShape(18.dp),
-            containerColor = colors.surface,
+            containerColor = overlayColor(colors.surface),
             border = uiBorderStroke(1.dp, colors.line),
             tonalElevation = 0.dp,
-            shadowElevation = 8.dp
+            shadowElevation = surfaceElevation(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),

@@ -7,6 +7,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import androidx.core.graphics.withSave
 import io.legado.app.feature.reader.core.transition.ReaderTurnDirection
 import io.legado.app.feature.reader.core.transition.googlecurl.GoogleCurlGeometry
 
@@ -30,7 +31,7 @@ internal class GoogleCurlRenderer : AutoCloseable {
     }
 
     fun draw(canvas: Canvas, direction: ReaderTurnDirection, progress: Float,
-        width: Float, height: Float, density: Float): Boolean {
+        width: Float, height: Float, density: Float, tilt: Float = 0f): Boolean {
         val current = current ?: return false
         val target = target ?: return false
         pageRect.set(0f, 0f, width, height)
@@ -42,14 +43,12 @@ internal class GoogleCurlRenderer : AutoCloseable {
         val forward = direction == ReaderTurnDirection.NEXT
         val sheet = if (forward) current else target
         val background = if (forward) target else current
-        wave.update(if (forward) p else 1f - p)
-        var edge = Float.NEGATIVE_INFINITY
-        for (column in 0..columns) {
+        wave.update(p, tilt, forward)
+        for (column in columns downTo 0) {
             val u = column.toFloat() / columns
             val brightness = wave.project(u, 0f, width, height, vertices, column * 2)
             val color = Color.rgb(brightness, brightness, brightness)
             colors[column] = color
-            edge = maxOf(edge, vertices[column * 2])
             for (row in 1..rows) {
                 val index = row * (columns + 1) + column
                 wave.project(u, row.toFloat() / rows, width, height, vertices, index * 2)
@@ -59,10 +58,14 @@ internal class GoogleCurlRenderer : AutoCloseable {
         canvas.drawBitmap(background, null, pageRect, texture)
         val shadowWidth = (22f * density).coerceAtLeast(.001f)
         // Fade with the visible sheet width, independently of the fixed-width shadow strip.
-        val alpha = (255 * .25f * (edge / width).coerceIn(0f, 1f)).toInt()
-        shadow.shader = LinearGradient(edge, 0f, edge + shadowWidth, 0f,
+        val alpha = (255 * .25f * wave.edgeX).toInt()
+        shadow.shader = LinearGradient(0f, 0f, shadowWidth, 0f,
             Color.argb(alpha, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        canvas.drawRect(edge, 0f, edge + shadowWidth, height, shadow)
+        canvas.withSave {
+            translate((wave.edgeX * width).toFloat(), height * .5f)
+            skew((wave.edgeTilt * width / height).toFloat(), 0f)
+            drawRect(0f, -height * .5f, shadowWidth, height * .5f, shadow)
+        }
         canvas.drawBitmapMesh(sheet, columns, rows, vertices, 0, colors, 0, texture)
         return true
     }

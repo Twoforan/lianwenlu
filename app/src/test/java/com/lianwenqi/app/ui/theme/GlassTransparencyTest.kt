@@ -31,4 +31,19 @@ class GlassTransparencyTest {
             assertEquals(solid.surface, solid.surfaceAt(100))
         }
     }
+
+    @Test
+    fun overlaysKeepTheirTintWhilePageSurfacesFade() {
+        for (night in listOf(false, true)) {
+            val glass = ThemeAccent.WISTERIA.palette(night, true)
+            for (percent in listOf(0, 50, 100)) {
+                val page = glass.adjusted(percent, false)
+                assertEquals(glass.overlay, page.overlayColor(page.page))
+                assertEquals(glass.overlay, page.overlayColor(page.surface))
+                assertTrue(page.overlay.alpha > 0.9f)
+            }
+            val solid = ThemeAccent.WISTERIA.palette(night)
+            assertEquals(solid.page, solid.overlayColor(solid.page))
+        }
+    }
 }

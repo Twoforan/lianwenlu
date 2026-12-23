@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,10 +37,10 @@ internal fun UpdateAnnouncementDialog(onDismiss: () -> Unit) {
             modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().heightIn(max = maxHeight)
                 .dialogContentTouchShield(),
             shape = RoundedCornerShape(18.dp),
-            color = colors.surface,
+            color = overlayColor(colors.surface),
             contentColor = colors.onSurface,
             tonalElevation = 6.dp,
-            shadowElevation = 18.dp
+            shadowElevation = surfaceElevation(18.dp)
         ) {
             Column {
                 Text(

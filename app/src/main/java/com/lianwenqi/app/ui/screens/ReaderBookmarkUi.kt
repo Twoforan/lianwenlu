@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import com.lianwenqi.app.ui.theme.decorativeBorder
@@ -123,7 +124,7 @@ internal fun ReaderBookmarkDialog(
                     .semantics { paneTitle = title },
                 shape = RoundedCornerShape(10.dp),
                 border = uiBorderStroke(1.dp, colors.divider),
-                color = colors.surface,
+                color = overlayColor(colors.surface),
                 contentColor = colors.text
             ) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -160,7 +161,7 @@ internal fun ReaderBookmarkDialog(
                                 fontSize = 21.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold
                             )
                             Text(
-                                if (bookmark == null) "创建一条可以跳转的" else "修改书签内容与备注",
+                                if (bookmark == null) "保存摘录，随时跳回原文" else "修改书签内容与备注",
                                 color = colors.secondary, fontSize = 10.sp, lineHeight = 15.sp
                             )
                         }
@@ -221,7 +222,7 @@ internal fun ReaderBookmarkDialog(
                                     if (canSave || saving) colors.accent else colors.divider
                                 )
                                 .clickable(enabled = canSave, role = Role.Button, onClick = {
-                                    if (!saving && content.isNotBlank()) onSave(note.trim(), content.trim())
+                                    if (canSave) onSave(note.trim(), content)
                                 }),
                             contentAlignment = Alignment.Center
                         ) {
@@ -416,7 +417,7 @@ private fun ReaderBookmarkCard(
             DropdownMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
-                containerColor = colors.surface
+                containerColor = overlayColor(colors.surface)
             ) {
                 DropdownMenuItem(
                     text = { Text("编辑书签", color = colors.text, fontSize = 13.sp) },

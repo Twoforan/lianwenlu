@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
+import com.lianwenqi.app.ui.theme.overlayColor
 import androidx.compose.foundation.border
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -187,7 +189,7 @@ internal fun MemoryProgressBookCard(
         fraction == 1f -> palette.accent
         else -> palette.muted
     }
-    Column(Modifier.fillMaxWidth().clip(shape).background(palette.card)
+    Column(Modifier.fillMaxWidth().clip(shape).frostedBackdrop().background(palette.card)
         .border(1.dp, if (running) palette.accent.copy(alpha = 0.4f) else palette.border.decorativeBorder(), shape)) {
         Column(Modifier.fillMaxWidth().clickable(enabled = !busy, role = Role.Button, onClickLabel = "查看章节进度", onClick = onOpen)
             .padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -312,7 +314,7 @@ internal fun MemoryChapterRow(chapter: ChapterMemoryStatus, enabled: Boolean, pa
 internal fun MemoryProgressConfirmation(title: String, text: String, palette: MemorySettingsPalette, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = palette.card,
+        containerColor = overlayColor(palette.card),
         shape = RoundedCornerShape(16.dp),
         icon = { Icon(Icons.Outlined.Schema, null, tint = palette.accent) },
         title = { Text(title, color = palette.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },

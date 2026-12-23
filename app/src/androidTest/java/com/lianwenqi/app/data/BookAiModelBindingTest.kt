@@ -131,6 +131,7 @@ class BookAiModelBindingTest {
         val file = context.getDatabasePath(migrationDbName)
         val raw = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
         try {
+            raw.execSQL("DROP TABLE IF EXISTS reader_note")
             raw.execSQL("DROP TABLE IF EXISTS reader_bookmark")
             removePersonaTablesForPre41Fixture(raw)
             AgentMigrationFixture.removeModelRequestResponseColumns(raw)
@@ -168,11 +169,11 @@ class BookAiModelBindingTest {
         }
 
         current = Room.databaseBuilder(context, AppDatabase::class.java, migrationDbName)
-            .addMigrations(AppDatabase.MIGRATION_37_38, AppDatabase.MIGRATION_38_39, AppDatabase.MIGRATION_39_40, AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44, AppDatabase.MIGRATION_44_45, AppDatabase.MIGRATION_45_46)
+            .addMigrations(AppDatabase.MIGRATION_37_38, AppDatabase.MIGRATION_38_39, AppDatabase.MIGRATION_39_40, AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44, AppDatabase.MIGRATION_44_45, AppDatabase.MIGRATION_45_46, AppDatabase.MIGRATION_46_47)
             .allowMainThreadQueries()
             .build()
         try {
-            assertEquals(46, current.openHelper.writableDatabase.version)
+            assertEquals(47, current.openHelper.writableDatabase.version)
             val migrated = current.bookDao().getById(bookId)
             assertNotNull(migrated)
             assertEquals("legacy-book", migrated!!.title)

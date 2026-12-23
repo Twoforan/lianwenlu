@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -337,7 +338,7 @@ private fun PageTurnDialog(
     CenteredDialog(onDismissRequest = onDismiss, modifier = Modifier.padding(24.dp)) {
         Surface(
             modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth().dialogContentTouchShield(),
-            color = appColors.page,
+            color = overlayColor(appColors.page),
             shape = RoundedCornerShape(24.dp),
             border = uiBorderStroke(1.dp, appColors.divider)
         ) {

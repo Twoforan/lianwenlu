@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -124,8 +126,8 @@ internal fun ShelfBatchManagementPanel(
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("shelf-batch-panel"),
         shape = RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp),
-        color = colors.surface,
-        shadowElevation = 4.dp
+        color = overlayColor(colors.surface),
+        shadowElevation = surfaceElevation(4.dp)
     ) {
         Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
             ShelfSheetHeader("批量管理", Icons.Outlined.LibraryBooks, colors, "取消批量管理", onDismiss)

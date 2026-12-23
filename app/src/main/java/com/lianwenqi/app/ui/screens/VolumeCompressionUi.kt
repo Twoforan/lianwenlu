@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
@@ -1388,7 +1389,7 @@ internal fun CompressionSummaryDialog(
         AlertDialog(
             onDismissRequest = { restoreTarget = null },
             shape = RoundedCornerShape(20.dp),
-            containerColor = colors.page,
+            containerColor = overlayColor(colors.page),
             titleContentColor = colors.text,
             textContentColor = colors.text,
             tonalElevation = 0.dp,
@@ -1446,7 +1447,7 @@ internal fun CompressionSummaryDialog(
         AlertDialog(
             onDismissRequest = { unsavedPrompt = false },
             shape = RoundedCornerShape(20.dp),
-            containerColor = colors.page,
+            containerColor = overlayColor(colors.page),
             titleContentColor = colors.text,
             textContentColor = colors.text,
             tonalElevation = 0.dp,

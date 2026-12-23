@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import androidx.compose.foundation.BorderStroke
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorder
@@ -100,7 +101,7 @@ internal fun AgentHistoryDialog(onDismiss: () -> Unit, content: @Composable Colu
                     .testTag("history-dialog-card")
                     .dialogContentTouchShield(),
                 shape = RoundedCornerShape(18.dp),
-                color = if (appColors.frosted) colors.page.copy(alpha = 0.94f) else colors.page,
+                color = overlayColor(colors.page),
                 border = uiBorderStroke(1.dp, colors.line)
             ) {
                 Column(content = content)

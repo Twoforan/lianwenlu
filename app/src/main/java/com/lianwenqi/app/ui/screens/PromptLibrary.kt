@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.frostedBackdrop
 import com.lianwenqi.app.ui.theme.AppPalette
 import com.lianwenqi.app.R
 import com.lianwenqi.app.data.entity.Prompt
@@ -242,6 +243,7 @@ private fun PromptSearchField(query: String, onQueryChange: (String) -> Unit, co
             .fillMaxWidth()
             .heightIn(min = 39.dp)
             .clip(shape)
+            .frostedBackdrop()
             .background(colors.card)
             .uiBorder(1.dp, colors.inputBorder, shape)
             .semantics { contentDescription = "搜索提示词标题或内容" },
@@ -290,7 +292,7 @@ private fun PromptLibraryCard(
     var expanded by rememberSaveable(prompt.id, prompt.content) { mutableStateOf(false) }
     var contentOverflows by rememberSaveable(prompt.id, prompt.content) { mutableStateOf(false) }
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().frostedBackdrop(10.dp),
         shape = RoundedCornerShape(10.dp),
         color = colors.card,
         border = uiBorderStroke(1.dp, colors.border),

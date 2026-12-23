@@ -74,7 +74,11 @@ internal class AppPalette(
         opaque(rgb.surface).copy(alpha = glassAlpha(if (night) 0.70f else 0.58f, percent))
     else opaque(rgb.surface)
     val surface = surfaceAt(transparency)
+    // 关闭时固定使用实色，避免磨砂背景改变轨道和滑块的颜色。
+    val switchOffTrack = Color(0xFFC6C9D2)
+    val switchOffThumb = Color.White
     val overlay = if (frosted) opaque(rgb.surface).copy(alpha = if (night) 0.94f else 0.93f) else surface
+    fun overlayColor(normal: Color): Color = if (frosted) overlay else normal
     val text = opaque(rgb.text)
     val muted = if (frosted) lerp(opaque(rgb.muted), text, 0.38f) else opaque(rgb.muted)
     val divider = if (frosted) opaque(rgb.divider).copy(alpha = if (night) 0.82f else 0.64f) else opaque(rgb.divider)
@@ -98,3 +102,8 @@ internal fun appPalette(night: Boolean) = LocalPagePalette.current?.takeIf { it.
 
 internal val appColors: AppPalette
     @Composable @ReadOnlyComposable get() = appPalette(MaterialTheme.colorScheme.background.luminance() < 0.5f)
+
+// Dialogs, menus and floating panels keep a readable tint at any page transparency.
+@Composable
+@ReadOnlyComposable
+internal fun overlayColor(normal: Color): Color = appColors.overlayColor(normal)

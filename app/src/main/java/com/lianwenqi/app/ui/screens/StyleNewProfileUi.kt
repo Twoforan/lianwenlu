@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.background
@@ -337,7 +338,7 @@ internal fun StyleNewProfilePage(
                 Surface(
                     modifier = Modifier.fillMaxWidth().testTag("style-background-task-status"),
                     shape = RoundedCornerShape(12.dp), color = palette.card,
-                    border = uiBorderStroke(1.dp, palette.border), shadowElevation = 1.dp
+                    border = uiBorderStroke(1.dp, palette.border), shadowElevation = surfaceElevation(1.dp)
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -754,7 +755,7 @@ internal fun StyleNewProfilePage(
 @Composable
 private fun NewStyleCard(palette: StyleSettingsPalette, content: @Composable ColumnScope.() -> Unit) {
     Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-        color = palette.card, border = uiBorderStroke(1.dp, palette.border), shadowElevation = 2.dp) {
+        color = palette.card, border = uiBorderStroke(1.dp, palette.border), shadowElevation = surfaceElevation(2.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
@@ -1051,7 +1052,7 @@ private fun BackgroundDistillationActionBar(
         task.status == StyleDistillationTaskStatus.PAUSED -> "任务检查点已保留；可继续、或确认放弃任务"
         else -> "成功批次与累计结果已保留，可重试当前阶段"
     }
-    Surface(color = palette.card, shadowElevation = 6.dp) {
+    Surface(color = palette.card, shadowElevation = surfaceElevation(6.dp)) {
         Column {
             HorizontalDivider(color = palette.border)
             Column(
@@ -1149,7 +1150,7 @@ private fun NewStyleActionBar(
     val result = phase == StyleAnalysisPhase.ReadyToSave || saving || phase is StyleAnalysisPhase.SaveFailed
     val saved = phase is StyleAnalysisPhase.Saved
     val paused = phase is StyleAnalysisPhase.DistillationPaused
-    Surface(color = palette.card, shadowElevation = 6.dp) {
+    Surface(color = palette.card, shadowElevation = surfaceElevation(6.dp)) {
         Column {
             HorizontalDivider(color = palette.border)
             Column(Modifier.navigationBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp),

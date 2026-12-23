@@ -1,5 +1,8 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -1152,7 +1155,7 @@ internal fun ProvidersTab(
             val orphans = providerModels.filter { m -> keys.none { it.id == m.providerKeyId } }
             val expanded = p.id in expandedProviderIds
             Card(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().frostedBackdrop(12.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = colors.card),
                 border = uiBorderStroke(1.dp, colors.border),
@@ -1515,7 +1518,7 @@ private fun ProviderKeyToggle(checked: Boolean, description: String, onCheckedCh
             Modifier
                 .size(width = 32.dp, height = 18.dp)
                 .clip(CircleShape)
-                .background(if (checked) colors.accent else colors.border)
+                .background(if (checked) colors.accent else appColors.switchOffTrack)
                 .padding(2.dp)
         ) {
             Box(
@@ -1523,7 +1526,7 @@ private fun ProviderKeyToggle(checked: Boolean, description: String, onCheckedCh
                     .size(14.dp)
                     .align(if (checked) Alignment.CenterEnd else Alignment.CenterStart)
                     .clip(CircleShape)
-                    .background(appColors.surface)
+                    .background(if (checked) appColors.surface else appColors.switchOffThumb)
             )
         }
     }
@@ -1835,7 +1838,7 @@ private fun ProviderDialog(
             shape = RoundedCornerShape(24.dp),
             color = appColors.overlay,
             border = uiBorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
-            shadowElevation = 22.dp
+            shadowElevation = surfaceElevation(22.dp)
         ) {
             Column(Modifier.fillMaxWidth()) {
                 // ---------- 头部：渐变四角星 + 标题 + 副标题 ----------
@@ -2138,7 +2141,7 @@ internal fun KeyDialog(
             shape = RoundedCornerShape(24.dp),
             color = appColors.overlay,
             border = uiBorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
-            shadowElevation = 22.dp
+            shadowElevation = surfaceElevation(22.dp)
         ) {
             Column {
                 // 头部：钥匙图标 + 标题 + 供应商
@@ -2413,7 +2416,7 @@ private fun AddModelDialog(
             shape = RoundedCornerShape(24.dp),
             color = appColors.overlay,
             border = uiBorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
-            shadowElevation = 22.dp
+            shadowElevation = surfaceElevation(22.dp)
         ) {
             Column(Modifier.fillMaxWidth()) {
                 // ---------- 头部：图标 + 标题 + 厂商·密钥 ----------
@@ -2893,7 +2896,7 @@ internal fun ModelDetailDialog(
             shape = RoundedCornerShape(14.dp),
             color = appColors.overlay,
             border = uiBorderStroke(1.dp, appColors.divider),
-            shadowElevation = 16.dp
+            shadowElevation = surfaceElevation(16.dp)
         ) {
             Column(Modifier.fillMaxWidth()) {
                 // 头部：与「添加模型」一致的图标 + 标题 + 副标题
@@ -3383,9 +3386,9 @@ private fun PromptDialog(
                     indication = null
                 ) { },
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
+            color = overlayColor(MaterialTheme.colorScheme.surface),
             border = uiBorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
-            shadowElevation = 22.dp
+            shadowElevation = surfaceElevation(22.dp)
         ) {
             Column {
                 // 头部：提示词图标 + 标题 + 说明

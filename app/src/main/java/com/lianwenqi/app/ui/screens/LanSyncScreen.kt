@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
+import androidx.compose.ui.draw.clip
 import com.lianwenqi.app.ui.components.revealOnIme
 import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
@@ -30,7 +32,10 @@ fun LanSyncScreen(onBack: () -> Unit) {
 
 @Composable
 private fun SyncSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clip(CardDefaults.shape).frostedBackdrop(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title,style = MaterialTheme.typography.titleMedium)
             content()
@@ -67,7 +72,8 @@ internal fun LanSyncContent(vm: LanSyncViewModel, onBack: () -> Unit) {
                     Text("保留两端独有的书籍，冲突时优先保留主库版本。",style = MaterialTheme.typography.bodySmall)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("自动同步 · 每 30 秒", Modifier.weight(1f))
-                        Switch(s.auto,{ link.mode(s.primaryPhone,it) },enabled = !s.incoming && !s.working)
+                        Switch(s.auto, { link.mode(s.primaryPhone, it) }, enabled = !s.incoming && !s.working,
+                            colors = settingsSwitchColors())
                     }
                     Button(link::sync,Modifier.fillMaxWidth(),enabled = s.primaryPhone != null && !s.working) { Text("立即同步") }
                 }

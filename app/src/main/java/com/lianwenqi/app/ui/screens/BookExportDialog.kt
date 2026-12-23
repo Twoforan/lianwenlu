@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
@@ -92,9 +94,9 @@ internal fun BookExportDialog(
                 modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()
                     .heightIn(max = minOf(720.dp, maxHeight))
                     .testTag("book-export-dialog").dialogContentTouchShield(),
-                shape = RoundedCornerShape(16.dp), color = colors.surface,
+                shape = RoundedCornerShape(16.dp), color = overlayColor(colors.surface),
                 contentColor = colors.title, border = uiBorderStroke(1.dp, colors.border),
-                shadowElevation = 18.dp
+                shadowElevation = surfaceElevation(18.dp)
             ) {
                 Column {
                     Row(

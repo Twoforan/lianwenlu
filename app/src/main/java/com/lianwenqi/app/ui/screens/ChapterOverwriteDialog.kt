@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -62,10 +64,10 @@ internal fun ChapterOverwriteDialog(
             modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().heightIn(max = maxHeight)
                 .testTag("chapter-overwrite-dialog").dialogContentTouchShield(),
             shape = RoundedCornerShape(24.dp),
-            color = colors.page,
+            color = overlayColor(colors.page),
             contentColor = colors.text,
             border = uiBorderStroke(1.dp, colors.divider),
-            shadowElevation = 18.dp
+            shadowElevation = surfaceElevation(18.dp)
         ) {
             Column {
                 Row(

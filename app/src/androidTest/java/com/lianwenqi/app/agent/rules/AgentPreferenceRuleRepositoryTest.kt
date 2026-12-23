@@ -217,14 +217,15 @@ class AgentPreferenceRuleRepositoryTest {
             AgentMigrationFixture.removeModelRequestResponseColumns(raw)
             raw.execSQL("DROP TABLE agent_preference_rule")
             AgentMigrationFixture.removeAiModelCreativePersonaColumn(raw)
+            raw.execSQL("DROP TABLE IF EXISTS reader_note")
             raw.version = 38
         } finally {
             raw.close()
         }
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, migrationDbName)
-            .addMigrations(AppDatabase.MIGRATION_38_39, AppDatabase.MIGRATION_39_40, AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44, AppDatabase.MIGRATION_44_45, AppDatabase.MIGRATION_45_46).build()
+            .addMigrations(AppDatabase.MIGRATION_38_39, AppDatabase.MIGRATION_39_40, AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44, AppDatabase.MIGRATION_44_45, AppDatabase.MIGRATION_45_46, AppDatabase.MIGRATION_46_47).build()
         try {
-            assertEquals(46, migrated.openHelper.writableDatabase.version)
+            assertEquals(47, migrated.openHelper.writableDatabase.version)
             migrated.openHelper.writableDatabase.query("SELECT content FROM migration_probe").use {
                 assertTrue(it.moveToFirst())
                 assertEquals("keep-existing-data", it.getString(0))

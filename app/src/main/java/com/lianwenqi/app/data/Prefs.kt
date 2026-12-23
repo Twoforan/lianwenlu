@@ -143,6 +143,8 @@ class Prefs(private val context: Context) {
         val readerPageMode = intPreferencesKey("reader_page_mode")
         val readerImmersive = booleanPreferencesKey("reader_immersive")
         val readerHideMenuBar = booleanPreferencesKey("reader_hide_menu_bar")
+        val readerNoteStyle = stringPreferencesKey("reader_note_style")
+        val readerNoteColor = intPreferencesKey("reader_note_color")
 
         // 首轮全选设置：章节梗概 / 章节正文 / 大纲，仅把对应内容写进首轮前缀，后续轮次复用不再改写
         val aiOutlineFirstRound = booleanPreferencesKey("ai_outline_first_round")
@@ -452,6 +454,15 @@ class Prefs(private val context: Context) {
 
     /** 进入阅读时默认隐藏菜单栏；与全屏阅读互相独立 */
     val readerHideMenuBar: Flow<Boolean> = context.dataStore.data.map { it[K.readerHideMenuBar] ?: false }
+
+    internal val readerNoteStyle = context.dataStore.data.map {
+        (it[K.readerNoteStyle] ?: "background") to (it[K.readerNoteColor] ?: 0xFF63C37D.toInt())
+    }
+
+    internal suspend fun setReaderNoteStyle(style: String, color: Int) = writePrefs {
+        it[K.readerNoteStyle] = style
+        it[K.readerNoteColor] = color
+    }
 
     /** 首轮全选大纲：仅首轮把大纲写进前缀（默认关闭） */
     val aiOutlineFirstRound: Flow<Boolean> = context.dataStore.data.map { it[K.aiOutlineFirstRound] ?: false }

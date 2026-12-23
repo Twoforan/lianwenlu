@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import androidx.compose.foundation.BorderStroke
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -245,7 +246,7 @@ private fun AgentSettingsModelPicker(
             onDismissRequest = { expanded = false },
             modifier = Modifier.width(menuWidth).heightIn(max = 320.dp),
             shape = RoundedCornerShape(12.dp),
-            containerColor = colors.surface,
+            containerColor = overlayColor(colors.surface),
             tonalElevation = 0.dp,
             border = uiBorderStroke(1.dp, colors.line)
         ) {

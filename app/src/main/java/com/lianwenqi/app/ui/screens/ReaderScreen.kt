@@ -62,6 +62,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
@@ -69,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -82,8 +84,8 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
@@ -108,12 +110,16 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.agent.preview.AgentPreviewReaderTarget
 import com.lianwenqi.app.data.ReaderBookmarkRepository
+import com.lianwenqi.app.data.ReaderNoteRepository
+import com.lianwenqi.app.data.ReaderNoteTextCapacity
+import com.lianwenqi.app.data.entity.ReaderNote
 import com.lianwenqi.app.data.ReaderProgress
 import com.lianwenqi.app.data.entity.ReaderBookmark
 import com.lianwenqi.app.data.entity.Book
@@ -138,6 +144,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -165,7 +173,12 @@ private const val TURN_FLICK_PX = 70f
 internal class ReaderSeekRequest(
     val chapterId: Long,
     val fraction: Float,
-    val characterOffset: Int? = null
+    val characterOffset: Int? = null,
+    val excerpt: String? = null,
+    // 分页模式恢复同一导航页时使用，包含标题与排版空行的坐标。
+    val layoutOffset: Int? = null,
+    // 滚动列表已恢复像素位置时，只在原文离开视口后重新定位。
+    val keepIfVisible: Boolean = false
 )
 
 /** 进度面板 / 目录里的一个分卷分组；[volumeId] 为 null 表示未分卷章节 */
@@ -203,6 +216,13 @@ internal fun readerOrderedChapters(chapters: List<Chapter>, volumes: List<Volume
     return result
 }
 
+/** 页脚章号沿用目录的全书顺序，跨卷时连续编号。 */
+internal fun readerFooterText(bookTitle: String, chapterIndex: Int, chapterCount: Int): String {
+    if (chapterIndex !in 0 until chapterCount) return bookTitle
+    val position = "第${chapterIndex + 1}/${chapterCount}章"
+    return if (bookTitle.isBlank()) position else "$position·$bookTitle"
+}
+
 /**
  * 按「段距」重组正文：正文按自然段切分（丢弃段与段之间已有的空行），
  * 再用「段距」指定的空行数重新拼接，段落之间的距离完全由该设置控制。
@@ -219,6 +239,7 @@ private fun applyParagraphSpacing(content: String, blankLines: Int): String {
 class ReaderViewModel(container: AppContainer, private val bookId: Long) : ViewModel() {
     private val bookRepository = container.bookRepository
     private val bookmarkRepository = ReaderBookmarkRepository(container.database)
+    private val noteRepository = ReaderNoteRepository(container.database)
     private val prefs = container.prefs
     private val agentPreviews = container.agentPreviewRepository
 
@@ -238,6 +259,30 @@ class ReaderViewModel(container: AppContainer, private val bookId: Long) : ViewM
     // null 区分尚未加载与书籍确实没有章节，恢复进度前不能使用空列表占位值。
     val chapters: StateFlow<List<Chapter>?> =
         bookRepository.observeChapters(bookId).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    internal val notes = combine(noteRepository.observeNotes(bookId), chapters.filterNotNull(), ::ReaderNotes)
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    internal val noteStyle = prefs.readerNoteStyle.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    internal var noteEditor by mutableStateOf<ReaderNoteEditor?>(null)
+        private set
+
+    internal fun editNote(note: ReaderNote, anchor: Rect? = null) {
+        if (note.bookId != bookId || noteEditor != null) return
+        noteEditor = ReaderNoteEditor(note, anchor, viewModelScope, save = { draft ->
+            val saved = noteRepository.saveNote(draft)
+            if (noteStyle.value != (saved.style to saved.color)) {
+                try {
+                    prefs.setReaderNoteStyle(saved.style, saved.color)
+                } catch (_: java.io.IOException) {
+                    // 笔记已落库，上次使用的配色未写入不影响笔记本身。
+                }
+            }
+            saved
+        }, delete = ::deleteNote, close = { noteEditor = null })
+        noteEditor?.start()
+    }
+
+    internal suspend fun deleteNote(note: ReaderNote) = noteRepository.deleteNote(bookId, note.id)
+
     val volumes: StateFlow<List<Volume>> =
         bookRepository.observeVolumes(bookId).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     // 字数在章节快照变化时后台计算，目录折叠、排序和阅读翻页直接复用。
@@ -297,8 +342,24 @@ class ReaderViewModel(container: AppContainer, private val bookId: Long) : ViewM
     /** 全书预览的阅读位置（章节 + 章内比例） */
     fun readerProgress(): Flow<ReaderProgress?> = prefs.readerProgress(bookId)
 
-    fun saveReaderProgress(chapterId: Long, fraction: Float) = viewModelScope.launch {
-        if (chapterId > 0L) prefs.setReaderProgress(bookId, chapterId, fraction)
+    private val progressScope = container.appScope
+    private var pendingProgress: ReaderProgress? = null
+
+    internal fun stageProgress(chapterId: Long, fraction: Float) {
+        if (chapterId > 0L) pendingProgress = ReaderProgress(chapterId, fraction)
+    }
+
+    internal fun flushProgress() {
+        val position = pendingProgress ?: return
+        pendingProgress = null
+        // 导航退出时 ViewModel 可能已清理。按调用顺序提交给 DataStore，磁盘写入由应用作用域完成。
+        progressScope.launch(Dispatchers.Main.immediate) {
+            try {
+                prefs.setReaderProgress(bookId, position.chapterId, position.fraction)
+            } catch (failure: java.io.IOException) {
+                Log.w("ReaderProgress", "保存阅读进度失败", failure)
+            }
+        }
     }
 }
 
@@ -320,6 +381,8 @@ fun ReaderScreen(
     val volumes by vm.volumes.collectAsState()
     val chapterWordCounts by vm.chapterWordCounts.collectAsState()
     val savedBookmarks by vm.bookmarks.collectAsState()
+    val savedNotes by vm.notes.collectAsState()
+    val noteStyle by vm.noteStyle.collectAsState()
     val bookmarks = savedBookmarks.orEmpty()
     val savedStyle by vm.style.collectAsState()
     val savedFormat by vm.format.collectAsState()
@@ -414,6 +477,11 @@ fun ReaderScreen(
     var chapterProgress by remember { mutableStateOf(0f) }
     var visiblePage by remember(bookId) { mutableStateOf<ReaderVisiblePage?>(null) }
     var bookmarkEditor by remember(bookId) { mutableStateOf<ReaderBookmark?>(null) }
+    val notes = savedNotes.takeUnless { isAgentDraftPreview }
+    val noteEditor = vm.noteEditor.takeUnless { isAgentDraftPreview }
+    var noteToDelete by remember(bookId) { mutableStateOf<ReaderNote?>(null) }
+    var missingNote by remember(bookId) { mutableStateOf<ReaderNote?>(null) }
+    val hasDialog = noteEditor != null || noteToDelete != null || missingNote != null
     var bookmarkSaving by remember { mutableStateOf(false) }
     var bookmarkError by remember { mutableStateOf<String?>(null) }
     var bookmarkToDelete by remember { mutableStateOf<ReaderBookmark?>(null) }
@@ -428,6 +496,9 @@ fun ReaderScreen(
     var startChapterId by remember { mutableStateOf(chapterId) }
     var entryResolved by remember { mutableStateOf(false) }
     var initialPositionReady by remember { mutableStateOf(false) }
+    // 跨应用时系统可能回收 Activity。只保存当前导航页的章节号和阅读锚点，不把正文放进 Bundle。
+    var returnChapter by rememberSaveable(bookId, chapterId, settings.pageStyle) { mutableStateOf<Long?>(null) }
+    var returnOffset by rememberSaveable(bookId, chapterId, settings.pageStyle) { mutableIntStateOf(0) }
     LaunchedEffect(bookId, resume, isAgentDraftPreview) {
         savedProgress = if (resume && !isAgentDraftPreview) vm.readerProgress().first() else null
         savedLoaded = true
@@ -440,18 +511,21 @@ fun ReaderScreen(
     var navDir by remember { mutableIntStateOf(1) }
     val focusRequester = remember { FocusRequester() }
 
-    val chapter = chapters.firstOrNull { it.id == currentId }
     val index = chapters.indexOfFirst { it.id == currentId }
+    val chapter = chapters.getOrNull(index)
     // 进入阅读器时要定位到的章节（全书预览时优先恢复上次章节）
     val initialIndex = chapters.indexOfFirst { it.id == startChapterId }
 
-    // 进度面板展示的当前分卷 / 章节位置
+    // 页脚百分比和进度面板共用卷内、全书进度。
     val progressGroups = remember(chapters, volumes) { readerVolumeGroups(chapters, volumes) }
     val progressGroup = progressGroups
         .firstOrNull { g -> g.chapters.any { it.id == currentId } }
         ?.takeIf { it.volumeId != null }
     val progressInGroupIndex =
         progressGroup?.chapters?.indexOfFirst { it.id == currentId } ?: -1
+    val chapterFraction = chapterProgress.coerceIn(0f, 1f)
+    val volumeProgress = progressGroup?.let { (progressInGroupIndex + chapterFraction) / it.chapters.size }
+    val bookProgress = if (index < 0) 0f else (index + chapterFraction) / chapters.size
 
     // 阅读系统栏只跟随已保存的沉浸式设置；Activity 恢复或窗口重新获焦时重新应用，
     // 避免不同 Android ROM 在授权页、通知栏或应用切换后留下各自的系统栏状态。
@@ -519,9 +593,49 @@ fun ReaderScreen(
 
     var entryViewportSize by remember { mutableStateOf(IntSize.Zero) }
     val entryReady = rememberReaderEntryReady(immersive, entryViewportSize)
+    val selection = remember(bookId, chapters, style, format, settings.pageStyle, entryViewportSize) {
+        ReaderSelectionState()
+    }
+    LaunchedEffect(selection.active) {
+        if (selection.active) {
+            selection.revealed = null
+            panel = null
+            menuVisible = false
+        }
+    }
+    LaunchedEffect(selection.revealed, seekRequest) {
+        if (selection.revealed != null && seekRequest == null) {
+            delay(2200)
+            selection.revealed = null
+        }
+    }
+    val canBookmark = !isAgentDraftPreview && savedBookmarks != null
+    val bookmarkSelection: ((ReaderExcerpt) -> Unit)? = if (canBookmark) {
+        { excerpt ->
+            bookmarkError = null
+            bookmarkEditor = excerpt.bookmarkDraft(bookId, bookmarks)
+        }
+    } else null
+    val noteSelection: ((ReaderExcerpt, Rect) -> Unit)? = if (notes != null && noteStyle != null) {
+        { excerpt, anchor ->
+            try {
+                val selectedChapter = requireNotNull(chapters.firstOrNull { it.id == excerpt.chapterId }) {
+                    "选文所在章节已不存在"
+                }
+                val (effect, color) = requireNotNull(noteStyle)
+                val draft = notes.find(excerpt) ?: excerpt.noteDraft(selectedChapter, effect, color)
+                ReaderNoteTextCapacity.requireFits(draft)
+                vm.editNote(draft, anchor)
+            } catch (error: IllegalArgumentException) {
+                Toast.makeText(context, error.message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    } else null
 
-    LaunchedEffect(currentId, entryResolved) {
-        if (entryResolved && !isAgentDraftPreview) vm.rememberProgress(currentId)
+    val canRecord = LocalWindowInfo.current.isWindowFocused && !hasDialog && bookmarkEditor == null &&
+        bookmarkToDelete == null && !isAgentDraftPreview
+    LaunchedEffect(currentId, entryResolved, canRecord) {
+        if (entryResolved && canRecord) vm.rememberProgress(currentId)
     }
 
     // 章节与保存快照都就绪后一次性确定落点，正文首次布局直接消费定位请求。
@@ -531,14 +645,20 @@ fun ReaderScreen(
         if (entryResolved && (pendingChapter == null || chapters.any { it.id == pendingChapter })) {
             return@LaunchedEffect
         }
-        val target = resolveReaderEntryProgress(
+        val returning = returnChapter?.takeIf { id -> chapters.any { it.id == id } }
+        val target = returning?.let { ReaderProgress(it, 0f) } ?: resolveReaderEntryProgress(
             chapters, chapterId, savedProgress.takeIf { resume && !isAgentDraftPreview }
         )
         if (target != null) {
             currentId = target.chapterId
             startChapterId = target.chapterId
             chapterProgress = target.fraction
-            seekRequest = ReaderSeekRequest(target.chapterId, target.fraction)
+            seekRequest = if (returning != null && settings.pageStyle == ReaderPageStyle.SCROLL) {
+                ReaderSeekRequest(returning, 0f, characterOffset = returnOffset, keepIfVisible = true)
+            } else {
+                ReaderSeekRequest(target.chapterId, target.fraction,
+                    layoutOffset = returnOffset.takeIf { returning != null })
+            }
         } else {
             seekRequest = null
             initialPositionReady = true
@@ -547,8 +667,8 @@ fun ReaderScreen(
     }
 
     // 菜单 / 面板开合后重新拿回按键焦点，保证音量键翻页一直可用
-    LaunchedEffect(entryReady, initialPositionReady, menuVisible, panel, catalogOpen, bookmarkEditor, bookmarkToDelete) {
-        if (entryReady && initialPositionReady && bookmarkEditor == null && bookmarkToDelete == null) {
+    LaunchedEffect(entryReady, initialPositionReady, menuVisible, panel, catalogOpen, bookmarkEditor, bookmarkToDelete, hasDialog) {
+        if (entryReady && initialPositionReady && bookmarkEditor == null && bookmarkToDelete == null && !hasDialog) {
             focusRequester.requestFocus()
         }
     }
@@ -565,7 +685,7 @@ fun ReaderScreen(
     /** 跳转到指定章节：更新当前章节并请求滚动列表定位 */
     fun jumpTo(target: Int) {
         if (target in chapters.indices) {
-            if (!isAgentDraftPreview && resume && currentId > 0L) vm.saveReaderProgress(currentId, chapterProgress)
+            if (!isAgentDraftPreview && resume) vm.flushProgress()
             seekRequest = null
             chapterProgress = 0f
             visiblePage = null
@@ -581,7 +701,9 @@ fun ReaderScreen(
     }
 
     fun selectChapter(id: Long) {
-        jumpTo(chapters.indexOfFirst { it.id == id })
+        // 再次点当前章时也要发出定位请求，否则章节未变，分页器不会重报可见正文。
+        if (id == currentId) seekRequest = ReaderSeekRequest(id, 0f)
+        else jumpTo(chapters.indexOfFirst { it.id == id })
         panel = null
         menuVisible = false
         catalogOpen = false
@@ -594,27 +716,39 @@ fun ReaderScreen(
         seekRequest = ReaderSeekRequest(currentId, f)
     }
 
-    fun selectBookmark(bookmark: ReaderBookmark) {
-        val target = chapters.indexOfFirst { it.id == bookmark.chapterId }
+    fun selectExcerpt(request: ReaderSeekRequest) {
+        val target = chapters.indexOfFirst { it.id == request.chapterId }
         if (target < 0) {
-            Toast.makeText(context, "书签所在章节已不存在", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "原文所在章节已不存在", Toast.LENGTH_SHORT).show()
             return
         }
         jumpTo(target)
-        chapterProgress = bookmark.fraction
-        seekRequest = ReaderSeekRequest(bookmark.chapterId, bookmark.fraction, bookmark.characterOffset)
+        selection.revealed = request
+        chapterProgress = request.fraction
+        seekRequest = request
         panel = null
         menuVisible = false
         catalogOpen = false
     }
 
+    fun selectNote(note: ReaderNote, offset: Int) {
+        val length = chapters.firstOrNull { it.id == note.chapterId }?.content?.length ?: 0
+        val position = offset.coerceIn(0, length)
+        selectExcerpt(ReaderSeekRequest(note.chapterId, position.toFloat() / length.coerceAtLeast(1), position, note.content))
+    }
+
+    // 失焦、弹窗或退出前提交最后一个有效页面，不能丢掉尚在防抖等待中的翻页。
+    DisposableEffect(vm, resume, canRecord) {
+        onDispose { if (resume && canRecord) vm.flushProgress() }
+    }
     // 只保存已完成定位的有效页面，加载中的章首页不能覆盖持久化进度。
-    LaunchedEffect(entryReady, initialPositionReady, resume, currentId, chapterProgress, visiblePage, seekRequest) {
-        if (!entryReady || !initialPositionReady || isAgentDraftPreview || !resume ||
+    LaunchedEffect(entryReady, initialPositionReady, resume, canRecord, currentId, chapterProgress, visiblePage, seekRequest) {
+        if (!entryReady || !initialPositionReady || !canRecord || !resume ||
             seekRequest != null || visiblePage?.chapterId != currentId || chapter == null
         ) return@LaunchedEffect
+        vm.stageProgress(currentId, chapterProgress)
         delay(700)
-        vm.saveReaderProgress(currentId, chapterProgress)
+        vm.flushProgress()
     }
 
     fun togglePanel(key: String) {
@@ -689,7 +823,9 @@ fun ReaderScreen(
                 val keyCode = event.nativeKeyEvent.keyCode
                 // 产品口径：音量加键 = 上一页（-1），音量减键 = 下一页（+1）
                 val direction = volumeKeyNavDirection(keyCode) ?: return@onPreviewKeyEvent false
-                if (catalogOpen || bookmarkEditor != null || bookmarkToDelete != null) return@onPreviewKeyEvent true
+                if (selection.active || catalogOpen || hasDialog || bookmarkEditor != null || bookmarkToDelete != null) {
+                    return@onPreviewKeyEvent true
+                }
                 if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
                     navDir = direction
                     navTick++
@@ -725,6 +861,10 @@ fun ReaderScreen(
         ) {
             when (settings.pageStyle) {
                 ReaderPageStyle.SCROLL -> ScrollReader(
+                    notes = notes, onNoteTap = vm::editNote,
+                    selection = selection,
+                    onBookmarkSelection = bookmarkSelection,
+                    onNoteSelection = noteSelection,
                     tapGrid = settings.tapGrid,
                     turnSpeed = settings.pageTurnSpeed,
                     chapters = chapters,
@@ -753,10 +893,22 @@ fun ReaderScreen(
                         chapterProgress = fraction
                         chapterPageCount = pageCount
                     },
-                    onVisiblePage = { visiblePage = it }
+                    onVisiblePage = {
+                        visiblePage = it
+                        returnChapter = it.chapterId
+                        returnOffset = it.startOffset
+                    }
                 )
 
                 else -> PagedReader(
+                    onPageAnchor = { id, offset ->
+                        returnChapter = id
+                        returnOffset = offset
+                    },
+                    notes = notes, onNoteTap = vm::editNote,
+                    selection = selection,
+                    onBookmarkSelection = bookmarkSelection,
+                    onNoteSelection = noteSelection,
                     chapter = chapter,
                     style = style,
                     format = format,
@@ -785,7 +937,7 @@ fun ReaderScreen(
                 )
             }
 
-            // 常驻页脚：章节进度与全书进度
+            // 常驻页脚：左侧与目录编号一致，右侧有分卷时显示本卷进度。
             Row(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -798,25 +950,9 @@ fun ReaderScreen(
                     ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val groups = remember(chapters, volumes) { readerVolumeGroups(chapters, volumes) }
-                val groupIndex = groups.indexOfFirst { g -> g.chapters.any { it.id == currentId } }
-                // 只有真正归入某个分卷时才按卷显示；未分卷的书仍显示全书进度
-                val group = groups.getOrNull(groupIndex)?.takeIf { it.volumeId != null }
-                val inGroupIndex = group?.chapters?.indexOfFirst { it.id == currentId } ?: -1
-                val volumeChapters = group?.chapters ?: chapters
-                val progress = if (group != null && inGroupIndex >= 0) {
-                    (inGroupIndex + chapterProgress.coerceIn(0f, 1f)) / volumeChapters.size
-                } else if (chapters.isEmpty() || index < 0) 0f else {
-                    (index + chapterProgress.coerceIn(0f, 1f)) / chapters.size
-                }
-                val positionText = if (group != null && inGroupIndex >= 0) {
-                    "第${inGroupIndex + 1}/${volumeChapters.size}章"
-                } else {
-                    "第${index + 1}/${chapters.size}章"
-                }
-                val bookTitle = book?.title.orEmpty()
+                val progress = volumeProgress ?: bookProgress
                 Text(
-                    if (bookTitle.isBlank()) positionText else "$positionText·$bookTitle",
+                    readerFooterText(book?.title.orEmpty(), index, chapters.size),
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(style.textColor).copy(alpha = 0.6f),
@@ -857,8 +993,7 @@ fun ReaderScreen(
                 chapterTitle = chapter?.title.orEmpty(),
                 onBack = onBack,
                 bookmarked = currentPageBookmark != null,
-                bookmarkEnabled = !isAgentDraftPreview && savedBookmarks != null &&
-                    visiblePage?.chapterId == currentId,
+                bookmarkEnabled = canBookmark && visiblePage?.chapterId == currentId,
                 onBookmark = {
                     val page = visiblePage?.takeIf { it.chapterId == currentId } ?: return@ReaderTopBar
                     bookmarkError = null
@@ -909,12 +1044,8 @@ fun ReaderScreen(
                         },
                         progress = chapterProgress,
                         totalPages = chapterPageCount,
-                        volumeProgress = progressGroup?.let { group ->
-                            if (group.chapters.isEmpty() || progressInGroupIndex < 0) 0f
-                            else (progressInGroupIndex + chapterProgress.coerceIn(0f, 1f)) / group.chapters.size
-                        },
-                        bookProgress = if (chapters.isEmpty() || index < 0) 0f
-                        else (index + chapterProgress.coerceIn(0f, 1f)) / chapters.size,
+                        volumeProgress = volumeProgress,
+                        bookProgress = bookProgress,
                         onSeek = { seekTo(it) }
                     )
 
@@ -980,11 +1111,30 @@ fun ReaderScreen(
             onDismiss = { catalogOpen = false },
             bookmarks = bookmarks,
             bookmarksEnabled = !isAgentDraftPreview,
-            onSelectBookmark = { selectBookmark(it) },
+            onSelectBookmark = { selectExcerpt(ReaderSeekRequest(it.chapterId, it.fraction, it.characterOffset, it.content)) },
             onEditBookmark = { bookmarkError = null; bookmarkEditor = it },
             onDeleteBookmark = { bookmarkToDelete = it },
+            notes = notes?.all.orEmpty(),
+            onSelectNote = { note ->
+                val offset = notes?.location(note)
+                if (offset == null) missingNote = note else selectNote(note, offset)
+            },
+            onEditNote = { vm.editNote(it) },
+            onDeleteNote = { noteToDelete = it },
             modifier = Modifier.zIndex(2f)
         )
+        noteEditor?.let { editor ->
+            ReaderNoteEditorDialog(editor, notes?.all.orEmpty())
+        }
+        noteToDelete?.let { deleting ->
+            ReaderNoteDeleteDialog(deleting, onDismiss = { noteToDelete = null }, onDelete = { vm.deleteNote(it) })
+        }
+        missingNote?.let { note ->
+            ReaderNoteLocationDialog(onDismiss = { missingNote = null }, onConfirm = {
+                missingNote = null
+                selectNote(note, note.characterOffset)
+            })
+        }
         bookmarkEditor?.let { editing ->
             ReaderBookmarkDialog(
                 bookmark = editing.takeIf { it.id > 0 },
@@ -1074,7 +1224,12 @@ internal fun ScrollReader(
     onToggleMenu: () -> Unit,
     onCurrentIndex: (Int) -> Unit,
     onProgress: (Float, Int) -> Unit,
-    onVisiblePage: (ReaderVisiblePage) -> Unit = {}
+    onVisiblePage: (ReaderVisiblePage) -> Unit = {},
+    selection: ReaderSelectionState = remember { ReaderSelectionState() },
+    onBookmarkSelection: ((ReaderExcerpt) -> Unit)? = null,
+    onNoteSelection: ((ReaderExcerpt, Rect) -> Unit)? = null,
+    notes: ReaderNotes? = null,
+    onNoteTap: ((ReaderNote, Rect) -> Unit)? = null
 ) {
     BoxWithConstraints(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)
@@ -1098,7 +1253,9 @@ internal fun ScrollReader(
     fun matchingLayout(chapter: Chapter): TextLayoutResult? = textLayouts[chapter.id]?.takeIf { layout ->
         val input = layout.layoutInput
         val actualStyle = input.style
-        input.constraints.maxWidth == textWidth && input.text == chapterText(chapter) &&
+        // 笔记只追加前景色和背景色，不改变段落排版。
+        input.constraints.maxWidth == textWidth && input.text.text == chapterText(chapter).text &&
+            input.text.paragraphStyles == chapterText(chapter).paragraphStyles &&
             input.density.density == density.density && input.density.fontScale == density.fontScale &&
             actualStyle.fontSize == textStyle.fontSize && actualStyle.fontFamily == textStyle.fontFamily &&
             actualStyle.fontWeight == textStyle.fontWeight && actualStyle.fontStyle == textStyle.fontStyle &&
@@ -1232,11 +1389,16 @@ internal fun ScrollReader(
             it.index == targetIndex && it.key == request.chapterId
         } ?: return@LaunchedEffect
         val offset = request.characterOffset
+        if (request.keepIfVisible && offset != null && visiblePages[targetIndex]?.contains(offset) == true) {
+            // 同尺寸恢复保留 LazyListState 的行内像素偏移，宽度或字号变化时再按源字符找回。
+            onSeekApplied(request)
+            return@LaunchedEffect
+        }
         if (offset != null) {
             val sourceMap = sourceMaps.getOrPut(targetChapter.id) {
                 ReaderBookmarkTextMap(targetChapter.title, targetChapter.content, format.blankLines)
             }
-            val renderedOffset = sourceMap.renderedOffset(offset).coerceIn(0, layout.layoutInput.text.length)
+            val renderedOffset = sourceMap.renderedOffset(offset, request.excerpt).coerceIn(0, layout.layoutInput.text.length)
             val line = layout.getLineForOffset(renderedOffset)
             val target = item.offset + (if (targetIndex > 0) precedingSpacePx else 0f) + layout.getLineTop(line)
             listState.scrollBy(target - info.viewportStartOffset)
@@ -1268,11 +1430,19 @@ internal fun ScrollReader(
                 if (i > 0) Spacer(Modifier.height(28.dp))
                 val annotated = chapterText(ch)
                 DisposableEffect(ch.id) { onDispose { textLayouts.remove(ch.id) } }
-                Text(text = annotated, style = textStyle, onTextLayout = { textLayouts[ch.id] = it })
+                ReaderSelectableText(
+                    text = annotated, style = textStyle, chapterId = ch.id, pageStart = 0,
+                    selection = selection, notes = notes, onNoteTap = onNoteTap,
+                    sourceMap = { sourceMaps.getOrPut(ch.id) {
+                        ReaderBookmarkTextMap(ch.title, ch.content, format.blankLines)
+                    } },
+                    onTextLayout = { textLayouts[ch.id] = it }
+                )
                 Spacer(Modifier.height(24.dp))
             }
         }
     }
+    ReaderSelectionOverlay(selection, onBookmarkSelection, onNoteSelection)
     }
 }
 
@@ -1302,7 +1472,13 @@ internal fun PagedReader(
     onNextChapter: () -> Unit,
     onProgress: (Float, Int) -> Unit,
     onVisiblePage: (ReaderVisiblePage) -> Unit = {},
-    onBackgroundReady: () -> Unit = {}
+    onBackgroundReady: () -> Unit = {},
+    selection: ReaderSelectionState = remember { ReaderSelectionState() },
+    onBookmarkSelection: ((ReaderExcerpt) -> Unit)? = null,
+    onNoteSelection: ((ReaderExcerpt, Rect) -> Unit)? = null,
+    notes: ReaderNotes? = null,
+    onNoteTap: ((ReaderNote, Rect) -> Unit)? = null,
+    onPageAnchor: (Long, Int) -> Unit = { _, _ -> }
 ) {
     val measurer = rememberTextMeasurer()
     val textStyle = readerTextStyle(style, format)
@@ -1430,18 +1606,20 @@ internal fun PagedReader(
             }
         }
 
-        fun seekPage(request: ReaderSeekRequest): Int = request.characterOffset?.let { offset ->
-            val renderedOffset = sourceMap.renderedOffset(offset)
-            pages.indexOfLast { it.startChar <= renderedOffset }.coerceAtLeast(0)
-        } ?: (request.fraction.coerceIn(0f, 1f) * pages.lastIndex).roundToInt()
-            .coerceIn(0, pages.lastIndex)
+        fun pageContaining(offset: Int) = pages.indexOfLast { it.startChar <= offset }.coerceAtLeast(0)
+
+        fun seekAnchor(request: ReaderSeekRequest): Int {
+            request.layoutOffset?.let { return it.coerceIn(0, full.length) }
+            request.characterOffset?.let { return sourceMap.renderedOffset(it, request.excerpt) }
+            return pages[(request.fraction.coerceIn(0f, 1f) * pages.lastIndex).roundToInt()].startChar
+        }
 
         // 初始请求在首次 composition 就决定页码，不等 effect 从首页跳转。
         val initialPage = remember(chapter?.id) {
-            seekRequest?.takeIf { it.chapterId == chapter?.id }?.let(::seekPage)
+            seekRequest?.takeIf { it.chapterId == chapter?.id }?.let { pageContaining(seekAnchor(it)) }
                 ?: if (enterAtEnd) pages.lastIndex.coerceAtLeast(0) else 0
         }
-        // 排版变化前所在页的起始字符，用于重新分页后回到同一定位
+        // 只在换章、明确定位或实际翻页时改变。临时视口的页首不能覆盖原阅读位置。
         var anchorChar by remember(chapter?.id) {
             mutableIntStateOf(pages.getOrNull(initialPage)?.startChar ?: 0)
         }
@@ -1472,6 +1650,7 @@ internal fun PagedReader(
             val currentPage = pageIndex.coerceIn(0, pages.lastIndex.coerceAtLeast(0))
             onProgress(if (pages.size <= 1) 1f else currentPage.toFloat() / pages.lastIndex, pages.size)
             if (chapter != null) pages.getOrNull(currentPage)?.let { page ->
+                onPageAnchor(chapter.id, anchorChar)
                 onVisiblePage(sourceMap.visiblePage(chapter.id, page.startChar, page.startChar + page.text.length))
             }
         }
@@ -1512,50 +1691,40 @@ internal fun PagedReader(
             settleTurn(commit = true)
         }
 
-        // 换章后定位到该章首屏；从章首往回翻时定位到上一章末尾
-        LaunchedEffect(chapter?.id) {
-            val target = initialPage
-            anchorChar = pages.getOrNull(target)?.startChar ?: 0
-            simplePage = target
+        // 旧动画的目标下标仅适用于原先的分页结果，重排后不能回写旧页码。
+        LaunchedEffect(chapter?.id, flipPages, pageStyle) {
             turnJob?.cancel()
-            turnIndex = target
             targetPage = -1
             turnProgress = 0f
-            // 先消费方向标记；未使用纵向 Pager 的模式不能等待它完成布局。
             enterAtEnd = false
-            if (pageStyle == ReaderPageStyle.SLIDE && pagerState.currentPage != target) {
-                pagerState.scrollToPage(target)
-            }
         }
 
-        // 字号 / 行距 / 边距等变化导致重新分页时，尽量回到原阅读位置
-        LaunchedEffect(pages) {
-            val target = pages.indexOfLast { it.startChar <= anchorChar }.coerceAtLeast(0)
-            when {
-                pageStyle == ReaderPageStyle.NONE -> simplePage = target
-                pageStyle == ReaderPageStyle.SLIDE ->
-                    if (pagerState.currentPage != target) pagerState.scrollToPage(target)
-                else -> if (turnIndex != target) turnIndex = target
+        // 系统栏或软键盘可能使视口先缩小再恢复。先用同一个锚点完成重排，再观察用户翻页。
+        // 纵向 Pager 的 scrollToPage 也必须完成后才开始观察，避免把调整中的旧页码当成翻页。
+        LaunchedEffect(chapter?.id, pages, pageStyle, seekRequest) {
+            if (chapter == null || seekRequest?.chapterId == chapter.id) return@LaunchedEffect
+            val target = pageContaining(anchorChar)
+            when (pageStyle) {
+                ReaderPageStyle.NONE -> simplePage = target
+                ReaderPageStyle.SLIDE -> if (pagerState.currentPage != target) {
+                    // 用户正在拖动时 Pager 可能取消程序定位，不能连带取消之后的翻页监听。
+                    launch { pagerState.scrollToPage(target) }.join()
+                }
+                else -> turnIndex = target
             }
-        }
-
-        if (pageStyle == ReaderPageStyle.NONE) {
-            LaunchedEffect(chapter?.id, simplePage, pages, seekRequest) {
-                if (chapter == null || seekRequest?.chapterId == chapter.id) return@LaunchedEffect
-                pages.getOrNull(simplePage)?.let { anchorChar = it.startChar }
-                reportPage(simplePage)
-            }
-        } else if (pageStyle == ReaderPageStyle.SLIDE) {
-            LaunchedEffect(chapter?.id, pagerState.currentPage, pages, seekRequest) {
-                if (chapter == null || seekRequest?.chapterId == chapter.id) return@LaunchedEffect
-                pages.getOrNull(pagerState.currentPage)?.let { anchorChar = it.startChar }
-                reportPage(pagerState.currentPage)
-            }
-        } else {
-            LaunchedEffect(chapter?.id, turnIndex, pages, seekRequest) {
-                if (chapter == null || seekRequest?.chapterId == chapter.id) return@LaunchedEffect
-                pages.getOrNull(turnIndex)?.let { anchorChar = it.startChar }
-                reportPage(turnIndex)
+            var previous = target
+            snapshotFlow {
+                when (pageStyle) {
+                    ReaderPageStyle.NONE -> simplePage
+                    ReaderPageStyle.SLIDE -> pagerState.currentPage
+                    else -> turnIndex
+                }
+            }.collect { current ->
+                if (current != previous) {
+                    pages.getOrNull(current)?.let { anchorChar = it.startChar }
+                    previous = current
+                }
+                reportPage(current)
             }
         }
 
@@ -1565,16 +1734,21 @@ internal fun PagedReader(
             if (chapter?.id != request.chapterId || pages.isEmpty() || widthPx <= 0 || heightPx <= 0) {
                 return@LaunchedEffect
             }
-            val target = seekPage(request)
+            val requestedAnchor = seekAnchor(request)
+            val target = pageContaining(requestedAnchor)
             turnJob?.cancel()
             targetPage = -1
             turnProgress = 0f
             when (pageStyle) {
                 ReaderPageStyle.NONE -> simplePage = target
-                ReaderPageStyle.SLIDE -> pagerState.scrollToPage(target)
+                ReaderPageStyle.SLIDE -> {
+                    // 正在进行的拖动比程序滚动优先，等它结束再消费显式定位请求。
+                    snapshotFlow { pagerState.isScrollInProgress }.first { !it }
+                    pagerState.scrollToPage(target)
+                }
                 else -> turnIndex = target
             }
-            pages.getOrNull(target)?.let { anchorChar = it.startChar }
+            anchorChar = requestedAnchor
             reportPage(target)
             onSeekApplied(request)
         }
@@ -1615,6 +1789,23 @@ internal fun PagedReader(
             if (navDir > 0) nextPage() else prevPage()
         }
 
+        @Composable
+        fun pageText(page: ReaderPage?, current: Boolean, owner: Chapter? = chapter) {
+            if (page == null) return
+            if (owner == null || (!current && notes?.byChapter?.containsKey(owner.id) != true)) {
+                Text(text = page.text, style = textStyle)
+                return
+            }
+            val ownerMap = if (owner === chapter) sourceMap else remember(owner, format.blankLines) {
+                ReaderBookmarkTextMap(owner.title, owner.content, format.blankLines)
+            }
+            ReaderSelectableText(
+                text = page.text, style = textStyle, chapterId = owner.id, selectable = current,
+                pageStart = page.startChar, selection = selection, sourceMap = { ownerMap },
+                notes = notes, onNoteTap = onNoteTap
+            )
+        }
+
         /** 单页内容：纸张背景 + 正文；仿真与覆盖翻页共用同一份页面 */
         @Composable
         fun pageSurface(index: Int) {
@@ -1624,10 +1815,12 @@ internal fun PagedReader(
                     if (index == flipIndex()) onBackgroundReady()
                 })
                 Box(Modifier.fillMaxSize().padding(pagePadding)) {
-                    Text(
-                        text = flipPages.getOrNull(index)?.text ?: AnnotatedString(""),
-                        style = textStyle
-                    )
+                    val owner = when {
+                        index < pageBase -> previousChapterData
+                        index >= pageBase + pages.size -> nextChapterData
+                        else -> chapter
+                    }
+                    pageText(flipPages.getOrNull(index), index == flipIndex() && targetPage < 0, owner)
                 }
             }
         }
@@ -1660,15 +1853,13 @@ internal fun PagedReader(
                     )
             ) {
                 Box(Modifier.fillMaxSize().padding(pagePadding)) {
-                    Text(
-                        text = pages.getOrNull(simplePage)?.text ?: AnnotatedString(""),
-                        style = textStyle
-                    )
+                    pageText(pages.getOrNull(simplePage), true)
                 }
             }
         } else if (pageStyle == ReaderPageStyle.SLIDE) {
             VerticalPager(
                 state = pagerState,
+                userScrollEnabled = seekRequest == null,
                 flingBehavior = PagerDefaults.flingBehavior(
                     state = pagerState,
                     snapAnimationSpec = tween(reader.pageTurnSpeed.millis)
@@ -1676,7 +1867,7 @@ internal fun PagedReader(
                 modifier = Modifier
                     .fillMaxSize()
                     // 纵向越界切章：末页继续上滑进下一章、首页继续下滑回上一章
-                    .pointerInput(Unit) {
+                    .pointerInput(selection) {
                         val threshold = CHAPTER_SWIPE_PX
                         awaitPointerEventScope {
                             while (true) {
@@ -1693,7 +1884,7 @@ internal fun PagedReader(
                                     dy += change.positionChange().y
                                     pressed = change.pressed
                                 }
-                                if (abs(dy) > threshold && abs(dy) > abs(dx) * 1.5f) {
+                                if (!selection.active && abs(dy) > threshold && abs(dy) > abs(dx) * 1.5f) {
                                     if (dy < 0f && startPage >= lastPage) nextChapter()
                                     else if (dy > 0f && startPage <= 0) prevChapter()
                                 }
@@ -1712,10 +1903,7 @@ internal fun PagedReader(
                         )
                 ) {
                     Box(Modifier.fillMaxSize().padding(pagePadding)) {
-                        Text(
-                            text = pages.getOrNull(page)?.text ?: AnnotatedString(""),
-                            style = textStyle
-                        )
+                        pageText(pages.getOrNull(page), page == pagerState.currentPage)
                     }
                 }
             }
@@ -1815,6 +2003,7 @@ internal fun PagedReader(
                 }
             }
         }
+        ReaderSelectionOverlay(selection, onBookmarkSelection, onNoteSelection)
     }
 }
 
@@ -1838,7 +2027,13 @@ private fun Modifier.readerTapZones(
                     (change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
                     return@awaitEachGesture
                 }
-                if (!change.pressed) break
+                if (!change.pressed) {
+                    // 长按中途重新排版会取消子层选文手势，父层仍不能把抬手解释成翻页。
+                    if (change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) {
+                        return@awaitEachGesture
+                    }
+                    break
+                }
             }
             when (grid.actionAt(down.position.x, down.position.y, size.width, size.height)) {
                 TapAction.PREVIOUS -> latestPrev()
@@ -1850,7 +2045,7 @@ private fun Modifier.readerTapZones(
     }
 }
 
-/** 单次排版的最大字符数：超长章节分段排版，避免一个 TextLayoutResult 撑爆内存 */
+/** 超长章节每次追加测量的字符数，另保留上一块尚未排完的一页。 */
 private const val PAGINATE_CHUNK_CHARS = 8000
 
 /**
@@ -1865,57 +2060,35 @@ private fun paginate(
     heightPx: Int
 ): List<ReaderPage> {
     if (text.isEmpty() || widthPx <= 0 || heightPx <= 0) return listOf(ReaderPage(0, text))
-    if (text.length <= PAGINATE_CHUNK_CHARS * 3) {
-        return paginateRange(measurer, text, style, widthPx, heightPx)
-    }
     val pages = mutableListOf<ReaderPage>()
-    val plain = text.text
-    var chunkStart = 0
-    while (chunkStart < plain.length) {
-        var chunkEnd = (chunkStart + PAGINATE_CHUNK_CHARS).coerceAtMost(plain.length)
-        if (chunkEnd < plain.length) {
-            // 尽量在段落边界切开，避免把一句话拆到两个排版结果里
-            val newline = plain.indexOf('\n', chunkEnd)
-            if (newline >= 0) chunkEnd = newline + 1
+    val constraints = Constraints(maxWidth = widthPx)
+    var pageStart = 0
+    var chunkEnd = if (text.length <= PAGINATE_CHUNK_CHARS * 3) text.length else PAGINATE_CHUNK_CHARS
+    while (true) {
+        if (chunkEnd < text.length && text[chunkEnd - 1].isHighSurrogate()) chunkEnd--
+        val chunkStart = pageStart
+        val layout = measurer.measure(
+            text = text.subSequence(chunkStart, chunkEnd),
+            style = style,
+            constraints = constraints
+        )
+        var line = 0
+        while (line < layout.lineCount) {
+            val top = layout.getLineTop(line)
+            line++ // 即使视口不足一行，也至少显示一行。
+            while (line < layout.lineCount && layout.getLineBottom(line) - top <= heightPx) line++
+            // 只有看到下一行放不下，才确定当前页的结束位置。
+            if (line == layout.lineCount) break
+            val nextStart = chunkStart + layout.getLineStart(line)
+            pages.add(ReaderPage(pageStart, text.subSequence(pageStart, nextStart)))
+            pageStart = nextStart
         }
-        val chunk = text.subSequence(chunkStart, chunkEnd)
-        paginateRange(measurer, chunk, style, widthPx, heightPx).forEach { page ->
-            pages.add(ReaderPage(chunkStart + page.startChar, page.text))
-        }
-        chunkStart = chunkEnd
+        if (chunkEnd == text.length) break
+        // 从未完成的页首重排，测量终点始终前进，即使整块都能放进一页。
+        chunkEnd = (chunkEnd + PAGINATE_CHUNK_CHARS).coerceAtMost(text.length)
     }
-    return pages.ifEmpty { listOf(ReaderPage(0, text)) }
-}
-
-/** 对一段文本（不超过 [PAGINATE_CHUNK_CHARS] × 3 字符）执行分页，页偏移相对该段起点 */
-private fun paginateRange(
-    measurer: TextMeasurer,
-    text: AnnotatedString,
-    style: TextStyle,
-    widthPx: Int,
-    heightPx: Int
-): List<ReaderPage> {
-    if (text.isEmpty() || widthPx <= 0 || heightPx <= 0) return listOf(ReaderPage(0, text))
-    val layout = measurer.measure(
-        text = text,
-        style = style,
-        constraints = Constraints(maxWidth = widthPx)
-    )
-    if (layout.lineCount == 0) return listOf(ReaderPage(0, text))
-    val limit = heightPx.toFloat()
-    val pages = mutableListOf<ReaderPage>()
-    var line = 0
-    while (line < layout.lineCount) {
-        val top = layout.getLineTop(line)
-        var end = line
-        while (end < layout.lineCount && layout.getLineBottom(end) - top <= limit) end++
-        if (end == line) end = line + 1
-        val startChar = layout.getLineStart(line)
-        val endChar = if (end >= layout.lineCount) text.length else layout.getLineStart(end)
-        pages.add(ReaderPage(startChar, text.subSequence(startChar, endChar)))
-        line = end
-    }
-    return pages.ifEmpty { listOf(ReaderPage(0, text)) }
+    if (pageStart < text.length) pages.add(ReaderPage(pageStart, text.subSequence(pageStart, text.length)))
+    return pages
 }
 
 /**

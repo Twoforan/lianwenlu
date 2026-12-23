@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.components
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -91,10 +93,10 @@ internal fun PromptDetailDialog(
                 .heightIn(max = maxHeight.coerceAtMost(760.dp))
                 .dialogContentTouchShield(),
             shape = RoundedCornerShape(24.dp),
-            color = colors.surface,
+            color = overlayColor(colors.surface),
             contentColor = colors.text,
             border = uiBorderStroke(1.dp, colors.line),
-            shadowElevation = 18.dp
+            shadowElevation = surfaceElevation(18.dp)
         ) {
             CompositionLocalProvider(
                 LocalTextSelectionColors provides TextSelectionColors(

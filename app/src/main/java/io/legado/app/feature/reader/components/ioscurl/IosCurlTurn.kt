@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import io.legado.app.feature.reader.core.transition.ReaderPageTurnSpeed
+import io.legado.app.feature.reader.core.transition.ReaderCurlTouchPolicy
 import io.legado.app.feature.reader.core.transition.ioscurl.control.CurlControl
 import io.legado.app.feature.reader.core.transition.ioscurl.control.CurlTiming
 import io.legado.app.feature.reader.core.transition.ioscurl.gesture.CurlPan
@@ -24,6 +25,7 @@ import io.legado.app.feature.reader.core.transition.ReaderTurnDirection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /** Adapts logical-point curl controls to the reader's existing page transaction. */
 @Stable
@@ -33,6 +35,8 @@ internal class IosCurlTurn {
     var values by mutableStateOf(CurlValues(0.0, 0.0, 0.0))
         private set
     private var pan: CurlPan? = null
+    private var downPoint = CurlPoint(0.0, 0.0)
+    private var cornerDrag = false
     private var sample by mutableStateOf<CurlPanResult?>(null)
     private var density = 1.0
     private var beginJob: Job? = null
@@ -59,6 +63,8 @@ internal class IosCurlTurn {
         touchSlop: Float,
     ) {
         this.density = density.toDouble()
+        downPoint = CurlPoint(x / this.density, y / this.density)
+        cornerDrag = ReaderCurlTouchPolicy.isCornerDrag(y, height.toFloat())
         pan = CurlPan(width / this.density, height / this.density, CurlAxis.Horizontal).also {
             it.incomingForward = next
             it.incomingReverse = previous
@@ -81,21 +87,23 @@ internal class IosCurlTurn {
         scope: CoroutineScope,
         automatic: Boolean,
         speed: ReaderPageTurnSpeed = ReaderPageTurnSpeed.Default,
+        fromLeft: Boolean = false,
     ) {
         reset()
         this.density = density.toDouble()
         this.automatic = automatic
         renderReady = false
         val c = CurlConfig(width / this.density, height / this.density,
-            if (automatic) CurlPoint(0.0, 0.0) else sample?.location ?: CurlPoint(0.0, 0.0),
-            CurlBinding.Left,
+            if (automatic) CurlPoint(0.0, 0.0) else downPoint,
+            if (fromLeft) CurlBinding.Right else CurlBinding.Left,
             if (direction == ReaderTurnDirection.NEXT) CurlDirection.Forward else CurlDirection.Reverse,
             if (automatic) CurlKind.Automatic else CurlKind.Manual)
         config = c
         val begin = CurlControl.begin(c)
         beginDurationSeconds = scaledDuration(begin.durationSeconds, speed)
-        values = begin.from
-        target = if (automatic) begin.to else CurlControl.update(c, c.initial).renderValues()
+        val startValues = if (automatic) begin.from else startAtGrip(c, begin.from)
+        values = startValues
+        target = begin.to
         elapsed = 0.0
         if (!automatic) {
             pan?.manualUncommitted = true
@@ -105,7 +113,7 @@ internal class IosCurlTurn {
                 do {
                     elapsed = (withFrameNanos { it } - start) / 1_000_000_000.0
                     values = if (elapsed < beginDurationSeconds) CurlTiming.interpolate(
-                        begin.from, target, CurlControl.type(c), false,
+                        startValues, target, CurlControl.type(c), false,
                         elapsed / beginDurationSeconds, beginDurationSeconds
                     ) else target
                 } while (elapsed < beginDurationSeconds)
@@ -113,10 +121,30 @@ internal class IosCurlTurn {
         }
     }
 
-    fun drag() {
+    // The default initial tilt points toward the upper right or lower left. Mirror it for
+    // the other two corners, including quick flicks released before the first drag frame.
+    private fun startAtGrip(c: CurlConfig, start: CurlValues): CurlValues {
+        val fromLeft = c.binding == CurlBinding.Right
+        if (!cornerDrag || fromLeft != (c.initial.y < c.height / 2)) return start
+        val flatAngle = if (fromLeft) 0.0 else Math.PI
+        return start.copy(angle = 2 * flatAngle - start.angle)
+    }
+
+    fun drag(progress: Float) {
         val c = config ?: return
         if (automatic) return
-        target = CurlControl.update(c, sample?.location ?: c.initial).renderValues()
+        val point = sample?.location ?: c.initial
+        target = if (cornerDrag) {
+            // A steep portrait drag can hit both the angle and radius limits and freeze the mesh.
+            // Compress excess vertical travel smoothly while keeping the full horizontal grip.
+            val dy = point.y.coerceIn(0.0, c.height) - c.initial.y
+            val reach = c.width * c.width / c.height
+            CurlControl.update(c, point.copy(y = c.initial.y + dy / (1.0 + abs(dy) / reach)))
+        } else {
+            // The incoming page uncurls from time 1. Keep the amount exposed independent of down X.
+            val time = if (c.direction == CurlDirection.Reverse) 1.0 - progress else progress.toDouble()
+            CurlControl.update(c, point.copy(x = c.width * (1.0 - time))).copy(time = time)
+        }.renderValues()
         if (elapsed >= beginDurationSeconds) values = target
     }
 
@@ -131,14 +159,16 @@ internal class IosCurlTurn {
         commit: Boolean,
         velocity: Double,
         speed: ReaderPageTurnSpeed = ReaderPageTurnSpeed.Default,
+        onFrame: (Float) -> Unit,
     ) {
-        beginJob?.cancel()
+        // A quick diagonal flick can be released before the first frame has reached the touch.
+        if (commit && cornerDrag) beginJob?.join() else beginJob?.cancel()
         val c = config ?: return
         awaitRenderer()
         val begin = CurlControl.begin(c)
         val from = if (automatic) begin.from else values.renderValues()
         val endpoints = CurlControl.endpoints(c)
-        val to = if (automatic) begin.to else if (commit) endpoints.to else endpoints.from
+        val to = if (automatic) begin.to else if (commit) endpoints.to else startAtGrip(c, endpoints.from)
         val duration = scaledDuration(
             if (automatic) begin.durationSeconds else
                 CurlControl.duration(c, velocity, commit, from.time),
@@ -146,6 +176,7 @@ internal class IosCurlTurn {
         )
         if (duration <= 0.0) {
             values = to
+            onFrame(1f)
             return
         }
         val start = withFrameNanos { it }
@@ -153,6 +184,7 @@ internal class IosCurlTurn {
         do {
             fraction = ((withFrameNanos { it } - start) / 1_000_000_000.0 / duration).coerceIn(0.0, 1.0)
             values = CurlTiming.interpolate(from, to, CurlControl.type(c), !automatic, fraction, duration)
+            onFrame(fraction.toFloat())
         } while (fraction < 1.0)
     }
 

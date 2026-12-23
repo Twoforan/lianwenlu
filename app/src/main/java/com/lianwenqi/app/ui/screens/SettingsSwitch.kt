@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -16,7 +17,21 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.lianwenqi.app.ui.theme.appColors
 
-/** 设置项统一开关：开关轨道和滑块均跟随日夜主题。 */
+@Composable
+internal fun settingsSwitchColors(checkedTrackColor: Color = appColors.accent) = with(appColors) {
+    SwitchDefaults.colors(
+        checkedThumbColor = onAccent,
+        checkedTrackColor = checkedTrackColor,
+        uncheckedTrackColor = switchOffTrack,
+        uncheckedBorderColor = Color.Transparent,
+        uncheckedThumbColor = switchOffThumb,
+        disabledUncheckedTrackColor = switchOffTrack,
+        disabledUncheckedBorderColor = Color.Transparent,
+        disabledUncheckedThumbColor = switchOffThumb
+    )
+}
+
+/** 开启时跟随主题色，关闭时统一为浅灰底和白色滑块。 */
 @Composable
 internal fun SettingsSwitch(
     checked: Boolean,
@@ -44,11 +59,15 @@ internal fun SettingsSwitch(
 
 @Composable
 internal fun SwitchIndicator(checked: Boolean, enabled: Boolean = true, accent: Color = appColors.accent) {
-    val thumb = if (checked) appColors.onAccent else appColors.surface
-    val track = if (checked) accent else appColors.muted
+    val thumb = if (checked) appColors.onAccent else appColors.switchOffThumb
+    val track = when {
+        !checked -> appColors.switchOffTrack
+        enabled -> accent
+        else -> accent.copy(alpha = 0.38f)
+    }
     Canvas(Modifier.size(width = 40.dp, height = 25.dp)) {
         drawRoundRect(
-            color = if (enabled) track else track.copy(alpha = 0.38f),
+            color = track,
             cornerRadius = CornerRadius(size.height / 2f)
         )
         drawCircle(

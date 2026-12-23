@@ -303,7 +303,7 @@ class AgentContentPreviewUiTest {
         }
         compose.onNodeWithText("梗概预览").assertIsDisplayed()
         compose.onNodeWithText("《书名》·第一卷·第一章").assertIsDisplayed()
-        compose.onNodeWithTag("agent_preview_synopsis_count").assertTextContains("字数：")
+        compose.onNodeWithTag("agent_preview_synopsis_count").assertTextContains("字数：", substring = true)
         compose.onNodeWithTag("agent_preview_write_synopsis").assertIsDisplayed()
         compose.onNodeWithTag("agent_preview_delete_synopsis").performClick()
         compose.onNodeWithText("删除章节梗概").assertIsDisplayed()
@@ -314,7 +314,11 @@ class AgentContentPreviewUiTest {
             assertEquals(initial.text, deleted?.text)
         }
         compose.onNodeWithText("梗概预览").assertDoesNotExist()
+    }
 
+    @Test
+    fun boundSynopsisPreviewWritesEditedTextToItsChapter() {
+        val initial = synopsis().copy(chapterId = 42L)
         var written: AgentContentPreview? = null
         compose.setContent {
             MaterialTheme(typography = AppTypography) {
@@ -332,7 +336,7 @@ class AgentContentPreviewUiTest {
         }
         compose.onNodeWithTag("agent_preview_synopsis_text")
             .performTextReplacement("编辑后直接写入本章的梗概")
-        compose.onNodeWithTag("agent_preview_synopsis_count").assertTextContains("字数：")
+        compose.onNodeWithTag("agent_preview_synopsis_count").assertTextContains("字数：", substring = true)
         compose.onNodeWithTag("agent_preview_write_synopsis").performClick()
         compose.runOnIdle {
             assertEquals("编辑后直接写入本章的梗概", written?.text)

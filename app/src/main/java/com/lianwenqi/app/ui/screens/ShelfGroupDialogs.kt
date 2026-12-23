@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import androidx.compose.foundation.border
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorder
@@ -267,7 +269,7 @@ private fun GroupDialogFrame(
                 modifier = Modifier.fillMaxWidth(0.96f).widthIn(max = 460.dp)
                     .dialogContentTouchShield(),
                 shape = RoundedCornerShape(15.dp),
-                color = colors.surface, border = uiBorderStroke(1.dp, colors.border), shadowElevation = 18.dp
+                color = overlayColor(colors.surface), border = uiBorderStroke(1.dp, colors.border), shadowElevation = surfaceElevation(18.dp)
             ) {
             Column(Modifier.fillMaxWidth().heightIn(max = 620.dp)) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 15.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import androidx.compose.foundation.border
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorder
@@ -159,7 +161,7 @@ private fun SampleEntryCard(
 ) {
     val shape = RoundedCornerShape(12.dp)
     Row(
-        modifier.fillMaxWidth().shadow(2.dp, shape).clip(shape).background(palette.card)
+        modifier.fillMaxWidth().shadow(surfaceElevation(2.dp), shape).clip(shape).background(palette.card)
             .uiBorder(1.dp, palette.border, shape).clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -189,7 +191,7 @@ internal fun StyleSampleStyleCard(
     val palette = rememberStyleSettingsPalette()
     val shape = RoundedCornerShape(12.dp)
     Surface(
-        modifier = Modifier.fillMaxWidth().shadow(2.dp, shape).clip(shape)
+        modifier = Modifier.fillMaxWidth().shadow(surfaceElevation(2.dp), shape).clip(shape)
             .clickable(role = Role.Button, onClick = onClick).testTag("style-sample-${sample.id}"),
         shape = shape, color = palette.card, border = uiBorderStroke(1.dp, palette.border)
     ) {
@@ -418,8 +420,8 @@ private fun SampleDialog(
             Surface(
                 Modifier.widthIn(max = 460.dp).fillMaxWidth().heightIn(max = minOf(720.dp, maxHeight))
                     .testTag(tag).dialogContentTouchShield(),
-                shape = RoundedCornerShape(16.dp), color = palette.card, contentColor = palette.title,
-                border = uiBorderStroke(1.dp, palette.border), shadowElevation = 18.dp
+                shape = RoundedCornerShape(16.dp), color = overlayColor(palette.card), contentColor = palette.title,
+                border = uiBorderStroke(1.dp, palette.border), shadowElevation = surfaceElevation(18.dp)
             ) {
                 Column {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),

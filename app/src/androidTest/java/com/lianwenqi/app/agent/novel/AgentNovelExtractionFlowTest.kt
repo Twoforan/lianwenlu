@@ -462,7 +462,7 @@ class AgentNovelExtractionFlowTest {
         val result = execute(fixture)
 
         assertTrue(result is AgentExecutionResult.Blocked)
-        assertTrue((result as AgentExecutionResult.Blocked).message.contains("来源未附加"))
+        assertTrue((result as AgentExecutionResult.Blocked).message.contains("原文未附加"))
         assertTrue(modelCalls.isEmpty())
         assertTrue(operations.ofTask(fixture.taskId).isEmpty())
         assertBusinessDataUnchanged()
@@ -751,6 +751,7 @@ class AgentNovelExtractionFlowTest {
         val savedRules = frozenRules(fixture)
         assertBusinessDataUnchanged()
         assertTrue(execute(fixture) is AgentExecutionResult.Blocked)
+        assertEquals(AgentTaskStatus.WAITING_CONFIRMATION, tasks.getTask(fixture.taskId)!!.status)
         assertEquals(2, modelCalls.size)
 
         val rounds = approveUntilCompleted(fixture, first)

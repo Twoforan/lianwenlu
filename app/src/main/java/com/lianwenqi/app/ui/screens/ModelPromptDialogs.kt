@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.background
@@ -303,10 +305,10 @@ private fun ModelPromptDialogFrame(
                     .heightIn(max = (maxHeight - 32.dp).coerceAtLeast(1.dp).coerceAtMost(720.dp))
                     .testTag(tag).dialogContentTouchShield(),
                 shape = RoundedCornerShape(16.dp),
-                color = colors.surface,
+                color = overlayColor(colors.surface),
                 contentColor = colors.title,
                 border = uiBorderStroke(1.dp, colors.line),
-                shadowElevation = 18.dp
+                shadowElevation = surfaceElevation(18.dp)
             ) { Column(content = content) }
         }
     }

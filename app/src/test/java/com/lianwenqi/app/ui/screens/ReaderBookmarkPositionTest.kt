@@ -1,11 +1,98 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.data.entity.ReaderBookmark
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReaderBookmarkPositionTest {
+    @Test
+    fun bookmarkHighlightsOnlyTheExactExcerptAfterReflowAndExcludesTheTitle() {
+        val map = ReaderBookmarkTextMap("标题", "清风\r\n\r\n清风过山", 2)
+        assertEquals(map.bodyStart, map.renderedOffset(0, "清风"))
+        assertEquals(0, map.renderedOffset(0, "标题"))
+        assertEquals(map.bodyStart until map.text.indexOf("过"), map.excerptRange(0, "清风\r\n\r\n清风"))
+        assertEquals(map.text.lastIndexOf("清风") until map.text.indexOf("过"), map.excerptRange(6, "清风"))
+        assertNull(map.excerptRange(6, "修改后的书摘"))
+        assertNull(map.excerptRange(500, "清风"))
+    }
+
+    @Test
+    fun paragraphRangeContainsOnlyBodyTextAndKeepsIndentation() {
+        val map = ReaderBookmarkTextMap("章名", "\r\n  甲乙\n丙丁", 3)
+        val first = map.text.indexOf("  甲乙")
+        val second = map.text.indexOf("丙")
+        assertEquals(first, map.bodyStart)
+        assertEquals(first until first + 4, map.paragraphAt(first + 3))
+        assertEquals(second until map.text.length, map.paragraphAt(second))
+        assertNull(map.paragraphAt(0))
+        assertNull(map.paragraphAt(first + 4))
+        assertNull(map.paragraphAt(second - 1))
+        assertNull(map.paragraphAt(map.text.length))
+    }
+
+    @Test
+    fun excerptUsesOriginalLineBreaksAndAbsoluteOffsetsAcrossParagraphs() {
+        val source = "\r\n  第一段\r\n \n\r\n  第二段\n\n"
+        val expected = ReaderExcerpt(7L, source.indexOf('一'), "一段\r\n \n\r\n  第二", source.length)
+        for (gap in listOf(0, 3)) {
+            val map = ReaderBookmarkTextMap("章名", source, gap)
+            val start = map.text.indexOf('一')
+            val end = map.text.lastIndexOf('段')
+            assertEquals(expected, map.excerpt(7L, start, end))
+            assertEquals(expected, map.excerpt(7L, end, start))
+            assertEquals("  第一段", map.excerpt(7L, 0, map.text.indexOf("  第二"))?.content)
+            assertEquals("  第二段", map.excerpt(7L, map.text.indexOf('段') + 1, map.text.length)?.content)
+        }
+    }
+
+    @Test
+    fun excerptRejectsTitlePlaceholderSpacingAndBlankSelections() {
+        val empty = ReaderBookmarkTextMap("空章", " \n \r\n", 0)
+        assertEquals(empty.text.length, empty.bodyStart)
+        assertNull(empty.paragraphAt(empty.text.lastIndex))
+        assertNull(empty.excerpt(3L, 0, empty.text.length))
+        val map = ReaderBookmarkTextMap("章节", "甲\n  乙", 2)
+        assertNull(map.excerpt(3L, 0, map.bodyStart))
+        assertNull(map.excerpt(3L, map.bodyStart, map.bodyStart))
+        assertNull(map.excerpt(3L, map.bodyStart + 1, map.text.indexOf('乙')))
+        assertNull(map.excerpt(3L, map.text.lastIndex - 2, map.text.lastIndex))
+    }
+
+    @Test
+    fun excerptNeverSplitsAnEmojiAndUsesTheSelectedOccurrence() {
+        val source = "甲😀乙\n甲😀乙"
+        val map = ReaderBookmarkTextMap("", source, 2)
+        val second = map.text.lastIndexOf("😀")
+        val expected = ReaderExcerpt(8L, source.lastIndexOf("😀"), "😀", source.length)
+        assertEquals(expected, map.excerpt(8L, second, second + 1))
+        assertEquals(expected, map.excerpt(8L, second + 1, second + 2))
+    }
+
+    @Test
+    fun onlyTheSameBookChapterAndStartReuseAnExistingBookmark() {
+        val excerpt = ReaderExcerpt(7L, 12, "新选段", 48)
+        val saved = ReaderBookmark(
+            id = 3L, bookId = 2L, chapterId = 7L, characterOffset = 12, fraction = .5f,
+            note = "保留备注", content = "旧摘录", createdAt = 1234L
+        )
+        val others = listOf(
+            saved.copy(id = 4L, bookId = 1L), saved.copy(id = 5L, chapterId = 6L),
+            saved.copy(id = 6L, characterOffset = 11)
+        )
+        val fresh = excerpt.bookmarkDraft(2L, others)
+        assertEquals(0L, fresh.id)
+        assertEquals("", fresh.note)
+        assertEquals(12, fresh.characterOffset)
+        assertEquals("新选段", fresh.content)
+        assertEquals(.25f, fresh.fraction, 0f)
+        val editing = excerpt.bookmarkDraft(2L, others + saved)
+        assertEquals(saved.copy(content = "新选段", fraction = .25f), editing)
+        assertEquals("旧摘录", saved.content)
+    }
+
     @Test
     fun renderedTextMatchesReaderParagraphSpacingAndKeepsSourceCoordinates() {
         val source = "\r\n  第一段\r\n\r\n第二段\n \n末段"

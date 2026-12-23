@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.background
@@ -282,8 +284,8 @@ internal fun TagEditDialog(
                 modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()
                     .heightIn(max = minOf(640.dp, maxHeight)).testTag("style-tag-edit-dialog")
                     .dialogContentTouchShield(),
-                shape = RoundedCornerShape(16.dp), color = palette.card, contentColor = palette.title,
-                border = uiBorderStroke(1.dp, palette.border), shadowElevation = 18.dp
+                shape = RoundedCornerShape(16.dp), color = overlayColor(palette.card), contentColor = palette.title,
+                border = uiBorderStroke(1.dp, palette.border), shadowElevation = surfaceElevation(18.dp)
             ) {
                 Column {
                     Row(
@@ -375,7 +377,7 @@ internal fun StyleTagUsageDialog(tag: StyleTag, chunks: List<StyleSampleChunk>?,
     val palette = rememberStyleSettingsPalette()
     AlertDialog(
         modifier = Modifier.testTag("style-tag-usage-dialog"),
-        onDismissRequest = onDismiss, containerColor = palette.card, shape = RoundedCornerShape(16.dp),
+        onDismissRequest = onDismiss, containerColor = overlayColor(palette.card), shape = RoundedCornerShape(16.dp),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                 TagLibraryIcon(Icons.Outlined.Description, palette)
@@ -423,7 +425,7 @@ internal fun StyleTagUsageDialog(tag: StyleTag, chunks: List<StyleSampleChunk>?,
 private fun TagLibraryCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val palette = rememberStyleSettingsPalette()
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = palette.card,
-        border = uiBorderStroke(1.dp, palette.border), shadowElevation = 2.dp, content = content)
+        border = uiBorderStroke(1.dp, palette.border), shadowElevation = surfaceElevation(2.dp), content = content)
 }
 
 @Composable

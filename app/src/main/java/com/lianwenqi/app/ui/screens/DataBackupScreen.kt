@@ -1,5 +1,8 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -198,7 +201,7 @@ fun DataBackupScreen(onBack: () -> Unit) {
             )
         },
         bottomBar = {
-            Surface(color = colors.surface, shadowElevation = 12.dp, tonalElevation = 2.dp) {
+            Surface(color = colors.surface, shadowElevation = surfaceElevation(12.dp), tonalElevation = 2.dp) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 18.dp, vertical = 12.dp)) {
                     Text(
                         "已选 ${sections.size} 类数据 · ${if (BackupSections.BOOKS in sections) "${selectedBookIds.size}/${books.size} 本书" else "不含书籍"} · $exportStyleCount 个文风方案",
@@ -369,7 +372,7 @@ fun DataBackupScreen(onBack: () -> Unit) {
                                 ) {
                                     Text(groupFilterLabel(groupFilter, groups), fontSize = 11.sp, maxLines = 1)
                                 }
-                                DropdownMenu(expanded = groupMenuExpanded, onDismissRequest = { groupMenuExpanded = false }) {
+                                DropdownMenu(expanded = groupMenuExpanded, onDismissRequest = { groupMenuExpanded = false }, containerColor = overlayColor(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer)) {
                                     DropdownMenuItem(
                                         text = { Text("全部分组") },
                                         onClick = { groupFilter = null; groupMenuExpanded = false }
@@ -435,6 +438,7 @@ internal fun BackupStyleProfileRow(
 ) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+            .frostedBackdrop()
             .background(if (checked) colors.selected else colors.surface)
             .border(1.dp, if (checked) colors.accent.copy(alpha = 0.3f) else colors.border.decorativeBorder(), RoundedCornerShape(13.dp))
             .toggleable(value = checked, enabled = requiredLabel == null, role = Role.Checkbox, onValueChange = onCheckedChange)
@@ -459,7 +463,7 @@ internal fun Set<String>.toggle(value: String, enabled: Boolean): Set<String> =
 @Composable
 private fun BackupInfoCard(colors: BackupPageColors) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.soft)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).frostedBackdrop().background(colors.soft)
             .border(1.dp, colors.accent.copy(alpha = 0.16f), RoundedCornerShape(16.dp)).padding(15.dp),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -504,6 +508,7 @@ internal fun BackupCheckCard(
 ) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+            .frostedBackdrop()
             .background(if (checked) colors.selected else colors.surface)
             .border(1.dp, if (checked) colors.accent.copy(alpha = 0.3f) else colors.border.decorativeBorder(), RoundedCornerShape(13.dp))
             .clickable(role = Role.Checkbox) { onCheckedChange(!checked) }
@@ -525,7 +530,7 @@ internal fun BackupCheckCard(
 @Composable
 internal fun BackupSearchField(value: String, onValueChange: (String) -> Unit, colors: BackupPageColors, placeholder: String = "搜索书名") {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).frostedBackdrop().background(colors.surface)
             .uiBorder(1.dp, colors.border, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -554,7 +559,7 @@ private fun BackupBookRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(colors.surface)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).frostedBackdrop().background(colors.surface)
             .border(1.dp, if (checked) colors.accent.copy(alpha = 0.25f) else colors.border.decorativeBorder(), RoundedCornerShape(13.dp))
             .clickable(role = Role.Checkbox) { onCheckedChange(!checked) }
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -574,7 +579,8 @@ private fun BackupBookRow(
 
 @Composable
 private fun EmptyBooksCard(colors: BackupPageColors, message: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = colors.surface), shape = RoundedCornerShape(14.dp)) {
+    Card(Modifier.frostedBackdrop(14.dp), colors = CardDefaults.cardColors(containerColor = colors.surface),
+        shape = RoundedCornerShape(14.dp)) {
         Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.AutoMirrored.Outlined.MenuBook, contentDescription = null, tint = colors.muted, modifier = Modifier.size(26.dp))
             Spacer(Modifier.height(8.dp))

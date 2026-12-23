@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -64,6 +65,35 @@ class AiClient(
                 if (base.endsWith("/messages")) base else "$base/messages"
         }
     }
+
+    /** 每次 chat 只组装一次地址和请求头，流式回退、工具重试和抗截断续写只替换正文。 */
+    private fun generationTemplate(endpoint: ModelEndpoint, conversation: AiConversation?): Request {
+        val url = endpoint(endpoint.provider.baseUrl, endpoint.apiType).toHttpUrl()
+        return Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer ${endpoint.apiKey}")
+            .header("Content-Type", "application/json")
+            .apply {
+                if (endpoint.apiType == ApiType.ANTHROPIC_MESSAGES) {
+                    header("x-api-key", endpoint.apiKey)
+                    header("anthropic-version", ANTHROPIC_VERSION)
+                }
+                if (OpenCodeGo.isGenerationEndpoint(url.toUri())) {
+                    header("User-Agent", "LianWenLu-Android")
+                    header(OpenCodeGo.SESSION_HEADER, OpenCodeGo.sessionId(conversation?.conversationKey))
+                }
+            }
+            .build()
+    }
+
+    private fun Request.withJsonBody(bodyText: String): Request =
+        newBuilder().post(bodyText.toRequestBody(JSON_MEDIA)).build()
+
+    /** OkHttp 重定向时会保留自定义头，Go 会话标识只能发送给选定的生成接口。 */
+    private fun OkHttpClient.generationCall(request: Request) =
+        if (request.header(OpenCodeGo.SESSION_HEADER) != null && followRedirects) {
+            newBuilder().followRedirects(false).build().newCall(request)
+        } else newCall(request)
 
     /** HTTP 状态码 → 错误类型：401/403 归为鉴权失败，其余非 2xx 归为服务器错误 */
     private fun errorForStatus(code: Int, body: String?): AiError = when (code) {
@@ -192,6 +222,9 @@ class AiClient(
             val effectiveOnDelta = onDelta?.takeUnless { options.nonStreaming }
             val wantsStream = effectiveOnDelta != null
             var sseDisabled = false
+            val conversation = currentCoroutineContext()[AiConversation]
+            // 在 runOnce 的错误处理范围内解析 URL 和校验请求头。
+            val template by lazy(LazyThreadSafetyMode.NONE) { generationTemplate(endpoint, conversation) }
 
             suspend fun runOnce(
                 requestTurns: List<ChatTurn>,
@@ -204,14 +237,14 @@ class AiClient(
                 val delta = if (emitDeltas) effectiveOnDelta else null
                 when (endpoint.apiType) {
                     ApiType.CHAT_COMPLETIONS ->
-                        if (stream) streamCompletions(endpoint, requestTurns, activeTools, search, delta ?: { _, _ -> })
-                        else chatCompletions(endpoint, requestTurns, activeTools, search, options.nonStreaming)
+                        if (stream) streamCompletions(template, endpoint, requestTurns, activeTools, search, delta ?: { _, _ -> })
+                        else chatCompletions(template, endpoint, requestTurns, activeTools, search, options.nonStreaming)
                     ApiType.RESPONSES ->
-                        if (stream) streamResponses(endpoint, stripImages(requestTurns), activeTools, delta ?: { _, _ -> })
-                        else responses(endpoint, stripImages(requestTurns), activeTools, options.nonStreaming)
+                        if (stream) streamResponses(template, endpoint, stripImages(requestTurns), activeTools, delta ?: { _, _ -> })
+                        else responses(template, endpoint, stripImages(requestTurns), activeTools, options.nonStreaming)
                     ApiType.ANTHROPIC_MESSAGES ->
-                        if (stream) streamAnthropic(endpoint, stripImages(requestTurns), activeTools, delta ?: { _, _ -> })
-                        else anthropicMessages(endpoint, stripImages(requestTurns), activeTools, options.nonStreaming)
+                        if (stream) streamAnthropic(template, endpoint, stripImages(requestTurns), activeTools, delta ?: { _, _ -> })
+                        else anthropicMessages(template, endpoint, stripImages(requestTurns), activeTools, options.nonStreaming)
                 }
             }.getOrElse {
                 // 用户主动「停止响应」时协程被取消，需要原样抛出，不能当成请求失败
@@ -317,7 +350,7 @@ class AiClient(
     private suspend fun executeText(request: Request, waitWithoutTimeout: Boolean): Pair<Response, String> =
         suspendCancellableCoroutine { cont ->
             val transport = if (waitWithoutTimeout) nonStreamingClient else client
-            val call = transport.newCall(request)
+            val call = transport.generationCall(request)
             cont.invokeOnCancellation { call.cancel() }
             try {
                 val result = call.execute().use { resp -> resp to resp.body?.string().orEmpty() }
@@ -330,7 +363,7 @@ class AiClient(
     /** 把阻塞式的 OkHttp 调用包装成可取消的挂起函数：协程取消时同步取消在途请求 */
     private suspend fun execute(request: Request): Response =
         suspendCancellableCoroutine { cont ->
-            val call = client.newCall(request)
+            val call = client.generationCall(request)
             cont.invokeOnCancellation { call.cancel() }
             try {
                 cont.resume(call.execute())
@@ -597,6 +630,7 @@ class AiClient(
         ) else AiResult.fail(AiError.ResponseStopped(kind))
 
     private suspend fun chatCompletions(
+        template: Request,
         endpoint: ModelEndpoint,
         turns: List<ChatTurn>,
         tools: List<AiToolSpec>,
@@ -615,13 +649,7 @@ class AiClient(
             tools = completionsTools(tools, webSearch)
         )
         val bodyText = json.encodeToString(ChatCompletionRequest.serializer(), payload)
-        val body = bodyText.toRequestBody(JSON_MEDIA)
-        val request = Request.Builder()
-            .url(endpoint(endpoint.provider.baseUrl, ApiType.CHAT_COMPLETIONS))
-            .header("Authorization", "Bearer ${endpoint.apiKey}")
-            .header("Content-Type", "application/json")
-            .post(body)
-            .build()
+        val request = template.withJsonBody(bodyText)
         val startedNs = System.nanoTime()
         executeText(request, waitWithoutTimeout).let { (resp, text) ->
             if (!resp.isSuccessful) return AiResult.fail(errorForStatus(resp.code, text.take(300)))
@@ -674,6 +702,7 @@ class AiClient(
 
     /** 流式 chat completions：逐分片回调，最后一个分片带 usage */
     private suspend fun streamCompletions(
+        template: Request,
         endpoint: ModelEndpoint,
         turns: List<ChatTurn>,
         tools: List<AiToolSpec>,
@@ -694,13 +723,7 @@ class AiClient(
             tools = completionsTools(tools, webSearch)
         )
         val bodyText = json.encodeToString(ChatCompletionRequest.serializer(), payload)
-        val body = bodyText.toRequestBody(JSON_MEDIA)
-        val request = Request.Builder()
-            .url(endpoint(endpoint.provider.baseUrl, ApiType.CHAT_COMPLETIONS))
-            .header("Authorization", "Bearer ${endpoint.apiKey}")
-            .header("Content-Type", "application/json")
-            .post(body)
-            .build()
+        val request = template.withJsonBody(bodyText)
         val startedNs = System.nanoTime()
         execute(request).use { resp ->
             if (!resp.isSuccessful) {
@@ -822,6 +845,7 @@ class AiClient(
     }
 
     private suspend fun responses(
+        template: Request,
         endpoint: ModelEndpoint,
         turns: List<ChatTurn>,
         tools: List<AiToolSpec>,
@@ -838,13 +862,7 @@ class AiClient(
             tools = responsesTools(tools)
         )
         val bodyText = json.encodeToString(ResponsesRequest.serializer(), payload)
-        val body = bodyText.toRequestBody(JSON_MEDIA)
-        val request = Request.Builder()
-            .url(endpoint(endpoint.provider.baseUrl, ApiType.RESPONSES))
-            .header("Authorization", "Bearer ${endpoint.apiKey}")
-            .header("Content-Type", "application/json")
-            .post(body)
-            .build()
+        val request = template.withJsonBody(bodyText)
         val startedNs = System.nanoTime()
         executeText(request, waitWithoutTimeout).let { (resp, text) ->
             if (!resp.isSuccessful) return AiResult.fail(errorForStatus(resp.code, text.take(300)))
@@ -886,6 +904,7 @@ class AiClient(
 
     /** 流式 responses：监听 output_text / reasoning 增量事件 */
     private suspend fun streamResponses(
+        template: Request,
         endpoint: ModelEndpoint,
         turns: List<ChatTurn>,
         tools: List<AiToolSpec>,
@@ -903,13 +922,7 @@ class AiClient(
             tools = responsesTools(tools)
         )
         val bodyText = json.encodeToString(ResponsesRequest.serializer(), payload)
-        val body = bodyText.toRequestBody(JSON_MEDIA)
-        val request = Request.Builder()
-            .url(endpoint(endpoint.provider.baseUrl, ApiType.RESPONSES))
-            .header("Authorization", "Bearer ${endpoint.apiKey}")
-            .header("Content-Type", "application/json")
-            .post(body)
-            .build()
+        val request = template.withJsonBody(bodyText)
         val startedNs = System.nanoTime()
         execute(request).use { resp ->
             if (!resp.isSuccessful) {
@@ -1135,17 +1148,8 @@ class AiClient(
         )
     }
 
-    private fun anthropicRequest(endpoint: ModelEndpoint, bodyText: String): Request =
-        Request.Builder()
-            .url(endpoint(endpoint.provider.baseUrl, ApiType.ANTHROPIC_MESSAGES))
-            .header("x-api-key", endpoint.apiKey)
-            .header("Authorization", "Bearer ${endpoint.apiKey}")
-            .header("anthropic-version", ANTHROPIC_VERSION)
-            .header("Content-Type", "application/json")
-            .post(bodyText.toRequestBody(JSON_MEDIA))
-            .build()
-
     private suspend fun anthropicMessages(
+        template: Request,
         endpoint: ModelEndpoint,
         turns: List<ChatTurn>,
         tools: List<AiToolSpec>,
@@ -1154,7 +1158,7 @@ class AiClient(
         val payload = buildAnthropicRequest(endpoint, turns, stream = false, tools = tools)
         val bodyText = json.encodeToString(AnthropicRequest.serializer(), payload)
         val startedNs = System.nanoTime()
-        executeText(anthropicRequest(endpoint, bodyText), waitWithoutTimeout).let { (resp, text) ->
+        executeText(template.withJsonBody(bodyText), waitWithoutTimeout).let { (resp, text) ->
             if (!resp.isSuccessful) return AiResult.fail(errorForStatus(resp.code, text.take(300)))
             val parsed = json.decodeFromString<AnthropicResponse>(text)
             parsed.error?.message?.let { return AiResult.fail(it) }
@@ -1204,6 +1208,7 @@ class AiClient(
     }
 
     private suspend fun streamAnthropic(
+        template: Request,
         endpoint: ModelEndpoint,
         turns: List<ChatTurn>,
         tools: List<AiToolSpec>,
@@ -1212,7 +1217,7 @@ class AiClient(
         val payload = buildAnthropicRequest(endpoint, turns, stream = true, tools = tools)
         val bodyText = json.encodeToString(AnthropicRequest.serializer(), payload)
         val startedNs = System.nanoTime()
-        execute(anthropicRequest(endpoint, bodyText)).use { resp ->
+        execute(template.withJsonBody(bodyText)).use { resp ->
             if (!resp.isSuccessful) {
                 return AiResult.fail(errorForStatus(resp.code, resp.body?.string().orEmpty().take(300)))
             }

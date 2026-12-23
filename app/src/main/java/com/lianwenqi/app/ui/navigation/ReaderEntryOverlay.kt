@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.navigation
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -72,7 +73,7 @@ internal fun ReaderEntryOverlay(
             Surface(
                 modifier = Modifier.align(Alignment.Center).padding(24.dp),
                 shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surface,
+                color = overlayColor(MaterialTheme.colorScheme.surface),
                 tonalElevation = 6.dp
             ) {
                 Column(

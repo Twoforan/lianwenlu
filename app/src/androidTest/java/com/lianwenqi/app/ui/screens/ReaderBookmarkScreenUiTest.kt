@@ -2,6 +2,8 @@ package com.lianwenqi.app.ui.screens
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.os.SystemClock
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,8 +15,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -27,13 +31,18 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
@@ -98,6 +107,7 @@ class ReaderBookmarkScreenUiTest {
             longPreferencesKey("last_chapter_id"),
             booleanPreferencesKey("reader_immersive"),
             booleanPreferencesKey("reader_hide_menu_bar"),
+            stringPreferencesKey("reader_tap_grid"),
             stringPreferencesKey("reader_page_style")
         )
         var originalFailure: Throwable? = null
@@ -119,6 +129,7 @@ class ReaderBookmarkScreenUiTest {
                 store.edit {
                     it[booleanPreferencesKey("reader_immersive")] = false
                     it[booleanPreferencesKey("reader_hide_menu_bar")] = false
+                    it.remove(stringPreferencesKey("reader_tap_grid"))
                     it[stringPreferencesKey("reader_page_style")] = ReaderPageStyle.NONE
                     it.remove(progressKey)
                 }
@@ -222,6 +233,43 @@ class ReaderBookmarkScreenUiTest {
             compose.onNodeWithContentDescription("关闭章节目录").performClick()
             awaitBookmarkButton(selected = false)
             assertBookmarkColor(selected = false)
+            // 同一页中间选出的摘录必须按原文偏移入库，不能退回到本页的开头。
+            val phrase = "修改摘录"
+            val body = compose.onNodeWithText(originalChapter.content, substring = true, useUnmergedTree = true)
+            val layouts = mutableListOf<TextLayoutResult>()
+            body.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            val start = layout.layoutInput.text.text.indexOf(phrase)
+            val first = layout.getBoundingBox(start)
+            val last = layout.getBoundingBox(start + phrase.lastIndex)
+            body.performTouchInput { longClick(Offset(first.left + first.width * .3f, first.center.y)) }
+            compose.onNodeWithTag("reader-selection-end").performTouchInput {
+                swipe(center, center + (last.bottomRight - first.bottomRight))
+            }
+            compose.onNodeWithText("书签").performClick()
+            compose.onNodeWithContentDescription("书签内容").assertTextEquals(phrase)
+            compose.onNode(hasText("添加书签") and hasClickAction()).performScrollTo().performClick()
+            awaitDialogClosed()
+            val selectionBookmark = readBookmarks().single()
+            assertEquals(chapterId, selectionBookmark.chapterId)
+            assertEquals(originalChapter.content.indexOf(phrase), selectionBookmark.characterOffset)
+            assertEquals(phrase, selectionBookmark.content)
+            assertPersistedOnDisk(selectionBookmark)
+            // 阅读器会过滤入场之前的触摸。以真实系统时钟向当前 Activity 发送中心点击。
+            compose.runOnIdle {
+                val view = compose.activity.window.decorView
+                val time = SystemClock.uptimeMillis()
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val event = MotionEvent.obtain(time, time, action, view.width / 2f, view.height / 2f, 0)
+                    try { compose.activity.dispatchTouchEvent(event) } finally { event.recycle() }
+                }
+            }
+            compose.onNodeWithContentDescription("目录").assertIsDisplayed()
+            awaitBookmarkButton(selected = true)
+            openBookmarkCatalog()
+            compose.onNodeWithText(phrase).assertIsDisplayed().performClick()
+            compose.onNodeWithContentDescription("关闭章节目录").assertDoesNotExist()
+            body.assertIsDisplayed()
             assertEquals(originalBook, runBlocking { container.database.bookDao().getById(bookId) })
             assertEquals(originalChapter, runBlocking { container.database.chapterDao().getById(chapterId) })
         } catch (error: Throwable) {

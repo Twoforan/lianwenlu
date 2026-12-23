@@ -1,5 +1,6 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -127,7 +128,7 @@ internal fun AgentOutlinePreviewDialog(
                 .height(minOf(maxHeight, (604 * fontScale).dp))
                 .dialogContentTouchShield().testTag("agent_preview_outline_dialog"),
             shape = RoundedCornerShape(10.dp),
-            color = colors.page,
+            color = overlayColor(colors.page),
             contentColor = colors.text,
             border = uiBorderStroke(1.dp, colors.divider)
         ) {

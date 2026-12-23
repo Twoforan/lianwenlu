@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -218,8 +220,9 @@ private fun ManualInfoCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(3.dp, shape)
+            .shadow(surfaceElevation(3.dp), shape)
             .clip(shape)
+            .frostedBackdrop()
             .background(card)
             .uiBorder(1.dp, stroke, shape)
             .padding(15.dp),
@@ -274,8 +277,9 @@ private fun ManualStepsCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(3.dp, shape)
+            .shadow(surfaceElevation(3.dp), shape)
             .clip(shape)
+            .frostedBackdrop()
             .background(card)
             .uiBorder(1.dp, stroke, shape)
             .padding(horizontal = 15.dp, vertical = 6.dp)

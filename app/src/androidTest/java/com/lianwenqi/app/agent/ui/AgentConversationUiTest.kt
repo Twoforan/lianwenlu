@@ -203,9 +203,9 @@ class AgentConversationUiTest {
                 }
             }
         }
-        composeRule.onNodeWithContentDescription("上一版本").performScrollTo().performClick()
-        composeRule.onNodeWithContentDescription("下一版本").performScrollTo().performClick()
-        composeRule.onNodeWithContentDescription("收起").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithContentDescription("上一版本").assertIsDisplayed().performClick()
+        composeRule.onNodeWithContentDescription("下一版本").assertIsDisplayed().performClick()
+        composeRule.onNodeWithContentDescription("收起").assertIsDisplayed().performClick()
         screenshot("narrow-toolbar")
         composeRule.runOnIdle { assertEquals(listOf("previous", "next", "collapse"), actions) }
     }

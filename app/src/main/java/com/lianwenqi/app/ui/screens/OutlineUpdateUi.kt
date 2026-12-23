@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
@@ -425,7 +426,7 @@ fun OutlineDiffDialog(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            containerColor = colors.page,
+            containerColor = overlayColor(colors.page),
             titleContentColor = colors.text,
             textContentColor = colors.secondary,
             shape = RoundedCornerShape(20.dp),

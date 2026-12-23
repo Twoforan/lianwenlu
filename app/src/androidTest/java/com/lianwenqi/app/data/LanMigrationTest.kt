@@ -42,15 +42,16 @@ class LanMigrationTest {
             db.outlineDao().insert(outline)
             db.readerBookmarkDao().insert(bookmark)
         }
-        // v46 仅新增下列两张表，去掉后按 v45 文件交给 Room 完整验证升级后的 schema。
+        // 去掉 v46 的同步表和 v47 的笔记表，按 v45 文件交给 Room 完整验证升级后的 schema。
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { legacy ->
             legacy.execSQL("DROP TABLE lan_baseline")
             legacy.execSQL("DROP TABLE lan_identity")
+            legacy.execSQL("DROP TABLE IF EXISTS reader_note")
             legacy.version = 45
         }
         val desktopId = newId()
         val before = withDb { db ->
-            assertEquals(46, db.openHelper.writableDatabase.version)
+            assertEquals(47, db.openHelper.writableDatabase.version)
             assertEquals(book, db.bookDao().getById(book.id))
             assertEquals(volume, db.volumeDao().getById(volume.id))
             assertEquals(chapter, db.chapterDao().getById(chapter.id))
@@ -80,7 +81,7 @@ class LanMigrationTest {
 
     private suspend fun <T> withDb(block: suspend (AppDatabase) -> T): T {
         val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_45_46).build()
+            .addMigrations(AppDatabase.MIGRATION_45_46, AppDatabase.MIGRATION_46_47).build()
         return try { block(db) } finally { db.close() }
     }
 }

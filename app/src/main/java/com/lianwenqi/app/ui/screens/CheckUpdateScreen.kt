@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import android.Manifest
 import android.content.pm.PackageManager
@@ -378,10 +380,10 @@ internal fun CheckUpdateDialogContent(
             modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().heightIn(max = maxHeight)
                 .dialogContentTouchShield(),
             shape = RoundedCornerShape(16.dp),
-            color = colors.surface,
+            color = overlayColor(colors.surface),
             contentColor = colors.text,
             border = uiBorderStroke(1.dp, colors.line),
-            shadowElevation = 16.dp
+            shadowElevation = surfaceElevation(16.dp)
         ) {
             Column {
                 Row(

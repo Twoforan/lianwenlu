@@ -1,5 +1,31 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.data.entity.ReaderBookmark
+
+internal data class ReaderExcerpt(
+    val chapterId: Long,
+    val startOffset: Int,
+    val content: String,
+    val sourceLength: Int
+) {
+    /** 书签唯一键是书籍、章节和原文起点。只生成编辑草稿，保存由用户确认。 */
+    fun bookmarkDraft(bookId: Long, bookmarks: List<ReaderBookmark>): ReaderBookmark {
+        val existing = bookmarks.firstOrNull {
+            it.bookId == bookId && it.chapterId == chapterId && it.characterOffset == startOffset
+        }
+        val fraction = startOffset.toFloat() / sourceLength.coerceAtLeast(1)
+        return existing?.copy(content = content, fraction = fraction) ?: ReaderBookmark(
+            bookId = bookId,
+            chapterId = chapterId,
+            characterOffset = startOffset,
+            fraction = fraction,
+            note = "",
+            content = content,
+            createdAt = System.currentTimeMillis()
+        )
+    }
+}
+
 /** 当前可见正文的源字符范围；不依赖字号、页码或菜单是否打开。 */
 internal data class ReaderVisiblePage(
     val chapterId: Long,
@@ -20,6 +46,7 @@ internal class ReaderBookmarkTextMap(title: String, private val source: String, 
     private data class Segment(val renderedStart: Int, val sourceStart: Int, val length: Int)
     private val segments: List<Segment>
     val text: String
+    val bodyStart: Int get() = segments.firstOrNull()?.renderedStart ?: text.length
 
     init {
         val parts = ArrayList<Segment>()
@@ -45,15 +72,46 @@ internal class ReaderBookmarkTextMap(title: String, private val source: String, 
         segments = parts
     }
 
-    fun sourceOffset(renderedOffset: Int): Int {
-        val offset = renderedOffset.coerceIn(0, text.length)
-        val segment = segments.lastOrNull { it.renderedStart <= offset } ?: return 0
-        val within = offset - segment.renderedStart
-        if (within <= segment.length) return (segment.sourceStart + within).coerceAtMost(source.length)
-        return segments.firstOrNull { it.renderedStart > offset }?.sourceStart ?: source.length
+    private fun segmentIndex(renderedOffset: Int): Int {
+        val index = segments.binarySearchBy(renderedOffset) { it.renderedStart }
+        return if (index >= 0) index else -index - 2
     }
 
-    fun renderedOffset(characterOffset: Int): Int {
+    /** 返回整章排版文本内的自然段，标题、段间距和空章提示均不属于正文。 */
+    fun paragraphAt(renderedOffset: Int): IntRange? {
+        val segment = segments.getOrNull(segmentIndex(renderedOffset)) ?: return null
+        val end = segment.renderedStart + segment.length
+        return if (renderedOffset < end) segment.renderedStart until end else null
+    }
+
+    /** 选区是排版文本的左闭右开区间。跨段时按原文截取，保留真实换行与缩进。 */
+    fun excerpt(chapterId: Long, renderedStart: Int, renderedEnd: Int): ReaderExcerpt? {
+        var start = minOf(renderedStart, renderedEnd).coerceIn(bodyStart, text.length)
+        var end = maxOf(renderedStart, renderedEnd).coerceIn(bodyStart, text.length)
+        while (start < end && text[start] == '\n') start++
+        while (end > start && text[end - 1] == '\n') end--
+        if (start == end) return null
+        // 命中代理对中间时向外扩展，避免复制半个字符。
+        if (start > bodyStart && text[start].isLowSurrogate() && text[start - 1].isHighSurrogate()) start--
+        if (end < text.length && text[end].isLowSurrogate() && text[end - 1].isHighSurrogate()) end++
+        val sourceStart = sourceOffset(start)
+        val content = source.substring(sourceStart, sourceOffset(end))
+        if (content.isBlank()) return null
+        return ReaderExcerpt(chapterId, sourceStart, content, source.length)
+    }
+
+    fun sourceOffset(renderedOffset: Int): Int {
+        val offset = renderedOffset.coerceIn(0, text.length)
+        val index = segmentIndex(offset)
+        val segment = segments.getOrNull(index) ?: return 0
+        val within = offset - segment.renderedStart
+        if (within <= segment.length) return (segment.sourceStart + within).coerceAtMost(source.length)
+        return segments.getOrNull(index + 1)?.sourceStart ?: source.length
+    }
+
+    fun renderedOffset(characterOffset: Int, excerpt: String? = null): Int {
+        // 首字书摘和首页书签都可能存为 0。仅当摘录匹配正文时才跳过标题。
+        if (characterOffset == 0 && !excerpt.isNullOrBlank() && source.startsWith(excerpt)) return bodyStart
         if (characterOffset <= 0) return 0
         val offset = characterOffset.coerceAtMost(source.length)
         val segment = segments.lastOrNull { it.sourceStart <= offset }
@@ -61,6 +119,14 @@ internal class ReaderBookmarkTextMap(title: String, private val source: String, 
         val within = offset - segment.sourceStart
         if (within <= segment.length) return segment.renderedStart + within
         return segments.firstOrNull { it.sourceStart > offset }?.renderedStart ?: text.length
+    }
+
+    /** 只标出与原文仍一致的摘录。用户改写的书签内容不用于猜测选区。 */
+    fun excerptRange(offset: Int, excerpt: String): IntRange? {
+        if (excerpt.isBlank() || !source.startsWith(excerpt, offset)) return null
+        val start = renderedOffset(offset).coerceAtLeast(bodyStart)
+        val end = renderedOffset(offset + excerpt.length)
+        return (start until end).takeUnless { it.isEmpty() }
     }
 
     fun visiblePage(chapterId: Long, renderedStart: Int, renderedEnd: Int): ReaderVisiblePage {

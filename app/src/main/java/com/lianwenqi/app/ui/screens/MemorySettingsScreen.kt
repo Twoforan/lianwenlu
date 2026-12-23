@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import androidx.compose.foundation.border
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.components.revealOnIme
@@ -323,7 +324,7 @@ fun MemorySettingsScreen(
                     DropdownMenu(
                         expanded = showVendorMenu,
                         onDismissRequest = { showVendorMenu = false },
-                        modifier = Modifier.background(palette.card)
+                        modifier = Modifier.background(overlayColor(palette.card))
                     ) {
                         embeddingVendorPresets.forEach { vendor ->
                             DropdownMenuItem(
@@ -487,7 +488,7 @@ fun MemorySettingsScreen(
         AlertDialog(
             onDismissRequest = { showHelp = false },
             title = { Text("向量化（Embedding）原理与计价") },
-            containerColor = palette.card,
+            containerColor = overlayColor(palette.card),
             titleContentColor = palette.title,
             textContentColor = palette.muted,
             text = {
@@ -506,7 +507,7 @@ fun MemorySettingsScreen(
         AlertDialog(
             onDismissRequest = { if (!download.running) showDownloadDialog = false },
             title = { Text("下载本地向量化模型") },
-            containerColor = palette.card,
+            containerColor = overlayColor(palette.card),
             titleContentColor = palette.title,
             textContentColor = palette.muted,
             text = {
@@ -572,7 +573,7 @@ fun MemorySettingsScreen(
         AlertDialog(
             onDismissRequest = { showModelPicker = false },
             title = { Text("选择向量模型") },
-            containerColor = palette.card,
+            containerColor = overlayColor(palette.card),
             titleContentColor = palette.title,
             textContentColor = palette.muted,
             text = {

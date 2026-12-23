@@ -1,5 +1,6 @@
 package com.lianwenqi.app.creativepersona.ui
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -209,7 +210,7 @@ internal fun CreativePersonaListContent(
                     }
                     Box {
                         IconButton({ more = true }, enabled = !busy, modifier = Modifier.testTag("persona-more-${profile.id}")) { Icon(Icons.Default.MoreVert, "更多档案操作", tint = palette.secondary) }
-                        DropdownMenu(more, { more = false }) {
+                        DropdownMenu(more, { more = false }, containerColor = overlayColor(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer)) {
                             DropdownMenuItem(text = { Text("重命名") }, onClick = { more = false; onRename(profile) }, modifier = Modifier.testTag("persona-rename-${profile.id}"))
                             DropdownMenuItem(text = { Text("删除档案") }, onClick = { more = false; onDelete(profile) }, modifier = Modifier.testTag("persona-delete-${profile.id}"))
                         }

@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
 import com.lianwenqi.app.ui.theme.uiBorder
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -360,6 +361,7 @@ private fun MemoryDetailPage(
                         Row(
                             Modifier.fillMaxWidth()
                                 .clip(shape)
+                                .frostedBackdrop()
                                 .background(palette.card)
                                 .uiBorder(1.dp, palette.border, shape)
                                 .clickable(
@@ -388,7 +390,7 @@ private fun MemoryDetailPage(
                     if (expanded) {
                         items(section.chapters, key = { "ch-${it.id}" }) { chapter ->
                             val shape = RoundedCornerShape(10.dp)
-                            Column(Modifier.clip(shape).background(palette.card).uiBorder(1.dp, palette.border, shape)) {
+                            Column(Modifier.clip(shape).frostedBackdrop().background(palette.card).uiBorder(1.dp, palette.border, shape)) {
                                 MemoryChapterRow(chapter, vectorizing == null, palette) { askChapter = chapter }
                             }
                         }

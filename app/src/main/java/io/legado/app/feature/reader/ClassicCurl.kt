@@ -9,13 +9,13 @@ import kotlin.math.*
 
 internal fun DrawScope.drawClassic(
     renderPaths: ReaderCurlRenderPaths, base: ImageBitmap, reveal: ImageBitmap,
-    background: Color, ink: Float, x: Float, y: Float, corner: Float, progress: Float
+    background: Color, ink: Float, x: Float, y: Float, corner: CurlPoint, progress: Float
 ) {
-    val frame = PageCurlGeometry.calculate(size.width, size.height, x,
-        y.coerceIn(.1f, size.height - .1f), CurlPoint(size.width, corner))
+    val frame = PageCurlGeometry.calculate(size.width, size.height, x, y, corner)
     if (frame == null) {
         drawImage(reveal)
-        drawImage(base, topLeft = Offset(-size.width * progress, 0f))
+        val travel = if (corner.x == 0f) size.width else -size.width
+        drawImage(base, topLeft = Offset(travel * progress, 0f))
         return
     }
     val paths = renderPaths.update(frame, size.width, size.height)

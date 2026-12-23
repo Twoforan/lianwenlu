@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import androidx.compose.foundation.BorderStroke
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorder
@@ -1184,7 +1186,7 @@ internal fun OutlineRow(
         shape = RoundedCornerShape(10.dp),
         color = if (selectionMode && selected) appColors.accentSoft else detailColors.page,
         border = BorderStroke(1.dp, if (selectionMode && selected) detailColors.accent else detailColors.divider.decorativeBorder()),
-        shadowElevation = if (selectionMode) 0.dp else 2.dp
+        shadowElevation = if (selectionMode) 0.dp else surfaceElevation(2.dp)
     ) {
         Column {
             Column(
@@ -1807,11 +1809,11 @@ private fun BatchManagePage(
 
         // 底部批量操作区：两行三列
         Surface(
-            color = colors.page,
+            color = overlayColor(colors.page),
             contentColor = colors.text,
             border = uiBorderStroke(1.dp, colors.divider),
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-            shadowElevation = 8.dp
+            shadowElevation = surfaceElevation(8.dp)
         ) {
             Column(
                 Modifier

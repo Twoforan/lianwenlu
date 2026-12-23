@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
 import com.lianwenqi.app.ui.theme.uiBorder
 import android.Manifest
 import android.os.Build
@@ -29,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -382,12 +382,7 @@ private fun BackgroundSwitchCard(
             Switch(
                 checked = enabled,
                 onCheckedChange = onCheckedChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = appColors.onAccent,
-                    checkedTrackColor = palette.accent,
-                    uncheckedTrackColor = palette.border,
-                    uncheckedBorderColor = palette.border
-                )
+                colors = settingsSwitchColors(palette.accent)
             )
         }
         if (pendingEnable) {
@@ -562,6 +557,7 @@ private fun InfoCard(palette: BackgroundPalette, content: @Composable ColumnScop
         modifier = Modifier
             .fillMaxWidth()
             .uiBorder(1.dp, palette.border, RoundedCornerShape(12.dp))
+            .frostedBackdrop(12.dp)
             .background(palette.card, RoundedCornerShape(12.dp))
             .padding(16.dp),
         content = content

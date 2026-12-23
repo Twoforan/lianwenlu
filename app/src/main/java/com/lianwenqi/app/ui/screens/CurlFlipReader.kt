@@ -15,13 +15,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.layout.onSizeChanged
-import com.lianwenqi.app.util.TapAction
+import androidx.compose.ui.util.lerp
 import com.lianwenqi.app.util.CurlStyle
+import com.lianwenqi.app.util.PageTurnSpeed
 import com.lianwenqi.app.util.ReaderSettings
+import com.lianwenqi.app.util.TapAction
 import io.legado.app.feature.reader.ReaderCurlRenderPaths
 import io.legado.app.feature.reader.drawClassic
 import io.legado.app.feature.reader.components.ioscurl.IosCurlGraphics
@@ -30,46 +32,82 @@ import io.legado.app.feature.reader.core.transition.ReaderCurlTouchPolicy as Tou
 import io.legado.app.feature.reader.core.transition.ReaderTurnDirection
 import io.legado.app.feature.reader.core.transition.ioscurl.gesture.CurlTouchKind
 import io.legado.app.feature.reader.platform.googlecurl.GoogleCurlRenderer
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.sqrt
 
-private class Turn(val step: Int, val origin: Offset, val size: IntSize) {
+private class Turn(val step: Int, val origin: Offset, val size: IntSize, val automatic: Boolean, val style: CurlStyle) {
     val direction = if (step > 0) ReaderTurnDirection.NEXT else ReaderTurnDirection.PREVIOUS
     val width = size.width.toFloat()
     val height = size.height.toFloat()
-    val corner = Touch.cornerY(direction, origin.y, height)
-    var x by mutableFloatStateOf(Touch.programmaticX(direction, width))
-    var y by mutableFloatStateOf(Touch.programmaticY(direction, origin.y, height))
+    val corner = Touch.corner(direction, origin.y, width, height, automatic)
+    // Left-corner drags peel the current page away. Only the legacy back turn folds the incoming page.
+    val curlsIncoming = step < 0 && corner.x == width
+    private val restX = Touch.settledX(direction, committed = false, width, corner.x)
+    private val endX = Touch.settledX(direction, committed = true, width, corner.x)
+    private val cornerDrag = Touch.isCornerDrag(origin.y, height)
+    private var gripX by mutableFloatStateOf(restX)
+    private var gripY by mutableFloatStateOf(corner.y)
+    private var reveal by mutableFloatStateOf(if (automatic || style == CurlStyle.IOS) 1f else 0f)
+    val x get() = lerp(restX, gripX, reveal)
+    val y get() = lerp(corner.y, gripY, reveal)
+    var entryJob: Job? = null
     var progress by mutableFloatStateOf(0f)
+    val visibleProgress get() = progress * reveal
+    var tilt by mutableFloatStateOf(0f)
     var settling = false
     var prepared = false
 
     fun drag(point: Offset) {
         progress = ((origin.x - point.x) * step / width).coerceIn(0f, 1f)
-        x = Touch.dragX(direction, point.x, width)
-        val rawY = Touch.dragY(direction, origin.y, point.y, height)
-        // Keep the fold on the sheet without pulling its horizontal grip back toward the corner.
-        // The Bezier start is 3/4 * (dx + dy² / dx) away from the right edge.
-        val dx = width - x
-        val reach = sqrt(dx * (4f * width / 3f - dx)) * .999f
-        y = if (step > 0) rawY.coerceIn(corner - reach, corner + reach) else rawY
+        // In the middle band the folded edge tracks displacement, regardless of where the drag started.
+        gripX = if (cornerDrag) Touch.dragX(direction, point.x, width) else lerp(restX, endX, progress)
+        gripY = Touch.dragY(corner, origin.y, gripX, point.y, width, height)
+        if (cornerDrag) tilt = (point.y - origin.y) / height
     }
 
-    suspend fun settle(commit: Boolean, classic: Boolean, millis: Int) {
+    suspend fun awaitSheets() {
+        // Don't spend the animation on a cold capture, or wait forever if the view disappears.
+        repeat(30) {
+            if (prepared) return
+            withFrameNanos { }
+        }
+    }
+
+    suspend fun enter() {
+        awaitSheets()
+        animate(0f, 1f, animationSpec = tween(100, easing = FastOutSlowInEasing)) { t, _ -> reveal = t }
+    }
+
+    suspend fun settle(commit: Boolean, speed: PageTurnSpeed, control: IosCurlTurn, velocity: Double) {
+        // A short flick still gets its first fold. A cancellation returns from the exact visible frame.
+        if (commit) entryJob?.join() else entryJob?.cancel()
         val end = if (commit) 1f else 0f
-        val targetX = Touch.settledX(direction, commit, width)
-        val targetY = Touch.settledY(corner, height)
+        val targetX = if (commit) endX else restX
         val startX = x
         val startY = y
-        val start = progress
-        val duration = if (classic) Touch.settleDurationMillis(x, targetX, width, millis)
-            else (millis * abs(end - start)).toInt()
-        animate(0f, 1f, animationSpec = tween(duration, easing = if (classic) LinearEasing else FastOutSlowInEasing)) { t, _ ->
-            x = startX + (targetX - startX) * t
-            y = startY + (targetY - startY) * t
-            progress = start + (end - start) * t
+        val startTilt = tilt
+        val start = visibleProgress
+        gripX = startX
+        gripY = startY
+        progress = start
+        reveal = 1f
+        fun move(t: Float) {
+            gripX = lerp(startX, targetX, t)
+            gripY = if (automatic) Touch.automaticY(corner.y, width, height, t) else lerp(startY, corner.y, t)
+            tilt = startTilt * (1f - t)
+            progress = lerp(start, end, t)
         }
+        if (style == CurlStyle.IOS) {
+            // Keep the Canvas fallback on the same clock even if the mesh fails partway through.
+            control.settle(commit, velocity, speed.timing, ::move)
+            return
+        }
+        val classic = style == CurlStyle.CLASSIC
+        val duration = if (classic) Touch.settleDurationMillis(startX, targetX, width, speed.millis)
+            else (speed.millis * abs(end - start)).toInt()
+        val easing = if (classic) LinearEasing else FastOutSlowInEasing
+        animate(0f, 1f, animationSpec = tween(duration, easing = easing)) { t, _ -> move(t) }
     }
 }
 
@@ -113,9 +151,10 @@ internal fun CurlFlipReader(
         fun available(step: Int) = currentPage + step in 0 until pageCount
         fun boundary(step: Int) = if (step > 0) next() else previous()
         fun begin(step: Int, origin: Offset, automatic: Boolean): Turn {
-            val turn = Turn(step, origin, viewport)
+            val turn = Turn(step, origin, viewport, automatic, style)
             if (ios != null) control.begin(turn.direction, viewport.width, viewport.height,
-                density, scope, automatic, speed.timing)
+                density, scope, automatic, speed.timing, fromLeft = turn.corner.x == 0f)
+            else if (!automatic) turn.entryJob = scope.launch { turn.enter() }
             active = turn
             return turn
         }
@@ -124,14 +163,12 @@ internal fun CurlFlipReader(
             turn.settling = true
             scope.launch {
                 try {
-                    if (ios != null) control.settle(commit, velocity, speed.timing)
-                    else {
-                        withFrameNanos { }
-                        turn.settle(commit, style == CurlStyle.CLASSIC, speed.millis)
-                    }
+                    turn.awaitSheets()
+                    turn.settle(commit, speed, control, velocity)
                     if (commit) change(currentPage + turn.step)
                 } finally {
-                    control.reset()
+                    // The outgoing Canvas can draw once more before recomposition. Keep its final
+                    // mesh until disposal or the next begin, so it cannot flash the old drag pose.
                     active = null
                 }
             }
@@ -159,8 +196,10 @@ internal fun CurlFlipReader(
                 var moved = false
                 var point = start
                 var cancelled = true
+                var longPress = false
                 while (true) {
                     val event = awaitPointerEvent()
+                    if (active?.automatic == true) return@awaitEachGesture
                     val pointer = event.changes.singleOrNull { it.id == down.id } ?: break
                     if (event.changes.size > 1 || pointer.isConsumed) break
                     point = pointer.position
@@ -176,10 +215,13 @@ internal fun CurlFlipReader(
                     }
                     if (step != 0) {
                         pointer.consume()
-                        active?.drag(point)
-                        if (ios != null) control.drag()
+                        active?.let { turn ->
+                            turn.drag(point)
+                            if (ios != null) control.drag(turn.progress)
+                        }
                     }
                     if (!pointer.pressed) {
+                        longPress = pointer.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
                         cancelled = false
                         break
                     }
@@ -191,7 +233,7 @@ internal fun CurlFlipReader(
                     finish(turn, commit, release.second)
                 } else if (!cancelled && step != 0) {
                     if ((start.x - point.x) * step > size.width * .18f) boundary(step)
-                } else if (!cancelled && !moved) {
+                } else if (!cancelled && !moved && !longPress) {
                     when (reader.tapGrid.actionAt(start.x, start.y, size.width, size.height)) {
                         TapAction.PREVIOUS -> automatic(-1, start.y)
                         TapAction.NEXT -> automatic(1, start.y)
@@ -235,13 +277,16 @@ internal fun CurlFlipReader(
                     val native = drawContext.canvas.nativeCanvas
                     val config = control.config
                     when {
-                        google != null -> google.draw(native, turn.direction, turn.progress, size.width, size.height, density)
-                        ios != null && config != null && ios.draw(native, config, control.values, pageColor, ink) -> Unit
+                        google != null -> google.draw(native, turn.direction, turn.visibleProgress,
+                            size.width, size.height, density, turn.tilt)
+                        ios != null && config != null &&
+                            ios.draw(native, config, control.values, pageColor, ink) -> Unit
                         else -> {
-                            val forward = turn.step > 0
-                            drawClassic(paths, (if (forward) a else b).asImageBitmap(),
-                                (if (forward) b else a).asImageBitmap(), pageColor, ink,
-                                turn.x, turn.y, turn.corner, if (forward) turn.progress else 1f - turn.progress)
+                            val incoming = turn.curlsIncoming
+                            drawClassic(paths, (if (incoming) b else a).asImageBitmap(),
+                                (if (incoming) a else b).asImageBitmap(), pageColor, ink,
+                                turn.x, turn.y, turn.corner,
+                                if (incoming) 1f - turn.visibleProgress else turn.visibleProgress)
                         }
                     }
                 }

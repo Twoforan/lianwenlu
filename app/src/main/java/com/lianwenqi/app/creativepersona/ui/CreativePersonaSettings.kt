@@ -24,6 +24,7 @@ import com.lianwenqi.app.creativepersona.data.CreativePersonaProfile
 import com.lianwenqi.app.data.PersonaPreferences
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.ui.screens.rememberStyleSettingsPalette
+import com.lianwenqi.app.ui.screens.settingsSwitchColors
 
 internal fun personaScopeSummary(preferences: PersonaPreferences): String {
     if (!preferences.enabled) return "总开关已关闭 · 勾选已保留"
@@ -66,7 +67,8 @@ internal fun PersonaGlobalSettingsContent(
             PersonaCard {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     PersonaSectionHeading("启用创作人格", "关闭时保留下面的勾选与模型绑定。", Modifier.weight(1f))
-                    Switch(preferences.enabled, onEnabled, enabled = !busy, modifier = Modifier.testTag("persona-global-enabled"))
+                    Switch(preferences.enabled, onEnabled, enabled = !busy, modifier = Modifier.testTag("persona-global-enabled"),
+                        colors = settingsSwitchColors())
                 }
                 HorizontalDivider(color = palette.border)
                 PersonaPreferenceRow("生成梗概", "功能按钮与梗概工具使用的模型。", preferences.summary, !busy, "SUMMARY") { onScope(PersonaPurpose.SUMMARY, it) }

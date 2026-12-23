@@ -558,9 +558,7 @@ class AgentExecutionEngineTest {
         assertTrue(
             nodes.nodesOfTask(taskId).any { it.status == AgentNodeStatus.FAILED }
         )
-        assertTrue(
-            sessions.getMessages(sessionId).any { it.content.contains("未产生真实工具结果") }
-        )
+        assertTrue(tasks.getTask(taskId)!!.errorMessage.contains("未产生真实工具结果"))
     }
 
     @Test

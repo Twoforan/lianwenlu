@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.background
@@ -71,7 +72,7 @@ internal fun BookTitleRenameDialog(
             Surface(
                 modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().heightIn(max = maxHeight)
                     .testTag("book-title-rename-dialog").dialogContentTouchShield(),
-                color = colors.page,
+                color = overlayColor(colors.page),
                 contentColor = colors.text,
                 shape = RoundedCornerShape(24.dp)
             ) {

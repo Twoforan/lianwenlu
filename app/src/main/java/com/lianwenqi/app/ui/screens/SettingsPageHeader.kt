@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -112,6 +114,7 @@ internal fun SettingsPageHeader(
                     .fillMaxWidth()
                     .height(IntrinsicSize.Min)
                     .clip(shape)
+                    .frostedBackdrop()
                     .background(cardColor)
                     .uiBorder(1.dp, borderColor, shape)
                     .selectableGroup()
@@ -125,7 +128,7 @@ internal fun SettingsPageHeader(
                             .weight(1f)
                             .fillMaxHeight()
                             .heightIn(min = 35.dp)
-                            .then(if (selected && !appPalette(nightMode).frosted) Modifier.shadow(2.dp, shape, clip = false) else Modifier)
+                            .then(if (selected && !appPalette(nightMode).frosted) Modifier.shadow(surfaceElevation(2.dp), shape, clip = false) else Modifier)
                             .clip(shape)
                             .background(if (selected) selectedColor else Color.Transparent)
                             .selectable(

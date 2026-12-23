@@ -72,7 +72,8 @@ class VolumeSummaryMigrationTest {
                 AppDatabase.MIGRATION_42_43,
                 AppDatabase.MIGRATION_43_44,
                 AppDatabase.MIGRATION_44_45,
-                AppDatabase.MIGRATION_45_46
+                AppDatabase.MIGRATION_45_46,
+                AppDatabase.MIGRATION_46_47
             )
             .allowMainThreadQueries()
             .build()
@@ -163,13 +164,14 @@ class VolumeSummaryMigrationTest {
                 AppDatabase.MIGRATION_42_43,
                 AppDatabase.MIGRATION_43_44,
                 AppDatabase.MIGRATION_44_45,
-                AppDatabase.MIGRATION_45_46
+                AppDatabase.MIGRATION_45_46,
+                AppDatabase.MIGRATION_46_47
             )
             .allowMainThreadQueries()
             .build()
 
         try {
-            assertEquals(46, db.openHelper.writableDatabase.version)
+            assertEquals(47, db.openHelper.writableDatabase.version)
             runBlocking {
                 // 旧数据保留
                 assertEquals("旧书", db.bookDao().getById(1)!!.title)

@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.theme.LocalShelfBorder
@@ -80,6 +81,7 @@ internal fun ThemeChooser(onSelectTheme: (ThemeAccent) -> Unit, onSelectNight: (
                         val shape = RoundedCornerShape(14.dp)
                         Column(
                             Modifier.weight(1f).clip(shape)
+                                .frostedBackdrop()
                                 .background(if (selected) sample.accentSoft else colors.surface)
                                 .border(if (selected) 1.5.dp else 1.dp,
                                     if (selected) sample.accent else colors.divider.decorativeBorder(), shape)
@@ -115,8 +117,11 @@ private fun AppearanceSwitch(
     val colors = appColors
     val shape = RoundedCornerShape(14.dp)
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(colors.surface)
-            .uiBorder(1.dp, if (enabled) colors.accent.copy(alpha = 0.44f) else colors.divider, shape)
+        Modifier.fillMaxWidth().clip(shape).frostedBackdrop().background(colors.surface)
+            .then(
+                if (enabled && LocalUiBorder.current) Modifier.border(1.dp, colors.accent.copy(alpha = 0.44f), shape)
+                else Modifier.uiBorder(1.dp, colors.divider, shape)
+            )
             .testTag(tag)
             .toggleable(enabled, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 14.dp, vertical = 13.dp),
@@ -146,12 +151,12 @@ internal fun FrostedGlassSetting(onChange: (Boolean) -> Unit, onTransparency: (B
     AppearanceSwitch("磨砂透明效果", "卡片透出背景，默认封面呈现宝石光泽", Icons.Outlined.BlurOn,
         "theme_frosted_glass", enabled, onChange)
     if (enabled) {
-        Column(Modifier.fillMaxWidth().background(colors.surface, shape)
+        Column(Modifier.fillMaxWidth().frostedBackdrop(14.dp).background(colors.surface, shape)
             .uiBorder(1.dp, colors.divider, shape).padding(horizontal = 16.dp, vertical = 12.dp)) {
             TransparencySlider("书架", "仅调节书架列表卡片", LocalShelfTransparency.current) {
                 onTransparency(true, it)
             }
-            TransparencySlider("导航栏", "调节书架列表以外的所有磨砂界面", LocalNavigationTransparency.current) {
+            TransparencySlider("导航栏", "调节页面和导航栏，不影响书架卡片和弹窗", LocalNavigationTransparency.current) {
                 onTransparency(false, it)
             }
         }

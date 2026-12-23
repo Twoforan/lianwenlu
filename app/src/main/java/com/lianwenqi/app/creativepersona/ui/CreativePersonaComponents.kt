@@ -1,5 +1,7 @@
 package com.lianwenqi.app.creativepersona.ui
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
@@ -276,8 +278,8 @@ internal fun PersonaDialog(
     CenteredDialog(onDismissRequest = dismiss, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
         val compactHeader = maxHeight < 360.dp
         Surface(Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(max = maxHeight).dialogContentTouchShield(),
-            shape = RoundedCornerShape(20.dp), color = palette.card, contentColor = palette.title,
-            border = uiBorderStroke(1.dp, palette.border), shadowElevation = 12.dp) {
+            shape = RoundedCornerShape(20.dp), color = overlayColor(palette.card), contentColor = palette.title,
+            border = uiBorderStroke(1.dp, palette.border), shadowElevation = surfaceElevation(12.dp)) {
             Column {
                 PersonaDialogHeading(title, subtitle, icon, busy, destructive, dismiss, compact = compactHeader)
                 HorizontalDivider(color = palette.border)
@@ -306,8 +308,8 @@ internal fun PersonaReaderDialog(title: String, subtitle: String, onDismiss: () 
     CenteredDialog(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         val compactHeader = maxHeight < 360.dp
         Surface(Modifier.widthIn(max = 760.dp).fillMaxWidth().height(maxHeight * .94f)
-            .dialogContentTouchShield(), shape = RoundedCornerShape(20.dp), color = palette.card, contentColor = palette.title,
-            border = uiBorderStroke(1.dp, palette.border), shadowElevation = 12.dp) {
+            .dialogContentTouchShield(), shape = RoundedCornerShape(20.dp), color = overlayColor(palette.card), contentColor = palette.title,
+            border = uiBorderStroke(1.dp, palette.border), shadowElevation = surfaceElevation(12.dp)) {
             Column {
                 PersonaDialogHeading(title, subtitle, Icons.Outlined.Description, false, false, onDismiss, compact = compactHeader)
                 HorizontalDivider(color = palette.border)

@@ -219,15 +219,15 @@ class AgentNovelExtractionOfferTest {
     }
 
     @Test
-    fun uploadedPlainCharacterCountExcludesWhitespaceAndAddsTypedText() = runBlocking {
+    fun uploadedPlainCharacterCountExcludesWhitespaceAndShortInstructions() = runBlocking {
         val attachment = attachText("字 \t\r\n\u3000\u00a0".repeat(100_000))
         assertNull(viewModel.novelExtractionOffer.value)
-        onMain { viewModel.setInput("终") }
+        onMain { viewModel.setInput("拆书") }
 
         sendAndWait()
 
-        val offer = requireOffer(100_001L)
-        assertEquals("终", offer.inputSnapshot)
+        val offer = requireOffer(100_000L)
+        assertEquals("拆书", offer.inputSnapshot)
         assertEquals(listOf(attachment), offer.attachments)
         assertNoTaskOrMessageCreated()
     }
@@ -241,7 +241,7 @@ class AgentNovelExtractionOfferTest {
 
         sendAndWait()
 
-        val offer = requireOffer(6L)
+        val offer = requireOffer(4L)
         assertEquals("拆书", offer.inputSnapshot)
         assertEquals(listOf(attachment), offer.attachments)
         assertEquals("拆书", viewModel.input.value)
@@ -253,7 +253,7 @@ class AgentNovelExtractionOfferTest {
         val input = "保留输入"
         onMain { viewModel.setInput(input) }
         val attachment = attachText("文".repeat(100_001))
-        val offer = requireOffer(100_005L)
+        val offer = requireOffer(100_001L)
 
         onMain { viewModel.dismissNovelExtraction() }
 
@@ -307,7 +307,7 @@ class AgentNovelExtractionOfferTest {
         onMain { viewModel.setInput("拆书") }
         val attachment = attachText("短篇正文")
         sendAndWait()
-        val offer = requireOffer(6L)
+        val offer = requireOffer(4L)
         val changedInput = "修改后的输入，先不要处理"
 
         onMain {

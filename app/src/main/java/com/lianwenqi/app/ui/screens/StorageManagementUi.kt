@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.overlayColor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -184,7 +185,7 @@ internal fun StorageConfirmationDialog(
     val title = if (action == StorageAction.REBUILD && confirmation.finalRebuildConfirmation) "确认开始重建？" else "${action.buttonLabel}？"
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = palette.card,
+        containerColor = overlayColor(palette.card),
         title = { Text(title, color = palette.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {

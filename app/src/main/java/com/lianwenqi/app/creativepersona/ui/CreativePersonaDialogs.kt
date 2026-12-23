@@ -1,5 +1,7 @@
 package com.lianwenqi.app.creativepersona.ui
 
+import com.lianwenqi.app.ui.theme.overlayColor
+import com.lianwenqi.app.ui.theme.surfaceElevation
 import androidx.compose.foundation.BorderStroke
 import com.lianwenqi.app.ui.theme.decorativeBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -140,8 +142,8 @@ internal fun PersonaModelSelector(
             DropdownMenu(
                 expanded = expanded && canSelect, onDismissRequest = { expanded = false },
                 modifier = Modifier.width(menuWidth).heightIn(max = 360.dp),
-                shape = RoundedCornerShape(10.dp), containerColor = palette.card,
-                border = uiBorderStroke(1.dp, palette.border), tonalElevation = 0.dp, shadowElevation = 8.dp
+                shape = RoundedCornerShape(10.dp), containerColor = overlayColor(palette.card),
+                border = uiBorderStroke(1.dp, palette.border), tonalElevation = 0.dp, shadowElevation = surfaceElevation(8.dp)
             ) {
                 models.forEach { model ->
                     val active = model.id == selectedId

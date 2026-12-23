@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
+import com.lianwenqi.app.ai.AiConversation
 import com.lianwenqi.app.ai.AiRequest
 import com.lianwenqi.app.ai.PersonaPurpose
 import com.lianwenqi.app.ai.ChatTurn
@@ -1384,7 +1385,7 @@ class AiChatViewModel(
                     generationMessage.value = "请先在本章侧边对话中建立会话后再生成"
                     return@launch
                 }
-                block(sid)
+                withContext(chatConversation(sid)) { block(sid) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -4078,6 +4079,11 @@ class AiChatViewModel(
         volumeSummaryIds = snapshot.volumeSummaryIds
     )
 
+    private suspend fun chatConversation(sid: Long): AiConversation {
+        val session = sessions.value.firstOrNull { it.id == sid } ?: chatRepository.getSession(sid)
+        return AiConversation.chat(sid, session?.createdAt)
+    }
+
     /** 侧栏普通发送只取当前勾选的参考资料，不复用跟书会话里的生成前缀。 */
     private suspend fun prepareChatPrefix(sid: Long): PreparedPrefix {
         if (fixedChapterId == null) return prepareSessionPrefix(sid)
@@ -4187,7 +4193,7 @@ class AiChatViewModel(
             generationDraftId = draft.id
         )
         val requestToken = generationToken
-        sendChatMessage(request).collect { event ->
+        sendChatMessage(request).flowOn(chatConversation(sid)).collect { event ->
             currentCoroutineContext().ensureActive()
             if (requestToken != generationToken) return@collect
             when (event) {

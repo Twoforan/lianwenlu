@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.theme.frostedBackdrop
 import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
@@ -166,7 +167,7 @@ private fun BackgroundSettings(targets: List<BackgroundTarget>, busy: Boolean, p
     var activeKey by rememberSaveable { mutableStateOf("shelf") }
     val active = targets.first { it.key == activeKey }
     Surface(
-        modifier = Modifier.fillMaxWidth().testTag("${active.key}_background_card"),
+        modifier = Modifier.fillMaxWidth().frostedBackdrop(16.dp).testTag("${active.key}_background_card"),
         shape = RoundedCornerShape(16.dp), color = palette.surface,
         border = uiBorderStroke(1.dp, palette.divider)
     ) {
