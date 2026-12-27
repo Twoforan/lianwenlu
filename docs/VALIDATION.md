@@ -1,5 +1,14 @@
 # 验证记录
 
+## Android 5.1.4 与 Windows 1.0.1（2026-12-27）
+
+本次同时更新 Android 与 Windows：Android 新增平板、折叠屏与宽屏多栏布局、宽屏双页阅读，按模型上下文安排文风任务并支持失败后缩短节选或缩小批次，改善 AI 网关兼容和连续仿真翻页，并加强章节切换时的自动保存；Windows 补齐 OpenCode Go 的会话标识。共享同步模块 `sync-core` 本次没有源码变化，桌面仍使用相同的库目录与升级标识。
+
+- **Android 自动化验证。** 使用 JDK 17.0.20.1、Gradle 8.9，离线执行 `:app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintRelease`；最终以 `--no-daemon --max-workers=2 --no-parallel -Pkotlin.daemon.jvmargs=-Xmx4g` 完成，BUILD SUCCESSFUL（2 分 2 秒，62 个任务中 7 个执行、55 个为最新）。JVM 报告为 160 套件、1,354 项：1,353 通过、0 失败／错误，唯一跳过项为需要真实供应商配置的 `CacheHitProbeTest.probeRealProviderCache`，未发送真实 API 请求。AndroidTest Kotlin 编译通过；Release Lint 为 0 errors、40 warnings。新增和修改的仪器测试已编译，但本轮未在模拟器或实体设备上执行。
+- **Android 正式包。** 从干净提交 `8635aa5b59090be134c9274fae7ca54ae9fb9756` 使用 6 GiB Gradle 堆、两个 worker、关闭项目并行执行 `:app:assembleRelease`，BUILD SUCCESSFUL（1 分 28 秒，55 个任务中 17 个执行、38 个为最新），`dexBuilderRelease`、`extractReleaseVersionControlInfo` 与 `packageRelease` 实际执行。APK 为 28,067,196 字节，SHA-256 `d119db271c375a2355089e652c3b76e9640a515c3a0c00dffd0cce575396e30b`；v2 签名证书 SHA-256 `57e7ba02b70cfe0370af2bf2156f77d09fbea6d2a1bdbffc522901275ed3ee4f`，与 GitHub 正式 5.1.3 包一致。`apksigner`、`aapt2 dump badging`、`zipalign -c -P 16 4`、ZIP CRC、仅 `arm64-v8a`、包名 `com.lianwenqi.app`、版本 5.1.4 / 122、minSdk 26 / targetSdk 35、非 debuggable、原生库 16 KiB 对齐、内置说明书与 APK VCS provenance（对应本次提交，构建时工作树干净）均通过。构建信息见本地 `dist/5.1.4/build-info.json`。
+- **Windows 自动化与正式包。** 使用 JDK 17、Gradle 8.9 离线运行 `-PdesktopOnly :sync-core:test :desktop:test`：桌面 29 套件 162 项、同步核心 2 套件 13 项全部通过，无失败、无跳过。提交后执行 `-PdesktopOnly :desktop:windowsZip :desktop:windowsExe`，生成 `Lianwenlu-1.0.1-Windows.zip` 与 `Lianwenlu-1.0.1.exe`；发布附件按既有命名将后者保存为 `Lianwenlu-1.0.1-Windows.exe`。便携 ZIP 44,086,754 字节，SHA-256 `9a5f88c333b51896b88346690e4cda60d151c88ebea00047ca56ace7af99a1f5`；ZIP 共 201 个条目，CRC 无损坏，内置 `desktop.jar` 的版本资源为 1.0.1，包含本次 OpenCode Go 会话标识改动。安装版 EXE 45,168,128 字节，SHA-256 `4d40da25a49e2c40e30fdc770c497073ba5dcc97f0929836e5a55c6665515d2e`；PE 文件／产品版本为 1.0.1，内嵌 MSI 的 ProductVersion 为 1.0.1，UpgradeCode 与既有正式 1.0.0 安装版一致，内嵌应用 JAR 与 ZIP 中 JAR 逐字节一致。未运行交互式安装向导或实测旧版覆盖安装。完整解压便携 ZIP 到独立目录并实际启动，`炼文炉`窗口响应正常，只在启动器旁创建 `LianwenluData`，关闭主窗口后全部测试进程退出；未使用或改动真实用户书库。详见本地 `dist/5.1.4/windows-build-info.json`。
+- **已知边界与未验证范围。** 静态审查未确认崩溃、安全或数据丢失的阻断缺陷，但新增的宽屏交互仍需真机验收：外接鼠标、触控板或键盘在等待回复时用滚轮／键盘上翻旧对话，首段正文到达后可能仍自动定位到最新回复（触摸拖动路径已覆盖，并在更新日志和发布说明中注明）；极窄的宽屏窗口在系统栏或侧栏占用后可能只显示单页，正文可用宽度足够才显示双页；编辑页调宽手柄约 14dp，便于拖动但小于建议触控目标，也尚无键盘或读屏调宽操作；宽屏滚动阅读保持单栏，但仍按整窗宽度排版，不承诺限制行宽。文风任务对极小上下文窗口及较大累计结果仍可能失败，已在更新日志与发布说明中披露。本轮未在实体手机、平板或折叠屏上执行 UI、旋转、软键盘、覆盖升级测试，未验证真实第三方供应商；Windows 安装版未做交互式安装验证。
+
 ## Android 5.1.3（versionCode 121，2026-12-24）
 
 升版前，同一版阅读器和网络请求代码通过 134 项模拟器测试。返回原页专项测试用测试 Activity 接收外部请求，覆盖分享、搜索、字典及笔记键盘。OpenCode Go 的 5 项单元测试使用模拟响应，未连接真实账号。未逐一验证第三方应用或真机覆盖安装。
