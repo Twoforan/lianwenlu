@@ -181,9 +181,10 @@ class ChapterEditorViewModel(
     /** 即时储存：输入停止后自动落库 */
     fun onChange(title: String, summary: String, content: String, cursor: Int) {
         saveJob?.cancel()
+        val editingId = currentChapterId
         saveJob = viewModelScope.launch {
             delay(600)
-            commit(currentChapterId, title, summary, content, cursor)
+            commit(editingId, title, summary, content, cursor)
         }
     }
 

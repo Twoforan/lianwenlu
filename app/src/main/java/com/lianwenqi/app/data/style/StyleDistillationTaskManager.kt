@@ -82,14 +82,15 @@ class StyleDistillationTaskManager(
         val input = samples.filter { it.text.isNotEmpty() }.sortedBy { it.order }.toList()
         check(input.isNotEmpty()) { "没有可用于蒸馏的样本" }
         val model = loadModel(modelId) ?: error("未找到所选模型，请检查模型配置")
-        val plan = StyleDistillationPlanner.plan(input, batchChars)
+        val limit = StyleRequestBudget.sampleChars(model.contextWindow, model.maxTokens, distilling = true)
+        val plan = StyleDistillationPlanner.plan(input, minOf(batchChars, limit))
         check(plan.totalBatches > 0) { "没有可用于蒸馏的文本" }
         val base = input.first().fileName.substringBeforeLast('.').trim()
         val name = if (base.isBlank()) "文风档案" else "${base.take(StyleProfile.MAX_NAME_LENGTH - 3)}·文风"
         val task = StyleDistillationTask(
             id = UUID.randomUUID().toString(), modelId = modelId,
             modelName = model.displayName, modelIdentifier = model.name, profileName = name,
-            totalBatches = plan.totalBatches, totalChars = plan.totalChars, batchChars = batchChars,
+            totalBatches = plan.totalBatches, totalChars = plan.totalChars, batchChars = plan.batchChars,
             batchRequestFailed = false
         )
         repository.create(task, input)
@@ -104,7 +105,7 @@ class StyleDistillationTaskManager(
         scheduler.cancel(taskId, current.generation)
     }
 
-    fun resume(taskId: String, expectedGeneration: Long? = null): Job = command {
+    fun resume(taskId: String, expectedGeneration: Long? = null, smallBatches: Boolean = false): Job = command {
         val current = state.value.task?.takeIf {
             it.id == taskId && (expectedGeneration == null || it.generation == expectedGeneration) &&
                 it.status in setOf(StyleDistillationTaskStatus.PAUSED, StyleDistillationTaskStatus.FAILED)
@@ -113,8 +114,16 @@ class StyleDistillationTaskManager(
             repository.change(taskId) { it.copy(error = ALL_SKIPPED) }
             return@command
         }
+        // 仅在用户明确选择且尚无已处理批次时重排。普通重试始终沿用原检查点边界。
+        val newPlan = if (smallBatches) {
+            if (expectedGeneration == null || !current.canRetrySmaller) return@command
+            StyleDistillationPlanner.plan(state.value.samples, StyleRequestBudget.SMALL_CHARS).also {
+                check(it.totalChars == current.totalChars) { "蒸馏样本与检查点不一致，未更改批次" }
+            }
+        } else null
         val task = repository.change(taskId, current.generation) {
             it.copy(generation = it.generation + 1, status = StyleDistillationTaskStatus.QUEUED,
+                batchChars = newPlan?.batchChars ?: it.batchChars, totalBatches = newPlan?.totalBatches ?: it.totalBatches,
                 error = null, invalidFormat = false, currentBatchChars = 0, batchRequestFailed = false)
         } ?: return@command
         schedule(task)

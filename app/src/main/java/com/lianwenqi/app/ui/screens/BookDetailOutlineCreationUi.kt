@@ -1,5 +1,8 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.data.entity.OutlineItem
+import com.lianwenqi.app.ui.LocalWindowLayout
+
 import com.lianwenqi.app.ui.theme.overlayColor
 import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorder
@@ -87,7 +90,8 @@ internal fun OutlineCreationForm(
     onDismiss: () -> Unit,
     onSave: () -> Unit,
     showTemplateAction: Boolean = true,
-    testTagPrefix: String? = null
+    testTagPrefix: String? = null,
+    references: List<OutlineItem> = emptyList()
 ) {
     val colors = bookDetailColors()
     val canSave = fields.firstOrNull()?.value?.isNotBlank() == true
@@ -101,9 +105,14 @@ internal fun OutlineCreationForm(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             val compact = maxHeight < 360.dp
+            val split = LocalWindowLayout.current.twoPanes && maxWidth >= 720.dp && references.isNotEmpty()
+            Row(Modifier.widthIn(max = if (split) 960.dp else 560.dp).fillMaxWidth()
+                .heightIn(max = 720.dp).dialogContentTouchShield(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (split) OutlineReferencePane(references, Modifier.weight(.42f))
             Surface(
-                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
-                    .heightIn(max = minOf(maxHeight, 720.dp)).testTag("outline-creation-dialog")
+                modifier = Modifier.weight(.58f).widthIn(max = 560.dp).fillMaxWidth()
+                    .testTag("outline-creation-dialog")
                     .dialogContentTouchShield(),
                 shape = RoundedCornerShape(14.dp),
                 color = overlayColor(colors.page),
@@ -270,6 +279,7 @@ internal fun OutlineCreationForm(
                         }
                     }
                 }
+            }
             }
         }
     }

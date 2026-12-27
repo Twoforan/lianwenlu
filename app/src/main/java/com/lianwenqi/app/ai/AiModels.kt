@@ -6,11 +6,13 @@ import com.lianwenqi.app.data.entity.Provider
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
@@ -276,7 +278,7 @@ data class ChatMessageDto(
  * 请求侧消息 DTO：content 既可以是纯文本，也可以是 OpenAI 多模态数组
  * （[{"type":"text",...},{"type":"image_url",...}]）。
  *
- * 与响应解析用的 [ChatMessageDto] 分开，避免把图片结构带进解析分支；
+ * 与响应解析用的 [ChatCompletionResponse.Message] 分开，避免把图片结构带进解析分支；
  * 无图片时 content 仍是 JsonPrimitive，序列化结果与原来的字符串完全一致。
  */
 @Serializable
@@ -313,6 +315,7 @@ data class OutboundMessageDto(
     }
 }
 
+/** 反代可能在 SSE 里返回整条 message，也可能在普通 JSON 里返回 delta。两者共用回复结构。 */
 @Serializable
 data class ChatCompletionResponse(
     val choices: List<Choice> = emptyList(),
@@ -321,34 +324,38 @@ data class ChatCompletionResponse(
 ) {
     @Serializable
     data class Choice(
-        val message: ChatMessageDto? = null,
+        val message: Message? = null,
+        val delta: Message? = null,
         val text: String? = null,
         @SerialName("finish_reason") val finishReason: String? = null
     )
-}
 
-/** 流式分片（SSE data: 行） */
-@Serializable
-data class ChatCompletionChunk(
-    val choices: List<ChunkChoice> = emptyList(),
-    val usage: Usage? = null,
-    val error: ApiError? = null
-) {
+    /** 回复不依赖 role。只取文本块，思考、拒绝和工具参数不能混入正文。 */
     @Serializable
-    data class ChunkChoice(
-        val delta: Delta? = null,
-        @SerialName("finish_reason") val finishReason: String? = null
-    )
-
-    @Serializable
-    data class Delta(
-        val content: String? = null,
+    data class Message(
+        @SerialName("content") private val rawContent: JsonElement? = null,
         @SerialName("reasoning_content") val reasoningContent: String? = null,
-        /** 流式工具调用分片：按 index 累积 id / name / arguments */
         @SerialName("tool_calls") val toolCalls: List<ToolCallDto>? = null,
         val refusal: String? = null
-    )
+    ) {
+        private fun JsonElement?.textValue() = (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+
+        val content: String? get() = when (rawContent) {
+            is JsonArray -> rawContent.joinToString("") { part ->
+                if (part is JsonObject && part["type"].textValue() in listOf("text", "output_text")) {
+                    part["text"].textValue().orEmpty()
+                } else part.textValue().orEmpty()
+            }
+            else -> rawContent.textValue()
+        }
+
+        val refused: Boolean get() = !refusal.isNullOrBlank() || (rawContent as? JsonArray)?.any {
+            it is JsonObject && it["type"].textValue() == "refusal"
+        } == true
+    }
 }
+
+typealias ChatCompletionChunk = ChatCompletionResponse
 
 @Serializable
 data class ApiError(val message: String? = null, val type: String? = null, val code: String? = null)

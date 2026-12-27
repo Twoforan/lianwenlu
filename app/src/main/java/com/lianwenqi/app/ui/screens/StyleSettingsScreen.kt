@@ -416,6 +416,10 @@ class StyleImportViewModel(
         distillationTasks.resume(taskId)
     }
 
+    fun retrySmallBatches(taskId: String, generation: Long) {
+        distillationTasks.resume(taskId, generation, smallBatches = true)
+    }
+
     fun skipDistillationBatch(taskId: String, expectedGeneration: Long) {
         distillationTasks.skip(taskId, expectedGeneration)
     }
@@ -464,7 +468,7 @@ class StyleImportViewModel(
 
 
     /** 发起分析：失败时保留样本；分析中重复点击不会重复发起请求 */
-    fun startAnalysis() {
+    fun startAnalysis(smallSample: Boolean = false) {
         val phase = _analysisPhase.value
         if (phase == StyleAnalysisPhase.Analyzing || phase == StyleAnalysisPhase.Saving ||
             hasUnsavedDistillationTask() || _creationMode.value == StyleAnalysisMode.DISTILLATION
@@ -490,7 +494,7 @@ class StyleImportViewModel(
         _analysisPhase.value = StyleAnalysisPhase.Analyzing
         analysisJob = viewModelScope.launch {
             try {
-                when (val outcome = analysisService.analyze(modelId, input)) {
+                when (val outcome = analysisService.analyze(modelId, input, smallSample)) {
                     is StyleAnalysisOutcome.Success -> {
                         if (generation != analysisGeneration) return@launch
                         _analysisDraft.value = outcome.draft
@@ -1075,7 +1079,9 @@ fun StyleNewProfileScreen(onBack: () -> Unit, onDone: () -> Unit) {
         onBack = leaveOrReturn,
         onImport = { picker.launch(arrayOf("*/*")) },
         onPreview = { previewKey = it }, onRemove = vm::remove,
-        onSelectModel = vm::setModel, onStartAnalysis = vm::startAnalysis,
+        onSelectModel = vm::setModel, onStartAnalysis = { vm.startAnalysis() },
+        onAnalyzeSmallSample = { vm.startAnalysis(smallSample = true) },
+        onRetrySmallBatches = vm::retrySmallBatches,
         onCancelAnalysis = vm::cancelAnalysis, onResetAnalysis = vm::resetAnalysis,
         onProfileNameChange = vm::updateProfileName,
         onSaveProfile = vm::saveProfile,

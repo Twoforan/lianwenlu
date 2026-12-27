@@ -1619,7 +1619,8 @@ internal class AssistantPanel(
                 }
             }.let { if (!sameChapter && runtime.historyLimit > 0) it.takeLast(runtime.historyLimit) else it }
         }
-        val sessionId = session().id
+        val sessionId = current.id
+        val conversationKey = if (agent) "desktop:agent:$sessionId" else "desktop:chat:$sessionId"
         val turn = (regenerate ?: AssistantTurn(chapterId = chapter?.id, chapterTitle = chapter?.title.orEmpty(), prompt = requirement, mode = mode))
             .copy(sourceContent = chapter?.content, sourceSummary = chapter?.summary, attachments = attached, tools = functions,
                 files = contextFileEntries().map { it.description }, foldedAnswer = false, draft = null)
@@ -1726,7 +1727,8 @@ internal class AssistantPanel(
                 while (generatedSummary.isBlank()) {
                     try {
                         generatedSummary = runAssistantRequest(client, api,
-                            api.requestMessages(base, model, key, runtime.withPersona(summaryMessages, "梗概"), false, temp, max, reasoning = runtime.thinking), token, false) {}.content
+                            api.requestMessages(base, model, key, runtime.withPersona(summaryMessages, "梗概"), false, temp, max,
+                                reasoning = runtime.thinking, conversationKey = conversationKey), token, false) {}.content
                         generatedSummary = enforceAssistantSummaryRange(generatedSummary, summaryMaximum)
                     } catch (failure: Exception) {
                         token.check()
@@ -1749,7 +1751,8 @@ internal class AssistantPanel(
                         tagRequest = "请为每段选取最合适的候选标签，仅返回 JSON 数组，例如 [{\"段\":1,\"标签\":[\"悬疑\"]}]。" +
                             "\n候选标签 ${candidates.joinToString("、")}\n$segments"
                         val analyzed = runAssistantRequest(client, api, api.requestMessages(base, model, key,
-                            listOf("user" to tagRequest), false, temp, max, reasoning = runtime.thinking), token, false) {}.content
+                            listOf("user" to tagRequest), false, temp, max, reasoning = runtime.thinking,
+                            conversationKey = conversationKey), token, false) {}.content
                         entries = (entries.filter { it.summaryHash == summaryTagHash(reference.summary) } +
                             parseAssistantTags(reference, candidates, analyzed)).distinctBy { it.segmentIndex }
                         SwingUtilities.invokeLater { if (job === token) setStatus("正在生成章节正文…") }
@@ -1793,7 +1796,8 @@ internal class AssistantPanel(
                     val input = engine.withPersona(listOf("system" to "你是小说创作助手。\n$source", "user" to draftPrompt), task)
                     SwingUtilities.invokeLater { if (job === token) setStatus("正在生成$task · ${engine.model}") }
                     val draft = runAssistantRequest(client, engine.api, engine.api.requestMessages(engine.base, engine.model,
-                        engine.key, input, false, engine.temperature, engine.maxTokens, reasoning = engine.thinking), token, false) {}
+                        engine.key, input, false, engine.temperature, engine.maxTokens, reasoning = engine.thinking,
+                        conversationKey = conversationKey), token, false) {}
                     require(!draft.truncated) { "生成的$task 被截断，请提高模型输出上限" }
                     notices += "$task 草稿由 ${engine.model} 生成"
                     draft.content
@@ -1841,7 +1845,7 @@ internal class AssistantPanel(
                 val prefix = answer.content
                 val outgoing = runtime.withPersona(messages, personaTask)
                 val request = api.requestMessages(base, model, key, outgoing, stream, temp, max, tools, images,
-                    imageIndex + outgoing.size - messages.size, runtime.thinking)
+                    imageIndex + outgoing.size - messages.size, runtime.thinking, conversationKey = conversationKey)
                 val received = try {
                     runAssistantRequest(client, api, request, token, stream) { partial ->
                     val next = prefix + partial.content

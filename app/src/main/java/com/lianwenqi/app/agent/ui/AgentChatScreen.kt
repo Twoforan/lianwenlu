@@ -1,5 +1,7 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.ui.screens.ChatWorkspace
+
 import com.lianwenqi.app.ui.theme.frostedBackdrop
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -307,6 +309,11 @@ fun AgentChatScreen(
     val executingCurrent = executingTaskId != null && executingTaskId == currentTask?.id
     val recoveringCurrent = currentTask?.status == AgentTaskStatus.RUNNING && !executingCurrent
 
+    ChatWorkspace(
+        sessions = sessions, currentId = currentSessionId, books = books,
+        id = { it.id }, title = { it.title }, book = { it.bookId },
+        onOpen = { vm.openSession(it) }, onManage = { showHistory = true }
+    ) {
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = if (appColors.frosted) Color.Transparent else AgentPageBackground,
@@ -1042,6 +1049,7 @@ fun AgentChatScreen(
                 ).padding(horizontal = 12.dp, vertical = 8.dp)
             )
         }
+    }
     }
 
     val previewMessage = messages.firstOrNull {

@@ -24,6 +24,23 @@ import org.junit.Test
 class CurlFlipReaderTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun rapidClassicTaps() = rapidTaps(CurlStyle.CLASSIC)
+    @Test fun rapidGoogleTaps() = rapidTaps(CurlStyle.GOOGLE)
+    @Test fun rapidIosTaps() = rapidTaps(CurlStyle.IOS)
+
+    private fun rapidTaps(style: CurlStyle) {
+        val reader = colorReader(style)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        repeat(2) {
+            reader.performTouchInput { click(Offset(width * .9f, centerY)) }
+            compose.mainClock.advanceTimeBy(48)
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(2, page)
+    }
+
     @Test fun classic() = exercise(CurlStyle.CLASSIC)
     @Test fun google() = exercise(CurlStyle.GOOGLE)
     @Test fun ios() = exercise(CurlStyle.IOS)

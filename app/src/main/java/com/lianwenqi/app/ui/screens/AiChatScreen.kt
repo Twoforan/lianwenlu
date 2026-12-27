@@ -28,6 +28,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
@@ -136,6 +137,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Modifier
@@ -271,12 +273,12 @@ fun AiChatScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NormalAiChatScreen(
+internal fun NormalAiChatScreen(
     initialBookId: Long?,
     mode: String,
-    onModeChange: (String) -> Unit
+    onModeChange: (String) -> Unit,
+    vm: AiChatViewModel = appViewModel(key = "ai-main") { AiChatViewModel(it, initialBookId) }
 ) {
-    val vm = appViewModel(key = "ai-main") { AiChatViewModel(it, initialBookId) }
     LaunchedEffect(initialBookId) {
         initialBookId?.let(vm::selectBook)
     }
@@ -386,6 +388,11 @@ private fun NormalAiChatScreen(
     val importChapterOn = AI_TOOL_IMPORT_CHAPTER in chatTools && chapterToolEnabled
     BackHandler(enabled = ui.editingId != null) { ui.editingId = null }
 
+    ChatWorkspace(
+        sessions = sessions, currentId = sessionId, books = books,
+        id = { it.id }, title = { it.title }, book = { it.bookId },
+        onOpen = vm::openSession, onManage = { showSessions = true }
+    ) {
     Scaffold(
         // 顶部内边距交给双层顶部栏，底部由 union(navigationBars, ime) 统一处理
         containerColor = if (appColors.frosted) Color.Transparent else appColors.page,
@@ -481,7 +488,8 @@ private fun NormalAiChatScreen(
             // 按「消息所属章节」连续分组：每一组都整组包裹（含最后一组，这样最后一章的对话也有章节抬头、可收起）。
             // 未绑定章节的对话则按「一轮对话」各自成块（标题为「第X轮对话」，可长按改名）。
             val chapterGroups = remember(entries) { buildChapterGroups(entries) }
-            // 折叠状态（键为分组 key）：默认全部收起成块，只展开用户上次手动展开过的分组
+            val listState = rememberLazyListState()
+            RevealPendingReply(chapterGroups, expandedGroups, listState, vm, pendingReplyTo, streamingContent.isNotEmpty())
             // 「查看日志 / 查看本轮提示词」的目标消息（为空表示弹窗关闭）
             var logTarget by remember { mutableStateOf<ChatMessage?>(null) }
             var promptTarget by remember { mutableStateOf<ChatMessage?>(null) }
@@ -517,7 +525,6 @@ private fun NormalAiChatScreen(
                     } else null
                 )
             }
-            val listState = rememberLazyListState()
             // 进入会话 / 切换会话 / 用户发起新一轮对话时，自动停在最新对话处（滚到真正的底部，而不是最后一条的开头）。
             // 只统计「用户消息」条数作为锚点：回答落库时条数不变，因此生成结束不会再把视图拉到末尾，
             // 用户停在哪里就保持在哪里；必须先等 LazyColumn 完成一次布局（layoutInfo 有内容）再滚动。
@@ -580,7 +587,7 @@ private fun NormalAiChatScreen(
                     items(chapterGroups.size, key = { chapterGroups[it].key }) { gi ->
                         val group = chapterGroups[gi]
                         // 每组都整组包裹：绑定章节的组显示章节名抬头，未绑定章节的组包成「第X轮对话」卡片；
-                        // 默认全部收起，仅用户上次手动展开过的分组保持展开
+                        // 历史组沿用上次的展开状态。
                         val collapsed = group.key !in expandedGroups
                         val bound = groupBoundToChapter(group, chapters)
                         val title = groupTitle(group, chapters)
@@ -844,6 +851,7 @@ private fun NormalAiChatScreen(
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             )
         }
+    }
     }
 
     if (showLinkDialog) {
@@ -1145,13 +1153,14 @@ fun AiAssistantDrawer(
     /** 进入当前章节的阅读预览 */
     onPreview: () -> Unit,
     /** 抽屉里改章节名后通知编辑器同步本地标题缓冲，避免退出编辑页时用旧标题覆盖回去 */
-    onChapterRenamed: (Long, String) -> Unit
+    onChapterRenamed: (Long, String) -> Unit,
+    dockedWidth: Dp? = null
 ) {
-    if (visible) BookDetailSystemBars(bookDetailColors())
+    if (visible && dockedWidth == null) BookDetailSystemBars(bookDetailColors())
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // 在 440dp 画布上保留 16dp 遮罩；宽屏下侧栏最多扩展至 480dp。
-        val panelWidth = (maxWidth - 16.dp).coerceAtLeast(0.dp).coerceAtMost(480.dp)
-        AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
+        val panelWidth = dockedWidth ?: (maxWidth - 16.dp).coerceAtLeast(0.dp).coerceAtMost(480.dp)
+        if (dockedWidth == null) AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -1161,8 +1170,8 @@ fun AiAssistantDrawer(
         }
         AnimatedVisibility(
             visible = visible,
-            enter = slideInHorizontally(initialOffsetX = { it }),
-            exit = slideOutHorizontally(targetOffsetX = { it }),
+            enter = if (dockedWidth == null) slideInHorizontally(initialOffsetX = { it }) else androidx.compose.animation.EnterTransition.None,
+            exit = if (dockedWidth == null) slideOutHorizontally(targetOffsetX = { it }) else androidx.compose.animation.ExitTransition.None,
             modifier = Modifier.align(Alignment.CenterEnd)
         ) {
             AiAssistantPanel(
@@ -1426,13 +1435,14 @@ private fun AiAssistantPanel(
             val entries = remember(messages) { buildChatEntries(messages) }
             // 侧边栏按「所属章节」分组收起：未绑定章节的对话同样按「一轮对话」成块。
             val chapterGroups = remember(entries) { buildChapterGroups(entries) }
+            val listState = rememberLazyListState()
+            RevealPendingReply(chapterGroups, expandedGroups, listState, vm, pendingReplyTo, streamingContent.isNotEmpty())
             // 焦点分组：优先「当前绑定章节」对应的对话（打开抽屉即滚到它），否则取最后一组；
             // 展开状态不再由焦点决定 —— 默认全部收起，只沿用用户上次手动展开的分组
             val focusGroup = chapterGroups.lastOrNull { it.chapterId == chapterId }
                 ?: chapterGroups.lastOrNull()
             val focusIndex = chapterGroups.indexOf(focusGroup)
             val focusIsBound = (focusGroup?.chapterId ?: 0L) > 0
-            val listState = rememberLazyListState()
             // 打开抽屉 / 切换章节时定位一次：绑定章节则滚到该章节对话处，否则滚到最后一条对话的末端；
             // 用户发起新一轮对话（pendingReplyTo 出现）时贴底跟随，让流式输出始终可见。
             // 回答落库不改动「用户消息」条数，本效果不会再跑，生成结束不会把视图拉回末尾，
@@ -1500,14 +1510,6 @@ private fun AiAssistantPanel(
                     // 「写入梗概」只对本章的回答生效，避免在别的章节的抽屉里误写到当前章节
                     onWriteSummary = { target -> if (target.chapterId == chapterId) onGeneratedSummary(target.content) }
                 )
-            }
-            // 生成中：自动展开本轮回答所在的对话分组，流式输出才能在对话区被看到
-            LaunchedEffect(pendingReplyTo, chapterGroups) {
-                if (pendingReplyTo <= 0L) return@LaunchedEffect
-                val group = chapterGroups.firstOrNull { g ->
-                    g.entries.any { it is ChatEntry.User && it.msg.id == pendingReplyTo }
-                }
-                if (group != null && group.key !in expandedGroups) vm.setChatGroupExpanded(group.key, true)
             }
             // 对话与选材面板共享剩余高度，底部操作区始终处于独立的有界容器内。
             Column(Modifier.weight(1f).fillMaxWidth().background(colors.statusBar)) {
@@ -3325,6 +3327,47 @@ private fun buildChapterGroups(entries: List<ChatEntry>): List<ChatChapterGroup>
         }
     }
     return groups
+}
+
+/** 等待 Room 提供本轮所在分组。每轮只展开一次，后续增量和落库刷新保留用户的手动收起。 */
+@Composable
+private fun RevealPendingReply(
+    groups: List<ChatChapterGroup>,
+    expandedGroups: Set<String>,
+    listState: LazyListState,
+    vm: AiChatViewModel,
+    pendingReplyTo: Long,
+    hasStreamingText: Boolean
+) {
+    val userId = vm.replyToReveal.collectAsState().value
+    var awaitingText by remember(vm) { mutableStateOf(0L) }
+    if (userId > 0L) {
+        LaunchedEffect(vm, userId, groups) {
+            val group = groups.firstOrNull { group ->
+                group.entries.any { it is ChatEntry.User && it.msg.id == userId }
+            } ?: return@LaunchedEffect
+            vm.revealReplyGroup(userId, group.key)
+            awaitingText = userId
+        }
+    }
+    // 展开前贴底只会滚到折叠标题。等最新一轮首段正文完成布局，再补滚一次。
+    // 用户开始拖动就放弃这次定位，后续增量仍由 followStreaming 判断是否贴底。
+    if (awaitingText <= 0L) return
+    val lastGroup = groups.lastOrNull() ?: return
+    val last = lastGroup.entries.lastOrNull() as? ChatEntry.User ?: return
+    if (last.msg.id != awaitingText) return
+    LaunchedEffect(listState, awaitingText) {
+        listState.interactionSource.interactions.first { it is DragInteraction.Start }
+        awaitingText = 0L
+    }
+    val ready = if (pendingReplyTo == awaitingText) hasStreamingText else last.activeReply != null
+    if (ready && lastGroup.key in expandedGroups) {
+        LaunchedEffect(listState, awaitingText) {
+            withFrameNanos { }
+            if (awaitingText > 0L && !listState.isScrollInProgress) listState.scrollBy(100_000f)
+            awaitingText = 0L
+        }
+    }
 }
 
 /** 未绑定章节分组的标题：优先用自定义轮次名，否则按序号显示「第X轮对话」 */

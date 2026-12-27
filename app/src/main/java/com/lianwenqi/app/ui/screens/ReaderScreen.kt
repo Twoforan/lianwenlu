@@ -1,5 +1,10 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.LocalWindowLayout
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
+
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -1234,6 +1239,7 @@ internal fun ScrollReader(
     BoxWithConstraints(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
+            .then(if (LocalWindowLayout.current.twoPanes) Modifier.wrapContentWidth().widthIn(max = 760.dp) else Modifier)
     ) {
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex.coerceAtLeast(0))
     val textStyle = readerTextStyle(style, format)
@@ -1447,7 +1453,13 @@ internal fun ScrollReader(
 }
 
 /** 一页正文：记录本页在整章文本中的起始偏移，用于排版变化后恢复位置 */
-private data class ReaderPage(val startChar: Int, val text: AnnotatedString)
+internal data class ReaderPage(val startChar: Int, val text: AnnotatedString, val right: AnnotatedString? = null) {
+    val endChar get() = startChar + text.length + (right?.length ?: 0)
+}
+
+/** 两页共用一次翻页，选文和笔记仍分别使用各栏在整章中的字符偏移。 */
+internal fun List<ReaderPage>.asSpreads(enabled: Boolean): List<ReaderPage> =
+    if (!enabled) this else chunked(2) { pair -> pair.first().copy(right = pair.getOrNull(1)?.text) }
 
 /**
  * 分页阅读：同一套页面数据支持四种翻页动画。
@@ -1506,8 +1518,11 @@ internal fun PagedReader(
             top = format.readerPadTop.dp,
             bottom = (format.readerPadBottom + READER_FOOTER_SPACE).dp
         )
+        val twoPages = LocalWindowLayout.current.twoPanes && reader.twoPageSpreads && maxWidth >= 760.dp
+        val gutter = 32.dp
         val targetWidthPx = with(localDensity) {
-            (maxWidth - (format.readerPadStart + format.readerPadEnd).dp).roundToPx()
+            val inner = constraints.maxWidth - format.readerPadStart.dp.roundToPx() - format.readerPadEnd.dp.roundToPx()
+            if (twoPages) (inner - gutter.roundToPx()) / 2 else inner
         }
         val targetHeightPx = with(localDensity) {
             (maxHeight - (format.readerPadTop + format.readerPadBottom + READER_FOOTER_SPACE).dp)
@@ -1516,19 +1531,21 @@ internal fun PagedReader(
         // 系统栏动画 / 首次布局会让可用宽高在连续几帧内反复变化（实测 2400→2407→2442→2454）。
         // 若每帧都重新分页，一次进入阅读器就要把当前章与前后章各排几遍，
         // 长章节会明显卡顿甚至 ANR。这里等尺寸稳定一小段时间后再排版，只排一次。
-        var stableSize by remember { mutableStateOf(targetWidthPx to targetHeightPx) }
-        LaunchedEffect(targetWidthPx, targetHeightPx) {
+        val targetSize = Triple(targetWidthPx, targetHeightPx, twoPages)
+        var stableSize by remember { mutableStateOf(targetSize) }
+        LaunchedEffect(targetSize) {
             delay(120)
-            stableSize = targetWidthPx to targetHeightPx
+            stableSize = targetSize
         }
+        val spread = stableSize.third
         val widthPx = stableSize.first
         val heightPx = stableSize.second
 
         // 已排版过的章节页缓存：跨章翻页动画需要取到上一章末页 / 下一章首页
-        val chapterPageCache = remember(widthPx, heightPx, textStyle) {
+        val chapterPageCache = remember(stableSize, textStyle) {
             mutableMapOf<Long, List<ReaderPage>>()
         }
-        val chapterHeadCache = remember(widthPx, heightPx, textStyle) {
+        val chapterHeadCache = remember(stableSize, textStyle) {
             mutableMapOf<Long, ReaderPage>()
         }
         val lineHeightPx = with(localDensity) {
@@ -1540,8 +1557,8 @@ internal fun PagedReader(
             }
         }
 
-        val pages = remember(full, widthPx, heightPx, textStyle) {
-            paginate(measurer, full, textStyle, widthPx, heightPx).also { computed ->
+        val pages = remember(chapter?.id, full, stableSize, textStyle) {
+            paginate(measurer, full, textStyle, widthPx, heightPx).asSpreads(spread).also { computed ->
                 chapter?.id?.let { id ->
                     chapterPageCache[id] = computed
                     if (chapterPageCache.size > 5) {
@@ -1554,7 +1571,7 @@ internal fun PagedReader(
         }
         // 上一章末页：作为左侧跨章页。上一章本次没读过时在这里补排版一次（并写入缓存），
         // 保证「往回翻进上一章」同样有翻页动画，而不是直接跳章
-        val previousTail = remember(pages, previousChapterData?.id, widthPx, heightPx, textStyle) {
+        val previousTail = remember(pages, previousChapterData?.id, stableSize, textStyle) {
             previousChapterData?.let { prev ->
                 val computed = chapterPageCache[prev.id] ?: paginate(
                     measurer,
@@ -1562,21 +1579,19 @@ internal fun PagedReader(
                     textStyle,
                     widthPx,
                     heightPx
-                ).also { chapterPageCache[prev.id] = it }
+                ).asSpreads(spread).also { chapterPageCache[prev.id] = it }
                 computed.lastOrNull()
             }
         }
         // 下一章首页（排版量很小）：作为右侧跨章页，翻到它之后真正切章
-        val nextHead = remember(nextChapterData?.id, widthPx, heightPx, textStyle) {
+        val nextHead = remember(nextChapterData?.id, stableSize, textStyle) {
             nextChapterData?.let { next ->
                 chapterHeadCache.getOrPut(next.id) {
-                    paginateHead(
-                        measurer,
-                        readerChapterText(next, style, format),
-                        textStyle,
-                        widthPx,
-                        heightPx,
-                        lineHeightPx
+                    val nextText = readerChapterText(next, style, format)
+                    val first = paginateHead(measurer, nextText, textStyle, widthPx, heightPx, lineHeightPx)
+                    if (!spread || first.endChar >= nextText.length) first else first.copy(
+                        right = paginateHead(measurer, nextText.subSequence(first.endChar, nextText.length),
+                            textStyle, widthPx, heightPx, lineHeightPx).text
                     )
                 }
             }
@@ -1651,7 +1666,7 @@ internal fun PagedReader(
             onProgress(if (pages.size <= 1) 1f else currentPage.toFloat() / pages.lastIndex, pages.size)
             if (chapter != null) pages.getOrNull(currentPage)?.let { page ->
                 onPageAnchor(chapter.id, anchorChar)
-                onVisiblePage(sourceMap.visiblePage(chapter.id, page.startChar, page.startChar + page.text.length))
+                onVisiblePage(sourceMap.visiblePage(chapter.id, page.startChar, page.endChar))
             }
         }
 
@@ -1790,8 +1805,7 @@ internal fun PagedReader(
         }
 
         @Composable
-        fun pageText(page: ReaderPage?, current: Boolean, owner: Chapter? = chapter) {
-            if (page == null) return
+        fun columnText(page: ReaderPage, current: Boolean, owner: Chapter?) {
             if (owner == null || (!current && notes?.byChapter?.containsKey(owner.id) != true)) {
                 Text(text = page.text, style = textStyle)
                 return
@@ -1804,6 +1818,24 @@ internal fun PagedReader(
                 pageStart = page.startChar, selection = selection, sourceMap = { ownerMap },
                 notes = notes, onNoteTap = onNoteTap
             )
+        }
+
+        @Composable
+        fun pageText(page: ReaderPage?, current: Boolean, owner: Chapter? = chapter) {
+            if (page == null) return
+            if (!spread) {
+                columnText(page, current, owner)
+                return
+            }
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f)) { columnText(page, current, owner) }
+                Box(Modifier.width(gutter).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(Color(style.textColor).copy(alpha = .14f)))
+                }
+                Box(Modifier.weight(1f)) {
+                    page.right?.let { columnText(ReaderPage(page.startChar + page.text.length, it), current, owner) }
+                }
+            }
         }
 
         /** 单页内容：纸张背景 + 正文；仿真与覆盖翻页共用同一份页面 */

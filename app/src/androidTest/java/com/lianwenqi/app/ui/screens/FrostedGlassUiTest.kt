@@ -18,10 +18,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -40,6 +42,27 @@ import org.junit.Test
 
 class FrostedGlassUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun settingsTabsKeepTheSameBackgroundAsGeneral() {
+        compose.setContent {
+            LianWenQiTheme(darkTheme = false, frosted = true) {
+                FrostedPage { SettingsScreen() }
+            }
+        }
+        // 在内容区左侧留白的相同位置取色，避开卡片和控件。
+        fun backgroundPixels(): List<Int> {
+            val image = compose.onRoot().captureToImage().asAndroidBitmap()
+            val x = with(compose.density) { 4.dp.roundToPx() }
+            return (2..4).map { image.getPixel(x, image.height * it / 5) }
+        }
+        compose.onNodeWithText("使用说明").assertIsDisplayed()
+        val general = backgroundPixels()
+        for (tab in listOf("模型与供应商", "提示词库")) {
+            compose.onNodeWithText(tab).performClick().assertIsSelected()
+            assertEquals(tab, general, backgroundPixels())
+        }
+    }
 
     @Test
     fun settingsCardsBlurWallpaperIndependentlyOfShelfTransparency() {

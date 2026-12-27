@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.LocalWindowLayout
+
 import com.lianwenqi.app.ui.theme.frostedBackdrop
 import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorder
@@ -53,9 +55,9 @@ internal fun GeneralSettingsTab(
     onOpenBackgroundRunning: () -> Unit,
     onOpenCreativePersona: () -> Unit = {},
     onOpenStorage: () -> Unit = {},
+    onOpenLayout: () -> Unit = {},
     onOpenLanSync: () -> Unit = {}
 ) {
-    val background = settingsPageBackground(nightMode)
     val card = appPalette(nightMode).surface
     val tile = appPalette(nightMode).accentSoft
     val title = appPalette(nightMode).text
@@ -67,6 +69,7 @@ internal fun GeneralSettingsTab(
 
     val items = listOf(
         GeneralSettingItem("使用说明", "查看内置使用说明书，并可把它交给 AI，提问本应用的用法", R.drawable.ic_general_manual, onOpenManual),
+        GeneralSettingItem("界面布局", "${LocalWindowLayout.current.mode.label} · 根据窗口宽度切换单栏和多栏", R.drawable.ic_settings_personalization, onOpenLayout),
         GeneralSettingItem("前缀词管理", "上下文前缀化、大纲前缀化与自定义前缀", R.drawable.ic_general_prefix, onOpenPrefix),
         GeneralSettingItem("数据备份", "多选书籍与已分析文风方案，按需备份提示词、设置、大纲、梗概与正文", R.drawable.ic_general_backup, onOpenBackup),
         GeneralSettingItem("数据恢复", "导入备份 ZIP，预览并勾选要恢复的书籍、文风方案与其他分区", R.drawable.ic_general_restore, onOpenRestore),
@@ -83,7 +86,6 @@ internal fun GeneralSettingsTab(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(background)
             .verticalScroll(scroll)
             .padding(start = 21.dp, end = 21.dp, top = 6.dp, bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)

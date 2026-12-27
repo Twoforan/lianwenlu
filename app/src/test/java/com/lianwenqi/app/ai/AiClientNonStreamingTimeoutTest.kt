@@ -4,6 +4,7 @@ import com.lianwenqi.app.background.AiRequestGuard
 import com.lianwenqi.app.data.entity.ApiType
 import com.lianwenqi.app.data.entity.ChatRole
 import com.lianwenqi.app.data.entity.Provider
+import com.lianwenqi.app.data.style.requestStyleJson
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.InetAddress
@@ -34,6 +35,23 @@ import org.junit.Test
 /** Local HTTP only. Small injected limits make the old failure reproducible without a three-minute unit test. */
 class AiClientNonStreamingTimeoutTest {
     private val turns = listOf(ChatTurn(ChatRole.USER, "fixture"))
+
+    @Test
+    fun longStyleRequestOutlivesOrdinaryReadLimitButStillCancelsAtItsDeadline() = runBlocking {
+        val client = AiClient(shortTimeoutClient())
+        val longTurns = listOf(ChatTurn(ChatRole.USER, "雨".repeat(49_981)))
+        DelayedReply(ApiType.CHAT_COMPLETIONS, delayBeforeHeaders = true).use { server ->
+            val result = client.requestStyleJson(server.endpoint, longTurns, timeoutMs = 5_000)
+            assertEquals("ok", result.content)
+            server.assertSingleNonStreamingRequest()
+        }
+        DelayedReply(ApiType.CHAT_COMPLETIONS, delayBeforeHeaders = false, waitForDisconnect = true).use { server ->
+            val result = client.requestStyleJson(server.endpoint, longTurns, timeoutMs = 1_000)
+            assertTrue(result.error is AiError.Timeout)
+            assertTrue(server.disconnected.await(2, TimeUnit.SECONDS))
+            server.assertSingleNonStreamingRequest()
+        }
+    }
 
     @Test
     fun nonStreamingWaitsPastReadAndCallLimitsBeforeHeadersForEveryApi() = runBlocking {
@@ -120,6 +138,47 @@ class AiClientNonStreamingTimeoutTest {
     }
 
     @Test
+    fun testChatTimesOutDuringBodyEvenWhenNonStreamingIsEnabled() = runBlocking {
+        DelayedReply(ApiType.CHAT_COMPLETIONS, delayBeforeHeaders = false, waitForDisconnect = true).use { server ->
+            val bodyStarted = AtomicBoolean()
+            val http = noTimeoutClient().newBuilder().eventListener(object : okhttp3.EventListener() {
+                override fun responseBodyStart(call: okhttp3.Call) { bodyStarted.set(true) }
+            }).build()
+            val guard = CountingGuard()
+            val client = AiClient(http, guard, optionsProvider = { AiGenerationOptions(nonStreaming = true) })
+            val result = withTimeout(3_000) { client.testChat(server.endpoint, timeoutMs = 1_000L) }
+            assertTrue(bodyStarted.get())
+            assertFalse(result.success)
+            assertTrue(result.error is AiError.Timeout)
+            assertTrue(server.disconnected.await(1, TimeUnit.SECONDS))
+            assertEquals(1, guard.begun.get())
+            assertEquals(1, guard.ended.get())
+            server.assertSingleNonStreamingRequest()
+        }
+    }
+
+    @Test
+    fun testChatFinishesAtSseDoneWithoutWaitingForEofOrRetrying() = runBlocking {
+        val events = ": keep-alive\n\n" +
+            "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\n" +
+            "data: [DONE]\n\n"
+        DelayedReply(ApiType.CHAT_COMPLETIONS, delayBeforeHeaders = false, sseBeforeDisconnect = events).use { server ->
+            val calls = AtomicInteger()
+            val http = noTimeoutClient().newBuilder().addInterceptor { chain ->
+                calls.incrementAndGet()
+                chain.proceed(chain.request())
+            }.build()
+            val client = AiClient(http, optionsProvider = { AiGenerationOptions(nonStreaming = true) })
+            val result = withTimeout(4_000) { client.testChat(server.endpoint, timeoutMs = 2_000L) }
+            assertTrue("Unexpected error: ${result.error}", result.success)
+            assertEquals("OK", result.content)
+            assertTrue(server.disconnected.await(1, TimeUnit.SECONDS))
+            assertEquals(1, calls.get())
+            server.assertSingleNonStreamingRequest()
+        }
+    }
+
+    @Test
     fun streamingRetainsItsReadTimeoutForEveryApi() = runBlocking {
         ApiType.entries.forEach { api ->
             DelayedReply(api, delayBeforeHeaders = true).use { server ->
@@ -178,8 +237,10 @@ class AiClientNonStreamingTimeoutTest {
 private class DelayedReply(
     api: ApiType,
     delayBeforeHeaders: Boolean,
-    waitForDisconnect: Boolean = false
+    waitForDisconnect: Boolean = false,
+    sseBeforeDisconnect: String? = null
 ) : AutoCloseable {
+    private val awaitDisconnect = waitForDisconnect || sseBeforeDisconnect != null
     private val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).apply { soTimeout = 5_000 }
     private val executor = Executors.newSingleThreadExecutor()
     private val closed = CountDownLatch(1)
@@ -227,8 +288,13 @@ private class DelayedReply(
                     output.write(reply, 0, 1)
                     output.flush()
                 }
-                if (!delayBeforeHeaders) startBody()
-                if (waitForDisconnect) {
+                if (sseBeforeDisconnect != null) {
+                    // A close-delimited body without EOF forces the client to honor the SSE terminator.
+                    val head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    output.write((head + sseBeforeDisconnect).toByteArray(Charsets.UTF_8))
+                    output.flush()
+                } else if (!delayBeforeHeaders) startBody()
+                if (awaitDisconnect) {
                     check(input.read() == -1) { "Expected client disconnect" }
                     disconnected.countDown()
                 } else {
@@ -239,7 +305,7 @@ private class DelayedReply(
                 }
             }
         } catch (e: java.io.IOException) {
-            if (waitForDisconnect) disconnected.countDown()
+            if (awaitDisconnect) disconnected.countDown()
         }
     }
 

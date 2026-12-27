@@ -133,6 +133,8 @@ data class StyleDistillationTask(
     val canSkipBatch: Boolean get() = status == StyleDistillationTaskStatus.FAILED &&
         stage == StyleDistillationTaskStage.BATCH && completedBatches < totalBatches &&
         batchRequestFailed != false
+    val canRetrySmaller: Boolean get() = canSkipBatch && processedBatches == 0 && pendingSave == null &&
+        minOf(batchChars, totalChars) > StyleRequestBudget.SMALL_CHARS
     val isActive: Boolean get() = status == StyleDistillationTaskStatus.QUEUED || status == StyleDistillationTaskStatus.RUNNING
 }
 

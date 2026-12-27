@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.LocalWindowLayout
+
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -187,6 +189,12 @@ fun ReaderSettingsPanel(
                     )
                 }
                 HorizontalDivider(Modifier.padding(top = 20.dp, bottom = 4.dp), color = appColors.divider)
+                if (LocalWindowLayout.current.twoPanes) SettingsToggle(
+                    title = "宽屏双页",
+                    subtitle = "分页模式左右并排，滚动阅读保持单栏",
+                    checked = reader.twoPageSpreads,
+                    onChange = { checked -> onReader { it.copy(twoPageSpreads = checked) } }
+                )
                 SettingsToggle(
                     title = "全屏阅读",
                     subtitle = "隐藏手机状态栏",

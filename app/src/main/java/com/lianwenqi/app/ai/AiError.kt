@@ -22,17 +22,17 @@ enum class ResponseStopKind { CONTENT_FILTER, REFUSAL, INCOMPLETE }
  * 也可以按具体子类做差异化处理（例如 Unauthorized 引导去设置页重新填 Key）。
  */
 sealed class AiError(val userMessage: String) {
-    /** 401 / 403：API Key 无效或已过期 */
+    /** 鉴权失败。仅凭生成接口的 403 不能判定密钥失效。 */
     class Unauthorized : AiError("API Key 无效或已过期")
 
     /** IOException 等网络层失败 */
     class Network(val cause: Throwable) : AiError(networkMessageOf(cause))
 
     /** SocketTimeoutException：连接 / 读取超时 */
-    class Timeout : AiError("请求超时")
+    class Timeout(message: String = "请求超时") : AiError(message)
 
     /**
-     * 非 2xx 的 HTTP 响应（401 / 403 已单独归为 Unauthorized）。
+     * 非 2xx 的 HTTP 响应（401 已单独归为 Unauthorized）。
      *
      * 404 最常见的原因是「请求地址不存在」：baseUrl 少了 /v1，或接口类型（chat completions /
      * responses / anthropic messages）与中转站实际支持的不一致。这里把服务端返回的具体
@@ -40,6 +40,10 @@ sealed class AiError(val userMessage: String) {
      */
     class Server(val code: Int, val body: String?) : AiError(
         buildString {
+            if (code == 403) {
+                append("请求被拒绝（HTTP 403），请检查模型访问权限及供应商或中转服务的请求限制")
+                return@buildString
+            }
             if (code == 404) {
                 append("服务器返回 404（请求地址不存在）")
             } else {
@@ -53,7 +57,7 @@ sealed class AiError(val userMessage: String) {
     )
 
     /** kotlinx.serialization 反序列化失败 */
-    class Parse(val cause: Throwable) : AiError("响应格式异常")
+    class Parse(val cause: Throwable, message: String = "响应格式异常") : AiError(message)
 
     /** 本地配置不合法：apiKey / baseUrl 缺失，或 apiKey 含非法字符（如中文、控制字符） */
     class InvalidConfig(message: String) : AiError(message)

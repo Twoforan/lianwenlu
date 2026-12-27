@@ -100,7 +100,8 @@ data class ReaderSettings(
     val pageTurnSpeed: PageTurnSpeed = PageTurnSpeed.MODERATE,
     val paperInkPercent: Int = 20,
     val curlStyle: CurlStyle = CurlStyle.CLASSIC,
-    val tapGrid: ReaderTapGrid = ReaderTapGrid.Default
+    val tapGrid: ReaderTapGrid = ReaderTapGrid.Default,
+    val twoPageSpreads: Boolean = true
 )
 
 /**

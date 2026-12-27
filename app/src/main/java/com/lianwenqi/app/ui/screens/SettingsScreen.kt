@@ -1,5 +1,9 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.data.LayoutMode
+import com.lianwenqi.app.ui.LocalWindowLayout
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import com.lianwenqi.app.ui.theme.frostedBackdrop
 import com.lianwenqi.app.ui.theme.overlayColor
 import com.lianwenqi.app.ui.theme.surfaceElevation
@@ -151,15 +155,43 @@ import com.lianwenqi.app.data.BackupSections
 import com.lianwenqi.app.data.RestoreResult
 import com.lianwenqi.app.ui.appViewModel
 import com.lianwenqi.app.util.ExportUtil
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 
+/** 仅用于展示，保留接口路径，避免把 URL 中的认证信息放进测试结果或截图。 */
+private fun providerDisplayUrl(rawUrl: String): String {
+    val url = rawUrl.toHttpUrlOrNull() ?: return "地址格式无效"
+    return url.newBuilder().username("").password("").query(null).fragment(null).build().toString()
+}
+
+// 有些网关会在返回的错误说明里重复请求地址。
+private val providerUrlPattern = Regex("""https?://[^\s"'<>]+""", RegexOption.IGNORE_CASE)
+
+private fun String.hideProviderCredentials(apiKey: String): String {
+    val stripped = providerUrlPattern.replace(this) { providerDisplayUrl(it.value) }
+    return if (apiKey.isBlank()) stripped else stripped.replace(apiKey.trim(), "****")
+}
+
+internal fun chatTestMessage(modelName: String, result: AiResult, url: String, apiKey: String): String {
+    val message = if (result.success) {
+        val reply = result.content.trim().hideProviderCredentials(apiKey).replace(Regex("\\s+"), " ").take(40)
+        "对话测试成功（$modelName）" + if (reply.isBlank()) "" else "，模型返回：$reply"
+    } else {
+        val reason = result.error?.userMessage?.hideProviderCredentials(apiKey) ?: "未知错误"
+        "对话测试失败（$modelName）：$reason"
+    }
+    return "$message\n请求地址：${providerDisplayUrl(url).hideProviderCredentials(apiKey)}"
+}
+
 class SettingsViewModel(private val container: AppContainer) : ViewModel() {
+    internal val providerTests = ProviderTestState()
     private val configRepository = container.configRepository
     private val prefs = container.prefs
     private val backupRepository = container.backupRepository
@@ -217,10 +249,15 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 .onSuccess { infos ->
                     // 只回填当前密钥下仍为「未知」的模型，绝不跨密钥覆盖
                     runCatching { configRepository.syncModelContextWindows(key.id, infos) }
+                        .onFailure { if (it is CancellationException) throw it }
                     onResult(infos, null)
                 }
                 // 失败时展示按类型区分后的提示（未填 key / 非法字符 / 鉴权 / 超时 / 服务器错误…）
-                .onFailure { onResult(emptyList(), (it as? AiException)?.error?.userMessage ?: it.message) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    val error = (it as? AiException)?.error ?: AiError.fromThrowable(it)
+                    onResult(emptyList(), error.userMessage.hideProviderCredentials(key.apiKey))
+                }
         }
 
     /**
@@ -230,7 +267,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun testChat(provider: Provider, key: ProviderKey, model: AiModel?, onResult: (Boolean, String) -> Unit) =
         viewModelScope.launch {
             if (model == null) {
-                onResult(false, "该密钥下还没有模型：请先点「添加模型」添加模型")
+                onResult(false, "对话测试失败，请先为该密钥添加模型")
                 return@launch
             }
             val url = container.aiClient.chatUrl(provider.baseUrl, key.apiType)
@@ -246,14 +283,11 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 apiType = key.apiType
             )
             val result = runCatching { container.aiClient.testChat(endpoint) }
-                .getOrElse { AiResult.fail((it as? AiException)?.error ?: AiError.fromThrowable(it)) }
-            val message = if (result.success) {
-                val reply = result.content.trim().replace(Regex("\\s+"), " ").take(40)
-                "对话测试成功（${model.name}）" + if (reply.isBlank()) "" else "，模型返回：$reply"
-            } else {
-                result.error?.userMessage ?: "对话测试失败"
-            }
-            onResult(result.success, "$message\n请求地址：$url")
+                .getOrElse {
+                    if (it is CancellationException) throw it
+                    AiResult.fail((it as? AiException)?.error ?: AiError.fromThrowable(it))
+                }
+            onResult(result.success, chatTestMessage(model.name, result, url, key.apiKey))
         }
 
     fun saveModel(model: AiModel) = viewModelScope.launch { configRepository.saveModel(model) }
@@ -267,6 +301,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun savePrompt(prompt: Prompt) = viewModelScope.launch { configRepository.savePrompt(prompt) }
     fun deletePrompt(id: Long) = viewModelScope.launch { configRepository.deletePrompt(id) }
 
+    fun setLayout(mode: LayoutMode) = viewModelScope.launch { prefs.setLayoutMode(mode) }
     fun setNight(v: Boolean) = viewModelScope.launch { prefs.setNightMode(v) }
 
     // ---------------- 数据备份 / 数据恢复 ----------------
@@ -347,7 +382,12 @@ fun SettingsScreen(
 
     // 默认停在「通用」页：点击底部「设置」以及从 AI 工具 / 前缀词管理 / 检查更新等子页面返回时，
     // 都会回到该页（返回时本页重新组合，记住的 tab 复位为默认值 2）
-    var tab by remember { mutableStateOf(2) }
+    var tab by rememberSaveable { mutableStateOf(2) }
+    var showLayout by rememberSaveable { mutableStateOf(false) }
+    if (showLayout) LayoutModeDialog(onDismiss = { showLayout = false }) {
+        showLayout = false
+        vm.setLayout(it)
+    }
     var editProvider by remember { mutableStateOf<Provider?>(null) }
     var showProviderDialog by remember { mutableStateOf(false) }
     // 密钥弹窗：addKeyFor 非空表示「添加」；editKey 非空表示「编辑」
@@ -446,10 +486,11 @@ fun SettingsScreen(
         }
     }
 
+    val pageBackground = settingsPageBackground(nightMode)
     // 弹窗使用独立原生窗口处理系统栏与键盘边距，定位不受页面布局影响。
     Box(Modifier.fillMaxSize()) {
         Scaffold(
-            containerColor = settingsPageBackground(nightMode),
+            containerColor = pageBackground,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 SettingsPageHeader(
@@ -461,9 +502,12 @@ fun SettingsScreen(
                 )
             }
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding)) {
+            Row(Modifier.fillMaxSize().padding(padding).background(pageBackground)) {
+                if (LocalWindowLayout.current.twoPanes) SettingsSideMenu(tab) { tab = it }
+                Column(Modifier.weight(1f)) {
                 when (tab) {
                     0 -> ProvidersTab(
+                        tests = vm.providerTests,
                         providers = providers,
                         providerKeys = providerKeys,
                         models = models,
@@ -494,6 +538,7 @@ fun SettingsScreen(
                     else -> Box(Modifier.fillMaxSize()) {
                         GeneralSettingsTab(
                             nightMode = nightMode,
+                            onOpenLayout = { showLayout = true },
                             onOpenManual = onOpenManual,
                             onOpenPrefix = onOpenPrefix,
                             onOpenBackup = onOpenBackup,
@@ -778,6 +823,7 @@ fun SettingsScreen(
                     }
                     }
                 }
+                }
             }
         }
 
@@ -1046,6 +1092,16 @@ private fun providerUiColors(): ProviderUiColors {
     return remember(palette) { ProviderUiColors(palette) }
 }
 
+internal data class ProviderTestResult(val success: Boolean, val message: String)
+
+/** 两种测试独立更新，切换设置标签后仍能看到在途状态和结果，避免重复点击计费。 */
+internal class ProviderTestState {
+    var reading by mutableStateOf<Long?>(null)
+    var chatting by mutableStateOf<Long?>(null)
+    val readResults = mutableStateMapOf<Long, ProviderTestResult>()
+    val chatResults = mutableStateMapOf<Long, ProviderTestResult>()
+}
+
 @Composable
 internal fun ProvidersTab(
     providers: List<Provider>,
@@ -1066,14 +1122,10 @@ internal fun ProvidersTab(
     onDeleteModel: (AiModel) -> Unit,
     onSetActive: (AiModel) -> Unit,
     onFetchModels: (Provider, ProviderKey, (List<RemoteModelInfo>, String?) -> Unit) -> Unit,
-    onTestChat: (Provider, ProviderKey, AiModel?, (Boolean, String) -> Unit) -> Unit
+    onTestChat: (Provider, ProviderKey, AiModel?, (Boolean, String) -> Unit) -> Unit,
+    tests: ProviderTestState = remember { ProviderTestState() }
 ) {
     val context = LocalContext.current
-    // 「测试读取 / 测试对话」正在测试的密钥 id，与测试结果文案（key = 密钥 id）
-    var testingKeyId by remember { mutableStateOf<Long?>(null) }
-    var testingChatKeyId by remember { mutableStateOf<Long?>(null) }
-    val testResults = remember { mutableStateMapOf<Long, String>() }
-    val testOk = remember { mutableStateMapOf<Long, Boolean>() }
     // 二次确认删除：值为 "m<模型id>" 或 "k<密钥id>"，点其他任意操作都会清空
     var pendingDelete by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<DeleteTarget?>(null) }
@@ -1228,7 +1280,7 @@ internal fun ProvidersTab(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    p.baseUrl,
+                                    remember(p.baseUrl) { providerDisplayUrl(p.baseUrl) },
                                     modifier = Modifier.weight(1f),
                                     fontSize = 10.sp,
                                     lineHeight = 14.sp,
@@ -1361,37 +1413,38 @@ internal fun ProvidersTab(
                                         }
                                         Spacer(Modifier.height(8.dp))
                                         ProviderKeyActions(
-                                            reading = testingKeyId == key.id,
-                                            chatting = testingChatKeyId == key.id,
-                                            readEnabled = testingKeyId == null,
-                                            chatEnabled = testingChatKeyId == null,
+                                            reading = tests.reading == key.id,
+                                            chatting = tests.chatting == key.id,
+                                            readEnabled = tests.reading == null,
+                                            chatEnabled = tests.chatting == null,
                                             onAdd = { pendingDelete = null; onAddModel(p, key) },
-                                            onRead = {
-                                                testingKeyId = key.id
-                                                testResults.remove(key.id)
+                                            onRead = read@{
+                                                if (tests.reading != null) return@read
+                                                tests.reading = key.id
+                                                tests.readResults.remove(key.id)
                                                 onFetchModels(p, key) { list, err ->
-                                                    testingKeyId = null
-                                                    testOk[key.id] = err == null
+                                                    tests.reading = null
                                                     val hint = if (p.baseUrl.trim().trimEnd('/').endsWith("/v1")) ""
-                                                    else "；可尝试在 baseUrl 后面添加 /v1 试试看"
-                                                    testResults[key.id] = when {
-                                                        err != null -> err + hint
+                                                    else "。可尝试在 baseUrl 后添加 /v1"
+                                                    val msg = when {
+                                                        err != null -> "读取模型失败：$err" + hint
                                                         list.isEmpty() ->
-                                                            "连接成功，但未读取到模型（请检查 API Key / baseUrl）" + hint
-                                                        else -> "连接成功，读取到 ${list.size} 个模型"
+                                                            "模型列表为空，请检查 API Key 和 baseUrl" + hint
+                                                        else -> "读取成功，共 ${list.size} 个模型"
                                                     }
-                                                    Toast.makeText(context, testResults[key.id], Toast.LENGTH_SHORT).show()
+                                                    tests.readResults[key.id] = ProviderTestResult(err == null, msg)
+                                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                                 }
                                             },
-                                            onChat = {
+                                            onChat = chat@{
+                                                if (tests.chatting != null) return@chat
                                                 val model = keyModels.firstOrNull { it.id == activeModelId }
                                                     ?: keyModels.firstOrNull()
-                                                testingChatKeyId = key.id
-                                                testResults.remove(key.id)
+                                                tests.chatting = key.id
+                                                tests.chatResults.remove(key.id)
                                                 onTestChat(p, key, model) { ok, msg ->
-                                                    testingChatKeyId = null
-                                                    testOk[key.id] = ok
-                                                    testResults[key.id] = msg
+                                                    tests.chatting = null
+                                                    tests.chatResults[key.id] = ProviderTestResult(ok, msg)
                                                     Toast.makeText(
                                                         context,
                                                         msg.lineSequence().first(),
@@ -1400,8 +1453,7 @@ internal fun ProvidersTab(
                                                 }
                                             }
                                         )
-                                        testResults[key.id]?.let { msg ->
-                                            val ok = testOk[key.id] == true
+                                        listOfNotNull(tests.readResults[key.id], tests.chatResults[key.id]).forEach { (ok, msg) ->
                                             Spacer(Modifier.height(8.dp))
                                             Row(
                                                 Modifier
@@ -1410,7 +1462,7 @@ internal fun ProvidersTab(
                                                     .clip(RoundedCornerShape(8.dp))
                                                     .background(
                                                         if (ok) appColors.success.copy(alpha = 0.08f)
-                                                        else scheme.errorContainer.copy(alpha = 0.6f)
+                                                        else scheme.errorContainer
                                                     )
                                                     .padding(8.dp)
                                             ) {
@@ -1424,7 +1476,7 @@ internal fun ProvidersTab(
                                                 Text(
                                                     msg,
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = if (ok) appColors.success else scheme.onErrorContainer
+                                                    color = if (ok) appColors.success else colors.text
                                                 )
                                             }
                                         }

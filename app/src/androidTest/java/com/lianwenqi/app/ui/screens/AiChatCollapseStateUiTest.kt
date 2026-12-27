@@ -26,6 +26,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -35,9 +37,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.LianWenQiApplication
+import com.lianwenqi.app.agent.ui.AgentChatMode
 import com.lianwenqi.app.data.entity.ChatMessage
 import com.lianwenqi.app.data.entity.ChatRole
 import com.lianwenqi.app.data.entity.ChatSession
+import com.lianwenqi.app.ui.appViewModel
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -49,7 +53,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Exercise the real editor drawer, Room observation and existing message collapse storage. */
+/** Exercise the main chat and editor drawer with Room and the existing collapse preferences. */
 @RunWith(AndroidJUnit4::class)
 class AiChatCollapseStateUiTest {
     @get:Rule
@@ -83,6 +87,70 @@ class AiChatCollapseStateUiTest {
         groupKeys.forEach { container.prefs.setChatGroupExpanded(it, false) }
         ownedBooks.forEach { container.bookRepository.deleteBook(it) }
         container.prefs.setActiveModelId(originalModelId)
+    }
+
+    private fun showMainChat(target: Long): AiChatViewModel {
+        runBlocking { groupKeys.forEach { container.prefs.setChatGroupExpanded(it, false) } }
+        lateinit var vm: AiChatViewModel
+        compose.setContent {
+            CompositionLocalProvider(LocalViewModelStoreOwner provides requireNotNull(owner)) {
+                MaterialTheme {
+                    vm = appViewModel(key = "ai-main") { AiChatViewModel(it) }
+                    NormalAiChatScreen(null, AgentChatMode.NORMAL, {}, vm)
+                }
+            }
+        }
+        compose.runOnIdle { vm.openSession(ownedSessions.single()) }
+        compose.waitUntil(10_000) { vm.messages.value.any { it.id == target } }
+        return vm
+    }
+
+    @Test
+    fun readingOlderRoundsWhileWaitingDoesNotJumpBackWhenTheFirstTextArrives() {
+        val target = history(rounds = 12, bindChapter = false).userIds.last()
+        val vm = showMainChat(target)
+        compose.runOnIdle { vm.beginPendingReply(target) }
+        compose.waitUntil(10_000) { "r:$target" in vm.expandedChatGroups.value }
+        val list = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex), useUnmergedTree = true)
+        list.performTouchInput { swipeDown() }
+        list.performScrollToIndex(0)
+        compose.onNodeWithText("第1轮对话", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { vm.streamingContent.value = "迟到的回复" }
+        compose.onNodeWithText("第1轮对话", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun mainChatRevealsOnlyThePendingRoundAndRespectsManualCollapse() {
+        val fixture = history(rounds = 2, bindChapter = false)
+        val target = fixture.userIds.last()
+        val key = "r:$target"
+        val vm = showMainChat(target)
+        compose.runOnIdle {
+            assertEquals(emptySet<String>(), vm.expandedChatGroups.value.intersect(groupKeys))
+            // Drive the live UI without making a provider request.
+            vm.beginPendingReply(target)
+            vm.streamingContent.value = "本轮正在生成"
+        }
+        compose.waitUntil(10_000) { key in vm.expandedChatGroups.value }
+        // The main screen's clickable background merges text above the scrollable list.
+        compose.onNodeWithText("本轮正在生成", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(setOf(key), vm.expandedChatGroups.value.intersect(groupKeys))
+        compose.onNodeWithText("第2轮对话", useUnmergedTree = true).performScrollTo().assertIsDisplayed().performClick()
+        compose.waitUntil(10_000) { key !in vm.expandedChatGroups.value }
+        compose.runOnIdle { vm.streamingContent.value = "后续增量" }
+        runBlocking { container.chatRepository.updateMessageContent(fixture.replyIds.last(), "已落库回复") }
+        compose.waitUntil(10_000) { vm.messages.value.any { it.content == "已落库回复" } }
+        compose.onNodeWithText("后续增量", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(emptySet<String>(), vm.expandedChatGroups.value.intersect(groupKeys))
+        compose.runOnIdle { vm.pendingReplyToId.value = 0L }
+        // A fast non-streaming reply can finish before Compose observes the in-progress state.
+        compose.runOnIdle {
+            vm.beginPendingReply(target)
+            vm.pendingReplyToId.value = 0L
+        }
+        compose.waitUntil(10_000) { key in vm.expandedChatGroups.value }
+        assertEquals(0L, vm.replyToReveal.value)
+        compose.onNodeWithText("已落库回复", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

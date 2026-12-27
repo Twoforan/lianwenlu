@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.LocalWindowLayout
+
 import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
@@ -540,9 +542,9 @@ fun BookshelfScreen(
                         }
                     }
                 } else {
-                    // 图墙模式：一行三本，封面 110×135，书名与置顶同一行
+                    // 手机沿用三列；大屏按扣除侧边导航后的实际可用宽度排布。
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
+                        columns = if (LocalWindowLayout.current.rail) GridCells.Adaptive(112.dp) else GridCells.Fixed(3),
                         state = gridState,
                         modifier = Modifier.fillMaxSize().testTag("bookshelf-grid"),
                         contentPadding = PaddingValues(

@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.lianwenqi.app.ai.AiError
+import com.lianwenqi.app.ai.AiResult
 import com.lianwenqi.app.ai.RemoteModelInfo
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.Provider
@@ -48,6 +50,7 @@ import com.lianwenqi.app.data.entity.ProviderKey
 import com.lianwenqi.app.ui.theme.LianWenQiTheme
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -268,6 +271,69 @@ class ProviderSettingsUiTest {
     }
 
     @Test
+    fun readAndChatResultsSurviveOverlappingProbesAndRetriesInEitherOrder() {
+        val fixture = populatedFixture().apply {
+            activeModelId = alternateModel.id
+            deferTests = true
+        }
+        showFixture(fixture)
+        val models = List(40) { RemoteModelInfo("fixture-$it") }
+        val readMessage = "读取成功，共 40 个模型"
+        val chatMessage = chatTestMessage(
+            alternateModel.name, AiResult.fail(AiError.Timeout()), provider.baseUrl + "/chat/completions", mainKey.apiKey
+        )
+        fun read() = composeRule.onNodeWithText("测试读取").performScrollTo().performClick()
+        fun chat() = composeRule.onNodeWithText("测试会话").performScrollTo().performClick()
+        fun checkResults() {
+            composeRule.onNodeWithText(readMessage).performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText(chatMessage).performScrollTo().assertIsDisplayed()
+        }
+
+        chat()
+        read()
+        composeRule.runOnIdle { fixture.visible = false }
+        composeRule.runOnIdle { fixture.visible = true }
+        composeRule.onAllNodesWithText("测试中…").assertCountEquals(2)
+        composeRule.runOnIdle {
+            assertEquals(Triple(provider.id, mainKey.id, alternateModel.id), fixture.chatCalls.single())
+            fixture.completeChat(false, chatMessage)
+        }
+        composeRule.onNodeWithText(chatMessage).performScrollTo().assertIsDisplayed()
+        composeRule.runOnIdle { fixture.completeRead(models, null) }
+        checkResults()
+
+        read()
+        composeRule.onNodeWithText(readMessage).assertDoesNotExist()
+        composeRule.onNodeWithText(chatMessage).performScrollTo().assertIsDisplayed()
+        composeRule.runOnIdle { fixture.completeRead(models, null) }
+        chat()
+        composeRule.onNodeWithText(chatMessage).assertDoesNotExist()
+        composeRule.onNodeWithText(readMessage).performScrollTo().assertIsDisplayed()
+        read()
+        composeRule.runOnIdle { fixture.completeRead(models, null) }
+        composeRule.runOnIdle { fixture.completeChat(false, chatMessage) }
+        checkResults()
+    }
+
+    @Test
+    fun chatFailureShowsModelAndRouteWithoutUrlCredentialsEvenWhenEchoedByGateway() {
+        val url = "http://demo:secret@127.0.0.1:8765/v1/chat/completions?key=query-secret#hidden"
+        val safe = "http://127.0.0.1:8765/v1/chat/completions"
+        val echo = "fixture-secret"
+        val message = chatTestMessage(mainModel.name, AiResult.fail(AiError.Server(502, "Bearer $echo URL $url")), url, echo)
+        assertFalse(chatTestMessage(mainModel.name, AiResult.ok("Bearer $echo"), url, echo).contains(echo))
+        assertTrue(message.contains(mainModel.name))
+        assertTrue(message.contains("502"))
+        assertTrue(message.endsWith("请求地址：$safe"))
+        listOf("demo", "secret", "key=", "hidden").forEach { assertFalse(message.contains(it)) }
+
+        val fixture = populatedFixture().apply { providers = listOf(provider.copy(baseUrl = url)) }
+        showFixture(fixture)
+        composeRule.onNodeWithText(safe).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("secret", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun emptyStateCanAddProviderAndSaveLightDarkAndNarrowReviewScreenshots() {
         val fixture = Fixture(emptyList(), emptyList(), emptyList(), 0L, emptySet())
         var variant by mutableStateOf(ReviewVariant())
@@ -329,6 +395,7 @@ class ProviderSettingsUiTest {
                         if (fixture.visible) {
                             Box(Modifier.weight(1f)) {
                                 ProvidersTab(
+                                    tests = fixture.tests,
                                     providers = fixture.providers,
                                     providerKeys = fixture.providerKeys,
                                     models = fixture.models,
@@ -363,11 +430,13 @@ class ProviderSettingsUiTest {
                                     },
                                     onFetchModels = { owner, key, complete ->
                                         fixture.readCalls += owner.id to key.id
-                                        complete(listOf(RemoteModelInfo("local-fixture-model")), null)
+                                        if (fixture.deferTests) fixture.completeRead = complete
+                                        else complete(listOf(RemoteModelInfo("local-fixture-model")), null)
                                     },
                                     onTestChat = { owner, key, model, complete ->
                                         fixture.chatCalls += Triple(owner.id, key.id, model?.id)
-                                        complete(true, "本地会话成功：${key.name}")
+                                        if (fixture.deferTests) fixture.completeChat = complete
+                                        else complete(true, "本地会话成功：${key.name}")
                                     }
                                 )
                             }
@@ -423,6 +492,10 @@ class ProviderSettingsUiTest {
         val deleteCalls = mutableListOf<String>()
         val readCalls = mutableListOf<Pair<Long, Long>>()
         val chatCalls = mutableListOf<Triple<Long, Long, Long?>>()
+        var deferTests = false
+        val tests = ProviderTestState()
+        lateinit var completeRead: (List<RemoteModelInfo>, String?) -> Unit
+        lateinit var completeChat: (Boolean, String) -> Unit
     }
 
     private companion object {

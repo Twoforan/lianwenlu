@@ -1,5 +1,15 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.LocalWindowLayout
+import com.lianwenqi.app.data.entity.OutlineItem
+import androidx.compose.ui.input.key.*
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
@@ -162,7 +172,8 @@ fun ChapterEditorScreen(
     val outline by vm.outline.collectAsState()
     val oversizedChapter by vm.oversizedChapter.collectAsState()
 
-    var currentId by remember { mutableStateOf(chapterId) }
+    var currentId by rememberSaveable { mutableStateOf(chapterId) }
+    var loaded by remember(currentId) { mutableStateOf(false) }
     val summaryTagFlow = remember(currentId) { vm.observeSummaryTags(currentId) }
     val summaryTags by summaryTagFlow.collectAsState(initial = emptyList())
     val profileTags by vm.summaryTagProfileTags.collectAsState()
@@ -182,7 +193,27 @@ fun ChapterEditorScreen(
     var summaryExpanded by remember(currentId) { mutableStateOf(false) }
     var editingTitle by remember { mutableStateOf(false) }
     // 记住侧边 AI 的展开状态：进入预览/阅读页再返回时，原来展开的仍展开、原来关闭的仍关闭
-    var aiOpen by rememberSaveable { mutableStateOf(false) }
+    val layout = LocalWindowLayout.current
+    var catalogOpen by rememberSaveable { mutableStateOf(true) }
+    var aiPreference by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val aiOpen = aiPreference ?: layout.threePanes
+    var focusMode by rememberSaveable { mutableStateOf(false) }
+    var leftWidth by rememberSaveable { mutableStateOf(250f) }
+    var rightWidth by rememberSaveable { mutableStateOf(410f) }
+    var editingOutline by remember { mutableStateOf<OutlineItem?>(null) }
+    val widths = layout.editorWidths(catalogOpen && !focusMode, aiOpen && !focusMode,
+        leftWidth.toInt(), rightWidth.toInt())
+    val showCatalog = widths.catalog > 0
+    val docked = widths.assistant > 0
+    fun toggleCatalog() {
+        catalogOpen = !showCatalog
+        if (catalogOpen && !layout.threePanes) aiPreference = false
+    }
+    fun toggleFocus() {
+        panel = null
+        findVisible = false
+        focusMode = !focusMode
+    }
     // 正文是否拿到了焦点：梗概输入框聚焦时不能按正文光标去「顶起」，否则会把视野拽到正文
     var bodyFocused by remember { mutableStateOf(false) }
     // 梗概输入框的焦点与布局：聚焦时按梗概光标顶起，与正文共用同一套「只顶起、不居中」策略
@@ -329,11 +360,12 @@ fun ChapterEditorScreen(
     }
 
     // 返回键优先收起面板，而不是直接退出编辑页
-    BackHandler(enabled = aiOpen || findVisible || panel != null) {
+    BackHandler(enabled = focusMode || aiOpen || findVisible || panel != null) {
         when {
-            aiOpen -> aiOpen = false
+            focusMode -> focusMode = false
+            panel != null -> panel = null
             findVisible -> findVisible = false
-            else -> panel = null
+            else -> aiPreference = false
         }
     }
 
@@ -360,6 +392,7 @@ fun ChapterEditorScreen(
             // 记住上次退出的光标：进入章节后滚到该处
             restoreCursor = if (cursor > 0) cursor else -1
             undoStack.clear(); redoStack.clear()
+            loaded = true
         }
     }
 
@@ -372,7 +405,7 @@ fun ChapterEditorScreen(
     DisposableEffect(currentId) {
         val editingId = currentId
         onDispose {
-            vm.saveChapter(editingId, title, summary.text, content.text, content.selection.start)
+            if (loaded) vm.saveChapter(editingId, title, summary.text, content.text, content.selection.start)
         }
     }
 
@@ -558,11 +591,39 @@ fun ChapterEditorScreen(
     // 正文和面板圆角外必须使用同一底色及遮罩，否则圆角外会露出亮色方角。
     val editorBackground = Modifier.background(Color(style.backgroundColor))
     val panelScrim = if (panel != null) Modifier.background(Color.Black.copy(alpha = 0.14f)) else Modifier
-    Box(Modifier.fillMaxSize()) {
+    val assistantChapterId = currentId
+    val left = widths.catalog.dp
+    val right = widths.assistant.dp
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+        when {
+            event.type != KeyEventType.KeyDown -> false
+            focusMode && event.key == Key.Escape -> { toggleFocus(); true }
+            layout.twoPanes && event.key == Key.F11 -> { toggleFocus(); true }
+            layout.twoPanes && !focusMode && event.isCtrlPressed && event.key == Key.B -> { toggleCatalog(); true }
+            else -> false
+        }
+    }) {
+    if (showCatalog) {
+        EditorCatalog(volumes, chapters, outline, currentId,
+            onChapter = { target ->
+                if (loaded) {
+                    focusManager.clearFocus()
+                    panel = null
+                    findVisible = false
+                    currentId = target
+                }
+            }, onEdit = { editingOutline = it }, modifier = Modifier.width(left - PaneGripWidth))
+        PaneGrip("调整目录宽度", Modifier.padding(start = left - PaneGripWidth)) { delta ->
+            leftWidth = (widths.catalog + delta).coerceIn(200f, 360f)
+        }
+    }
     Scaffold(
+        modifier = Modifier.padding(start = left, end = right),
         containerColor = chrome.page,
         topBar = {
-            ChapterEditorHeader(
+            if (!focusMode) ChapterEditorHeader(
+                onToggleCatalog = if (layout.twoPanes) ::toggleCatalog else null,
+                onFocusMode = if (layout.twoPanes) ::toggleFocus else null,
                 title = title,
                 bookTitle = book?.title.orEmpty(),
                 wordCount = wordCount,
@@ -574,14 +635,14 @@ fun ChapterEditorScreen(
                     keyboard?.hide()
                     findVisible = false
                     panel = null
-                    aiOpen = false
+                    aiPreference = false
                     onBack()
                 },
                 onEditTitle = { editingTitle = true },
                 onNewChapter = {
                     vm.createChapter(null) { newId ->
                         currentId = newId
-                        aiOpen = true
+                        aiPreference = true
                     }
                 },
                 onUndo = {
@@ -603,12 +664,12 @@ fun ChapterEditorScreen(
                     keyboard?.hide()
                     findVisible = false
                     panel = null
-                    aiOpen = true
+                    aiPreference = !aiOpen
                 }
             )
         },
         bottomBar = {
-            Column(
+            if (!focusMode) Column(
                 Modifier
                     .background(chrome.page)
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
@@ -784,10 +845,14 @@ fun ChapterEditorScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .then(editorBackground)
+                .then(if (focusMode) Modifier.imePadding() else Modifier)
                 .testTag("chapter-editor-viewport")
         ) {
             Column(
                 Modifier
+                    .align(Alignment.TopCenter)
+                    .then(if (focusMode) Modifier.widthIn(max = 760.dp)
+                        .padding(top = if (layout.width < 856) 48.dp else 0.dp) else Modifier)
                     .fillMaxSize()
                     .verticalScroll(editorScroll)
                     .padding(horizontal = format.paddingHorizontal.dp)
@@ -832,6 +897,7 @@ fun ChapterEditorScreen(
                 Spacer(Modifier.height(24.dp))
                 BasicTextField(
                     value = content,
+                    enabled = loaded,
                     onValueChange = { pushChange(withColonQuote(withAutoIndent(it))) },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -888,7 +954,7 @@ fun ChapterEditorScreen(
 
             AnimatedVisibility(
                 visible = (fastScrollVisible || fastScrollDragging) &&
-                    !aiOpen && panel == null && editorScroll.maxValue > 0,
+                    (!aiOpen || docked || focusMode) && panel == null && editorScroll.maxValue > 0,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier
@@ -932,15 +998,28 @@ fun ChapterEditorScreen(
         }
     }
 
+        if (focusMode) {
+            IconButton(onClick = ::toggleFocus, modifier = Modifier.align(Alignment.TopEnd).systemBarsPadding()) {
+                Icon(Icons.Filled.FullscreenExit, "退出专注写作", tint = chrome.accent)
+            }
+        }
+        if (docked) {
+            PaneGrip("调整 AI 宽度", Modifier.align(Alignment.CenterEnd).padding(end = right - PaneGripWidth)) { delta ->
+                rightWidth = (widths.assistant - delta).coerceIn(360f, 540f)
+            }
+        }
         AiAssistantDrawer(
-            visible = aiOpen,
+            visible = aiOpen && !focusMode,
+            dockedWidth = if (layout.twoPanes) (right - PaneGripWidth).coerceAtLeast(0.dp) else null,
             bookId = bookId,
             chapterId = currentId,
-            onDismiss = { aiOpen = false },
+            onDismiss = { aiPreference = false },
             onWriteToChapter = { text ->
+                if (assistantChapterId != currentId || !loaded) return@AiAssistantDrawer
                 if (content.text.isBlank()) writeAiToChapter(text) else pendingAiWrite = text
             },
             onGeneratedSummary = { text ->
+                if (assistantChapterId != currentId || !loaded) return@AiAssistantDrawer
                 if (summary.text.isBlank()) applyGeneratedSummary(text) else pendingAiSummary = text
             },
             onPrevChapter = {
@@ -953,7 +1032,7 @@ fun ChapterEditorScreen(
                 val prev = if (idx > 0) ordered[idx - 1] else null
                 if (prev != null) {
                     currentId = prev.id
-                    aiOpen = true
+                    aiPreference = true
                 } else {
                     Toast.makeText(context, "已经是第一章了，没有上一章", Toast.LENGTH_SHORT).show()
                 }
@@ -968,11 +1047,11 @@ fun ChapterEditorScreen(
                 val next = if (idx >= 0) ordered.getOrNull(idx + 1) else null
                 if (next != null) {
                     currentId = next.id
-                    aiOpen = true
+                    aiPreference = true
                 } else {
                     vm.createChapter(cur?.volumeId) { newId ->
                         currentId = newId
-                        aiOpen = true
+                        aiPreference = true
                     }
                 }
             },
@@ -985,6 +1064,18 @@ fun ChapterEditorScreen(
 
     }
 
+    editingOutline?.let { item ->
+        OutlineEditorDialog(
+            categoryKey = item.category, categoryLabel = com.lianwenqi.app.data.entity.outlineCategoryLabel(item.category),
+            references = outline,
+            initial = item, loadFields = { vm.outlineFields(it) ?: defaultOutlineFields(it) },
+            onSaveFields = { vm.saveOutlineFields(item.category, it) }, onDismiss = { editingOutline = null },
+            onSave = { fields ->
+                vm.saveOutline(item.copy(title = outlineTitleOf(fields), content = outlineContentOf(fields)))
+                editingOutline = null
+            }
+        )
+    }
     // 本章已有内容时，正文与梗概共用覆盖确认样式。
     pendingAiWrite?.let { text ->
         ChapterOverwriteDialog(

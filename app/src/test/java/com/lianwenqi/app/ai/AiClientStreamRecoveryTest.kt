@@ -53,6 +53,144 @@ class AiClientStreamRecoveryTest {
     private val turns = listOf(ChatTurn(ChatRole.USER, "Write a chapter"))
     private val errorEvent = """{"type":"error","error":{"message":"stream failed"}}"""
 
+    @Test fun probeReadsUnexpectedStreamInOneRequestEvenWithTheWrongMediaType() = runBlocking {
+        val stream = "\uFEFF: keep-alive\r\n\r\nevent: message\r\n" + sse(listOf(
+            """{"choices":[{"delta":{"reasoning_content":"thinking"}}]}""",
+            """{"choices":[{"delta":{"content":[{"type":"text","text":"O"}]}}]}""",
+            """{"choices":[{"delta":{"content":"K"},"finish_reason":"stop"}]}""",
+            """{"choices":[],"usage":{"prompt_tokens":94,"completion_tokens":19}}""",
+            "[DONE]"
+        ))
+        val transport = ScriptedTransport(listOf(Reply(stream, "application/json")))
+        val result = AiClient(transport.client).testChat(endpoint(ApiType.CHAT_COMPLETIONS))
+        assertTrue(result.success)
+        assertEquals("OK", result.content)
+        assertEquals("thinking", result.reasoning)
+        assertEquals(94, result.storedPromptTokens)
+        assertEquals(19, result.completionTokens)
+        assertEquals(1, transport.requests.size)
+    }
+
+    @Test fun streamedRequestAcceptsMultilineJsonWithoutRoleAndEmitsTextExactlyOnce() = runBlocking {
+        val body = """
+            {
+              "choices":[{"message":{"content":[{"type":"text","text":"正文"},
+                {"type":"thinking","text":"private"},{"type":"output_text","text":"内容"}]},"finish_reason":"stop"}]
+            }
+        """.trimIndent()
+        val transport = ScriptedTransport(listOf(Reply(body)))
+        val emitted = StringBuilder()
+        val result = AiClient(transport.client).chat(endpoint(ApiType.CHAT_COMPLETIONS), turns,
+            onDelta = { dc, _ -> emitted.append(dc) })
+        assertTrue(result.success)
+        assertEquals("正文内容", result.content)
+        assertEquals(result.content, emitted.toString())
+        assertEquals(1, transport.requests.size)
+    }
+
+    @Test fun fullMessagesInEventsWorkAloneAndDoNotRepeatEarlierDeltas() = runBlocking {
+        val message = """{"choices":[{"message":{"content":"OK"},"finish_reason":"stop"}]}"""
+        for (events in listOf(emptyList(), deltaEvents(ApiType.CHAT_COMPLETIONS, "OK", ""))) {
+            val transport = ScriptedTransport(listOf(Reply(sse(events + message + "[DONE]"))))
+            val emitted = StringBuilder()
+            val result = AiClient(transport.client).chat(endpoint(ApiType.CHAT_COMPLETIONS), turns,
+                onDelta = { dc, _ -> emitted.append(dc) })
+            assertEquals("OK", result.content)
+            assertEquals("OK", emitted.toString())
+            assertEquals(1, transport.requests.size)
+        }
+    }
+
+    @Test fun fullMessageTakesPriorityOverEmptyCompatibilityFieldsAndCompletesPartialDeltas() = runBlocking {
+        val api = ApiType.CHAT_COMPLETIONS
+        val full = """{"choices":[{"delta":{"content":""},"text":"","message":{"content":"OK","reasoning_content":"thought"}}]}"""
+        for (body in listOf(full, sse(deltaEvents(api, "O", "th") + "ping" + full + full + "[DONE]"))) {
+            val transport = ScriptedTransport(listOf(Reply(body)))
+            val text = StringBuilder()
+            val reasoning = StringBuilder()
+            val result = AiClient(transport.client).chat(endpoint(api), turns, onDelta = { dc, dr ->
+                text.append(dc)
+                reasoning.append(dr)
+            })
+            assertTrue(result.success)
+            assertEquals("OK", result.content)
+            assertEquals("thought", result.reasoning)
+            assertEquals(result.content, text.toString())
+            assertEquals(result.reasoning, reasoning.toString())
+            assertEquals(1, transport.requests.size)
+        }
+    }
+
+    @Test fun fullToolCallSurvivesEmptyEndFrameButCannotPassAChatProbeByItself() = runBlocking {
+        val events = sse(listOf(
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"save","arguments":"{"}}]}}]}""",
+            """{"choices":[{"message":{"tool_calls":[{"id":"c","function":{"name":"save","arguments":"{\"id\":1}"}}]}}]}""",
+            """{"choices":[{"message":{},"finish_reason":"tool_calls"}]}""", "[DONE]"
+        ))
+        val transport = ScriptedTransport(listOf(Reply(events), Reply(events)))
+        val client = AiClient(transport.client)
+        val endpoint = endpoint(ApiType.CHAT_COMPLETIONS)
+        val result = client.chat(endpoint, turns, tools = listOf(AiToolSpec("save", "save", "{}")), onDelta = { _, _ -> })
+        assertTrue(result.success)
+        assertEquals(listOf(AiToolCall("c", "save", """{"id":1}""")), result.toolCalls)
+        assertTrue(client.testChat(endpoint).error is AiError.Parse)
+        assertEquals(2, transport.requests.size)
+    }
+
+    @Test fun chatStreamFailureKeepsOnlyPreviouslyReceivedFragmentsWithoutRetry() = runBlocking {
+        val api = ApiType.CHAT_COMPLETIONS
+        val error = """{"error":{"message":"failed"},"choices":[{"delta":{"content":"discard"}}]}"""
+        val prefix = sse(deltaEvents(api, "received", "thought"))
+        for (ending in listOf("", "<html>private</html>", sse(listOf(error, "[DONE]")), sse(listOf("{private", "[DONE]")))) {
+            val transport = ScriptedTransport(listOf(Reply(prefix + ending)))
+            val emitted = StringBuilder()
+            val result = AiClient(transport.client).chat(endpoint(api), turns, onDelta = { dc, _ -> emitted.append(dc) })
+            assertFalse(result.success)
+            assertEquals("received", result.partialContent)
+            assertEquals("received", emitted.toString())
+            assertEquals("thought", result.reasoning)
+            assertEquals(1, transport.requests.size)
+        }
+    }
+
+    @Test fun probeDoesNotAutoContinueEvenAtOutputLimit() = runBlocking {
+        val transport = ScriptedTransport(listOf(Reply("""{"choices":[{"message":{"content":""},"finish_reason":"length"}]}""")))
+        val client = AiClient(transport.client, optionsProvider = { AiGenerationOptions(antiTruncation = true) })
+        val result = client.testChat(endpoint(ApiType.CHAT_COMPLETIONS))
+        assertTrue(result.error is AiError.OutputLimit)
+        assertEquals(1, transport.requests.size)
+    }
+
+    @Test fun emptyMalformedAndReasoningOnlyResponsesGiveSafeErrorsWithoutRetry() = runBlocking {
+        for ((body, hint) in listOf(
+            "" to "没有返回数据",
+            "<html>private</html>" to "网页",
+            "{private" to "JSON",
+            "data: {private\n\ndata: [DONE]\n" to "SSE",
+            """{"choices":[{"message":{"reasoning_content":"private"}}]}""" to "思考内容",
+            "data: [DONE]\n" to "正文"
+        )) {
+            val transport = ScriptedTransport(listOf(Reply(body)))
+            val result = AiClient(transport.client).chat(endpoint(ApiType.CHAT_COMPLETIONS), turns, onDelta = { _, _ -> })
+            assertFalse(result.success)
+            assertTrue(result.error is AiError.Parse)
+            assertTrue(result.error!!.userMessage.contains(hint))
+            assertFalse(result.error.userMessage.contains("private"))
+            assertEquals(1, transport.requests.size)
+        }
+    }
+
+    @Test fun explicitRefusalInPartsStillOverridesTextAndNeverEmitsIt() = runBlocking {
+        val body = """{"choices":[{"message":{"content":[{"type":"text","text":"discard"},{"type":"refusal"}]}}]}"""
+        val transport = ScriptedTransport(listOf(Reply(body)))
+        val emitted = StringBuilder()
+        val result = AiClient(transport.client).chat(endpoint(ApiType.CHAT_COMPLETIONS), turns,
+            onDelta = { dc, _ -> emitted.append(dc) })
+        assertTrue(result.error is AiError.ResponseStopped)
+        assertTrue(emitted.isEmpty())
+        assertEquals(1, transport.requests.size)
+    }
+
     private fun endpoint(apiType: ApiType) = ModelEndpoint(
         provider = Provider(name = "fixture", baseUrl = "http://stream-test.invalid/v1", apiType = apiType),
         apiKey = "fixture-key",

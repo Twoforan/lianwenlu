@@ -37,6 +37,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import com.lianwenqi.app.ui.LocalWindowLayout
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -615,23 +622,23 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
     // 输入法弹出时隐藏底部导航栏，避免它占位导致输入框与键盘之间出现大块空白
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
+    val rail = LocalWindowLayout.current.rail
+    val selectTab: (String) -> Unit = { tabNav.selectTab(it, shellNavigation) }
     FrostedPage(wallpaper) {
     Scaffold(
         containerColor = if (appColors.frosted || wallpaper != null) Color.Transparent else appColors.page,
         // 各 Tab 页自带 TopAppBar 处理状态栏 Insets，外层不再重复贡献顶部内边距
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (!imeVisible) {
-                ShelfBottomBar(currentRoute = currentRoute, night = night) { route ->
-                    tabNav.selectTab(route, shellNavigation)
-                }
-            }
+            if (!rail && !imeVisible) ShelfBottomBar(currentRoute, night, selectTab)
         }
     ) { padding ->
+        Row(Modifier.fillMaxSize().padding(padding)) {
+        if (rail) ShelfRail(currentRoute, selectTab)
         NavHost(
             navController = tabNav,
             startDestination = "bookshelf",
-            modifier = Modifier.padding(padding),
+            modifier = Modifier.weight(1f),
             // Tab 直接切换，避免旧设置页与新书架重叠并继续拦截点击。
             enterTransition = { EnterTransition.None },
             exitTransition = { ExitTransition.None },
@@ -685,7 +692,35 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
                 )
             }
         }
+        }
     }
+    }
+}
+
+@Composable
+private fun ShelfRail(currentRoute: String?, onSelect: (String) -> Unit) {
+    Column(
+        Modifier.fillMaxHeight().frostedBackdrop().background(appColors.surface)
+            .windowInsetsPadding(WindowInsets.systemBars).width(80.dp)
+            .verticalScroll(rememberScrollState()).padding(vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        tabs.forEach { tab ->
+            val selected = currentRoute == tab.route
+            val color = if (selected) appColors.accent else appColors.muted
+            Column(
+                Modifier.width(68.dp).clip(RoundedCornerShape(16.dp))
+                    .then(if (selected) Modifier.background(appColors.accentSoft) else Modifier)
+                    .selectable(selected, role = Role.Tab) { onSelect(tab.route) }.padding(vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Image(painterResource(tab.iconRes), tab.label, Modifier.size(tab.iconWidth, tab.iconHeight),
+                    colorFilter = ColorFilter.tint(color))
+                Spacer(Modifier.height(6.dp))
+                Text(tab.label, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+        }
     }
 }
 

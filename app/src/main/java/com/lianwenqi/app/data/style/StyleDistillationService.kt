@@ -32,7 +32,7 @@ class StyleDistillationService(
     constructor(config: ConfigRepository, aiClient: AiClient) : this(
         modelLoader = { config.getModel(it) },
         endpointLoader = { config.endpointFor(it) },
-        chat = { endpoint, turns -> aiClient.chat(endpoint, turns) }
+        chat = { endpoint, turns -> aiClient.requestStyleJson(endpoint, turns) }
     )
 
     suspend fun distillBatch(
@@ -57,10 +57,8 @@ class StyleDistillationService(
         }
         val endpoint = endpointLoader(modelId)
             ?: return StyleDistillationOutcome.Failed("模型配置不完整，请先检查供应商与模型设置")
-        val requestEndpoint = endpoint.copy(
-            systemPrompt = StyleDistillationPrompt.SYSTEM,
-            temperature = DISTILLATION_TEMPERATURE,
-            maxTokens = outputBudget(endpoint.maxTokens)
+        val requestEndpoint = StyleRequestBudget.endpoint(
+            endpoint, StyleDistillationPrompt.SYSTEM, DISTILLATION_TEMPERATURE
         )
         val turns = listOf(
             ChatTurn(
@@ -73,9 +71,7 @@ class StyleDistillationService(
             )
         )
         val response = chat(requestEndpoint, turns)
-        if (!response.success) {
-            return StyleDistillationOutcome.Failed(response.error?.userMessage ?: "模型调用失败")
-        }
+        response.styleFailure()?.let { return StyleDistillationOutcome.Failed(it) }
         if (response.content.isBlank()) {
             return StyleDistillationOutcome.Failed("模型返回为空，请重试当前批次")
         }
@@ -107,18 +103,14 @@ class StyleDistillationService(
         }
         val endpoint = endpointLoader(modelId)
             ?: return StyleDistillationOutcome.Failed("模型配置不完整，请先检查供应商与模型设置")
-        val requestEndpoint = endpoint.copy(
-            systemPrompt = StyleDistillationPrompt.FINAL_SYSTEM,
-            temperature = DISTILLATION_TEMPERATURE,
-            maxTokens = outputBudget(endpoint.maxTokens)
+        val requestEndpoint = StyleRequestBudget.endpoint(
+            endpoint, StyleDistillationPrompt.FINAL_SYSTEM, DISTILLATION_TEMPERATURE
         )
         val result = chat(
             requestEndpoint,
             listOf(ChatTurn(ChatRole.USER, StyleDistillationPrompt.finalContent(accumulated, batchCount)))
         )
-        if (!result.success) {
-            return StyleDistillationOutcome.Failed(result.error?.userMessage ?: "最终整理调用失败")
-        }
+        result.styleFailure()?.let { return StyleDistillationOutcome.Failed(it) }
         if (result.content.isBlank()) {
             return StyleDistillationOutcome.Failed("最终整理结果为空，请重试最终整理")
         }
@@ -134,12 +126,8 @@ class StyleDistillationService(
         }
     }
 
-    private fun outputBudget(maxTokens: Int): Int =
-        if (maxTokens <= 0) 0 else maxOf(maxTokens, MIN_OUTPUT_TOKENS)
-
     private companion object {
         const val DISTILLATION_TEMPERATURE = 0.25f
-        const val MIN_OUTPUT_TOKENS = 4096
     }
 }
 

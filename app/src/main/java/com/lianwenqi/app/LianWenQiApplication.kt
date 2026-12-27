@@ -293,7 +293,7 @@ class AppContainer(val app: Application) {
     val styleRepository: StyleRepository = StyleRepository(database)
     /** 文风分析：复用现有模型配置与 [AiClient]，不另建 API 客户端 */
     val styleAnalysisService: StyleAnalysisService = StyleAnalysisService(configRepository, aiClient)
-    /** 文风蒸馏：串行处理全量 50,000 字符批次，并复用同一模型网关 */
+    /** 文风蒸馏：根据模型上下文分批串行处理全部样本，并复用同一模型网关 */
     val styleDistillationService: StyleDistillationService = StyleDistillationService(configRepository, aiClient)
     val styleProfileSaver: StyleProfileSaver = StyleProfileSaver(styleRepository)
     /** One durable distillation task, independent of the page ViewModel and protected by WorkManager. */

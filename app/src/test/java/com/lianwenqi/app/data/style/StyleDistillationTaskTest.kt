@@ -31,6 +31,36 @@ class StyleDistillationTaskTest {
     private val input = listOf(StyleSampleInput("样本.txt", StyleSampleFormat.TXT, 1, 250, "甲".repeat(250)))
 
     @Test
+    fun `first failed batch can be reduced without reimport or losing coverage across restart`() = runTest {
+        val directory = temporary.newFolder()
+        val fixture = Fixture(this, directory, batchChars = 50_000)
+        fixture.manager.awaitReady()
+        val samples = input.map { it.copy(text = "甲".repeat(49_981), charCount = 49_981) }
+        fixture.manager.start(7, samples).join()
+        val original = fixture.manager.state.value.task!!
+        assertEquals(12_000, original.batchChars)
+        fixture.batch = { _, _, _, _ -> StyleDistillationOutcome.Failed("请求过大") }
+        fixture.manager.run(original.id, original.generation)
+        assertTrue(fixture.manager.state.value.task!!.canRetrySmaller)
+        fixture.manager.resume(original.id, original.generation, smallBatches = true).join()
+        fixture.manager.resume(original.id, original.generation, smallBatches = true).join()
+        assertEquals(2, fixture.scheduled.size)
+        val restored = Fixture(this, directory)
+        restored.manager.awaitReady()
+        val checkpoint = restored.manager.state.value.task!!
+        assertEquals(4_000, checkpoint.batchChars)
+        assertEquals(13, checkpoint.totalBatches)
+        assertEquals(samples, restored.manager.state.value.samples)
+        restored.manager.run(original.id, original.generation)
+        assertTrue(restored.calls.isEmpty())
+        restored.manager.resume(checkpoint.id, checkpoint.generation).join()
+        restored.manager.run(checkpoint.id, restored.manager.state.value.task!!.generation)
+        assertEquals((1..13).toList(), restored.calls)
+        assertEquals(49_981, restored.manager.state.value.task!!.completedChars)
+        assertEquals(49_981, restored.manager.draft(restored.manager.state.value)!!.includedChars)
+    }
+
+    @Test
     fun `completed batch checkpoint survives a new process without repeating successful work`() = runTest {
         val directory = temporary.newFolder()
         val first = Fixture(this, directory)
@@ -496,7 +526,8 @@ class StyleDistillationTaskTest {
         scope: TestScope,
         directory: File = temporary.newFolder(),
         existingProfile: StyleProfile? = null,
-        storeOverride: StyleDistillationTaskStore? = null
+        storeOverride: StyleDistillationTaskStore? = null,
+        batchChars: Int = 100
     ) {
         val calls = mutableListOf<Int>()
         var finalCalls = 0
@@ -531,7 +562,7 @@ class StyleDistillationTaskTest {
             distill = { id, value, total, previous -> calls += value.index; batch(id, value, total, previous) },
             finalize = { id, previous, total -> finalCalls++; finalize(id, previous, total) },
             saveProfile = { name, draft -> saveCalls++; saver(name, draft) },
-            findProfile = { name -> (existingProfile ?: saved)?.takeIf { it.name == name } }, batchChars = 100
+            findProfile = { name -> (existingProfile ?: saved)?.takeIf { it.name == name } }, batchChars = batchChars
         )
         suspend fun start() { manager.awaitReady(); manager.start(7, input).join() }
     }

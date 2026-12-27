@@ -143,150 +143,188 @@ internal fun CurlFlipReader(
     val front = remember(viewport) { Snapshot() }
     val back = remember(viewport) { Snapshot() }
 
-    key(currentPage, contentKey, viewport, reader, pageColor, density) {
-        val scope = rememberCoroutineScope()
-        val control = remember { IosCurlTurn() }
-        DisposableEffect(control) { onDispose { control.reset() } }
-        var active by remember { mutableStateOf<Turn?>(null) }
-        fun available(step: Int) = currentPage + step in 0 until pageCount
-        fun boundary(step: Int) = if (step > 0) next() else previous()
-        fun begin(step: Int, origin: Offset, automatic: Boolean): Turn {
-            val turn = Turn(step, origin, viewport, automatic, style)
-            if (ios != null) control.begin(turn.direction, viewport.width, viewport.height,
-                density, scope, automatic, speed.timing, fromLeft = turn.corner.x == 0f)
-            else if (!automatic) turn.entryJob = scope.launch { turn.enter() }
-            active = turn
-            return turn
+    val turnState = remember(currentPage, contentKey, viewport, reader, pageColor, density) {
+        mutableStateOf<Turn?>(null)
+    }
+    var active by turnState
+    val latestState by rememberUpdatedState(turnState)
+    var pending by remember(contentKey, viewport, reader) { mutableIntStateOf(0) }
+    // Keep the second gesture alive across the page change, but buffer only one turn.
+    Box(Modifier.fillMaxSize().pointerInput(contentKey, viewport, reader) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (latestState.value?.settling != true) return@awaitEachGesture
+            var moved = false
+            while (true) {
+                val pointer = awaitPointerEvent().changes.singleOrNull() ?: return@awaitEachGesture
+                if (pointer.id != down.id || pointer.isConsumed) return@awaitEachGesture
+                val delta = pointer.position - down.position
+                moved = moved || delta.getDistance() > viewConfiguration.touchSlop
+                if (pointer.pressed) continue
+                if (abs(delta.x) > size.width * .18f) {
+                    pending = if (delta.x < 0) 1 else -1
+                } else if (!moved && pointer.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) {
+                    when (reader.tapGrid.actionAt(down.position.x, down.position.y, size.width, size.height)) {
+                        TapAction.PREVIOUS -> pending = -1
+                        TapAction.NEXT -> pending = 1
+                        else -> Unit
+                    }
+                }
+                break
+            }
         }
-        fun finish(turn: Turn, commit: Boolean, velocity: Double = 0.0) {
-            if (turn.settling) return
-            turn.settling = true
-            scope.launch {
-                try {
-                    turn.awaitSheets()
-                    turn.settle(commit, speed, control, velocity)
-                    if (commit) change(currentPage + turn.step)
-                } finally {
-                    // The outgoing Canvas can draw once more before recomposition. Keep its final
-                    // mesh until disposal or the next begin, so it cannot flash the old drag pose.
-                    active = null
+    }) {
+        key(currentPage, contentKey, viewport, reader, pageColor, density) {
+            val scope = rememberCoroutineScope()
+            val control = remember { IosCurlTurn() }
+            DisposableEffect(control) { onDispose { control.reset() } }
+
+            fun available(step: Int) = currentPage + step in 0 until pageCount
+            fun boundary(step: Int) = if (step > 0) next() else previous()
+            fun begin(step: Int, origin: Offset, automatic: Boolean): Turn {
+                val turn = Turn(step, origin, viewport, automatic, style)
+                if (ios != null) control.begin(turn.direction, viewport.width, viewport.height,
+                    density, scope, automatic, speed.timing, fromLeft = turn.corner.x == 0f)
+                else if (!automatic) turn.entryJob = scope.launch { turn.enter() }
+                active = turn
+                return turn
+            }
+            fun finish(turn: Turn, commit: Boolean, velocity: Double = 0.0) {
+                if (turn.settling) return
+                turn.settling = true
+                scope.launch {
+                    try {
+                        turn.awaitSheets()
+                        turn.settle(commit, speed, control, velocity)
+                        if (commit) change(currentPage + turn.step)
+                    } finally {
+                        // The outgoing Canvas can draw once more before recomposition. Keep its final
+                        // mesh until disposal or the next begin, so it cannot flash the old drag pose.
+                        active = null
+                    }
                 }
             }
-        }
-        fun automatic(step: Int, y: Float = viewport.height * .9f) {
-            if (active != null || viewport.width < 2 || viewport.height < 2) return
-            if (!available(step)) return boundary(step)
-            finish(begin(step, Offset(0f, y), true), true)
-        }
-        LaunchedEffect(navTick, viewport) {
-            if (navTick != handled && viewport.width > 1) {
-                handled = navTick
-                automatic(if (navDir > 0) 1 else -1)
+            fun automatic(step: Int, y: Float = viewport.height * .9f) {
+                if (active != null || viewport.width < 2 || viewport.height < 2) return
+                if (!available(step)) return boundary(step)
+                finish(begin(step, Offset(0f, y), true), true)
             }
-        }
-        Box(Modifier.fillMaxSize().onSizeChanged { viewport = it }.pointerInput(Unit) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                if (active != null || viewport.width < 2 || viewport.height < 2) return@awaitEachGesture
-                val start = down.position
-                val slop = viewConfiguration.touchSlop
-                if (ios != null) control.down(size.width, size.height, density, start.x, start.y,
-                    down.uptimeMillis, currentPage > 0, currentPage < pageCount - 1, slop)
-                var step = 0
-                var moved = false
-                var point = start
-                var cancelled = true
-                var longPress = false
-                while (true) {
-                    val event = awaitPointerEvent()
-                    if (active?.automatic == true) return@awaitEachGesture
-                    val pointer = event.changes.singleOrNull { it.id == down.id } ?: break
-                    if (event.changes.size > 1 || pointer.isConsumed) break
-                    point = pointer.position
-                    val dx = point.x - start.x
-                    if ((point - start).getDistance() > slop) moved = true
-                    if (ios != null) control.event(if (pointer.pressed) CurlTouchKind.Move else CurlTouchKind.Up,
-                        point.x, point.y, pointer.uptimeMillis)
-                    // A portrait corner-to-corner gesture travels farther vertically than horizontally.
-                    // Lock only after the horizontal component clears touch slop, then track both axes.
-                    if (step == 0 && abs(dx) >= slop) {
-                        step = if (dx < 0) 1 else -1
-                        if (available(step)) begin(step, start, false)
-                    }
-                    if (step != 0) {
-                        pointer.consume()
-                        active?.let { turn ->
-                            turn.drag(point)
-                            if (ios != null) control.drag(turn.progress)
+            LaunchedEffect(navTick, viewport, active, pending) {
+                if (active != null) return@LaunchedEffect
+                if (navTick != handled && viewport.width > 1) {
+                    pending = 0
+                    handled = navTick
+                    automatic(if (navDir > 0) 1 else -1)
+                } else if (pending != 0) {
+                    val step = pending
+                    pending = 0
+                    automatic(step)
+                }
+            }
+            Box(Modifier.fillMaxSize().onSizeChanged { viewport = it }.pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (active != null || viewport.width < 2 || viewport.height < 2) return@awaitEachGesture
+                    val start = down.position
+                    val slop = viewConfiguration.touchSlop
+                    if (ios != null) control.down(size.width, size.height, density, start.x, start.y,
+                        down.uptimeMillis, currentPage > 0, currentPage < pageCount - 1, slop)
+                    var step = 0
+                    var moved = false
+                    var point = start
+                    var cancelled = true
+                    var longPress = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (active?.automatic == true) return@awaitEachGesture
+                        val pointer = event.changes.singleOrNull { it.id == down.id } ?: break
+                        if (event.changes.size > 1 || pointer.isConsumed) break
+                        point = pointer.position
+                        val dx = point.x - start.x
+                        if ((point - start).getDistance() > slop) moved = true
+                        if (ios != null) control.event(if (pointer.pressed) CurlTouchKind.Move else CurlTouchKind.Up,
+                            point.x, point.y, pointer.uptimeMillis)
+                        // A portrait corner-to-corner gesture travels farther vertically than horizontally.
+                        // Lock only after the horizontal component clears touch slop, then track both axes.
+                        if (step == 0 && abs(dx) >= slop) {
+                            step = if (dx < 0) 1 else -1
+                            if (available(step)) begin(step, start, false)
+                        }
+                        if (step != 0) {
+                            pointer.consume()
+                            active?.let { turn ->
+                                turn.drag(point)
+                                if (ios != null) control.drag(turn.progress)
+                            }
+                        }
+                        if (!pointer.pressed) {
+                            longPress = pointer.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
+                            cancelled = false
+                            break
                         }
                     }
-                    if (!pointer.pressed) {
-                        longPress = pointer.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
-                        cancelled = false
-                        break
+                    val turn = active
+                    if (turn != null) {
+                        val release = control.release(turn.direction, cancelled)
+                        val commit = !cancelled && (turn.progress > .18f || release.first)
+                        finish(turn, commit, release.second)
+                    } else if (!cancelled && step != 0) {
+                        if ((start.x - point.x) * step > size.width * .18f) boundary(step)
+                    } else if (!cancelled && !moved && !longPress) {
+                        when (reader.tapGrid.actionAt(start.x, start.y, size.width, size.height)) {
+                            TapAction.PREVIOUS -> automatic(-1, start.y)
+                            TapAction.NEXT -> automatic(1, start.y)
+                            TapAction.MENU -> menu()
+                            TapAction.NONE -> Unit
+                        }
                     }
                 }
+            }) {
                 val turn = active
-                if (turn != null) {
-                    val release = control.release(turn.direction, cancelled)
-                    val commit = !cancelled && (turn.progress > .18f || release.first)
-                    finish(turn, commit, release.second)
-                } else if (!cancelled && step != 0) {
-                    if ((start.x - point.x) * step > size.width * .18f) boundary(step)
-                } else if (!cancelled && !moved && !longPress) {
-                    when (reader.tapGrid.actionAt(start.x, start.y, size.width, size.height)) {
-                        TapAction.PREVIOUS -> automatic(-1, start.y)
-                        TapAction.NEXT -> automatic(1, start.y)
-                        TapAction.MENU -> menu()
-                        TapAction.NONE -> Unit
-                    }
+                @Composable
+                fun sheet(index: Int, snapshot: Snapshot, hidden: Boolean) {
+                    Box(Modifier.fillMaxSize()
+                        .then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier)
+                        .drawWithContent {
+                            if (turn == null) drawContent()
+                            else if (!turn.prepared) {
+                                val original = drawContext.canvas
+                                try {
+                                    snapshot.capture(turn.size) {
+                                        drawContext.canvas = it
+                                        drawContent()
+                                    }
+                                } finally { drawContext.canvas = original }
+                            }
+                        }.background(pageColor)) { pageContent(index) }
                 }
-            }
-        }) {
-            val turn = active
-            @Composable
-            fun sheet(index: Int, snapshot: Snapshot, hidden: Boolean) {
-                Box(Modifier.fillMaxSize()
-                    .then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier)
-                    .drawWithContent {
-                        if (turn == null) drawContent()
-                        else if (!turn.prepared) {
-                            val original = drawContext.canvas
-                            try {
-                                snapshot.capture(turn.size) {
-                                    drawContext.canvas = it
-                                    drawContent()
-                                }
-                            } finally { drawContext.canvas = original }
+                sheet(currentPage, front, false)
+                if (turn != null) {
+                    sheet(currentPage + turn.step, back, true)
+                    Canvas(Modifier.fillMaxSize()) {
+                        val a = front.bitmap ?: return@Canvas
+                        val b = back.bitmap ?: return@Canvas
+                        if (!turn.prepared) {
+                            google?.prepare(a, b)
+                            ios?.prepare(a, b, pageColor.alpha == 1f)
+                            control.rendererReady()
+                            turn.prepared = true
                         }
-                    }.background(pageColor)) { pageContent(index) }
-            }
-            sheet(currentPage, front, false)
-            if (turn != null) {
-                sheet(currentPage + turn.step, back, true)
-                Canvas(Modifier.fillMaxSize()) {
-                    val a = front.bitmap ?: return@Canvas
-                    val b = back.bitmap ?: return@Canvas
-                    if (!turn.prepared) {
-                        google?.prepare(a, b)
-                        ios?.prepare(a, b, pageColor.alpha == 1f)
-                        control.rendererReady()
-                        turn.prepared = true
-                    }
-                    val ink = reader.paperInkPercent / 100f
-                    val native = drawContext.canvas.nativeCanvas
-                    val config = control.config
-                    when {
-                        google != null -> google.draw(native, turn.direction, turn.visibleProgress,
-                            size.width, size.height, density, turn.tilt)
-                        ios != null && config != null &&
-                            ios.draw(native, config, control.values, pageColor, ink) -> Unit
-                        else -> {
-                            val incoming = turn.curlsIncoming
-                            drawClassic(paths, (if (incoming) b else a).asImageBitmap(),
-                                (if (incoming) a else b).asImageBitmap(), pageColor, ink,
-                                turn.x, turn.y, turn.corner,
-                                if (incoming) 1f - turn.visibleProgress else turn.visibleProgress)
+                        val ink = reader.paperInkPercent / 100f
+                        val native = drawContext.canvas.nativeCanvas
+                        val config = control.config
+                        when {
+                            google != null -> google.draw(native, turn.direction, turn.visibleProgress,
+                                size.width, size.height, density, turn.tilt)
+                            ios != null && config != null &&
+                                ios.draw(native, config, control.values, pageColor, ink) -> Unit
+                            else -> {
+                                val incoming = turn.curlsIncoming
+                                drawClassic(paths, (if (incoming) b else a).asImageBitmap(),
+                                    (if (incoming) a else b).asImageBitmap(), pageColor, ink,
+                                    turn.x, turn.y, turn.corner,
+                                    if (incoming) 1f - turn.visibleProgress else turn.visibleProgress)
+                            }
                         }
                     }
                 }

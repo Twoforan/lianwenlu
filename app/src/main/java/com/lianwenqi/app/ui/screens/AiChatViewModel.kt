@@ -709,6 +709,23 @@ class AiChatViewModel(
         prefs.setChatGroupExpanded(key, expanded)
     }
 
+    // 快速回复可能在下一帧之前就已落库。单独保留展开请求，直到界面拿到这一轮的分组。
+    private val _replyToReveal = MutableStateFlow(0L)
+    internal val replyToReveal = _replyToReveal.asStateFlow()
+
+    internal fun beginPendingReply(userId: Long) {
+        pendingReplyToId.value = userId
+        _replyToReveal.value = userId
+        streamingContent.value = ""
+        streamingReasoning.value = ""
+    }
+
+    internal fun revealReplyGroup(userId: Long, key: String) {
+        if (_replyToReveal.compareAndSet(userId, 0L) && key !in expandedChatGroups.value) {
+            setChatGroupExpanded(key, true)
+        }
+    }
+
     private var generationJob: Job? = null
     private var generationCancelled = false
     private var generationOutlinePick: CompletableDeferred<List<Long>?>? = null
@@ -1437,9 +1454,7 @@ class AiChatViewModel(
     private fun beginGenerationStreaming(userId: Long) {
         if (userId <= 0L) return
         generationStreamUserId = userId
-        pendingReplyToId.value = userId
-        streamingContent.value = ""
-        streamingReasoning.value = ""
+        beginPendingReply(userId)
     }
 
     /** 结束流式回显：把临时「正在生成」卡片让位给已落库的回答 */
@@ -3539,6 +3554,7 @@ class AiChatViewModel(
      * 或残留上一轮的回答卡片，表现为新会话「未对话却卡在正在生成中」。
      */
     private fun abortInFlightWork() {
+        _replyToReveal.value = 0L
         errorMessageEpoch++
         errorMessage.value = null
         // 切换会话后「本会话首次询问范围」重新计数
@@ -4117,9 +4133,7 @@ class AiChatViewModel(
         logContext: PromptLogContext = PromptLogContext()
     ): Boolean {
         sending.value = true
-        pendingReplyToId.value = replyToUserId
-        streamingContent.value = ""
-        streamingReasoning.value = ""
+        beginPendingReply(replyToUserId)
         errorMessage.value = null
         var ok = false
         val contentBuf = StringBuilder()

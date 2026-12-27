@@ -87,7 +87,7 @@ import com.lianwenqi.app.data.style.StyleDistillationTaskStatus
 import com.lianwenqi.app.data.style.StyleDistillationPlanner
 import com.lianwenqi.app.data.style.StyleSampleInput
 import com.lianwenqi.app.data.style.StyleSample
-import com.lianwenqi.app.data.style.StyleSampleSampler
+import com.lianwenqi.app.data.style.StyleRequestBudget
 import com.lianwenqi.app.data.style.StyleSampleStatus
 
 /** 仅承载展示和交互回调；导入、模型调用与保存继续由原 ViewModel 负责。 */
@@ -132,7 +132,9 @@ internal fun StyleNewProfilePage(
     },
     onSkipTask: (String, Long) -> Unit = { _, _ -> },
     onLeaveBackgroundTask: () -> Unit = onBack,
-    onTaskSavedDone: (String) -> Unit = { onBackToList() }
+    onTaskSavedDone: (String) -> Unit = { onBackToList() },
+    onAnalyzeSmallSample: (() -> Unit)? = null,
+    onRetrySmallBatches: ((String, Long) -> Unit)? = null
 ) {
     val palette = rememberStyleSettingsPalette()
     var snapshotDialogTask by remember { mutableStateOf<StyleDistillationTask?>(null) }
@@ -166,6 +168,10 @@ internal fun StyleNewProfilePage(
     }
     val usable = samples.filter { it.isUsable }
     val usableChars = usable.sumOf { it.charCount }
+    val model = models.firstOrNull { it.id == selectedModelId }
+    val requestChars = backgroundTask?.batchChars ?: StyleRequestBudget.sampleChars(
+        model?.contextWindow ?: 0, model?.maxTokens ?: 0, mode == StyleAnalysisMode.DISTILLATION
+    )
     val analyzing = phase == StyleAnalysisPhase.Analyzing
     val distilling = phase is StyleAnalysisPhase.Distilling ||
         (backgroundTask?.status in setOf(StyleDistillationTaskStatus.QUEUED, StyleDistillationTaskStatus.RUNNING) &&
@@ -260,7 +266,7 @@ internal fun StyleNewProfilePage(
                         } else {
                             "正在整理并校验最终文风档案"
                         }
-                        distilling -> "正在按约 50,000 字一批提取并合并文风特征"
+                        distilling -> "正在按约 $requestChars 字一批提取并合并文风特征"
                         finalizationPaused -> "已完成全部 $completedBatches 批，最终整理已暂停；可继续最终整理或从头蒸馏"
                         finalizationFailed -> if (allBatchesCompleted) {
                             "已完成全部 $completedBatches 批，最终整理失败；可重试最终整理或从头蒸馏"
@@ -274,7 +280,7 @@ internal fun StyleNewProfilePage(
                         processing -> "样本正在解析，完成后即可开始分析"
                         usable.isEmpty() -> "请先导入至少一个不少于 ${StyleSample.MIN_ANALYSIS_CHARS} 字符的样本"
                         !hasModel -> "请选择已配置的文本生成模型"
-                        mode == StyleAnalysisMode.DISTILLATION -> "已就绪 · ${usable.size} 个样本，共 $usableChars 字 · 每批约 50,000 字"
+                        mode == StyleAnalysisMode.DISTILLATION -> "已就绪 · ${usable.size} 个样本，共 $usableChars 字 · 每批约 $requestChars 字"
                         else -> "已就绪 · ${usable.size} 个可用样本，共 $usableChars 字符"
                     },
                     onStart = if (mode == StyleAnalysisMode.DISTILLATION) onStartDistillation else onStartAnalysis,
@@ -495,9 +501,9 @@ internal fun StyleNewProfilePage(
                 HorizontalDivider(color = palette.border)
                 Text(
                     if (mode == StyleAnalysisMode.DISTILLATION) {
-                        "按约 50,000 字分批处理样本，每批成功后更新累计结果；可中途保存阶段文风，失败批次可重试或手动跳过，覆盖范围会随实际成功批次记录。"
+                        "按约 $requestChars 字分批处理全部样本，每批成功后更新累计结果。每批和最终整理分别调用模型，失败批次可重试或手动跳过。"
                     } else {
-                        "单次最多分析 ${StyleSampleSampler.DEFAULT_BUDGET_CHARS} 字符；超出时，将均匀节选各样本的开头、中段与结尾。"
+                        "单次最多分析 $requestChars 字符；超出时，将均匀节选样本的开头、中段与结尾。"
                     },
                     color = palette.secondary, fontSize = 11.sp, lineHeight = 18.sp
                 )
@@ -665,6 +671,14 @@ internal fun StyleNewProfilePage(
                                         }
                                     }
                                 }
+                                if (currentTask.canRetrySmaller && onRetrySmallBatches != null) {
+                                    Text("缩小批次会增加模型调用次数和费用，仍会处理全部样本。",
+                                        color = palette.secondary, fontSize = 11.sp, lineHeight = 17.sp)
+                                    Button(
+                                        onClick = { onRetrySmallBatches(currentTask.id, currentTask.generation) },
+                                        enabled = !taskMutationBusy, modifier = Modifier.fillMaxWidth()
+                                    ) { Text("改为每批约 ${StyleRequestBudget.SMALL_CHARS} 字并重试") }
+                                }
                                 OutlinedButton(
                                     onClick = { skipDialogTask = currentTask },
                                     enabled = !taskMutationBusy,
@@ -695,6 +709,11 @@ internal fun StyleNewProfilePage(
                             Text(message, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, lineHeight = 19.sp)
                             Text("已保留导入的样本，可调整模型后重新分析。", color = palette.secondary,
                                 fontSize = 11.sp, lineHeight = 17.sp)
+                            if (onAnalyzeSmallSample != null && minOf(usableChars, requestChars) > StyleRequestBudget.SMALL_CHARS) {
+                                Button(onClick = onAnalyzeSmallSample, enabled = canAnalyze, modifier = Modifier.fillMaxWidth()) {
+                                    Text("改用最多 ${StyleRequestBudget.SMALL_CHARS} 字的节选重新分析")
+                                }
+                            }
                         }
                     }
                 }

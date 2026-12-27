@@ -1,5 +1,6 @@
 package com.lianwenqi.desktop
 
+import com.lianwenqi.app.ai.OpenCodeGo
 import com.lianwenqi.desktop.EditorUi.accent
 import com.lianwenqi.desktop.EditorUi.area
 import com.lianwenqi.desktop.EditorUi.ink
@@ -75,7 +76,7 @@ internal enum class Api(val route: String) {
     fun requestMessages(base: String, model: String, key: String, messages: List<Pair<String, String>>,
                         streaming: Boolean = false, temperature: Double = 0.8, maxTokens: Int = 4096,
                         tools: Set<String> = emptySet(), images: List<String> = emptyList(), imageIndex: Int = messages.lastIndex,
-                        reasoning: Thinking? = null): HttpRequest {
+                        reasoning: Thinking? = null, conversationKey: String? = null): HttpRequest {
         val prompt = messages.lastOrNull()?.second.orEmpty()
         require(model.isNotBlank() && prompt.isNotBlank()) { "请填写模型名称和写作要求。" }
         val payload = buildJsonObject {
@@ -115,9 +116,14 @@ internal enum class Api(val route: String) {
                 }) }
             })
         }
-        return HttpRequest.newBuilder(url(base)).timeout(Duration.ofMinutes(3))
+        val endpoint = url(base)
+        return HttpRequest.newBuilder(endpoint).timeout(Duration.ofMinutes(3))
             .header("Content-Type", "application/json")
             .apply {
+                if (OpenCodeGo.isGenerationEndpoint(endpoint)) {
+                    header("User-Agent", "Lianwenlu/${DesktopUpdates.current} (Desktop)")
+                    header(OpenCodeGo.SESSION_HEADER, OpenCodeGo.sessionId(conversationKey))
+                }
                 if (this@Api == Anthropic) {
                     header("anthropic-version", "2023-06-01")
                     if (key.isNotBlank()) header("x-api-key", key.trim())

@@ -3,6 +3,10 @@ package com.lianwenqi.app
 import com.lianwenqi.app.ui.theme.LocalShelfBorder
 import com.lianwenqi.app.ui.theme.LocalUiBorder
 import android.content.Intent
+import androidx.compose.foundation.layout.BoxWithConstraints
+import com.lianwenqi.app.data.LayoutMode
+import com.lianwenqi.app.ui.LocalWindowLayout
+import com.lianwenqi.app.ui.WindowLayout
 import android.os.Bundle
 import androidx.compose.runtime.CompositionLocalProvider
 import com.lianwenqi.app.ui.theme.LocalShelfTransparency
@@ -73,7 +77,13 @@ class MainActivity : ComponentActivity() {
                     LocalShelfTransparency provides shelf,
                     LocalNavigationTransparency provides navigation
                 ) {
-                    RootNavHost(openDistillationRequest = openDistillationRequest)
+                    val layoutMode by prefs.layoutMode.collectAsState(initial = LayoutMode.AUTO)
+                    BoxWithConstraints {
+                        val layout = WindowLayout(layoutMode, maxWidth.value.toInt())
+                        CompositionLocalProvider(LocalWindowLayout provides layout) {
+                            RootNavHost(openDistillationRequest = openDistillationRequest)
+                        }
+                    }
                 }
             }
         }

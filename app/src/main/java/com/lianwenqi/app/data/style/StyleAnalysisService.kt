@@ -62,10 +62,10 @@ class StyleAnalysisService(
     constructor(config: ConfigRepository, aiClient: AiClient) : this(
         modelLoader = { config.getModel(it) },
         endpointLoader = { config.endpointFor(it) },
-        chat = { endpoint, turns -> aiClient.chat(endpoint, turns) }
+        chat = { endpoint, turns -> aiClient.requestStyleJson(endpoint, turns) }
     )
 
-    suspend fun analyze(modelId: Long, samples: List<StyleSampleInput>): StyleAnalysisOutcome {
+    suspend fun analyze(modelId: Long, samples: List<StyleSampleInput>, smallSample: Boolean = false): StyleAnalysisOutcome {
         val usable = samples.filter { it.text.isNotBlank() }
         if (usable.isEmpty()) return StyleAnalysisOutcome.Failed("没有可用于分析的样本")
         val model = modelLoader(modelId)
@@ -73,19 +73,16 @@ class StyleAnalysisService(
         val endpoint = endpointLoader(modelId)
             ?: return StyleAnalysisOutcome.Failed("模型配置不完整，请先检查供应商与模型设置")
 
-        val plan = StyleSampleSampler.plan(usable, budgetChars)
-        val requestEndpoint = endpoint.copy(
-            // 分析任务使用独立提示词，避免模型预设的系统提示词改变分析目标
-            systemPrompt = StyleAnalysisPrompt.SYSTEM,
-            temperature = ANALYSIS_TEMPERATURE,
-            maxTokens = outputBudget(endpoint.maxTokens)
+        val limit = StyleRequestBudget.sampleChars(endpoint.contextWindow, endpoint.maxTokens, distilling = false)
+        val requested = if (smallSample) minOf(budgetChars, StyleRequestBudget.SMALL_CHARS) else budgetChars
+        val plan = StyleSampleSampler.plan(usable, minOf(requested, limit))
+        val requestEndpoint = StyleRequestBudget.endpoint(
+            endpoint, StyleAnalysisPrompt.SYSTEM, ANALYSIS_TEMPERATURE
         )
         val turns = listOf(ChatTurn(ChatRole.USER, StyleAnalysisPrompt.userContent(plan)))
 
         val result = chat(requestEndpoint, turns)
-        if (!result.success) {
-            return StyleAnalysisOutcome.Failed(result.error?.userMessage ?: "模型调用失败")
-        }
+        result.styleFailure()?.let { return StyleAnalysisOutcome.Failed(it) }
         if (result.content.isBlank()) {
             return StyleAnalysisOutcome.Failed("模型返回为空，请重试")
         }
@@ -114,10 +111,6 @@ class StyleAnalysisService(
             )
         )
     }
-
-    /** <=0 表示模型配置为不限输出；否则保证至少 [MIN_OUTPUT_TOKENS] 以容纳完整 JSON */
-    private fun outputBudget(maxTokens: Int): Int =
-        if (maxTokens <= 0) 0 else maxOf(maxTokens, MIN_OUTPUT_TOKENS)
 
     /**
      * 档案元信息：只记录样本名称、字符数、抽样策略与模型标识，不写入任何样本文本。
@@ -162,7 +155,6 @@ class StyleAnalysisService(
 
     private companion object {
         const val ANALYSIS_TEMPERATURE = 0.3f
-        const val MIN_OUTPUT_TOKENS = 4096
         const val MAX_META_NAME_CHARS = 80
     }
 }

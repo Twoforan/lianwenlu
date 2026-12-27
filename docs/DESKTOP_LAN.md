@@ -1,4 +1,4 @@
-# 炼文炉 · Windows 1.0.0 与 Android 5.1.0 书稿同步
+# 炼文炉 · Windows 1.0.1 与 Android 5.1.4 书稿同步
 
 ## 第一次打开
 
@@ -108,4 +108,4 @@ Windows 版把书稿、同步标识和备份放在启动器同级的 `LianwenluD
 .\gradlew.bat -PdesktopOnly :desktop:windowsZip
 ```
 
-最后一条命令在 Windows 上使用 jpackage，生成 `desktop/build/distributions/Lianwenlu-1.0.0-Windows.zip`。Windows 解压版只使用程序旁的 `LianwenluData`。从 Gradle 或 IDE 运行时，默认使用工作目录下的 `LianwenluData`，可通过 `LIANWENLU_HOME` 指定开发书库。生成安装包时，先将 WiX 3 的 candle.exe、light.exe 加入 PATH，再执行 ./gradlew -PdesktopOnly :desktop:windowsExe。Android 构建另需 SDK 35、NDK 27.2.12479018、CMake 3.22.1 和 llama.cpp 子模块。
+最后一条命令在 Windows 上使用 jpackage，生成 `desktop/build/distributions/Lianwenlu-1.0.1-Windows.zip`。Windows 解压版只使用程序旁的 `LianwenluData`。从 Gradle 或 IDE 运行时，默认使用工作目录下的 `LianwenluData`，可通过 `LIANWENLU_HOME` 指定开发书库。生成安装包时，先将 WiX 3 的 candle.exe、light.exe 加入 PATH，再执行 ./gradlew -PdesktopOnly :desktop:windowsExe。Android 构建另需 SDK 35、NDK 27.2.12479018、CMake 3.22.1 和 llama.cpp 子模块。

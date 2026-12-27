@@ -105,6 +105,34 @@ class AiSettingsTest {
         } finally { server.stop(0) }
     }
 
+    @Test fun openCodeGoRoutesTurnsByConversationAndIsolatesTestRequests() {
+        val base = "https://opencode.ai/inference/go/openai/v1"
+        fun headers(conversation: String? = null, stream: Boolean = false, text: String = "第一轮") =
+            Api.Chat.requestMessages(base, "model", "test", listOf("user" to text), streaming = stream,
+                conversationKey = conversation).headers()
+        val key = "desktop:chat:private-id"
+        val first = headers(key, stream = true)
+        val session = first.firstValue("x-opencode-session").orElseThrow()
+        assertTrue(session.isNotBlank())
+        assertFalse(session.contains("private-id"))
+        assertEquals("Lianwenlu/${DesktopUpdates.current} (Desktop)", first.firstValue("User-Agent").orElseThrow())
+        assertEquals("Bearer test", first.firstValue("Authorization").orElseThrow())
+        assertEquals(listOf(session), headers(key, text = "请继续").allValues("x-opencode-session"))
+        assertNotEquals(session, headers("desktop:agent:private-id").firstValue("x-opencode-session").orElseThrow())
+        assertNotEquals(headers().firstValue("x-opencode-session").orElseThrow(),
+            headers().firstValue("x-opencode-session").orElseThrow())
+    }
+
+    @Test fun openCodeGoHeadersStayOffOtherEndpoints() {
+        listOf("https://opencode.ai.example/inference/go/openai/v1", "https://opencode.ai/zen/v1",
+            "http://127.0.0.1/inference/go/openai/v1").forEach { base ->
+            val headers = Api.Chat.requestMessages(base, "model", "test", listOf("user" to "hello"),
+                conversationKey = "desktop:chat:1").headers()
+            assertFalse(headers.firstValue("x-opencode-session").isPresent)
+            assertFalse(headers.firstValue("User-Agent").isPresent)
+        }
+    }
+
     @Test fun compressionUsesItsOwnProfileAndDoesNotFallBackAfterRemoval() {
         val root = temp.newFolder().toPath()
         Library.open(root).use { library ->

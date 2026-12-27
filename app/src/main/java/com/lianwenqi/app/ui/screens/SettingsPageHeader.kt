@@ -1,5 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
+import com.lianwenqi.app.ui.LocalWindowLayout
+
 import com.lianwenqi.app.ui.theme.frostedBackdrop
 import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorder
@@ -103,7 +105,7 @@ internal fun SettingsPageHeader(
                 onClick = onOpenUpdate
             )
         }
-        Box(
+        if (!LocalWindowLayout.current.twoPanes) Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp)
@@ -121,7 +123,7 @@ internal fun SettingsPageHeader(
                     .padding(horizontal = 6.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("模型与供应商", "提示词库", "通用").forEachIndexed { index, label ->
+                settingsTabs.forEachIndexed { index, label ->
                     val selected = selectedTabIndex == index
                     Box(
                         modifier = Modifier

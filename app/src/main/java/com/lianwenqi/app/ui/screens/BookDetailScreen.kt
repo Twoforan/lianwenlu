@@ -1058,6 +1058,7 @@ internal fun OutlineTab(
         val editorCategory = category ?: categories.firstOrNull().orEmpty()
         OutlineEditorDialog(
             categoryKey = editorCategory,
+            references = outline,
             categoryLabel = outlineCategoryLabel(editorCategory),
             initial = editing,
             loadFields = loadFields,
@@ -1424,7 +1425,8 @@ internal fun OutlineEditorDialog(
     onDismiss: () -> Unit,
     onSave: (List<OutlineField>) -> Unit,
     showTemplateAction: Boolean = true,
-    testTagPrefix: String? = null
+    testTagPrefix: String? = null,
+    references: List<OutlineItem> = emptyList()
 ) {
     val context = LocalContext.current
     var fields by remember { mutableStateOf<List<OutlineField>>(emptyList()) }
@@ -1465,6 +1467,7 @@ internal fun OutlineEditorDialog(
     }
 
     OutlineCreationForm(
+        references = references,
         categoryLabel = categoryLabel,
         editing = initial != null,
         fields = fields,

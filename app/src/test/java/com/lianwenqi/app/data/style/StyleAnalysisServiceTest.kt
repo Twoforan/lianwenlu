@@ -10,6 +10,10 @@ import com.lianwenqi.app.data.entity.StyleSourceType
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -97,10 +101,58 @@ class StyleAnalysisServiceTest {
     fun `鉴权失败返回可理解的错误`() = runBlocking {
         val outcome = service(AiResult.fail(AiError.Unauthorized()))
             .analyze(7L, listOf(sample("正文内容".repeat(50))))
-        assertEquals(
-            "API Key 无效或已过期",
-            (outcome as StyleAnalysisOutcome.Failed).message
-        )
+        val message = (outcome as StyleAnalysisOutcome.Failed).message
+        assertTrue(message.contains("401") && message.contains("API Key"))
+    }
+
+    @Test
+    fun `HTTP 拒绝与鉴权失败分开提示且不自动重发或回显拦截页`() = runBlocking {
+        for (status in listOf(401, 403, 413, 504)) {
+            var calls = 0
+            val http = OkHttpClient.Builder().addInterceptor { chain ->
+                calls++
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                    .code(status).message("blocked").body("<html>敏感信息</html>".toResponseBody()).build()
+            }.build()
+            val client = com.lianwenqi.app.ai.AiClient(http)
+            val service = StyleAnalysisService({ model }, { endpoint.copy(apiKey = "fixture") },
+                { request, turns -> client.requestStyleJson(request, turns) })
+            val result = service.analyze(7, listOf(sample("甲".repeat(20_000)))) as StyleAnalysisOutcome.Failed
+            assertEquals(1, calls)
+            assertTrue(result.message.contains(status.toString()))
+            assertEquals(status == 401, result.message.contains("API Key"))
+            assertTrue(!result.message.contains("敏感信息"))
+        }
+    }
+
+    @Test
+    fun `缩短节选按实际请求记录覆盖且不修改模型配置`() = runBlocking {
+        val captured = mutableListOf<Pair<ModelEndpoint, List<ChatTurn>>>()
+        val samples = (1..9).map { sample("甲".repeat(24_000), order = it) }
+        val result = service(AiResult.ok(StyleAnalysisFixtures.validV2Json()), captured)
+            .analyze(7, samples, smallSample = true) as StyleAnalysisOutcome.Success
+        val plan = result.draft.sampling
+        assertEquals(216_000, plan.totalChars)
+        assertEquals(4_000, plan.budgetChars)
+        assertTrue(plan.includedChars in 1..4_000)
+        assertTrue(result.draft.sourceMeta.contains("\"includedChars\":${plan.includedChars}"))
+        assertTrue(captured.single().second.single().content.length < 5_000)
+        assertTrue(!captured.single().first.reasoningEnabled && endpoint.reasoningEnabled)
+    }
+
+    @Test
+    fun `文风预算按上下文预留提示词输出和累计结果`() {
+        assertEquals(12_000, StyleRequestBudget.sampleChars(0, 8_192, distilling = true))
+        assertEquals(50_000, StyleRequestBudget.sampleChars(128_000, 8_192, distilling = true))
+        assertEquals(8_192, StyleRequestBudget.sampleChars(16_384, 8_192, distilling = false))
+        assertEquals(4_096, StyleRequestBudget.sampleChars(16_384, 8_192, distilling = true))
+    }
+
+    @Test
+    fun `模型明确报告截断时不保存看似完整的 JSON`() = runBlocking {
+        val result = service(AiResult.ok(StyleAnalysisFixtures.validV2Json(), truncated = true))
+            .analyze(7, listOf(sample("甲".repeat(500))))
+        assertTrue((result as StyleAnalysisOutcome.Failed).message.contains("截断"))
     }
 
     @Test

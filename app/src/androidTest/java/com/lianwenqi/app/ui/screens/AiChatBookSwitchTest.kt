@@ -88,7 +88,7 @@ class AiChatBookSwitchTest {
         val originalMessages = container.chatRepository.getMessages(historyId)
         withContext(Dispatchers.Main) {
             vm.editingUserMessageId.value = messageId
-            vm.pendingReplyToId.value = messageId
+            vm.beginPendingReply(messageId)
             vm.streamingContent.value = "old streaming response"
             vm.selectBook(bookB)
         }
@@ -99,6 +99,7 @@ class AiChatBookSwitchTest {
         assertEquals(setOf(bookB), vm.selectedBookIds.value)
         assertEquals(0L, vm.editingUserMessageId.value)
         assertEquals(0L, vm.pendingReplyToId.value)
+        assertEquals(0L, vm.replyToReveal.value)
         assertEquals("", vm.streamingContent.value)
         assertEquals(originalSession, container.chatRepository.getSession(historyId))
         assertEquals(originalMessages, container.chatRepository.getMessages(historyId))

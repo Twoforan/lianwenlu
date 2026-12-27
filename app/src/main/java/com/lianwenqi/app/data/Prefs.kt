@@ -75,6 +75,10 @@ const val GEN_WORDS_HARD_MAX = 99_999
 /** 阅读器上次停下的位置；[fraction] 为章内比例 0..1 */
 data class ReaderProgress(val chapterId: Long, val fraction: Float)
 
+enum class LayoutMode(val label: String) {
+    AUTO("自动适配"), PHONE("强制手机布局"), TABLET("强制平板布局")
+}
+
 class Prefs(private val context: Context) {
     private val groupFilters = mutableMapOf<GroupFilterPage, GroupFilterPreference>()
 
@@ -84,6 +88,7 @@ class Prefs(private val context: Context) {
         groupFilters.getOrPut(page) { GroupFilterPreference(context.dataStore, page.key, scope) }
 
     private object K {
+        val layoutMode = stringPreferencesKey("window_layout_mode")
         val nightMode = booleanPreferencesKey("night_mode")
         val shelfTransparency = intPreferencesKey("shelf_glass_transparency")
         val navigationTransparency = intPreferencesKey("navigation_glass_transparency")
@@ -265,6 +270,7 @@ class Prefs(private val context: Context) {
         val rTapGrid = stringPreferencesKey("reader_tap_grid")
         val rCurlStyle = stringPreferencesKey("reader_curl_style")
         val rPaperInk = intPreferencesKey("reader_paper_ink_percent")
+        val rSpreads = booleanPreferencesKey("reader_two_page_spreads")
         val rPageStyle = stringPreferencesKey("reader_page_style")
         val rVolumeKeys = booleanPreferencesKey("reader_volume_keys")
         val rBgType = stringPreferencesKey("reader_bg_type")
@@ -316,6 +322,9 @@ class Prefs(private val context: Context) {
         VolumeCompressionConfig.decode(it[K.compressionConfig] ?: "")
     }
 
+    val layoutMode = context.dataStore.data.map { prefs ->
+        LayoutMode.entries.firstOrNull { it.name == prefs[K.layoutMode] } ?: LayoutMode.AUTO
+    }
     val nightMode: Flow<Boolean> = context.dataStore.data.map { it[K.nightMode] ?: false }
     val shelfTransparency = context.dataStore.data.map { (it[K.shelfTransparency] ?: 50).coerceIn(0, 100) }
     val navigationTransparency = context.dataStore.data.map { (it[K.navigationTransparency] ?: 50).coerceIn(0, 100) }
@@ -717,6 +726,7 @@ class Prefs(private val context: Context) {
             ?: if (legacyPageMode == 1) ReaderPageStyle.SLIDE else ReaderPageStyle.SCROLL
         return ReaderSettings(
             pageStyle = pageStyle,
+            twoPageSpreads = it[K.rSpreads] ?: true,
             pageTurnSpeed = PageTurnSpeed.restore(it[K.rTurnSpeed]),
             tapGrid = ReaderTapGrid.restore(it[K.rTapGrid]),
             curlStyle = CurlStyle.restore(it[K.rCurlStyle]),
@@ -761,6 +771,7 @@ class Prefs(private val context: Context) {
         it[K.compressionConfig] = VolumeCompressionConfig.encode(config)
     }
 
+    suspend fun setLayoutMode(mode: LayoutMode) = writePrefs { it[K.layoutMode] = mode.name }
     suspend fun setNightMode(v: Boolean) = writePrefs { it[K.nightMode] = v }
     suspend fun setGlassTransparency(shelf: Boolean, percent: Int) = writePrefs {
         it[if (shelf) K.shelfTransparency else K.navigationTransparency] = percent.coerceIn(0, 100)
@@ -998,6 +1009,7 @@ class Prefs(private val context: Context) {
         writePrefs {
             val next = block(readerSettingsOf(it))
             it[K.rPageStyle] = next.pageStyle
+            it[K.rSpreads] = next.twoPageSpreads
             it[K.rTurnSpeed] = next.pageTurnSpeed.name
             it[K.rTapGrid] = next.tapGrid.encoded
             it[K.rCurlStyle] = next.curlStyle.name
