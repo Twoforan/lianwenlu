@@ -51,12 +51,13 @@ class ProviderKeyApiTypeTest {
                 AppDatabase.MIGRATION_43_44,
                 AppDatabase.MIGRATION_44_45,
                 AppDatabase.MIGRATION_45_46,
-                AppDatabase.MIGRATION_46_47
+                AppDatabase.MIGRATION_46_47,
+                AppDatabase.MIGRATION_47_48
             )
             .allowMainThreadQueries()
             .build()
         try {
-            assertEquals(47, db.openHelper.writableDatabase.version)
+            assertEquals(48, db.openHelper.writableDatabase.version)
             ApiType.entries.forEachIndexed { index, apiType ->
                 val providerId = index.toLong() + 1
                 val keys = db.providerKeyDao().getByProvider(providerId)

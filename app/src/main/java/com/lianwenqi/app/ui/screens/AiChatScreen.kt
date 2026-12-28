@@ -36,8 +36,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -135,6 +133,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -178,6 +177,8 @@ import coil.compose.AsyncImage
 import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.R
 import com.lianwenqi.app.ui.components.CenteredDialogLayout
+import com.lianwenqi.app.ui.components.CollapsedUsageLine
+import com.lianwenqi.app.ui.components.formatCollapsedUsage
 import com.lianwenqi.app.ui.components.PromptContextUsage
 import com.lianwenqi.app.ui.components.PromptDetailDialog
 import com.lianwenqi.app.ui.components.PromptDetailEmptyState
@@ -192,7 +193,6 @@ import com.lianwenqi.app.agent.ui.AgentChatMode
 import com.lianwenqi.app.agent.ui.AgentChatScreen
 import com.lianwenqi.app.agent.preview.AgentPreviewReaderTarget
 import com.lianwenqi.app.ai.CacheRateCalculator
-import com.lianwenqi.app.ai.CacheRateState
 import com.lianwenqi.app.ai.describe
 import com.lianwenqi.app.ai.GenerationDialog
 import com.lianwenqi.app.ai.MemoryScopePick
@@ -249,6 +249,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun AiChatScreen(
     initialBookId: Long?,
+    active: Boolean = true,
     onPreviewBook: (bookId: Long, chapterId: Long) -> Unit = { _, _ -> },
     onPreviewDraft: (AgentPreviewReaderTarget) -> Unit = { onPreviewBook(it.bookId, it.chapterId) }
 ) {
@@ -258,6 +259,7 @@ fun AiChatScreen(
     val onModeChange: (String) -> Unit = vm::setMode
     if (mode == AgentChatMode.AGENT) {
         AgentChatScreen(
+            active = active,
             onModeChange = onModeChange,
             onPreviewBook = onPreviewBook,
             onPreviewDraft = onPreviewDraft
@@ -265,6 +267,7 @@ fun AiChatScreen(
     } else {
         NormalAiChatScreen(
             initialBookId = initialBookId,
+            active = active,
             mode = mode,
             onModeChange = onModeChange
         )
@@ -277,7 +280,8 @@ internal fun NormalAiChatScreen(
     initialBookId: Long?,
     mode: String,
     onModeChange: (String) -> Unit,
-    vm: AiChatViewModel = appViewModel(key = "ai-main") { AiChatViewModel(it, initialBookId) }
+    vm: AiChatViewModel = appViewModel(key = "ai-main") { AiChatViewModel(it, initialBookId) },
+    active: Boolean = true
 ) {
     LaunchedEffect(initialBookId) {
         initialBookId?.let(vm::selectBook)
@@ -386,7 +390,7 @@ internal fun NormalAiChatScreen(
     // 「导入」按钮：仅当至少一个导入工具在导航栏 AI 中真正生效时显示
     val importOutlineOn = AI_TOOL_WRITE_OUTLINE in chatTools && outlineToolEnabled
     val importChapterOn = AI_TOOL_IMPORT_CHAPTER in chatTools && chapterToolEnabled
-    BackHandler(enabled = ui.editingId != null) { ui.editingId = null }
+    BackHandler(enabled = active && ui.editingId != null) { ui.editingId = null }
 
     ChatWorkspace(
         sessions = sessions, currentId = sessionId, books = books,
@@ -854,6 +858,9 @@ internal fun NormalAiChatScreen(
     }
     }
 
+    // 预览相邻标签时只绘制聊天内容，等页面停稳后再处理弹窗和一次性提示。
+    if (!active) return
+
     if (showLinkDialog) {
         AlertDialog(
             onDismissRequest = { showLinkDialog = false },
@@ -1100,12 +1107,14 @@ internal fun NormalAiChatScreen(
     // 生成流程的选择型弹窗 + 生成提示：会话里含「生成正文 / 生成梗概」轮次时，
     // 在这里点「重新生成」同样需要弹窗（限定梗概范围 / 记忆范围 / 梗概失败 / 提示），缺了会一直卡在收集阶段
     GenerationDialogHost(vm = vm, outline = outline)
+    GeneratedContentWriteDialog(vm.contentWrites)
     if (showSessions) {
         val filterVolumes by vm.filterVolumes.collectAsState()
         val filterChapters by vm.filterChapters.collectAsState()
         ChatHistoryDialog(
             sessions = sessions,
             books = books,
+            groups = groups,
             currentSessionId = sessionId,
             filterVolumes = filterVolumes,
             filterChapters = filterChapters,
@@ -1154,7 +1163,8 @@ fun AiAssistantDrawer(
     onPreview: () -> Unit,
     /** 抽屉里改章节名后通知编辑器同步本地标题缓冲，避免退出编辑页时用旧标题覆盖回去 */
     onChapterRenamed: (Long, String) -> Unit,
-    dockedWidth: Dp? = null
+    dockedWidth: Dp? = null,
+    contentWrites: GeneratedContentWrites? = null
 ) {
     if (visible && dockedWidth == null) BookDetailSystemBars(bookDetailColors())
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -1177,6 +1187,7 @@ fun AiAssistantDrawer(
             AiAssistantPanel(
                 bookId, chapterId, onDismiss, onWriteToChapter, onGeneratedSummary,
                 onPrevChapter, onNextChapter, onPreview, onChapterRenamed,
+                contentWrites = contentWrites,
                 modifier = Modifier.width(panelWidth)
             )
         }
@@ -1216,12 +1227,15 @@ private fun AiAssistantPanel(
     onNextChapter: () -> Unit,
     onPreview: () -> Unit,
     onChapterRenamed: (Long, String) -> Unit,
+    contentWrites: GeneratedContentWrites?,
     modifier: Modifier = Modifier
 ) {
     val vm = appViewModel(key = "ai-quick-$bookId-$chapterId") {
         // 侧边 AI 助手：不启用 AI 工具（工具提示词不随请求发送，也不解析工具区块）
-        AiChatViewModel(it, bookId, chapterId, enableAiTools = false)
+        AiChatViewModel(it, bookId, chapterId, enableAiTools = false,
+            contentWrites = contentWrites ?: GeneratedContentWrites(it))
     }
+    if (contentWrites == null) GeneratedContentWriteDialog(vm.contentWrites)
     val messages by vm.messages.collectAsState()
     val input by vm.input.collectAsState()
     val sending by vm.sending.collectAsState()
@@ -1272,6 +1286,7 @@ private fun AiAssistantPanel(
 
     // 底部按钮对应的展开面板：context / outline / prompt
     var openPanel by remember { mutableStateOf<String?>(null) }
+    var showGenerationPreferences by rememberSaveable { mutableStateOf(false) }
     // 文件清单在弹窗中显示（0 关闭 / 1 表格 / 2 TXT）
     var manifestState by remember { mutableIntStateOf(0) }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -1787,7 +1802,12 @@ private fun AiAssistantPanel(
                         onAntiTruncationChange = vm::setGenerationAntiTruncation,
                         tailEnabled = genContentTailEnabled,
                         tailParagraphs = genContentTailParagraphs,
-                        onTailEnabledChange = vm::setGenContentTailEnabled
+                        onTailEnabledChange = vm::setGenContentTailEnabled,
+                        onMoreClick = {
+                            focusManager.clearFocus()
+                            keyboard?.hide()
+                            showGenerationPreferences = true
+                        }
                     )
                 }
                 AssistantBarAction(
@@ -1862,6 +1882,10 @@ private fun AiAssistantPanel(
         }
         }
     }
+    }
+
+    if (showGenerationPreferences) {
+        GenerationPreferencesDialog(onDismiss = { showGenerationPreferences = false })
     }
 
     // 本书从未向量化时勾选记忆检索：先问是否向量化全书，再决定是否勾选
@@ -3515,7 +3539,9 @@ internal fun ChapterGroupCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (lastReply != null) CollapsedUsageLine(lastReply, showLastRound = rounds > 1)
+                if (lastReply != null) {
+                    CollapsedUsageLine(lastReply.collapsedUsageLabels(), showLastRound = rounds > 1)
+                }
             }
         } else {
             Column(
@@ -4114,7 +4140,7 @@ private fun AssistantBlock(
                     overflow = TextOverflow.Ellipsis,
                     color = bodyTextColor ?: MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                CollapsedUsageLine(msg)
+                CollapsedUsageLine(msg.collapsedUsageLabels())
             } else {
                 if (msg.reasoning.isNotBlank()) {
                     ThinkingBlock(msg.reasoning)
@@ -4163,44 +4189,8 @@ private fun AssistantBlock(
 private val ChatMessage.hasUsageStats: Boolean
     get() = promptTokens != 0 || completionTokens > 0 || cachedTokens != 0
 
-internal fun ChatMessage.collapsedUsageLabels(): List<String> {
-    if (!hasUsageStats) return emptyList()
-    val rate = CacheRateCalculator.of(promptTokens, cachedTokens)
-    val hitRate = when (rate.state) {
-        CacheRateState.HIT, CacheRateState.ZERO -> "${rate.percent}%"
-        CacheRateState.NO_REQUEST, CacheRateState.UNKNOWN -> "未知"
-        CacheRateState.INCOMPLETE -> "无法计算"
-        CacheRateState.ANOMALY -> "数据异常"
-    }
-    return listOf(
-        "输入 ${if (promptTokens >= 0) promptTokens else "未知"}",
-        "输出 $completionTokens",
-        "缓存读取 ${if (cachedTokens >= 0) cachedTokens else "未知"}",
-        "命中率 $hitRate"
-    )
-}
-
-/** 窄屏或大字体下按整项换行，避免命中率随正文预览一起被截断。 */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CollapsedUsageLine(msg: ChatMessage, showLastRound: Boolean = false) {
-    val labels = msg.collapsedUsageLabels()
-    if (labels.isEmpty()) return
-    val style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp)
-    FlowRow(
-        Modifier.fillMaxWidth().padding(top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        if (showLastRound) Text("末轮", style = style, color = appColors.muted)
-        labels.forEachIndexed { index, label ->
-            Text(
-                label,
-                style = style,
-                color = if (index == labels.lastIndex) appColors.accent else appColors.muted
-            )
-        }
-    }
-}
+internal fun ChatMessage.collapsedUsageLabels(): List<String> =
+    if (hasUsageStats) formatCollapsedUsage(promptTokens, completionTokens, cachedTokens) else emptyList()
 
 /**
  * 对话气泡卡片：正文 + 分隔线 + 操作栏。

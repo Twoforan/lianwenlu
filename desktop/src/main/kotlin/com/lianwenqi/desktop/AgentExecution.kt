@@ -15,6 +15,22 @@ internal class AgentExecution(
     val previews = mutableListOf<ChatProposal>()
     val actions = mutableListOf<String>()
     private val attempted = mutableSetOf<Pair<String, JsonObject>>()
+    // Local evidence of a successful generation, never inferred from a model-supplied proposal or history.
+    private val generatedBodies = mutableSetOf<ChatProposal>()
+
+    fun generatedBodyRows(target: BookDraft, rows: List<ChatProposal>): Map<Int, DraftChapter> {
+        if (book?.id != target.id || generatedBodies.isEmpty()) return emptyMap()
+        val chapters = target.chapters.associateBy { it.id }
+        return buildMap {
+            for ((index, row) in rows.withIndex()) {
+                // 超长稿只保留预览，避免自动写入后编辑器无法加载整章。
+                if (row.text.length > EDITOR_LIMIT || row !in generatedBodies) continue
+                // Only immutable IDs bind a generation. Text, summary and title can change during the request.
+                val chapter = chapters[row.targetId ?: continue] ?: continue
+                put(index, chapter)
+            }
+        }
+    }
 
     fun execute(call: ChatCall): String {
         val spec = agentSpecs.getValue(call.name)
@@ -23,6 +39,7 @@ internal class AgentExecution(
         fun target() = book ?: error("请先选择任务书籍")
         fun preview(generated: String? = null): String {
             val rows = agentPreviews(spec.id, args, book, generated)
+            if (spec.id == "generate_chapter_content" && generated != null) generatedBodies.addAll(rows)
             previews.addAll(rows)
             return "已生成可编辑预览，未写入。请勿重复提交。\n" + rows.joinToString("\n") { it.label + "\n" + it.text.take(2000) }
         }

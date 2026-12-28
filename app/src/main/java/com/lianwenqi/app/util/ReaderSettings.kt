@@ -35,7 +35,7 @@ object ReaderPageStyle {
     /** 无动画：横向分页，切换时直接显示目标页 */
     const val NONE = "none"
 
-    /** 覆盖：横向分页，新页面固定、旧页面向左滑出覆盖 */
+    /** 覆盖：横向分页，新页面滑入并覆盖旧页面 */
     const val COVER = "cover"
 
     val options = listOf(

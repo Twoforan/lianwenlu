@@ -5,6 +5,8 @@ import com.sun.net.httpserver.HttpServer
 import java.awt.Container
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.swing.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -67,6 +69,12 @@ class AgentToolsTest {
         call("update_chapter_synopsis", c, "synopsis" to "修改梗概")
         assertEquals(7, engine.previews.size)
         assertEquals(chapter, book.chapters.single())
+        assertEquals(mapOf(0 to chapter), engine.generatedBodyRows(book, engine.previews))
+        val edited = chapter.copy(content = "生成期间修改的正文", title = "改名后")
+        assertEquals(mapOf(0 to edited), engine.generatedBodyRows(book.copy(chapters = listOf(edited)), engine.previews))
+        assertTrue(engine.generatedBodyRows(book.copy(id = newId()), engine.previews).isEmpty())
+        assertTrue(engine.generatedBodyRows(book.copy(chapters = listOf(chapter.copy(id = newId()))), engine.previews).isEmpty())
+        assertTrue(engine.generatedBodyRows(book.copy(chapters = emptyList()), engine.previews).isEmpty())
         assertTrue(automaticRows(AgentWritePolicy.AUTO_ALLOW_NORMAL, book, engine.previews).isEmpty())
         assertTrue(runCatching { call("delete_chapter", "chapterId" to newId()) }.isFailure)
         call("create_volume", "title" to "第二卷")
@@ -94,6 +102,18 @@ class AgentToolsTest {
         }
     }
 
+    @Test fun oversizedGenerationRemainsAvailableForPreviewOnly() {
+        val chapter = DraftChapter(title = "第一章", content = "手改正文")
+        val book = BookDraft(title = "书", chapters = listOf(chapter))
+        val text = "字".repeat(EDITOR_LIMIT + 1)
+        val engine = AgentExecution(book, ShelfMeta(), AssistantBookData(), { _, _, _ -> "" },
+            { _, _, _ -> text }, { _, _, _, _ -> error("不允许直接写入") }, { _, _, _ -> false })
+        val args = buildJsonObject { put("chapterId", chapter.id) }
+        engine.execute(ChatCall("generate_chapter_content", args.toString()))
+        assertEquals(text, engine.previews.single().text)
+        assertTrue(engine.generatedBodyRows(book, engine.previews).isEmpty())
+    }
+
     private fun Container.button(name: String): JButton? {
         for (component in components) {
             if (component is JButton && component.name == name) return component
@@ -102,17 +122,35 @@ class AgentToolsTest {
         return null
     }
 
-    @Test fun distinctModelsRespectAgentSelectionsAndPreserveDrafts() {
+    @Test fun distinctModelsRespectAgentSelectionsAndPreserveDrafts() = generateBody(false)
+
+    @Test fun autoWriteSavesOnlyTheGeneratedBodyAndRecordsItInTaskHistory() = generateBody(true)
+
+    @Test fun changesDuringAgentGenerationKeepNewTitleAndSummaryWhenOverwriting() =
+        generateBody(true, editDuringGeneration = true)
+
+    @Test fun agentReadsLatestEmptyBodyBeforeDecidingWhetherToAsk() =
+        generateBody(true, editDuringGeneration = true, overwrite = false)
+
+    private fun generateBody(autoWrite: Boolean, editDuringGeneration: Boolean = false, overwrite: Boolean = true) {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val root = temp.newFolder().toPath()
         val requests = CopyOnWriteArrayList<JsonObject>()
         val chapter = DraftChapter(title = "一", summary = "第一章梗概", content = "仅登记的旧稿")
         val book = BookDraft(title = "小说", chapters = listOf(chapter))
+        val latest = if (editDuringGeneration) chapter.copy(title = "第一章新标题", summary = "新梗概",
+            content = if (overwrite) "修改过的原文" else "") else chapter
+        val started = CountDownLatch(1)
+        val resume = CountDownLatch(if (editDuringGeneration) 1 else 0)
         server.createContext("/v1/chat/completions") { call ->
             requests += Json.parseToJsonElement(call.requestBody.bufferedReader().use { it.readText() }).jsonObject
             val message = when (requests.size) {
                 1 -> """{"tool_calls":[{"function":{"name":"generate_chapter_content","arguments":${JsonPrimitive("""{"chapterId":"${chapter.id}"}""")}}}]}"""
-                2 -> """{"content":"测试正文草稿"}"""
+                2 -> {
+                    started.countDown()
+                    resume.await(10, TimeUnit.SECONDS)
+                    """{"content":"测试正文草稿"}"""
+                }
                 else -> """{"content":"草稿待确认"}"""
             }
             val bytes = """{"choices":[{"message":$message}]}""".toByteArray()
@@ -123,6 +161,7 @@ class AgentToolsTest {
         try {
             Library.open(root).use { library ->
                 library.save(book)
+                if (autoWrite) library.shelfData.update { it.copy(bodyWriteSettings = BodyWriteSettings(true, overwrite)) }
                 val task = AssistantModelProfile(label = "规划", model = "planner", base = "http://127.0.0.1:${server.address.port}/v1")
                 val body = task.copy(id = newId(), label = "写作", model = "writer")
                 val profiles = AssistantModelProfiles(root)
@@ -143,6 +182,11 @@ class AgentToolsTest {
                     panel.presetPrompt("写第一章")
                     panel.button("assistant.send")!!.doClick(0)
                 }
+                if (editDuringGeneration) {
+                    assertTrue(started.await(10, TimeUnit.SECONDS))
+                    library.save(book.copy(chapters = listOf(latest)), book)
+                    resume.countDown()
+                }
                 for (i in 0..200) {
                     var done = false
                     SwingUtilities.invokeAndWait { done = panel.button("assistant.send")!!.text == "发送" }
@@ -158,7 +202,9 @@ class AgentToolsTest {
                 }
                 val turn = store.load().sessions.first().turns.single()
                 assertEquals("测试正文草稿", turn.record.previews.single().text)
-                assertEquals(chapter, library.shelf().single().chapters.single())
+                assertEquals(if (autoWrite) setOf(0) else emptySet<Int>(), turn.record.written)
+                assertEquals(if (autoWrite) latest.copy(content = "测试正文草稿") else latest,
+                    library.shelf().single().chapters.single())
                 SwingUtilities.invokeAndWait {
                     val toggle = panel.button("agent.collapse")!!
                     toggle.doClick(0)
@@ -168,6 +214,6 @@ class AgentToolsTest {
                     assertTrue(turn.id in store.load().expandedGroups)
                 }
             }
-        } finally { server.stop(0) }
+        } finally { resume.countDown(); server.stop(0) }
     }
 }

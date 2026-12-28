@@ -25,6 +25,7 @@ import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lianwenqi.app.agent.data.entity.AgentMessage
@@ -36,6 +37,7 @@ import com.lianwenqi.app.agent.data.entity.AgentWorkMode
 import com.lianwenqi.app.agent.preview.AgentContentPreview
 import com.lianwenqi.app.agent.preview.AgentContentPreviewCodec
 import com.lianwenqi.app.agent.preview.AgentContentPreviewType
+import com.lianwenqi.app.agent.preview.AgentGenerationAction
 import com.lianwenqi.app.agent.preview.AgentPreviewOutlineItem
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.Chapter
@@ -43,6 +45,7 @@ import com.lianwenqi.app.agent.tool.AgentExecutionContext
 import com.lianwenqi.app.agent.tool.AgentToolParseResult
 import com.lianwenqi.app.agent.tool.AgentToolValidator
 import com.lianwenqi.app.appContainer
+import com.lianwenqi.app.data.GeneratedContentWriteMode
 import com.lianwenqi.app.data.OUTLINE_HEAD_LABEL
 import com.lianwenqi.app.data.decodeOutlineFields
 import com.lianwenqi.app.data.encodeOutlineFields
@@ -85,6 +88,7 @@ class AgentContentPreviewScreenTest {
     private var testTaskId = 0L
     private var testBookId = 0L
     private var testChapterId = 0L
+    private var secondChapterId = 0L
     private var validPreviewId = 0L
     private val previewIds = mutableMapOf<String, Long>()
     private val showScreen = mutableStateOf(true)
@@ -178,6 +182,7 @@ class AgentContentPreviewScreenTest {
                 try {
                     if (testSessionId > 0L) container.agentSessionRepository.deleteSession(testSessionId)
                     if (testChapterId > 0L) container.database.chapterDao().deleteById(testChapterId)
+                    if (secondChapterId > 0L) container.database.chapterDao().deleteById(secondChapterId)
                     if (testBookId > 0L) {
                         container.database.outlineDao().deleteByBook(testBookId)
                         container.database.bookDao().deleteById(testBookId)
@@ -442,6 +447,59 @@ class AgentContentPreviewScreenTest {
         waitForTagGone("agent_preview_content")
         assertEquals("已保存的章节正文", container.database.chapterDao().getById(testChapterId)?.content)
         assertEquals("新生成正文草稿", readPreviewMessage(validPreviewId).text)
+    }
+
+    @Test
+    fun backgroundGenerationAsksInOrderAndDoesNotAskAgainAfterCancelOrConfirm() = runBlocking {
+        val db = container.database
+        val execution = AgentExecutionContext(testSessionId, testTaskId, 1L, bookId = testBookId)
+        secondChapterId = db.chapterDao().insert(
+            Chapter(bookId = testBookId, title = "第二章 · 待覆盖", content = "第二章原文")
+        )
+        // 模拟离开会话期间连续完成两次生成，进入界面时任务已完成，不触发后台恢复。
+        val ids = db.withTransaction {
+            val task = requireNotNull(db.agentTaskDao().getTask(testTaskId))
+            db.agentTaskDao().updateTask(task.copy(status = AgentTaskStatus.RUNNING))
+            val saved = listOf(testChapterId to "取消这一稿", secondChapterId to "确认写入下一稿").map { (id, text) ->
+                val chapter = requireNotNull(db.chapterDao().getById(id))
+                container.agentPreviewRepository.saveGeneratedContent(
+                    execution, chapter, text, GeneratedContentWriteMode.ASK_IF_NOT_EMPTY
+                ).messageId
+            }
+            db.agentTaskDao().updateTask(task)
+            saved
+        }
+        compose.setContent {
+            LianWenQiTheme(darkTheme = false) {
+                if (showScreen.value) AgentChatScreen(onModeChange = {})
+            }
+        }
+        screenMounted = true
+        waitForTag("chapter-overwrite-dialog")
+        compose.onNodeWithText("取消").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("第二章 · 待覆盖", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals("已保存的章节正文", db.chapterDao().getById(testChapterId)?.content)
+        assertEquals(AgentGenerationAction.PREVIEW, readPreviewMessage(ids.first()).generationAction)
+        compose.onNodeWithText("覆盖正文").performClick()
+        waitForTagGone("chapter-overwrite-dialog")
+        assertEquals("确认写入下一稿", db.chapterDao().getById(secondChapterId)?.content)
+        assertEquals(AgentGenerationAction.WRITTEN, readPreviewMessage(ids.last()).generationAction)
+        compose.runOnIdle { showScreen.value = false }
+        compose.waitForIdle()
+        compose.runOnIdle { showScreen.value = true }
+        val firstTag = "agent_preview_button_${ids.first()}"
+        waitForTag(firstTag)
+        compose.onNodeWithTag("chapter-overwrite-dialog").assertDoesNotExist()
+        compose.onNodeWithTag(firstTag).performScrollTo().performClick()
+        waitForTag("agent_preview_content")
+        compose.onNodeWithTag("agent_preview_content_text").assertTextContains("取消这一稿")
+        compose.onNodeWithTag("chapter-overwrite-dialog").assertDoesNotExist()
+        compose.onNodeWithTag("agent_preview_cancel").performClick()
+        waitForTagGone("agent_preview_content")
+        assertEquals("已保存的章节正文", db.chapterDao().getById(testChapterId)?.content)
+        assertEquals("确认写入下一稿", db.chapterDao().getById(secondChapterId)?.content)
     }
 
     @Test

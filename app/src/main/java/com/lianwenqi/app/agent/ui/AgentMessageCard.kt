@@ -4,14 +4,12 @@ import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.theme.frostedBackdrop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -33,6 +31,7 @@ internal fun AgentMessageCard(
     ai: Boolean,
     modifier: Modifier = Modifier,
     tools: (@Composable RowScope.() -> Unit)? = null,
+    trailingTools: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -75,15 +74,17 @@ internal fun AgentMessageCard(
                 thickness = 1.dp,
                 color = dividerColor
             )
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // 版本和折叠按钮固定在右侧，窄屏只滚动左侧的操作。
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
-                    Modifier
-                        .horizontalScroll(rememberScrollState())
-                        .widthIn(min = maxWidth)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                     content = tools
                 )
+                trailingTools()
             }
         }
     }

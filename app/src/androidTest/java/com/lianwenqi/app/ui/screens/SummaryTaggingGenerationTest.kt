@@ -12,11 +12,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.lianwenqi.app.LianWenQiApplication
 import com.lianwenqi.app.ai.FlowState
 import com.lianwenqi.app.data.GEN_KIND_SUMMARY
+import com.lianwenqi.app.data.GeneratedContentWriteMode
 import com.lianwenqi.app.data.PromptLog
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.ChatRole
 import com.lianwenqi.app.data.entity.Provider
 import com.lianwenqi.app.data.entity.ProviderKey
+import com.lianwenqi.app.util.TextTool
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -76,7 +78,31 @@ class SummaryTaggingGenerationTest {
 
     @Test
     fun successfulContentSaveDoesNotLeaveAnInterruptedDraft() = runBlocking {
-        interruptedGenerationFixture(summaryOnly = false, completeNormally = true)
+        interruptedGenerationFixture(summaryOnly = false, completeNormally = true,
+            writeMode = GeneratedContentWriteMode.MANUAL)
+    }
+
+    @Test
+    fun successfulRegenerationOverwritesTheChapterAndRetainsBothAnswerVersions() = runBlocking {
+        interruptedGenerationFixture(summaryOnly = false, regenerate = true, completeNormally = true)
+    }
+
+    @Test
+    fun invalidHistoricalRoundsKeepBothChaptersAndPromptsBeforeAValidRegeneration() = runBlocking {
+        interruptedGenerationFixture(summaryOnly = false, regenerate = true, completeNormally = true,
+            checkHistoricalRounds = true)
+    }
+
+    @Test
+    fun rebindWhileStreamingKeepsTheAnswerWithoutOverwritingEitherBook() = runBlocking {
+        interruptedGenerationFixture(summaryOnly = false, regenerate = true, completeNormally = true,
+            rebindWhileStreaming = true)
+    }
+
+    @Test
+    fun automaticWritingCanBeDeclinedWithoutDiscardingTheAnswer() = runBlocking {
+        interruptedGenerationFixture(summaryOnly = false, completeNormally = true,
+            writeMode = GeneratedContentWriteMode.ASK_IF_NOT_EMPTY)
     }
 
     @Test
@@ -164,7 +190,10 @@ class SummaryTaggingGenerationTest {
         reasoningOnly: Boolean = false,
         stop: Boolean = false,
         completeNormally: Boolean = false,
-        sendAfterFailure: Boolean = false
+        sendAfterFailure: Boolean = false,
+        checkHistoricalRounds: Boolean = false,
+        rebindWhileStreaming: Boolean = false,
+        writeMode: GeneratedContentWriteMode = GeneratedContentWriteMode.OVERWRITE
     ) {
         val app = ApplicationProvider.getApplicationContext<LianWenQiApplication>()
         check(app.packageName != "com.lianwenqi.app") { "Run this fixture in a dedicated test application" }
@@ -182,6 +211,7 @@ class SummaryTaggingGenerationTest {
         val executor = Executors.newSingleThreadExecutor()
         var providerId = 0L
         var bookId = 0L
+        var otherBookId = 0L
         var tagId = 0L
         var fixtureSessionId = 0L
         var replacementSessionId = 0L
@@ -192,6 +222,9 @@ class SummaryTaggingGenerationTest {
         val existingContent = "此前保存的完整章节正文。"
         val thought = "已收到的思考片段。"
         try {
+            // 失败和停止用例也显式打开自动覆盖，确保中断稿永远不会触发写入。
+            prefs.setAutoWriteGeneratedContent(writeMode != GeneratedContentWriteMode.MANUAL)
+            prefs.setAutoOverwriteChapterContent(writeMode != GeneratedContentWriteMode.ASK_IF_NOT_EMPTY)
             prefs.setGenerationNonStreaming(false)
             prefs.setGenerationAntiTruncation(false)
             prefs.setGenStyleEnabled(summaryOnly)
@@ -319,6 +352,70 @@ class SummaryTaggingGenerationTest {
             withTimeout(15_000) { active.activeModelId.first { it == modelId } }
             val sid = withTimeout(15_000) { active.sessionId.first { it != null } }!!
             fixtureSessionId = sid
+            val chat = container.chatRepository
+            val books = container.bookRepository
+            val otherChapterId = if (checkHistoricalRounds || rebindWhileStreaming) {
+                otherBookId = books.createBook("另一书", "", null, 0, "第%n卷", "第%n章", aiModelId = modelId)
+                books.getChapters(otherBookId).first().id.also {
+                    books.updateChapterSynopsis(it, "另一书梗概")
+                    books.updateChapterContent(it, "另一书原稿")
+                }
+            } else 0L
+            if (checkHistoricalRounds) {
+                val original = books.createChapter(bookId)
+                books.updateChapterSynopsis(original, "原章梗概")
+                books.updateChapterContent(original, "原章正文")
+                val historical = chat.addMessage(sid, ChatRole.USER, "生成正文\n原提示", chapterId = original)
+                chat.addMessage(sid, ChatRole.ASSISTANT, "原回答", replyToId = historical, chapterId = original)
+                chat.addMessage(sid, ChatRole.USER, "后续对话", chapterId = chapterId)
+                val before = chat.getMessages(sid)
+                val message = checkNotNull(chat.getMessage(historical))
+                suspend fun rejected(viewModel: AiChatViewModel, id: Long, edit: Boolean = false) {
+                    withContext(Dispatchers.Main) {
+                        viewModel.clearGenerationMessage()
+                        if (edit) {
+                            viewModel.beginEditUserMessage(message)
+                            viewModel.input.value = "修改后提示"
+                            viewModel.startGenerateContent { error("不能写入梗概") }
+                        } else viewModel.regenerate(id) { error("不能写入梗概") }
+                    }
+                    withTimeout(10_000) {
+                        viewModel.generationMessage.first { it.orEmpty().contains("原章节") }
+                        viewModel.generationState.first { it == FlowState.Cancelled }
+                    }
+                    if (edit) withContext(Dispatchers.Main) {
+                        assertEquals(historical, viewModel.editingUserMessageId.value)
+                        assertEquals("修改后提示", viewModel.input.value)
+                        viewModel.cancelEditUserMessage()
+                    }
+                    assertEquals(null, viewModel.contentWrites.pending)
+                }
+                rejected(active, historical)
+                rejected(active, historical, edit = true)
+                assertEquals(before, chat.getMessages(sid))
+                assertEquals("原章正文", books.getChapter(original)!!.content)
+                assertEquals(existingContent, books.getChapter(chapterId)!!.content)
+                // 导航栏没有固定章节，必须检查历史章节与会话绑定书籍，并拒绝已删除的章节。
+                val navigation = withContext(Dispatchers.Main) {
+                    val owner = object : ViewModelStoreOwner { override val viewModelStore = viewModels }
+                    ViewModelProvider(owner, object : ViewModelProvider.Factory {
+                        @Suppress("UNCHECKED_CAST")
+                        override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                            AiChatViewModel(container, enableAiTools = false) as T
+                    })["navigation", AiChatViewModel::class.java].also { it.openSession(sid) }
+                }
+                withTimeout(10_000) { navigation.activeModelId.first { it == modelId } }
+                val session = checkNotNull(chat.getSession(sid))
+                chat.updateSession(session.copy(bookId = otherBookId))
+                rejected(navigation, historical)
+                chat.updateSession(session)
+                books.deleteChapter(bookId, original)
+                rejected(navigation, historical)
+                assertEquals(before, chat.getMessages(sid))
+                assertEquals("另一书原稿", books.getChapter(otherChapterId)!!.content)
+                assertEquals(existingContent, books.getChapter(chapterId)!!.content)
+                assertFalse(serving.isDone)
+            }
             var oldAnswerId = 0L
             val userId = if (regenerate) {
                 val id = container.chatRepository.addMessage(
@@ -341,6 +438,9 @@ class SummaryTaggingGenerationTest {
             }
             withTimeout(15_000) { active.streamingReasoning.first { it == thought } }
             if (partial.isNotEmpty()) withTimeout(15_000) { active.streamingContent.first { it == partial } }
+            if (rebindWhileStreaming) {
+                chat.updateSession(checkNotNull(chat.getSession(sid)).copy(bookId = otherBookId, chapterId = null))
+            }
             if (stop) withContext(Dispatchers.Main) { active.stopCurrentWork() }
             closeResponse.countDown()
             val expectedState = when {
@@ -363,7 +463,7 @@ class SummaryTaggingGenerationTest {
                 }
             }
             val saved = container.chatRepository.getMessages(sid)
-                .filter { it.role == ChatRole.ASSISTANT && it.id != oldAnswerId }.single()
+                .filter { it.role == ChatRole.ASSISTANT && it.id > oldAnswerId }.single()
             when {
                 stop -> {
                     assertTrue(saved.content.startsWith("【生成中断】"))
@@ -384,7 +484,26 @@ class SummaryTaggingGenerationTest {
             assertEquals("", active.streamingContent.value)
             assertEquals("", active.streamingReasoning.value)
             assertEquals(existingSummary, container.bookRepository.getChapter(chapterId)!!.summary)
-            assertEquals(existingContent, container.bookRepository.getChapter(chapterId)!!.content)
+            if (rebindWhileStreaming) {
+                assertEquals(0L, saved.replyToId)
+                assertTrue(active.generationMessage.value.orEmpty().contains("未写入章节"))
+                assertEquals("另一书原稿", books.getChapter(otherChapterId)!!.content)
+                assertEquals(otherBookId, chat.getSession(sid)!!.bookId)
+            }
+            val expectedBody = if (completeNormally && !rebindWhileStreaming && writeMode == GeneratedContentWriteMode.OVERWRITE) {
+                TextTool.oneKeyFormat(partial, prefs.format.first())
+            } else existingContent
+            assertEquals(expectedBody, container.bookRepository.getChapter(chapterId)!!.content)
+            withContext(Dispatchers.Main) {
+                val pending = active.contentWrites.pending
+                if (completeNormally && writeMode == GeneratedContentWriteMode.ASK_IF_NOT_EMPTY) {
+                    checkNotNull(pending)
+                    assertEquals(chapterId, pending.chapterId)
+                    active.contentWrites.dismiss(pending)
+                }
+                assertEquals(null, active.contentWrites.pending)
+            }
+            assertEquals(expectedBody, container.bookRepository.getChapter(chapterId)!!.content)
             assertTrue(container.styleTagRepository.summaryTags(chapterId).isEmpty())
             if (sendAfterFailure) {
                 val nextRequest = executor.submit(Callable {
@@ -456,7 +575,7 @@ class SummaryTaggingGenerationTest {
             }
             if (oldAnswerId > 0L) {
                 val oldAnswer = container.chatRepository.getMessage(oldAnswerId)!!
-                assertTrue(oldAnswer.active)
+                assertEquals(!completeNormally || rebindWhileStreaming, oldAnswer.active)
                 assertEquals("此前完整的助手回答。", oldAnswer.content)
             }
         } finally {
@@ -470,6 +589,7 @@ class SummaryTaggingGenerationTest {
                     container.generationDraftStore.removeSession(it)
                 }
             if (bookId > 0L) container.bookRepository.deleteBook(bookId)
+            if (otherBookId > 0L) container.bookRepository.deleteBook(otherBookId)
             if (tagId > 0L) container.styleTagRepository.deleteUserTag(tagId)
             if (providerId > 0L) container.configRepository.deleteProvider(providerId)
             store.updateData { original }

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.lianwenqi.app.agent.data.entity.AgentWriteOperation
 import com.lianwenqi.app.agent.data.entity.AgentWriteOperationStatus
@@ -145,9 +146,9 @@ class AgentWriteUiTest {
                 onDismiss = {}
             )
         }
-        composeRule.onNodeWithText("每次操作都询问").assertIsDisplayed()
-        composeRule.onNodeWithText("一般写入批量确认").assertIsDisplayed()
-        composeRule.onNodeWithText("一般写入自动执行").performClick()
+        composeRule.onNodeWithText("每次操作都询问").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("一般写入批量确认").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("一般写入自动执行").performScrollTo().performClick()
         assertEquals(AgentWritePermissionPolicy.AUTO_ALLOW_NORMAL, selected)
     }
 

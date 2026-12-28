@@ -13,6 +13,7 @@ import java.text.Collator
 import java.util.Locale
 import javax.imageio.ImageIO
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -24,6 +25,11 @@ internal data class ShelfGroup(val id: String, val name: String)
 
 @Serializable
 internal data class OutlineTemplate(val fields: List<String> = emptyList(), val pinned: Boolean = false)
+
+@Serializable
+internal data class BodyWriteSettings(val enabled: Boolean = false, val overwrite: Boolean = false) {
+    fun canWriteDirectly(content: String) = enabled && (overwrite || content.isBlank())
+}
 
 @Serializable
 internal data class ShelfMeta(
@@ -45,7 +51,9 @@ internal data class ShelfMeta(
     val chapterUpdatedAt: Map<String, Long> = emptyMap(),
     val chapterCursors: Map<String, Int> = emptyMap(),
     val summaryTags: Map<String, List<SummaryTagEntry>> = emptyMap(),
-    val chapterTags: Map<String, List<String>> = emptyMap()
+    val chapterTags: Map<String, List<String>> = emptyMap(),
+    val outlineHistory: OutlineHistory = OutlineHistory(),
+    @Transient val pendingCompressionVolumeId: String? = null
 )
 
 /** Local book settings and writing aids. Never part of a LAN draft. */
@@ -72,7 +80,8 @@ internal data class ShelfState(
     val themeId: String = "wisteria",
     val prefixPolicy: AssistantPromptPolicy = AssistantPromptPolicy(),
     val compression: CompressionSettings = CompressionSettings(),
-    val closeToTray: Boolean = false
+    val closeToTray: Boolean = false,
+    val bodyWriteSettings: BodyWriteSettings = BodyWriteSettings()
 )
 
 internal class ShelfData(private val library: Library, initial: Map<String, ShelfMeta>) {
@@ -114,6 +123,19 @@ internal class ShelfData(private val library: Library, initial: Map<String, Shel
     }
 
     fun meta(id: String) = state.books[id] ?: ShelfMeta()
+
+    fun editOutlineHistory(book: BookDraft, expected: ShelfMeta, history: OutlineHistory) = update { state ->
+        val latest = meta(book.id)
+        check(book in library.shelf() && latest.outlineHistory == expected.outlineHistory &&
+            book.outlineSnapshot(latest) == book.outlineSnapshot(expected)) { "书稿或大纲版本已变化，请重新打开。" }
+        if (history.original != latest.outlineHistory.original) {
+            val original = requireNotNull(history.original) { "原始大纲不能删除。" }
+            require(original.hasContent()) { "大纲为空，无法设为原始大纲。" }
+            book.copy(outlines = original.items).validated()
+        }
+        state.copy(books = state.books + (book.id to latest.copy(outlineHistory = history)))
+    }
+
     fun modified(book: BookDraft) = meta(book.id).updatedAt
     fun created(book: BookDraft) = meta(book.id).createdAt
     fun lastChapter(book: BookDraft): String? {
@@ -187,7 +209,21 @@ internal class ShelfData(private val library: Library, initial: Map<String, Shel
         val last = edited ?: old.lastChapterId?.takeIf { id -> next.chapters.any { it.id == id } }
         val validChapters = next.chapters.mapTo(hashSetOf()) { it.id }
         val extra = options ?: old
+        // History belongs to the latest stored metadata. The editor may predate an autosave or deletion.
+        val history = when {
+            previous == null -> if (!sync && extra.outlineHistory == OutlineHistory() && next.chapters.all { it.content.isBlank() })
+                OutlineHistory(awaitingFirstBody = true) else extra.outlineHistory
+            old.outlineHistory.awaitingFirstBody && next.chapters.any { it.content.isNotBlank() } -> {
+                val original = if (sync) null else next.outlineSnapshot(extra).takeIf { it.hasContent() }
+                old.outlineHistory.copy(original = original, awaitingFirstBody = false)
+            }
+            sync -> old.outlineHistory
+            extra.pendingCompressionVolumeId != null -> old.outlineHistory.afterCompression(
+                previous, next, extra, extra.pendingCompressionVolumeId)
+            else -> old.outlineHistory
+        }
         val entry = extra.copy(createdAt = old.createdAt.takeIf { it > 0 } ?: now,
+            outlineHistory = history, pendingCompressionVolumeId = null,
             updatedAt = now, lastChapterId = last, chapterUpdatedAt = times,
             chapterCursors = extra.chapterCursors.filterKeys { it in validChapters },
             summaryTags = extra.summaryTags.filterKeys { it in validChapters })
@@ -254,11 +290,17 @@ internal class ShelfData(private val library: Library, initial: Map<String, Shel
         draft
     }
 
-    fun duplicate(book: BookDraft, outline: Boolean, summaries: Boolean, content: Boolean): BookDraft = synchronized(library) {
+    fun duplicate(book: BookDraft, outline: Boolean, summaries: Boolean, content: Boolean,
+                  selected: OutlineSource? = null): BookDraft = synchronized(library) {
         require(outline || summaries || content) { "请至少选择一项复制内容。" }
         val books = library.shelf()
         check(book in books) { "原书已更改，请重新选择。" }
-        copyDraft(book, meta(book.id), outline, summaries, content, restoring = false)
+        val meta = meta(book.id)
+        val choice = selected?.takeIf { outline }
+        check(choice == null || choice in book.outlineSources(meta)) { "大纲版本已变化，请重新选择。" }
+        val source = if (summaries || content) choice?.version?.copyRange(book) ?: book else book
+        val snapshot = choice?.snapshot ?: book.outlineSnapshot(meta)
+        copyDraft(source.copy(outlines = snapshot.items), snapshot.applyTo(meta), outline, summaries, content, restoring = false)
     }
 
     internal fun copyDraft(book: BookDraft, source: ShelfMeta, outline: Boolean, summaries: Boolean,
@@ -276,10 +318,20 @@ internal class ShelfData(private val library: Library, initial: Map<String, Shel
         }
         val notes = if (outline) book.outlines.map { it.copy(id = newId()) } else emptyList()
         val draft = book.copy(id = newId(), title = title, volumes = volumes.values.toList(), chapters = chapters, outlines = notes)
+        val history = when {
+            !outline -> OutlineHistory()
+            restoring -> source.outlineHistory.remap(buildMap {
+                volumes.forEach { (id, volume) -> put(id, volume.id) }
+                book.chapters.zip(chapters).forEach { (old, new) -> put(old.id, new.id) }
+                book.outlines.zip(notes).forEach { (old, new) -> put(old.id, new.id) }
+            }.toMutableMap())
+            else -> OutlineHistory(original = draft.outlineSnapshot(source).takeIf { it.hasContent() })
+        }
         val copiedSummaries = if (!summaries) emptyMap() else buildMap {
             for ((id, text) in source.volumeSummaries) volumes[id]?.let { put(it.id, text) }
         }
         createOrEdit(draft, source.copy(
+            outlineHistory = history,
             pinned = restoring && source.pinned,
             chapterTags = book.chapters.zip(chapters).associate { (old, next) -> next.id to source.chapterTags[old.id].orEmpty() },
             coverPath = source.coverPath?.takeIf { imagePath(it) != null },

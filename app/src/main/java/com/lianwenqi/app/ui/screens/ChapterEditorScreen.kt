@@ -432,13 +432,26 @@ fun ChapterEditorScreen(
         vm.saveNow(title, next, content.text, content.selection.start)
     }
 
-    // 把 AI 回答正文覆盖写入本章正文，并一键排版后落库
-    fun writeAiToChapter(text: String) {
+    // 手动和自动写入都走编辑器的撤销栈，并立即保存，避免旧缓冲覆盖新正文。
+    fun replaceChapterBody(formatted: String) {
         keyboard?.hide()
-        val body = com.lianwenqi.app.ai.aiChapterBody(text, filterMarkdown)
-        val formatted = TextTool.oneKeyFormat(body, format)
         pushChange(TextFieldValue(formatted, TextRange(formatted.length)))
         vm.saveNow(title, summary.text, formatted, formatted.length)
+    }
+
+    fun writeAiToChapter(text: String) {
+        val body = com.lianwenqi.app.ai.aiChapterBody(text, filterMarkdown)
+        replaceChapterBody(TextTool.oneKeyFormat(body, format))
+    }
+
+    DisposableEffect(vm, currentId, loaded) {
+        val editor = if (loaded) com.lianwenqi.app.data.OpenChapterEditor(
+            bookId, currentId, { title }, { content.text }, ::replaceChapterBody
+        ) else null
+        if (editor != null) vm.contentWrites.editor = editor
+        onDispose {
+            if (vm.contentWrites.editor === editor) vm.contentWrites.editor = null
+        }
     }
 
     val chrome = bookDetailColors()
@@ -1010,6 +1023,7 @@ fun ChapterEditorScreen(
         }
         AiAssistantDrawer(
             visible = aiOpen && !focusMode,
+            contentWrites = vm.contentWrites,
             dockedWidth = if (layout.twoPanes) (right - PaneGripWidth).coerceAtLeast(0.dp) else null,
             bookId = bookId,
             chapterId = currentId,
@@ -1076,6 +1090,7 @@ fun ChapterEditorScreen(
             }
         )
     }
+    GeneratedContentWriteDialog(vm.contentWrites)
     // 本章已有内容时，正文与梗概共用覆盖确认样式。
     pendingAiWrite?.let { text ->
         ChapterOverwriteDialog(

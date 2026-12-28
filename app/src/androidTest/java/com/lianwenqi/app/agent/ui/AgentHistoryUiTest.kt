@@ -16,9 +16,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -65,6 +67,14 @@ class AgentHistoryUiTest {
         AgentSession(id = 2, title = "补充角色小传", bookId = 1),
         AgentSession(id = 3, title = "检查开篇的节奏", bookId = 2)
     )
+
+    private fun chooseFilter(description: String, label: String) {
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasContentDescription(description))
+        compose.onNodeWithContentDescription(description).performScrollTo().performClick()
+        compose.onNode(hasText(label) and hasAnyAncestor(isPopup())).performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(isPopup()).fetchSemanticsNodes().isEmpty() }
+        compose.onNode(hasContentDescription(description) and hasText(label)).assertExists()
+    }
 
     @Test
     fun historyIsCenteredAndDismissesToTheCurrentChat() {
@@ -131,27 +141,76 @@ class AgentHistoryUiTest {
     }
 
     @Test
-    fun historySearchGroupAndCurrentSessionRemainUsable() {
+    fun historyFiltersByGroupThenBookAndSessionTitle() {
         var search by mutableStateOf("")
         var opened = 0L
+        val otherBook = Book(id = 3, title = "江南旧事", groupId = 10)
+        val otherSession = AgentSession(id = 4, title = "校对人物小传", bookId = otherBook.id)
         compose.setContent {
             MaterialTheme {
                 AgentHistoryScreen(
-                    sessions, books, listOf(BookGroup(id = 10, name = "连载作品")), search, { search = it }, 1,
+                    sessions + otherSession, books + otherBook, listOf(BookGroup(id = 10, name = "连载作品")),
+                    search, { search = it }, 1,
                     onNew = {}, onOpen = { opened = it }, onRename = { _, _ -> }, onDelete = {}, onDismiss = {}
                 )
             }
         }
         compose.onNodeWithText("当前会话").assertIsDisplayed()
         screenshot("agent-history-page")
-        compose.onNodeWithText("连载作品").performClick()
+        chooseFilter("筛选分组", "连载作品")
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(otherSession.title))
+        compose.onNodeWithText(otherSession.title).assertIsDisplayed()
         compose.onNodeWithText("检查开篇的节奏").assertDoesNotExist()
+        chooseFilter("筛选书籍", books[0].title)
         compose.onNodeWithContentDescription("搜索 Agent 会话标题").performTextReplacement("小传")
         compose.onNodeWithText("梳理第一卷的剧情与人物关系").assertDoesNotExist()
-        compose.onNodeWithText("补充角色小传").performClick()
+        compose.onNodeWithText(otherSession.title).assertDoesNotExist()
+        compose.onNodeWithText("补充角色小传").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(2L, opened) }
     }
 
+    @Test
+    fun unboundSessionIsSeparateFromBooksWithoutAGroup() {
+        val unbound = AgentSession(id = 4, title = "随手记下的想法")
+        val deleted = AgentSession(id = 5, title = "已删除书籍的旧任务", bookId = 99)
+        compose.setContent {
+            MaterialTheme {
+                AgentHistoryScreen(
+                    listOf(deleted, unbound, sessions[2]), books, listOf(BookGroup(id = 10, name = "连载作品")), "", {}, null,
+                    onNew = {}, onOpen = {}, onRename = { _, _ -> }, onDelete = {}, onDismiss = {}
+                )
+            }
+        }
+        compose.onNodeWithText("原书已删除 · 1").assertIsDisplayed()
+        compose.onNodeWithText("原书已删除").assertIsDisplayed()
+        chooseFilter("筛选书籍", "未绑定书籍")
+        compose.onNodeWithText(unbound.title).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(deleted.title).assertDoesNotExist()
+        compose.onNodeWithText(sessions[2].title).assertDoesNotExist()
+        chooseFilter("筛选分组", "未分组")
+        compose.onNodeWithText("全部书籍").assertIsDisplayed()
+        compose.onNodeWithText(sessions[2].title).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(unbound.title).assertDoesNotExist()
+        compose.onNodeWithText(deleted.title).assertDoesNotExist()
+    }
+
+    @Test
+    fun fixedBookHidesFiltersAndExcludesOtherBooks() {
+        compose.setContent {
+            MaterialTheme {
+                AgentHistoryScreen(
+                    sessions, books, emptyList(), "", {}, null, onNew = {}, onOpen = {}, onRename = { _, _ -> },
+                    onDelete = {}, onDismiss = {}, fixedBookId = books[1].id
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("筛选分组").assertDoesNotExist()
+        compose.onNodeWithContentDescription("筛选书籍").assertDoesNotExist()
+        compose.onNodeWithText(sessions[2].title).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(sessions[0].title).assertDoesNotExist()
+    }
+
+    @OptIn(InternalComposeUiApi::class)
     @Test
     fun moreMenuUsesCenteredDialogAndPreservesOpenAndDismissBehavior() {
         var visible by mutableStateOf(true)
@@ -200,7 +259,15 @@ class AgentHistoryUiTest {
         compose.runOnIdle { assertEquals(0, opened); assertEquals(0, dismissed) }
 
         more.performClick()
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        // 等操作弹窗接管按键，避免返回键投递到下层历史页。
+        val actionsRoot = compose.onNodeWithTag("agent-history-actions").fetchSemanticsNode().root as ViewRootForTest
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        compose.waitUntil(5_000) {
+            var focused = false
+            instrumentation.runOnMainSync { focused = actionsRoot.view.hasWindowFocus() }
+            focused
+        }
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.waitUntil(5_000) {
             compose.onAllNodes(hasTestTag("agent-history-actions")).fetchSemanticsNodes().isEmpty()
         }

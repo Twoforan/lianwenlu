@@ -8,6 +8,11 @@ import java.nio.file.Files
 import java.nio.file.Path
 import javax.swing.JPanel
 
+internal fun libraryFolderBar(library: Library, startup: LibraryStartup?, expanded: Boolean = false): LibraryFolderBar =
+    LibraryFolderBar(library.root, titles = library.shelf().associate { it.id to it.title }, expanded = expanded).apply {
+        if (startup != null) enableSelection(library, startup)
+    }
+
 /** A failure to start a file manager does not change the active library or its write status. */
 internal class LibraryFolderBar(
     private val root: Path,
@@ -23,6 +28,7 @@ internal class LibraryFolderBar(
         caretPosition = text.length
     }
     private val hint = EditorUi.label("更新或搬家前，请先备份整个书库文件夹。", 12).apply { name = "library.hint" }
+    private val footer = EditorUi.panel(6).apply { add(hint) }
     private val listing = EditorUi.area("书库文件清单", 7, 13).apply {
         name = "library.files"
         isEditable = false
@@ -54,13 +60,42 @@ internal class LibraryFolderBar(
             }, BorderLayout.EAST)
         }
         add(EditorUi.panel(8).apply {
-            add(EditorUi.label("书库位置"), BorderLayout.WEST)
+            add(EditorUi.label("当前书库"), BorderLayout.WEST)
             add(pathField)
             add(controls, BorderLayout.EAST)
         }, BorderLayout.NORTH)
         add(details)
-        add(hint, BorderLayout.SOUTH)
+        add(footer, BorderLayout.SOUTH)
         if (expanded) showDetails(true)
+    }
+
+    fun enableSelection(library: Library, startup: LibraryStartup) {
+        val next = EditorUi.input("下次启动使用的书库").apply { isEditable = false }
+        val pending = EditorUi.panel(8)
+        fun refresh() {
+            val target = startup.pendingRoot
+            pending.isVisible = target != null
+            next.text = target?.toString().orEmpty()
+            next.toolTipText = next.text
+            hint.text = if (target == null) "更新或搬家前，请先备份整个书库文件夹。"
+                else "当前仍使用原书库。请完全退出后重开，后台运行时请从托盘退出。"
+            revalidate()
+            repaint()
+        }
+        pending.add(EditorUi.label("下次启动"), BorderLayout.WEST)
+        pending.add(next)
+        pending.add(EditorUi.button("撤销更换") {
+            shelfAction(this) {
+                startup.selectForNextLaunch(library, root)
+                refresh()
+            }
+        }, BorderLayout.EAST)
+        footer.add(pending, BorderLayout.NORTH)
+        footer.add(shelfButton("更换书库", Mark.FOLDER, Tone.ACTIVE) {
+            chooseLibrary(this, startup, root) { startup.selectForNextLaunch(library, it) }
+            refresh()
+        }, BorderLayout.EAST)
+        refresh()
     }
 
     private fun showDetails(expanded: Boolean) {

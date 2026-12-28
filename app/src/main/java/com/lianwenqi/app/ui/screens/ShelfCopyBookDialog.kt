@@ -1,5 +1,6 @@
 package com.lianwenqi.app.ui.screens
 
+import android.widget.Toast
 import com.lianwenqi.app.ui.theme.overlayColor
 import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.decorativeBorder
@@ -7,6 +8,7 @@ import com.lianwenqi.app.ui.theme.uiBorder
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +22,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,20 +31,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -64,8 +76,12 @@ import com.lianwenqi.app.ui.theme.AppPalette
 import com.lianwenqi.app.ui.theme.appPalette
 import com.lianwenqi.app.ui.components.CenteredDialogLayout
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
+import com.lianwenqi.app.data.OutlineVersionInfo
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.ui.components.BookCover
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** 与书架分组弹窗保持一致，显式跟随书架的日 / 夜间模式。 */
 private class CopyBookDialogColors(palette: AppPalette) {
@@ -80,28 +96,75 @@ private class CopyBookDialogColors(palette: AppPalette) {
     val onAccent = palette.onAccent
 }
 
-/** 只管理复制选项；创建副本与书架定位仍由原有 ViewModel 负责。 */
+/** 书架默认使用当前大纲，大纲版本页传入正在查看的版本。 */
+@Composable
+internal fun ShelfCopyBookDialog(
+    book: Book,
+    vm: BookshelfViewModel,
+    initialVersionId: Long? = null,
+    onDismiss: () -> Unit,
+    onCopied: (Long) -> Unit = {}
+) {
+    val context = LocalContext.current
+    val night by vm.nightMode.collectAsState()
+    val busy by vm.copyingBook.collectAsState()
+    val versions by remember(vm, book.id) { vm.copyVersions(book.id) }.collectAsState(initial = null)
+    var selectedId by rememberSaveable(book.id, initialVersionId) { mutableStateOf(initialVersionId) }
+    ShelfCopyBookDialog(
+        book = book, night = night, onDismiss = onDismiss,
+        versions = versions?.getOrNull().orEmpty(), selectedVersionId = selectedId,
+        onSelectVersion = { selectedId = it }, loading = versions == null,
+        readFailed = versions?.isFailure == true, busy = busy,
+        onCopy = { outline, summaries, content ->
+            vm.copyBook(
+                book.id, outline, summaries, content, selectedId.takeIf { outline },
+                onError = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
+                onCopied = { newId ->
+                    onDismiss()
+                    Toast.makeText(context, "已复制为新书", Toast.LENGTH_SHORT).show()
+                    onCopied(newId)
+                }
+            )
+        }
+    )
+}
+
 @Composable
 internal fun ShelfCopyBookDialog(
     book: Book,
     night: Boolean,
     onDismiss: () -> Unit,
+    versions: List<OutlineVersionInfo> = emptyList(),
+    selectedVersionId: Long? = null,
+    onSelectVersion: (Long?) -> Unit = {},
+    loading: Boolean = false,
+    readFailed: Boolean = false,
+    busy: Boolean = false,
     onCopy: (copyOutline: Boolean, copySummaries: Boolean, copyContent: Boolean) -> Unit
 ) {
     var copyOutline by rememberSaveable(book.id) { mutableStateOf(true) }
     var copySummaries by rememberSaveable(book.id) { mutableStateOf(false) }
     var copyContent by rememberSaveable(book.id) { mutableStateOf(false) }
+    var keepStory by rememberSaveable(book.id, selectedVersionId) { mutableStateOf(false) }
     val colors = CopyBookDialogColors(appPalette(night))
-    val selectedCount = listOf(copyOutline, copySummaries, copyContent).count { it }
-    val canCopy = selectedCount > 0
+    val selected = versions.firstOrNull { it.id == selectedVersionId }
+    val missing = copyOutline && selectedVersionId != null && selected == null
+    val throughVolume = selected?.takeUnless { it.isOriginal }?.volumeId
+    val branch = copyOutline && throughVolume != null
+    val hasRange = throughVolume != null && throughVolume > 0L
+    val summaries = if (branch) hasRange && keepStory else copySummaries
+    val content = if (branch) hasRange && keepStory else copyContent
+    val selectedCount = listOf(copyOutline, summaries, content).count { it }
+    val canCopy = selectedCount > 0 && !busy && !missing && !(copyOutline && loading)
     val actionShape = RoundedCornerShape(12.dp)
+    val dismiss = { if (!busy) onDismiss() }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = dismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         CenteredDialogLayout(
-            onDismissRequest = onDismiss,
+            onDismissRequest = dismiss,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
         ) {
             Surface(
@@ -134,7 +197,7 @@ internal fun ShelfCopyBookDialog(
                             )
                             Text("选择内容，创建新的创作副本", color = colors.hint, fontSize = 11.sp, lineHeight = 16.sp)
                         }
-                        IconButton(onClick = onDismiss) {
+                        IconButton(onClick = dismiss, enabled = !busy) {
                             Icon(Icons.Filled.Close, "关闭复制本书", Modifier.size(18.dp), tint = colors.hint)
                         }
                     }
@@ -177,22 +240,54 @@ internal fun ShelfCopyBookDialog(
                         }
                         CopyBookOptionCard(
                             title = "本书大纲", description = "大纲条目、分类与字段模板",
-                            icon = Icons.Outlined.AccountTree, checked = copyOutline, colors = colors,
+                            icon = Icons.Outlined.AccountTree, checked = copyOutline, colors = colors, enabled = !busy,
                             modifier = Modifier.testTag("shelf-copy-outline"),
-                            onCheckedChange = { copyOutline = it }
+                            onCheckedChange = {
+                                copyOutline = it
+                                if (!it) onSelectVersion(null)
+                            }
                         )
-                        CopyBookOptionCard(
-                            title = "所有梗概", description = "章节梗概与当前生效的卷梗概",
-                            icon = Icons.Outlined.Description, checked = copySummaries, colors = colors,
-                            modifier = Modifier.testTag("shelf-copy-summaries"),
-                            onCheckedChange = { copySummaries = it }
-                        )
-                        CopyBookOptionCard(
-                            title = "章节正文", description = "全部章节正文与目录结构",
-                            icon = Icons.AutoMirrored.Outlined.MenuBook, checked = copyContent, colors = colors,
-                            modifier = Modifier.testTag("shelf-copy-content"),
-                            onCheckedChange = { copyContent = it }
-                        )
+                        if (copyOutline && !loading && (versions.isNotEmpty() || missing)) {
+                            CopyBookVersionPicker(versions, selected, missing, colors, enabled = !busy) { version ->
+                                if (version?.volumeId != null) {
+                                    copySummaries = false
+                                    copyContent = false
+                                }
+                                onSelectVersion(version?.id)
+                            }
+                        }
+                        if (branch) {
+                            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CopyBookOptionCard(
+                                    title = "仅复制大纲", description = "从空白首卷首章重新写起",
+                                    icon = Icons.Outlined.AccountTree, checked = !keepStory, colors = colors,
+                                    modifier = Modifier.testTag("shelf-copy-outline-only"), radio = true, enabled = !busy,
+                                    onCheckedChange = { keepStory = false }
+                                )
+                                if (hasRange) {
+                                    CopyBookOptionCard(
+                                        title = "保留到此卷的正文与梗概",
+                                        description = "仅复制当时记录且仍在范围内的章节及生效卷梗概。含范围外章节的卷梗概会跳过。",
+                                        icon = Icons.AutoMirrored.Outlined.MenuBook, checked = keepStory, colors = colors,
+                                        modifier = Modifier.testTag("shelf-copy-through-volume"), radio = true, enabled = !busy,
+                                        onCheckedChange = { keepStory = true }
+                                    )
+                                }
+                            }
+                        } else if (!missing) {
+                            CopyBookOptionCard(
+                                title = "所有梗概", description = "章节梗概与当前生效的卷梗概",
+                                icon = Icons.Outlined.Description, checked = copySummaries, colors = colors,
+                                modifier = Modifier.testTag("shelf-copy-summaries"), enabled = !busy,
+                                onCheckedChange = { copySummaries = it }
+                            )
+                            CopyBookOptionCard(
+                                title = "章节正文", description = "全部章节正文与目录结构",
+                                icon = Icons.AutoMirrored.Outlined.MenuBook, checked = copyContent, colors = colors,
+                                modifier = Modifier.testTag("shelf-copy-content"), enabled = !busy,
+                                onCheckedChange = { copyContent = it }
+                            )
+                        }
                     }
 
                     HorizontalDivider(color = colors.border)
@@ -201,14 +296,26 @@ internal fun ShelfCopyBookDialog(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            if (canCopy) "新书书名将自动添加序号，原书内容不会改变。" else "请至少选择一项复制内容",
+                            when {
+                                busy -> "正在创建副本，请稍候…"
+                                copyOutline && loading -> "正在读取大纲版本…"
+                                copyOutline && readFailed -> "无法读取历史版本。可使用当前大纲，或关闭后重试。"
+                                missing -> "所选版本已删除，请重新选择大纲。"
+                                selectedCount == 0 -> "请至少选择一项复制内容"
+                                branch && !hasRange -> "此版本没有可用的卷章范围，只能复制大纲。"
+                                branch && keepStory -> "正文与梗概使用现有内容，不还原旧正文。原书不变。"
+                                copyOutline && selected != null && (summaries || content) ->
+                                    "勾选梗概或正文会带入原书现有剧情。原书不变。"
+                                else -> "新书书名将自动添加序号，原书内容不会改变。"
+                            },
                             color = if (canCopy) colors.hint else colors.accent,
                             fontSize = 11.sp, lineHeight = 17.sp,
                             modifier = Modifier.testTag("shelf-copy-hint")
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
-                                onClick = onDismiss,
+                                onClick = dismiss,
+                                enabled = !busy,
                                 modifier = Modifier.weight(1f).heightIn(min = 46.dp),
                                 shape = actionShape,
                                 border = uiBorderStroke(1.dp, colors.border),
@@ -218,7 +325,7 @@ internal fun ShelfCopyBookDialog(
                                 Text("取消", fontSize = 12.sp, lineHeight = 18.sp)
                             }
                             Button(
-                                onClick = { if (canCopy) onCopy(copyOutline, copySummaries, copyContent) },
+                                onClick = { if (canCopy) onCopy(copyOutline, summaries, content) },
                                 enabled = canCopy,
                                 modifier = Modifier.weight(1f).heightIn(min = 46.dp)
                                     .background(
@@ -245,6 +352,71 @@ internal fun ShelfCopyBookDialog(
 }
 
 @Composable
+private fun CopyBookVersionPicker(
+    versions: List<OutlineVersionInfo>,
+    selected: OutlineVersionInfo?,
+    missing: Boolean,
+    colors: CopyBookDialogColors,
+    enabled: Boolean,
+    onSelect: (OutlineVersionInfo?) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val format = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA) }
+    fun label(version: OutlineVersionInfo?) = when {
+        version == null -> "当前大纲"
+        version.isOriginal -> "原始大纲"
+        version.volumeId == null -> if (version.name == "手动保存") version.name else "${version.name} · 手动保存"
+        else -> "${version.name} · 更新后"
+    }
+    fun details(version: OutlineVersionInfo) = "${format.format(Date(version.createdAt))} · ${version.itemCount} 条"
+    val shape = RoundedCornerShape(10.dp)
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clip(shape).background(colors.card)
+                .uiBorder(1.dp, colors.border, shape).testTag("shelf-copy-version")
+                .clickable(enabled = enabled, role = Role.Button) { expanded = true }
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("大纲版本", color = colors.body, fontSize = 12.sp)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (missing) "重新选择" else label(selected), color = colors.accent,
+                    fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+                if (selected != null) Text(details(selected), color = colors.body, fontSize = 11.sp)
+            }
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = colors.body)
+        }
+        DropdownMenu(
+            expanded = enabled && expanded, onDismissRequest = { expanded = false },
+            modifier = Modifier.widthIn(max = 300.dp).heightIn(max = 340.dp),
+            shape = shape, border = uiBorderStroke(1.dp, colors.border),
+            containerColor = overlayColor(colors.surface), tonalElevation = 0.dp, shadowElevation = surfaceElevation(8.dp)
+        ) {
+            val options = listOf<OutlineVersionInfo?>(null) + versions
+            options.forEach { version ->
+                val active = !missing && version?.id == selected?.id
+                DropdownMenuItem(
+                    modifier = Modifier.testTag("shelf-copy-version-${version?.id ?: "current"}"),
+                    text = {
+                        Column {
+                            Text(label(version), color = if (active) colors.accent else colors.title, fontSize = 13.sp)
+                            if (version != null) Text(details(version), color = colors.body, fontSize = 11.sp)
+                        }
+                    },
+                    trailingIcon = {
+                        if (active) Icon(Icons.Filled.Check, contentDescription = "已选择", tint = colors.accent)
+                    },
+                    onClick = { expanded = false; onSelect(version) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun CopyBookOptionCard(
     title: String,
     description: String,
@@ -252,14 +424,21 @@ private fun CopyBookOptionCard(
     checked: Boolean,
     colors: CopyBookDialogColors,
     modifier: Modifier = Modifier,
+    radio: Boolean = false,
+    enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
     val shape = RoundedCornerShape(12.dp)
+    val select = if (radio) {
+        Modifier.selectable(selected = checked, enabled = enabled, role = Role.RadioButton) { onCheckedChange(true) }
+    } else {
+        Modifier.toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange)
+    }
     Row(
         modifier.fillMaxWidth().clip(shape)
             .background(if (checked) colors.accentSoft else colors.surface)
             .border(1.dp, if (checked) colors.accent.copy(alpha = 0.45f) else colors.border.decorativeBorder(), shape)
-            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onCheckedChange)
+            .then(select)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -275,7 +454,12 @@ private fun CopyBookOptionCard(
             Text(title, color = colors.title, fontSize = 13.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
             Text(description, color = colors.body, fontSize = 11.sp, lineHeight = 17.sp)
         }
-        Box(
+        if (radio) {
+            RadioButton(
+                selected = checked, onClick = null,
+                colors = RadioButtonDefaults.colors(selectedColor = colors.accent, unselectedColor = colors.hint)
+            )
+        } else Box(
             Modifier.size(21.dp).clip(RoundedCornerShape(6.dp))
                 .background(if (checked) colors.accent else colors.surface)
                 .border(1.dp, if (checked) colors.accent else colors.hint.copy(alpha = 0.55f), RoundedCornerShape(6.dp)),

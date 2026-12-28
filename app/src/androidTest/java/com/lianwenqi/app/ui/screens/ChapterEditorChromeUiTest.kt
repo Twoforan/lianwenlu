@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -88,44 +89,51 @@ class ChapterEditorChromeUiTest {
     }
 
     @Test
-    fun compactHeaderRetainsTitleAndAllFiveOverflowActions() {
+    fun narrowHeaderAt320dpKeepsTitleAndAllActionsDirectlyClickable() {
         val calls = mutableListOf<String>()
-        showHeader(calls = calls, compact = true)
+        showHeader(calls = calls, widthDp = 320)
 
         compose.onNodeWithText(LONG_TITLE).assertIsDisplayed().assertHasClickAction().performClick()
         compose.onNodeWithText(BOOK_AND_COUNT).assertDoesNotExist()
-        listOf("返回书籍", "AI").forEach { description ->
+        compose.onNodeWithContentDescription("更多编辑操作").assertDoesNotExist()
+        listOf("返回书籍", "新建章节", "撤回", "还原", "预览", "回到顶部", "AI").forEach { description ->
             compose.onNodeWithContentDescription(description)
-                .assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
-                .performClick()
-        }
-        listOf("新建章节", "撤回", "还原", "预览", "回到顶部").forEach { label ->
-            compose.onNodeWithText(label).assertDoesNotExist()
-            compose.onNodeWithContentDescription("更多编辑操作")
-                .assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
-                .performClick()
-            compose.onNodeWithText(label).assertIsDisplayed().assertIsEnabled().performClick()
-            // Selecting an action dismisses the popup, allowing the next invocation to reopen it.
-            compose.onNodeWithText(label).assertDoesNotExist()
+                .assertIsDisplayed().assertIsEnabled()
+                .assertWidthIsEqualTo(32.dp).assertHeightIsEqualTo(40.dp)
+                .performTouchInput { click() }
         }
         compose.runOnIdle {
-            assertEquals(listOf("title", "back", "ai", "new", "undo", "redo", "preview", "top"), calls)
+            assertEquals(listOf("title", "back", "new", "undo", "redo", "preview", "top", "ai"), calls)
         }
     }
 
     @Test
-    fun compactHeaderMenuKeepsUndoAndRedoDisabled() {
+    fun compactHeaderKeepsUndoAndRedoDisabled() {
         val calls = mutableListOf<String>()
-        showHeader(calls = calls, compact = true, canUndo = false, canRedo = false)
+        showHeader(calls = calls, compact = true, canUndo = false, canRedo = false, widthDp = 390)
 
-        compose.onNodeWithContentDescription("更多编辑操作").performClick()
         listOf("撤回", "还原").forEach { label ->
-            compose.onNodeWithText(label).assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithContentDescription(label).assertIsDisplayed().assertIsNotEnabled()
+                .assertWidthIsEqualTo(36.dp).assertHeightIsEqualTo(40.dp)
                 .performTouchInput { click() }
         }
-        compose.onNodeWithText("预览").assertIsEnabled().performClick()
-        compose.onNodeWithText("预览").assertDoesNotExist()
+        compose.onNodeWithContentDescription("预览").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(listOf("preview"), calls) }
+    }
+
+    @Test
+    fun narrowTabletPaneKeepsCatalogAndFocusAlongsideEditorActions() {
+        val calls = mutableListOf<String>()
+        showHeader(calls = calls, widthDp = 400, multiPane = true)
+
+        compose.onNodeWithText(LONG_TITLE).assertIsDisplayed().assertHasClickAction().performClick()
+        listOf("切换目录", "返回书籍", "新建章节", "撤回", "还原", "预览", "回到顶部", "AI", "专注写作").forEach { label ->
+            compose.onNodeWithContentDescription(label).assertIsDisplayed().assertIsEnabled()
+                .performTouchInput { click() }
+        }
+        compose.runOnIdle {
+            assertEquals(listOf("title", "catalog", "back", "new", "undo", "redo", "preview", "top", "ai", "focus"), calls)
+        }
     }
 
     @Test
@@ -185,7 +193,8 @@ class ChapterEditorChromeUiTest {
         compact: Boolean = false,
         canUndo: Boolean = true,
         canRedo: Boolean = true,
-        widthDp: Int = 320
+        widthDp: Int = 320,
+        multiPane: Boolean = false
     ) {
         compose.setContent {
             NarrowLargeFontFixture(widthDp = widthDp) {
@@ -203,6 +212,8 @@ class ChapterEditorChromeUiTest {
                     onRedo = { calls += "redo" },
                     onPreview = { calls += "preview" },
                     onScrollToTop = { calls += "top" },
+                    onToggleCatalog = if (multiPane) ({ calls += "catalog" }) else null,
+                    onFocusMode = if (multiPane) ({ calls += "focus" }) else null,
                     onOpenAi = { calls += "ai" }
                 )
             }

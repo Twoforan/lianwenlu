@@ -173,7 +173,7 @@ class AgentWriteTools(
         }
         if (hasUnwrittenContentPreview(context, chapterId)) {
             return@AgentTool AgentToolResult.fail(
-                "当前任务已有本章正文草稿，请在正文预览弹窗中编辑并明确点击“写入本章”；不能用写入工具绕过确认"
+                "当前任务已有本章正文草稿，写入由应用按用户设置或正文预览弹窗中的确认处理，不能用写入工具重复覆盖"
             )
         }
         val content = args.string("content")

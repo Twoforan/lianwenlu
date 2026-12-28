@@ -43,6 +43,7 @@ class BookRepository(
     private val volumeDao = db.volumeDao()
     private val chapterDao = db.chapterDao()
     private val outlineDao = db.outlineDao()
+    private val outlineVersions = OutlineVersionRepository(db)
     private val groupDao = db.bookGroupDao()
     private val styleProfileDao = db.styleProfileDao()
     // 删除章节 / 书籍 / 合并章节时需要同步清理其长期记忆向量块，避免已删内容仍被检索召回
@@ -136,6 +137,7 @@ class BookRepository(
             )
         )
         bookDao.touch(bookId, System.currentTimeMillis(), chapterId, buildTitle(chapterPrefix, 1))
+        db.outlineVersionDao().registerBook(OutlineVersionStart(bookId))
         bookId
     }
 
@@ -160,15 +162,31 @@ class BookRepository(
      * 「复制本书」：按勾选复制大纲 / 所有梗概（章节梗概 + 卷梗概）/ 所有章节正文。
      * 新书标题自动加序号，从（1）开始取第一个未被占用的；文风绑定随书籍配置一并保留
      * （引用原档案 id，不复制档案本身）。未勾选梗概与正文时新书保持「默认首卷首章」的空白结构。
+     * [outlineVersionId] 为空时沿用当前大纲。选分卷版本并保留剧情时，只能带入该版本记录的卷章，
+     * 正文和梗概读现有内容。副本以所选大纲为自己的原始大纲，不继承原书历史。
      * 返回新书 id（原书不存在时返回 0）。
      */
     suspend fun copyBook(
         sourceBookId: Long,
         copyOutline: Boolean,
         copySummaries: Boolean,
-        copyContent: Boolean
+        copyContent: Boolean,
+        outlineVersionId: Long? = null
     ): Long = db.withTransaction {
         val src = bookDao.getById(sourceBookId) ?: return@withTransaction 0L
+        require(copyOutline || outlineVersionId == null) { "请选择要复制的大纲" }
+        // 和复制同一事务内确认归属及版本，删除后不可悄悄回落到当前大纲或整书。
+        val version = outlineVersionId?.let {
+            requireNotNull(db.outlineVersionDao().get(sourceBookId, it)) { "所选大纲版本已不存在，请重新选择" }
+        }
+        val snapshot = when {
+            !copyOutline -> null
+            version != null -> outlineVersions.load(sourceBookId, version.id)
+            else -> outlineVersions.snapshot(sourceBookId)
+        }
+        val throughVolume = version?.takeUnless { it.isOriginal }?.volumeId
+        val branch = throughVolume != null
+        require(!branch || copyContent == copySummaries) { "按卷续写需同时复制正文和梗概" }
         // 去掉原标题末尾已有的（n）作为基准名，避免复制副本时叠加成「书名（1）（1）」
         val base = src.title.replace(Regex("（\\d+）$"), "")
         val existing = bookDao.getAll().map { it.title }.toSet()
@@ -193,21 +211,42 @@ class BookRepository(
                 updatedAt = now
             )
         )
-        val srcVolumes = volumeDao.getByBook(sourceBookId)
-        val srcChapters = chapterDao.getValidByBook(sourceBookId)
         // 旧卷 / 旧章节 id → 新 id：卷梗概的参与章节需要按映射重新指向新章节
         val volumeMap = mutableMapOf<Long, Long>()
         val chapterMap = mutableMapOf<Long, Long>()
         var firstChapterId: Long? = null
         var firstChapterTitle: String? = null
+        var hasContent = false
 
         if (copySummaries || copyContent) {
+            val scope = if (branch) requireNotNull(snapshot) else null
+            if (scope != null) {
+                require(throughVolume != null && throughVolume > 0L && scope.volumeIds.lastOrNull() == throughVolume) {
+                    "此版本没有可用的分卷范围，请选择仅复制大纲"
+                }
+            }
+            val volumeIds = scope?.volumeIds?.toSet()
+            val srcVolumes = volumeDao.getByBook(sourceBookId).filter { volumeIds == null || it.id in volumeIds }
+            require(!branch || srcVolumes.any { it.id == throughVolume }) {
+                "所选分卷已删除，请选择仅复制大纲"
+            }
             srcVolumes.forEach { volume ->
                 volumeMap[volume.id] = volumeDao.insert(
                     Volume(bookId = newId, title = volume.title, sortOrder = volume.sortOrder)
                 )
             }
+            val srcChapters = if (scope == null) {
+                chapterDao.getValidByBook(sourceBookId)
+            } else {
+                // 新增到旧卷的章、移入的后续章节、已移出范围的章都不带入。
+                scope.chapterIds.distinct().mapNotNull { id ->
+                    chapterDao.getById(id)?.takeIf { it.bookId == sourceBookId && it.volumeId in volumeMap }
+                }.sortedWith(compareBy(Chapter::sortOrder, Chapter::id)).also {
+                    require(it.isNotEmpty()) { "此版本没有可保留的章节，请选择仅复制大纲" }
+                }
+            }
             srcChapters.forEachIndexed { order, chapter ->
+                if (copyContent && chapter.content.isNotBlank()) hasContent = true
                 val newChapterId = chapterDao.insert(
                     Chapter(
                         bookId = newId,
@@ -228,10 +267,18 @@ class BookRepository(
             }
             // 卷梗概只复制每卷当前生效版本；归档与候选属于历史 / 未确认任务，不进入副本
             if (copySummaries) {
+                val chaptersByVolume = srcChapters.groupBy { it.volumeId }
                 srcVolumes.forEach { volume ->
                     val summary = volumeSummaryDao.activeByVolume(volume.id) ?: return@forEach
                     val newVolumeId = volumeMap[volume.id] ?: return@forEach
-                    val mapped = summary.sourceChapterIdList()
+                    val sourceIds = summary.sourceChapterIdList()
+                    val retained = chaptersByVolume[volume.id].orEmpty()
+                    // 卷梗概是整段文字，单独裁掉来源 ID 无法删去后来章节的情节。
+                    if (branch) {
+                        val retainedIds = retained.mapTo(mutableSetOf()) { it.id }
+                        if (sourceIds.isEmpty() || !retainedIds.containsAll(sourceIds)) return@forEach
+                    }
+                    val mapped = sourceIds
                         .zip(summary.sourceChapterHashList())
                         .mapNotNull { (chapterId, hash) -> chapterMap[chapterId]?.let { it to hash } }
                     volumeSummaryDao.insert(
@@ -246,7 +293,7 @@ class BookRepository(
                                 summary.sourceType,
                                 mapped.map { VolumeSourceRevision.Entry(it.first, it.second) }
                             ),
-                            sourceChapterCount = srcChapters.count { it.volumeId == volume.id },
+                            sourceChapterCount = retained.size,
                             processedChapterCount = mapped.size,
                             compressionSessionId = null,
                             isCurrent = true,
@@ -272,11 +319,19 @@ class BookRepository(
         }
         bookDao.touch(newId, now, firstChapterId, firstChapterTitle)
 
-        if (copyOutline) {
-            outlineDao.getByBook(sourceBookId).forEach { item ->
-                outlineDao.insert(item.copy(id = 0, bookId = newId))
-            }
+        val copied = snapshot?.copy(
+            items = snapshot.items.map { item ->
+                val row = item.copy(id = 0, bookId = newId)
+                row.copy(id = outlineDao.insert(row))
+            },
+            volumeIds = emptyList(), chapterIds = emptyList()
+        )
+        if (copied != null && copied.hasContent()) {
+            outlineVersions.saveOriginal(newId, copied)
+        } else if (!hasContent) {
+            db.outlineVersionDao().registerBook(OutlineVersionStart(newId))
         }
+        if (copied != null) db.outlineVersionPrefs?.replaceOutlinePrefs(newId, copied)
         newId
     }
 
@@ -387,10 +442,14 @@ class BookRepository(
         return id
     }
 
-    suspend fun saveChapter(chapter: Chapter) = chapterDao.update(chapter.copy(updatedAt = System.currentTimeMillis()))
+    suspend fun saveChapter(chapter: Chapter) = db.withTransaction {
+        chapterDao.update(chapter.copy(updatedAt = System.currentTimeMillis()))
+        outlineVersions.onBodySaved(chapter.id, chapter.content)
+    }
 
-    suspend fun saveChapterContent(id: Long, title: String, summary: String, content: String, cursor: Int) {
+    suspend fun saveChapterContent(id: Long, title: String, summary: String, content: String, cursor: Int) = db.withTransaction {
         chapterDao.saveContent(id, title, summary, content, cursor, System.currentTimeMillis())
+        outlineVersions.onBodySaved(id, content)
     }
 
     /** F6：Agent 受控写入只改梗概，保留标题 / 正文 / 光标 */
@@ -399,8 +458,9 @@ class BookRepository(
     }
 
     /** F6：Agent 受控写入只改正文，保留标题 / 梗概 / 光标 */
-    suspend fun updateChapterContent(id: Long, content: String) {
+    suspend fun updateChapterContent(id: Long, content: String) = db.withTransaction {
         chapterDao.updateContent(id, content, System.currentTimeMillis())
+        outlineVersions.onBodySaved(id, content)
     }
 
     suspend fun deleteChapter(bookId: Long, chapterId: Long) {

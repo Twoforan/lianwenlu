@@ -3,6 +3,9 @@ package com.lianwenqi.app.ui.screens
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
+import com.lianwenqi.app.data.OutlineSnapshot
+import com.lianwenqi.app.data.OutlineVersionEdits
+import com.lianwenqi.app.data.OutlineVersionRepository
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.data.entity.OutlineItem
@@ -30,6 +33,13 @@ class BookDetailViewModel(
 
     private val bookRepository = container.bookRepository
     private val outlineRepository = container.outlineRepository
+    internal val versions = OutlineVersionRepository(container.database, container.prefs)
+    internal val versionList = versions.observe(bookId)
+
+    internal suspend fun restoreOutlineVersion(id: Long, expected: OutlineSnapshot) = categoryMutex.withLock {
+        OutlineVersionEdits(container.database, container.prefs).restoreCurrent(bookId, id, expected)
+        refreshCategories()
+    }
 
     val book: StateFlow<Book?> =
         bookRepository.observeBook(bookId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)

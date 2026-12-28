@@ -61,6 +61,9 @@ object OutlineSuggestionStatus {
     /** 用户在预览界面确认后写入成功 */
     const val APPLIED = "APPLIED"
 
+    /** 在预览里改回原值，无需写入或生成版本。 */
+    const val UNCHANGED = "UNCHANGED"
+
     /** 用户主动放弃 */
     const val DISMISSED = "DISMISSED"
 
@@ -78,6 +81,7 @@ object OutlineSuggestionStatus {
         INVALID -> "无效建议"
         AUTO_APPLIED -> "已自动写入"
         APPLIED -> "已写入"
+        UNCHANGED -> "无变化"
         DISMISSED -> "已放弃"
         FAILED -> "写入失败"
         else -> raw

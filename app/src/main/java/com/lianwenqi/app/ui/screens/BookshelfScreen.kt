@@ -749,23 +749,12 @@ fun BookshelfScreen(
         )
     }
 
-    // 复制本书：仅替换弹窗展示，沿用原有复制与定位逻辑。
     copyTarget?.let { target ->
         ShelfCopyBookDialog(
             book = target.book,
-            night = night,
+            vm = vm,
             onDismiss = { copyTarget = null },
-            onCopy = { copyOutline, copySummaries, copyContent ->
-                copyTarget = null
-                vm.copyBook(target.book.id, copyOutline, copySummaries, copyContent) { newId ->
-                    if (newId > 0) {
-                        Toast.makeText(context, "已复制为新书", Toast.LENGTH_SHORT).show()
-                        locateBookId = newId
-                    } else {
-                        Toast.makeText(context, "复制失败", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
+            onCopied = { locateBookId = it }
         )
     }
 

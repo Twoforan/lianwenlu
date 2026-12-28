@@ -78,7 +78,7 @@ internal fun AgentWriteConfirmationDialog(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (riskyCount > 0) {
-                AgentWriteWarning("覆盖正文、高风险与破坏性操作需要逐项确认。请先查看预览，核对目标和变更内容。")
+                AgentWriteWarning("下列高风险与破坏性操作需要逐项确认。请先查看预览，核对目标和变更内容。")
             }
             if (!notice.isNullOrBlank()) {
                 Surface(color = colors.soft, shape = RoundedCornerShape(12.dp)) {

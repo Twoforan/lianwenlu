@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.data.BookSummary
 import com.lianwenqi.app.data.GroupFilterPage
+import com.lianwenqi.app.data.OutlineVersionRepository
 import com.lianwenqi.app.data.SortMode
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.Book
@@ -310,28 +311,35 @@ class BookshelfViewModel(private val container: AppContainer) : ViewModel() {
     /** 批量删除所选书籍 */
     fun deleteBooks(ids: Set<Long>) = viewModelScope.launch { ids.forEach { bookRepository.deleteBook(it) } }
 
-    /**
-     * 复制本书：按勾选复制大纲 / 梗概 / 正文。
-     * 大纲在大库里是数据行，此外「常驻化分类 / 自定义分类 / 字段模板」按书籍 id 存在 DataStore，
-     * 必须一并迁移到新书，否则新书里已常驻化的分类会丢失。
-     * 回调返回新书 id（失败为 0）。
-     */
+    private val copying = MutableStateFlow(false)
+    val copyingBook: StateFlow<Boolean> = copying
+
+    fun copyVersions(bookId: Long) = OutlineVersionRepository(container.database, prefs).observe(bookId)
+        .map { Result.success(it) }
+        .catch { emit(Result.failure(it)) }
+
+    /** 书架和大纲详情共用同一复制流程。版本和分类模板在复制时一起读取。 */
     fun copyBook(
         bookId: Long,
         copyOutline: Boolean,
         copySummaries: Boolean,
         copyContent: Boolean,
+        outlineVersionId: Long?,
+        onError: (String) -> Unit,
         onCopied: (Long) -> Unit
     ) = viewModelScope.launch {
-        try {
-            val newId = bookRepository.copyBook(bookId, copyOutline, copySummaries, copyContent)
-            if (newId > 0 && copyOutline) prefs.copyOutlinePrefs(bookId, newId)
-            onCopied(newId)
+        if (!copying.compareAndSet(expect = false, update = true)) return@launch
+        val newId = try {
+            bookRepository.copyBook(bookId, copyOutline, copySummaries, copyContent, outlineVersionId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            onCopied(0L)
+            onError(if (e is IllegalArgumentException) e.message ?: "复制失败" else "复制失败，请重试")
+            return@launch
+        } finally {
+            copying.value = false
         }
+        if (newId > 0) onCopied(newId) else onError("原书已不存在，无法复制")
     }
 
     fun moveToGroup(bookId: Long, groupId: Long?) = viewModelScope.launch {

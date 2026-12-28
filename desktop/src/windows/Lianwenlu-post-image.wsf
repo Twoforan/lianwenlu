@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<job id="ProtectLibrary">
+  <!-- JDK 17 invokes this only at build time, after generating the WiX sources. -->
+  <resource id="legacyGuard"><![CDATA[
+    <!-- The cached 1.0.0/1.0.1 uninstallers delete their entire installation directory.
+         Search both the default location and the actual paths recorded by those MSIs. -->
+    <Upgrade Id="$(var.JpProductUpgradeCode)">
+      <UpgradeVersion Property="LWL_LEGACY" Maximum="1.0.1" IncludeMaximum="yes" OnlyDetect="yes"/>
+    </Upgrade>
+    <Property Id="LWL_LEGACY_DATA" Secure="yes">
+      <DirectorySearch Id="LegacyDefaultLibrary" Path="[LocalAppDataFolder]Lianwenlu\LianwenluData" Depth="0"/>
+      <?foreach Version in 1.0.0;1.0.1 ?>
+      <RegistrySearch Id="LegacyInstall$(var.Version)" Root="HKCU" Win64="yes" Type="directory"
+                      Key="Software\未知\Lianwenlu\$(var.Version)" Name="RM_RF48431AECBD69377EA800D62616352F20">
+        <DirectorySearch Id="LegacyLibrary$(var.Version)" Path="LianwenluData" Depth="0"/>
+      </RegistrySearch>
+      <?endforeach?>
+    </Property>
+    <Condition Message="升级会清空旧安装目录。请完全退出炼文炉，将整个书库 [LWL_LEGACY_DATA] 备份并移出旧安装目录，再重新安装。首次打开时请选择移出的书库。">Installed OR NOT LWL_LEGACY OR NOT LWL_LEGACY_DATA</Condition>
+  ]]></resource>
+  <script language="JScript"><![CDATA[
+    var folder = new ActiveXObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName);
+    function load(name) {
+        var xml = new ActiveXObject("Msxml2.DOMDocument.6.0");
+        xml.async = false;
+        xml.preserveWhiteSpace = true;
+        if (!xml.load(folder + "\\" + name)) throw new Error(xml.parseError.reason);
+        return xml;
+    }
+
+    // Keep MSI's normal file removal. Never recursively remove user-created files.
+    var bundle = load("bundle.wxf");
+    var cleaners = bundle.selectNodes("//*[local-name()='RemoveFolderEx']");
+    if (cleaners.length != 1) throw new Error("Unexpected JDK 17 WiX cleanup rules");
+    var cleaner = cleaners.item(0);
+    cleaner.parentNode.removeChild(cleaner);
+    bundle.save(folder + "\\bundle.wxf");
+
+    var main = load("main.wxs");
+    var source = main.xml;
+    var end = source.indexOf("</Product>");
+    if (end < 0) throw new Error("Missing JDK 17 WiX Product");
+    if (!main.loadXML(source.slice(0, end) + getResource("legacyGuard") + source.slice(end))) {
+        throw new Error(main.parseError.reason);
+    }
+    main.save(folder + "\\main.wxs");
+  ]]></script>
+</job>

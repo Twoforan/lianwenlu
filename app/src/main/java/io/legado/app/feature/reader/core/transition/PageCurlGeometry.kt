@@ -113,7 +113,7 @@ object ReaderCurlTouchPolicy {
     fun isCornerDrag(capturedY: Float, pageHeight: Float): Boolean =
         capturedY <= pageHeight / 3f || capturedY >= pageHeight * 2f / 3f
 
-    /** Lock the physical corner on down. A tap or a middle-band back turn brings the previous sheet in. */
+    /** Previous taps and drags lock the same corner. Key-driven back turns use the incoming sheet. */
     fun corner(
         direction: ReaderTurnDirection,
         capturedY: Float,

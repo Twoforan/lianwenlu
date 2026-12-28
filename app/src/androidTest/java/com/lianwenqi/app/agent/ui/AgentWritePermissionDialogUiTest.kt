@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.lianwenqi.app.agent.data.entity.AgentWritePermissionPolicy
 import org.junit.Assert.assertEquals
@@ -38,10 +39,14 @@ class AgentWritePermissionDialogUiTest {
 
         compose.onNodeWithTag("history-dialog-card").assertIsDisplayed()
         compose.onNodeWithText("写入权限").assertIsDisplayed()
-        compose.onNodeWithText("每次操作都询问").assertIsDisplayed()
-        compose.onNodeWithText("一般写入批量确认").assertIsDisplayed()
-        compose.onNodeWithText("一般写入自动执行").assertIsDisplayed()
-        compose.onNodeWithText("一般写入批量确认").performClick()
+        compose.onNodeWithText("通用 → AI 工具 → 写入设置", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("即使选择「每次操作都询问」，也会直接替换整章正文", substring = true)
+            .assertIsDisplayed()
+        compose.onNodeWithText("用「写入章节正文」工具覆盖正文，都需逐项确认", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("每次操作都询问").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("一般写入自动执行").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("一般写入批量确认").performScrollTo().assertIsDisplayed().performClick()
 
         compose.runOnIdle {
             assertEquals(AgentWritePermissionPolicy.BATCH_CONFIRM, policy)

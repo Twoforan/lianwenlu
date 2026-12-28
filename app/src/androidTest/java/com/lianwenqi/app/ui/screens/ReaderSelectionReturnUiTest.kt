@@ -105,13 +105,19 @@ class ReaderSelectionReturnUiTest {
         }
         try {
             setTutorial("confirmed")
-            checkSelectionReturn()
+            checkSelectionReturn(immersiveMode = true)
         } finally {
             setTutorial(original)
         }
     }
 
-    private fun checkSelectionReturn() {
+    @Test
+    @SdkSuppress(minSdkVersion = 29)
+    fun dictionaryKeyboardPreservesPageAndSelectionWithSystemBars() {
+        checkSelectionReturn(immersiveMode = false)
+    }
+
+    private fun checkSelectionReturn(immersiveMode: Boolean) {
         host = compose.activity
         val context = object : ContextWrapper(host) {
             override fun startActivity(intent: Intent) {
@@ -144,7 +150,7 @@ class ReaderSelectionReturnUiTest {
             }
             runBlocking {
                 store.edit {
-                    it[immersive] = true
+                    it[immersive] = immersiveMode
                     it[hideMenu] = true
                     it[style] = ReaderPageStyle.NONE
                     it[grid] = "222202222" // 除中央菜单区外，误触均会退到上一页。
@@ -162,22 +168,54 @@ class ReaderSelectionReturnUiTest {
                 }
             }
             compose.waitUntil(TIMEOUT) { ready }
-            awaitImmersiveReader()
+            awaitReader(immersiveMode)
             val page = pageLayout().layoutInput.text.text
             val pageStart = body.indexOf(page.lineSequence().first { it.startsWith("小舟") })
             assertTrue("必须从章节中间开始", pageStart in body.length / 4..body.length * 3 / 4)
+
+            selectAndClick("字典")
+            compose.waitUntil(TIMEOUT) {
+                compose.onAllNodesWithTag("reader-dictionary-result").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("reader-selection-toolbar").assertDoesNotExist()
+            val query = compose.onNodeWithTag("reader-dictionary-input").assertIsDisplayed()
+            query.performTouchInput { click() }
+            query.assertIsFocused()
+            awaitKeyboardIfAvailable()
+            compose.mainClock.advanceTimeBy(300L)
+            query.performTextReplacement("晨曦")
+            compose.waitUntil(TIMEOUT) {
+                compose.onAllNodesWithText("清晨的阳光").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("关闭字典").performTouchInput { click() }
+            awaitReader(immersiveMode)
+            compose.onNodeWithTag("reader-selection-toolbar").assertIsDisplayed()
+            assertEquals(page, pageLayout().layoutInput.text.text)
+            compose.runOnIdle { assertTrue(requests.isEmpty()) }
+            pageNode().performTouchInput { click(Offset(width * .1f, height * .15f)) }
+            assertPage("关闭离线字典后取消选文", page)
+            if (!immersiveMode) return
+
             for ((label, action) in listOf(
                 "分享" to Intent.ACTION_CHOOSER,
                 "浏览器搜索" to Intent.ACTION_WEB_SEARCH,
                 "字典" to "android.intent.action.DEFINE"
             )) {
                 selectAndClick(label)
+                if (label == "字典") {
+                    compose.onNodeWithTag("reader-dictionary").assertIsDisplayed()
+                    compose.waitUntil(TIMEOUT) {
+                        compose.onAllNodesWithTag("reader-dictionary-result").fetchSemanticsNodes().isNotEmpty()
+                    }
+                    compose.runOnIdle { assertTrue("离线查词不应向外发送选文", requests.isEmpty()) }
+                    compose.onNodeWithText("系统字典").assertIsDisplayed().performTouchInput { click() }
+                }
                 awaitWindow {
                     receiver()?.hasWindowFocus() == true && !host.hasWindowFocus() &&
                         host.lifecycle.currentState != Lifecycle.State.RESUMED
                 }
                 instrumentation.runOnMainSync { requireNotNull(receiver()).finish() }
-                awaitImmersiveReader()
+                awaitReader(immersiveMode)
                 val intent = requests.single()
                 requests.clear()
                 assertEquals(action, intent.action)
@@ -193,20 +231,11 @@ class ReaderSelectionReturnUiTest {
             val input = compose.onNodeWithTag("reader-note-input").assertIsDisplayed()
             input.performTouchInput { click() }
             input.assertIsFocused()
-            // 连接实体键盘的设备可能完全不显示软键盘，不修改系统输入法设置。
-            val showKeyboard = host.resources.configuration.keyboard == Configuration.KEYBOARD_NOKEYS ||
-                Settings.Secure.getInt(host.contentResolver, "show_ime_with_hard_keyboard", 0) == 1
-            if (Build.VERSION.SDK_INT >= 30 && showKeyboard) {
-                awaitWindow {
-                    WindowInspector.getGlobalWindowViews().any {
-                        it.hasWindowFocus() && it.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
-                    }
-                }
-            }
+            awaitKeyboardIfAvailable()
             input.performTextReplacement("原页笔记")
             compose.onNodeWithText("完成").performTouchInput { click() }
             compose.waitUntil(TIMEOUT) { compose.onAllNodesWithTag("reader-note-editor").fetchSemanticsNodes().isEmpty() }
-            awaitImmersiveReader()
+            awaitReader(immersiveMode)
             assertPage("笔记", page)
             val saved = runBlocking { ReaderNoteRepository(db).observeNotes(bookId).first().single() }
             assertEquals("原页笔记", saved.note)
@@ -221,7 +250,7 @@ class ReaderSelectionReturnUiTest {
             ready = false
             restoration.emulateSavedInstanceStateRestore()
             compose.waitUntil(TIMEOUT) { ready }
-            awaitImmersiveReader()
+            awaitReader(immersiveMode)
             assertPage("阅读器重建", page)
 
             // 主动翻页后立即退出，在 700 ms 的自动保存延迟结束前也要写入新页。
@@ -287,12 +316,25 @@ class ReaderSelectionReturnUiTest {
         }
     }
 
-    private fun awaitImmersiveReader() {
+    private fun awaitKeyboardIfAvailable() {
+        // 连接实体键盘的设备可能完全不显示软键盘，不修改系统输入法设置。
+        val showKeyboard = host.resources.configuration.keyboard == Configuration.KEYBOARD_NOKEYS ||
+            Settings.Secure.getInt(host.contentResolver, "show_ime_with_hard_keyboard", 0) == 1
+        if (Build.VERSION.SDK_INT >= 30 && showKeyboard) {
+            awaitWindow {
+                WindowInspector.getGlobalWindowViews().any {
+                    it.hasWindowFocus() && it.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+                }
+            }
+        }
+    }
+
+    private fun awaitReader(immersiveMode: Boolean) {
         awaitWindow {
             val insets = ViewCompat.getRootWindowInsets(host.window.decorView)
             host.lifecycle.currentState == Lifecycle.State.RESUMED && host.hasWindowFocus() && insets != null &&
-                !insets.isVisible(WindowInsetsCompat.Type.statusBars()) &&
-                !insets.isVisible(WindowInsetsCompat.Type.navigationBars()) &&
+                insets.isVisible(WindowInsetsCompat.Type.statusBars()) != immersiveMode &&
+                (!immersiveMode || !insets.isVisible(WindowInsetsCompat.Type.navigationBars())) &&
                 !insets.isVisible(WindowInsetsCompat.Type.ime())
         }
         compose.waitForIdle()

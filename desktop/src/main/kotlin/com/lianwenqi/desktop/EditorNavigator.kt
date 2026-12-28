@@ -79,7 +79,8 @@ internal class EditorNavigator(
         onEditorInput { if (!updating) rebuild() }
         addActionListener { activateFirst() }
     }
-    private val outlines = OutlineCards(editNote, changeNotes)
+    var onOutlineVersions: () -> Unit = {}
+    private val outlines = OutlineCards(editNote, changeNotes).apply { onVersions = { onOutlineVersions() } }
     private val directoryTab = tab("章节目录", false)
     private val outlineTab = tab("作品大纲", true)
     private val list = object : JList<Row>(rows) {

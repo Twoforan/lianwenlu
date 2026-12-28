@@ -44,13 +44,14 @@ import com.lianwenqi.app.ui.components.dialogContentTouchShield
 
 internal enum class ChapterOverwriteTarget { CONTENT, SUMMARY }
 
-/** 侧栏回答写回章节前的确认；写入与取消仍由编辑器处理。 */
+/** 侧栏、会话重新生成和 Agent 草稿共用的整章覆盖确认。 */
 @Composable
 internal fun ChapterOverwriteDialog(
     target: ChapterOverwriteTarget,
     chapterTitle: String,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit
+    onConfirm: () -> Unit,
+    formatContent: Boolean = true
 ) {
     val colors = bookDetailColors()
     val isSummary = target == ChapterOverwriteTarget.SUMMARY
@@ -118,8 +119,11 @@ internal fun ChapterOverwriteDialog(
                         }
                     }
                     Text(
-                        if (isSummary) "本章已有梗概，写入后将用这条 AI 回答替换原梗概。"
-                        else "本章已有正文，写入后将用这条 AI 回答覆盖整章正文，并按当前设置一键排版。",
+                        when {
+                            isSummary -> "本章已有梗概，写入后将用这条 AI 回答替换原梗概。"
+                            formatContent -> "本章已有正文，写入后将用这条 AI 回答覆盖整章正文，并按当前设置一键排版。"
+                            else -> "本章已有正文，写入后将用这份草稿覆盖整章正文，包括手动修改的内容。"
+                        },
                         color = colors.text, fontSize = 13.sp, lineHeight = 22.sp
                     )
                 }
@@ -150,7 +154,11 @@ internal fun ChapterOverwriteDialog(
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
                     ) {
                         Text(
-                            if (isSummary) "覆盖梗概" else "覆盖并排版",
+                            when {
+                                isSummary -> "覆盖梗概"
+                                formatContent -> "覆盖并排版"
+                                else -> "覆盖正文"
+                            },
                             modifier = Modifier.fillMaxWidth(),
                             fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center

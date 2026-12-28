@@ -18,7 +18,7 @@ data class AgentExecutionLimits(
  * 执行策略：可执行能力、步骤是否需要真实工具结果。
  *
  * 允许只读检索、分析整理、生成草稿与受控写入；
- * 生成只产出草稿，写入必须经用户确认。
+ * 正文生成后的写入由应用按用户设置处理，模型无法指定写入模式。
  */
 object AgentExecutionPolicy {
 
@@ -104,7 +104,7 @@ object AgentExecutionPolicy {
     fun isBlockedCapability(capabilityKey: String): Boolean =
         capabilityKey in BLOCKED_CAPABILITIES
 
-    /** 是否为只产出草稿、不直接写入章节的生成能力 */
+    /** 生成与预览能力均区别于模型主动调用的写入工具。 */
     fun isGenerationCapability(capabilityKey: String): Boolean =
         capabilityKey in GENERATE_CAPABILITIES
 

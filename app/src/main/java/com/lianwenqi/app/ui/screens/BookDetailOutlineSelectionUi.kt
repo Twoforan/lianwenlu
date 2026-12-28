@@ -48,7 +48,8 @@ internal fun OutlineFooter(
     selectedCount: Int,
     busy: Boolean,
     onDeleteSelected: () -> Unit,
-    onMoveSelected: () -> Unit
+    onMoveSelected: () -> Unit,
+    onShowVersions: (() -> Unit)? = null
 ) {
     val colors = bookDetailColors()
     val error = appColors.danger
@@ -69,7 +70,7 @@ internal fun OutlineFooter(
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    if (selectionMode) "已选择${selectedCount}条大纲" else "已整理${itemCount}条大纲",
+                    if (selectionMode) "已选择${selectedCount}条大纲" else if (onShowVersions != null) "${itemCount}条大纲" else "已整理${itemCount}条大纲",
                     color = colors.text, fontSize = 11.sp, fontWeight = FontWeight.Medium
                 )
                 Text("${categoryCount}个分类·${pinnedCount}条常驻", color = colors.secondary, fontSize = 9.sp)
@@ -93,9 +94,18 @@ internal fun OutlineFooter(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                 ) { Text(if (busy) "处理中…" else "移动大纲", fontSize = 12.sp, maxLines = 1) }
             } else {
+                if (onShowVersions != null) {
+                    OutlinedButton(
+                        onClick = onShowVersions,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("outline-versions"),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accent),
+                        contentPadding = PaddingValues(horizontal = 10.dp)
+                    ) { Text("大纲版本", fontSize = 12.sp, maxLines = 1) }
+                }
                 Button(
                     onClick = onNewOutline,
-                    modifier = Modifier.widthIn(min = 112.dp).heightIn(min = 48.dp),
+                    modifier = Modifier.widthIn(min = if (onShowVersions == null) 112.dp else 84.dp).heightIn(min = 48.dp),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = appColors.onAccent),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)

@@ -11,6 +11,7 @@
 | 每次实际执行的验证结果及未验证范围 | [验证记录](VALIDATION.md) |
 | App 内置使用说明书的维护源 | [assets/manual.txt](../app/src/main/assets/manual.txt) |
 | 版本改动 | [更新日志](../CHANGELOG.md) |
+| v5.1.5 与 Windows 1.0.2 用户更新说明 | [大纲版本、正文写入、离线字典与书库位置](releases/v5.1.5.md) |
 | v5.1.4 与 Windows 1.0.1 用户更新说明 | [平板多栏、文风重试与双端修复](releases/v5.1.4.md) |
 | v5.0.0 用户更新说明 | [阅读加载、人格分批与 Agent 用量](releases/v5.0.0.md) |
 | v4.9.9 用户更新说明 | [创作人格、阅读书签与生成恢复](releases/v4.9.9.md) |

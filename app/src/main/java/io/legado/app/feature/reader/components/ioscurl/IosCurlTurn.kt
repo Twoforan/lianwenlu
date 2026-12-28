@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.Offset
 import io.legado.app.feature.reader.core.transition.ReaderPageTurnSpeed
 import io.legado.app.feature.reader.core.transition.ReaderCurlTouchPolicy
 import io.legado.app.feature.reader.core.transition.ioscurl.control.CurlControl
@@ -35,7 +36,6 @@ internal class IosCurlTurn {
     var values by mutableStateOf(CurlValues(0.0, 0.0, 0.0))
         private set
     private var pan: CurlPan? = null
-    private var downPoint = CurlPoint(0.0, 0.0)
     private var cornerDrag = false
     private var sample by mutableStateOf<CurlPanResult?>(null)
     private var density = 1.0
@@ -63,8 +63,6 @@ internal class IosCurlTurn {
         touchSlop: Float,
     ) {
         this.density = density.toDouble()
-        downPoint = CurlPoint(x / this.density, y / this.density)
-        cornerDrag = ReaderCurlTouchPolicy.isCornerDrag(y, height.toFloat())
         pan = CurlPan(width / this.density, height / this.density, CurlAxis.Horizontal).also {
             it.incomingForward = next
             it.incomingReverse = previous
@@ -86,6 +84,7 @@ internal class IosCurlTurn {
         density: Float,
         scope: CoroutineScope,
         automatic: Boolean,
+        origin: Offset,
         speed: ReaderPageTurnSpeed = ReaderPageTurnSpeed.Default,
         fromLeft: Boolean = false,
     ) {
@@ -93,8 +92,10 @@ internal class IosCurlTurn {
         this.density = density.toDouble()
         this.automatic = automatic
         renderReady = false
+        // A queued tap may arrive without a down event on this page.
+        cornerDrag = !automatic && ReaderCurlTouchPolicy.isCornerDrag(origin.y, height.toFloat())
         val c = CurlConfig(width / this.density, height / this.density,
-            if (automatic) CurlPoint(0.0, 0.0) else downPoint,
+            if (automatic) CurlPoint(0.0, 0.0) else CurlPoint(origin.x / this.density, origin.y / this.density),
             if (fromLeft) CurlBinding.Right else CurlBinding.Left,
             if (direction == ReaderTurnDirection.NEXT) CurlDirection.Forward else CurlDirection.Reverse,
             if (automatic) CurlKind.Automatic else CurlKind.Manual)
@@ -130,10 +131,10 @@ internal class IosCurlTurn {
         return start.copy(angle = 2 * flatAngle - start.angle)
     }
 
-    fun drag(progress: Float) {
+    fun drag(progress: Float, grip: Offset) {
         val c = config ?: return
         if (automatic) return
-        val point = sample?.location ?: c.initial
+        val point = CurlPoint(grip.x / density, grip.y / density)
         target = if (cornerDrag) {
             // A steep portrait drag can hit both the angle and radius limits and freeze the mesh.
             // Compress excess vertical travel smoothly while keeping the full horizontal grip.

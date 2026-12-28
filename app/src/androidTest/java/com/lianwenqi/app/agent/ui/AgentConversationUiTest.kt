@@ -111,6 +111,13 @@ class AgentConversationUiTest {
         )
     }
 
+    private fun assertCollapsedUsage() {
+        composeRule.onNodeWithText("输入 1000").assertIsDisplayed()
+        composeRule.onNodeWithText("输出 200").assertIsDisplayed()
+        composeRule.onNodeWithText("缓存读取 690").assertIsDisplayed()
+        composeRule.onNodeWithText("命中率 69%").assertIsDisplayed()
+    }
+
     @Test
     fun conversationRetainsMetadataAndOriginalActions() {
         val actions = mutableListOf<String>()
@@ -142,9 +149,12 @@ class AgentConversationUiTest {
         composeRule.onNodeWithContentDescription("确认删除").assertIsDisplayed().performClick()
         composeRule.onAllNodesWithContentDescription("收起").onLast().performClick()
         composeRule.onNodeWithText("model: deepseek").assertDoesNotExist()
-        composeRule.onNodeWithText("缓存命中率：69%", substring = true).assertDoesNotExist()
+        assertCollapsedUsage()
+        screenshot("conversation-collapsed")
         composeRule.onNodeWithContentDescription("展开").performClick()
         composeRule.onNodeWithText("model: deepseek").assertIsDisplayed()
+        composeRule.onNodeWithText("缓存命中率：69%", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("命中率 69%").assertDoesNotExist()
         composeRule.runOnIdle {
             assertEquals(listOf("copy", "log", "regenerate", "edit", "delete", "delete", "collapse", "collapse"), actions)
         }
@@ -182,6 +192,7 @@ class AgentConversationUiTest {
         }
 
         composeRule.onNodeWithTag("agent-message-collapse-1").assertIsDisplayed()
+        assertCollapsedUsage()
         composeRule.onNodeWithTag("agent-message-collapse-2").performClick()
         composeRule.onNodeWithText("model: deepseek").assertIsDisplayed()
         composeRule.onNodeWithTag("agent-message-collapse-1").assertIsDisplayed()
@@ -191,6 +202,24 @@ class AgentConversationUiTest {
             assertEquals(setOf(2L), assistantExpanded)
             assertEquals(setOf(1L), userExpanded)
         }
+    }
+
+    @Test
+    fun narrowCollapsedReplyWrapsUsageAndKeepsUnknownCacheDistinctFromZero() {
+        composeRule.setContent {
+            MaterialTheme {
+                Column(Modifier.width(240.dp)) {
+                    Message(
+                        message = assistant.copy(cachedTokens = AgentMessage.CACHE_TOKENS_UNKNOWN),
+                        collapsed = true
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText("输入 1000").assertIsDisplayed()
+        composeRule.onNodeWithText("输出 200").assertIsDisplayed()
+        composeRule.onNodeWithText("缓存读取 未知").assertIsDisplayed()
+        composeRule.onNodeWithText("命中率 未知").assertIsDisplayed()
     }
 
     @Test
@@ -207,6 +236,8 @@ class AgentConversationUiTest {
         composeRule.onNodeWithContentDescription("下一版本").assertIsDisplayed().performClick()
         composeRule.onNodeWithContentDescription("收起").assertIsDisplayed().performClick()
         screenshot("narrow-toolbar")
+        composeRule.onNodeWithContentDescription("删除").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("收起").assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(listOf("previous", "next", "collapse"), actions) }
     }
 

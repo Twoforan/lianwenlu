@@ -7,10 +7,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -59,6 +67,38 @@ class ReaderTextSelectionUiTest(private val mode: String) {
         compose.runOnIdle {
             assertEquals(listOf("山", SECOND), saved.map { it.content })
             saved.forEach { assertSecondParagraphAnchor(it) }
+            assertEquals(initial, visible)
+            assertEquals(0, menuOpens)
+        }
+    }
+
+    @Test
+    fun offlineDictionaryPreservesSelectionForBookmarkOnTheSamePage() {
+        val initial = showReader()
+        selectFirstGlyph(SECOND)
+        compose.onNodeWithContentDescription("更多选文操作").performTouchInput { click() }
+        compose.onNodeWithText("字典").assertIsDisplayed().performTouchInput { click() }
+        compose.onNodeWithTag("reader-dictionary").assertIsDisplayed()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("reader-dictionary-result").fetchSemanticsNodes().isNotEmpty()
+        }
+        // 只检查结果区里确实出现了中文释义，不依赖词库的释义顺序或编号。
+        val result = hasTestTag("reader-dictionary-result")
+        val definition = SemanticsMatcher("有中文释义") { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { line ->
+                line.text.count { it in '\u3400'..'\u9fff' } >= 4
+            }
+        }
+        compose.onAllNodes((result or hasAnyAncestor(result)) and definition, useUnmergedTree = true)
+            .onFirst().assertIsDisplayed()
+        compose.onNodeWithContentDescription("关闭字典").assertIsDisplayed().performTouchInput { click() }
+        compose.onNodeWithTag("reader-dictionary").assertDoesNotExist()
+        compose.onNodeWithTag(END).assertIsDisplayed()
+        compose.onNodeWithText("书签").performTouchInput { click() }
+        compose.runOnIdle {
+            val excerpt = saved.single()
+            assertEquals("山", excerpt.content)
+            assertSecondParagraphAnchor(excerpt)
             assertEquals(initial, visible)
             assertEquals(0, menuOpens)
         }

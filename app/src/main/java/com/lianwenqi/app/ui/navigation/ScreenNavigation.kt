@@ -19,14 +19,13 @@ internal fun NavGraphBuilder.guardedComposable(
     controller: NavHostController,
     route: String,
     arguments: List<NamedNavArgument> = emptyList(),
-    parent: ScreenNavigation? = null,
     enterTransition: (AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition?)? = null,
     content: @Composable (NavBackStackEntry, ScreenNavigation) -> Unit
 ) {
     composable(route, arguments = arguments, enterTransition = enterTransition) { entry ->
         val readerEntry = LocalReaderEntry.current
-        val navigation = remember(controller, entry, parent, readerEntry) {
-            ScreenNavigation(controller, entry, parent, readerEntry)
+        val navigation = remember(controller, entry, readerEntry) {
+            ScreenNavigation(controller, entry, readerEntry)
         }
         content(entry, navigation)
     }
@@ -35,22 +34,19 @@ internal fun NavGraphBuilder.guardedComposable(
 /**
  * 导航动画结束前，离开的页面仍可能留在 Compose 中并收到点击或异步回调。
  * 每次操作都检查原始 entry，而不是只比较 route，避免旧页面推动新页面的返回栈。
- * Tab 的操作还必须确认外层 shell 仍处于前台。
  */
 internal class ScreenNavigation(
     private val controller: NavHostController,
     private val source: NavBackStackEntry,
-    private val parent: ScreenNavigation? = null,
     private val readerEntry: ((String, () -> Unit) -> Unit)? = null
 ) {
     val isCurrent: Boolean
         get() = controller.currentBackStackEntry === source &&
-            source.lifecycle.currentState == Lifecycle.State.RESUMED &&
-            (parent?.isCurrent != false)
+            source.lifecycle.currentState == Lifecycle.State.RESUMED
 
     fun navigate(route: String) = navigateFrom(route) { true }
 
-    private fun navigateFrom(route: String, originIsCurrent: () -> Boolean) {
+    fun navigateFrom(route: String, originIsCurrent: () -> Boolean) {
         if (isCurrent && originIsCurrent()) {
             var committed = false
             val commit = {
@@ -68,28 +64,5 @@ internal class ScreenNavigation(
 
     fun popBackStack() {
         if (isCurrent) controller.popBackStack()
-    }
-
-    fun navigateInParent(route: String) {
-        if (isCurrent) parent?.navigateFrom(route) { isCurrent }
-    }
-
-    fun selectTab(route: String) {
-        if (isCurrent) controller.selectTab(route, parent)
-    }
-}
-
-/** 底栏使用点击当下的 entry，不能使用上一次重组捕获的 currentRoute。 */
-internal fun NavHostController.selectTab(route: String, parent: ScreenNavigation?) {
-    val source = currentBackStackEntry ?: return
-    if (parent?.isCurrent == false ||
-        source.lifecycle.currentState != Lifecycle.State.RESUMED ||
-        source.destination.route == route
-    ) return
-
-    navigate(route) {
-        popUpTo(graph.startDestinationId) { saveState = true }
-        launchSingleTop = true
-        restoreState = true
     }
 }

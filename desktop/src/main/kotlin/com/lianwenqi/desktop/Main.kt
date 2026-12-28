@@ -34,27 +34,27 @@ internal fun actionButton(text: String, primary: Boolean = false, run: () -> Uni
 
 fun main() {
     val startup = LibraryStartup()
-    val library = runCatching { startup.open() }
+    val initial = runCatching { startup.open() }
     SwingUtilities.invokeLater {
-        val state = library.getOrNull()?.shelfData?.state
-        setupUi(state?.nightMode == true, state?.themeId ?: "wisteria")
-        library.onSuccess { opened ->
-            MainWindow(opened, startup.portable).apply {
-                // Only dispose after a successful flush. A failed save keeps the editor open.
-                addWindowListener(object : WindowAdapter() {
-                    override fun windowClosed(e: WindowEvent) = kotlin.system.exitProcess(0)
-                })
-                isVisible = true
-            }
-        }.onFailure {
-            JOptionPane.showMessageDialog(null, startup.failureMessage(it), "无法打开书库", JOptionPane.ERROR_MESSAGE)
-            kotlin.system.exitProcess(1)
+        val opened = initial.getOrNull() ?: run {
+            setupUi()
+            resolveLibrary(startup, initial.exceptionOrNull()) ?: kotlin.system.exitProcess(0)
+        }
+        val state = opened.shelfData.state
+        setupUi(state.nightMode, state.themeId)
+        MainWindow(opened, startup.takeIf { it.packaged }).apply {
+            // Only dispose after a successful flush. A failed save keeps the editor open.
+            addWindowListener(object : WindowAdapter() {
+                override fun windowClosed(e: WindowEvent) = kotlin.system.exitProcess(0)
+            })
+            isVisible = true
+            if (startup.packaged) startUpdates()
         }
     }
 }
 
 internal class MainWindow @JvmOverloads constructor(
-    private val library: Library, private val portable: Boolean = false
+    private val library: Library, private val startup: LibraryStartup? = null
 ) : JFrame("炼文炉") {
     private val data = library.shelfData
     private val config = SessionModel(library.root)
@@ -70,6 +70,19 @@ internal class MainWindow @JvmOverloads constructor(
     private var assistant = makeAssistant()
     private val chat = AssistantPanel(null, config, data, library = library, createBook = { bookForm(this, data, images, null) })
     private var shelf = makeShelf()
+    private val updates = DesktopUpdateWindow(this) { installer ->
+        if (syncDialog?.isDisplayable == true) {
+            warn("请先结束同步并关闭局域网同步窗口，再安装更新。")
+        } else if (assistant.hasActiveRequest || chat.hasActiveRequest || hasActiveWritingProject()) {
+            warn("还有 AI 生成或分析任务在运行。请等任务完成或手动停止后再安装。")
+        } else if (flush()) {
+            // Keep the editor running if Windows fails to start the installer.
+            ProcessBuilder(installer.toString()).directory(installer.parent.toFile()).start()
+            exitApplication()
+        }
+    }
+
+    fun startUpdates() = updates.start()
 
     init {
         iconImage = javaClass.getResource("/launcher.png")?.let { ImageIcon(it).image }
@@ -94,6 +107,7 @@ internal class MainWindow @JvmOverloads constructor(
     }
 
     private fun exitApplication() {
+        updates.shutdown()
         editor.disposeEditor()
         assistant.cancel()
         chat.cancel()
@@ -155,6 +169,15 @@ internal class MainWindow @JvmOverloads constructor(
         }
         panel.onOpenAssistant = { if (assistant.parent !== editor.parent) toggleAssistant() }
         panel.saveAfterWrite = ::flush
+        panel.onOutlineVersions = {
+            if (flush()) panel.currentBook()?.let { book ->
+                outlineHistoryDialog(panel, data, book) { snapshot, meta ->
+                    val next = book.copy(outlines = snapshot.items)
+                    panel.commit(book, next, options = snapshot.applyTo(meta), removed = book.removalsTo(next))
+                    assistant.refreshProfile()
+                }
+            }
+        }
         panel.onChapterLoaded = { if (panel.split.assistantVisible) assistant.refreshProfile() }
         panel.onAiGenerate = { prompt, reply ->
             if (!panel.split.assistantVisible) toggleAssistant()
@@ -168,7 +191,9 @@ internal class MainWindow @JvmOverloads constructor(
             if (flush()) current?.let { book ->
                 val preview = javax.swing.JDialog(this, "章节预览", java.awt.Dialog.ModalityType.APPLICATION_MODAL)
                 preview.contentPane = BookPreview(book, { preview.dispose() }, panel.activeChapter()?.id) { id ->
-                    preview.dispose(); panel.openBook(book, data.meta(book.id), id)
+                    preview.dispose()
+                    // A modal preview still dispatches AI replies. Navigate in the live draft, never reload its old copy.
+                    if (panel === editor && current?.id == book.id) panel.selectChapter(id)
                 }
                 preview.setSize(width.coerceAtLeast(910), height.coerceAtLeast(620))
                 preview.setLocationRelativeTo(dialogOwner(this))
@@ -262,7 +287,7 @@ internal class MainWindow @JvmOverloads constructor(
         if (page == HomePage.CHAT && target != page) chat.cancel()
         val fromEditor = current != null
         if (fromEditor) assistant.resetBook()
-        if (fromEditor) editor.disposeEditor()
+        if (fromEditor) editor.pauseEditor()
         current = null
         title = "炼文炉"
         page = target
@@ -270,10 +295,10 @@ internal class MainWindow @JvmOverloads constructor(
         val view = when (page) {
             HomePage.SHELF -> shelf.apply { refresh() }
             HomePage.CHAT -> chat.apply { enterHome() }
-            HomePage.SETTINGS -> homeSettings(library, portable, config, ::applyTheme, {
+            HomePage.SETTINGS -> homeSettings(library, startup, config, ::applyTheme, {
                 shelf.refresh()
                 home(HomePage.SETTINGS)
-            }, ::sync, ::openMemory)
+            }, ::sync, ::openMemory, updates::check)
             HomePage.MODELS, HomePage.PROMPTS -> aiPage(library, config, page)
         }
         showPage(panel().apply { add(rail, BorderLayout.WEST); add(view) })
@@ -302,12 +327,18 @@ internal class MainWindow @JvmOverloads constructor(
         applyTheme()
     }
 
+    private fun rebuildEditor() {
+        // Save any partial reply and invalidate queued completions before another editor owns this book.
+        assistant.cancel()
+        editor.disposeEditor()
+        editor = makeEditor()
+        assistant = makeAssistant()
+    }
+
     private fun applyTheme() {
         setupUi(data.state.nightMode, data.state.themeId)
         SwingUtilities.updateComponentTreeUI(this)
-        // Only the home pages switch theme. No editor snapshot is pending here.
-        editor = makeEditor()
-        assistant = makeAssistant()
+        rebuildEditor()
         val query = shelf.query
         shelf = makeShelf().also { if (query.isNotEmpty()) it.query = query }
         chat.refreshTheme()
@@ -317,7 +348,11 @@ internal class MainWindow @JvmOverloads constructor(
     private fun preview(book: BookDraft) {
         if (book.chapters.isEmpty()) return warn("该书还没有章节")
         title = "${book.title}  ·  预览"
-        showPage(BookPreview(book, { home(HomePage.SHELF) }) { chapterId -> openBook(book, chapterId) })
+        showPage(BookPreview(book, { home(HomePage.SHELF) }) { chapterId ->
+            // A sync can replace the shelf copy while this read-only page is open.
+            val latest = library.shelf().find { it.id == book.id }
+            if (latest == null) home(HomePage.SHELF) else openBook(latest, chapterId)
+        })
     }
 
     private fun openBook(book: BookDraft, requestedChapter: String? = null) {
@@ -387,9 +422,7 @@ internal class MainWindow @JvmOverloads constructor(
         data.update { it.copy(nightMode = !it.nightMode) }
         setupUi(data.state.nightMode, data.state.themeId)
         SwingUtilities.updateComponentTreeUI(this)
-        editor.disposeEditor()
-        editor = makeEditor()
-        assistant = makeAssistant()
+        rebuildEditor()
         chat.refreshTheme()
         val query = shelf.query
         shelf = makeShelf().also { if (query.isNotEmpty()) it.query = query; it.refresh() }
@@ -409,9 +442,11 @@ internal class MainWindow @JvmOverloads constructor(
     }
 
     private fun folder() {
-        val view = LibraryFolderBar(library.root, titles = library.shelf().associate { it.id to it.title }, expanded = true)
-        view.preferredSize = Dimension(724, 260)
-        JOptionPane.showMessageDialog(dialogOwner(this), view, if (portable) "便携书库" else "本地书库", JOptionPane.PLAIN_MESSAGE)
+        val before = startup?.pendingRoot
+        val view = libraryFolderBar(library, startup, expanded = true)
+        view.preferredSize = Dimension(724, 304)
+        JOptionPane.showMessageDialog(dialogOwner(this), view, "书库位置", JOptionPane.PLAIN_MESSAGE)
+        if (page == HomePage.SETTINGS && before != startup?.pendingRoot) home(page)
     }
 
     private var syncDialog: SyncDialog? = null

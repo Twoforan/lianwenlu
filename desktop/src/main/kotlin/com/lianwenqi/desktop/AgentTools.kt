@@ -73,6 +73,7 @@ internal fun agentToolOptions(hasBook: Boolean, policy: AgentWritePolicy) = agen
         spec.kind == AgentKind.RULE -> "逐项确认"
         spec.id == "list_preference_rules" -> ""
         !hasBook && spec.kind != AgentKind.PREVIEW -> "需选择任务书籍"
+        spec.id == "generate_chapter_content" -> "按 AI 工具中的写入设置处理"
         spec.kind == AgentKind.PREVIEW || spec.kind == AgentKind.GENERATE -> "仅预览"
         spec.kind == AgentKind.READ_ONLY -> ""
         spec.id in setOf("create_chapter", "create_outline_node") && policy == AgentWritePolicy.AUTO_ALLOW_NORMAL -> "新增自动保存"

@@ -359,7 +359,7 @@ fun SettingsScreen(
     onOpenMemory: () -> Unit = {},
     onOpenStyle: () -> Unit = {},
     onOpenCreativePersona: () -> Unit = {},
-    onOpenManual: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
     onOpenUpdate: () -> Unit = {},
     onOpenCompression: () -> Unit = {},
     onOpenPersonalization: () -> Unit = {},
@@ -539,7 +539,7 @@ fun SettingsScreen(
                         GeneralSettingsTab(
                             nightMode = nightMode,
                             onOpenLayout = { showLayout = true },
-                            onOpenManual = onOpenManual,
+                            onOpenAbout = onOpenAbout,
                             onOpenPrefix = onOpenPrefix,
                             onOpenBackup = onOpenBackup,
                             onOpenLanSync = onOpenLanSync,
@@ -594,14 +594,14 @@ fun SettingsScreen(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onOpenManual)
+                                .clickable(onClick = onOpenAbout)
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text("使用说明")
+                                Text("关于软件")
                                 Text(
-                                    "查看内置使用说明书，并可把它交给 AI，提问本应用的用法",
+                                    "使用说明、版本更新、隐私协议与开源许可",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

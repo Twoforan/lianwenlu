@@ -35,6 +35,7 @@ internal data class DesktopBackup(
                 outlines = if (outlines) book.outlines else emptyList(),
                 chapters = book.chapters.map { it.copy(summary = if (summaries) it.summary else "", content = if (body) it.content else "") }
             ), meta = meta.copy(
+                outlineHistory = if (outlines) meta.outlineHistory else OutlineHistory(),
                 outlineTemplates = if (outlines) meta.outlineTemplates else emptyMap(),
                 outlineCategoryOrder = if (outlines) meta.outlineCategoryOrder else emptyList(),
                 volumeSummaries = if (summaries) meta.volumeSummaries else emptyMap(),

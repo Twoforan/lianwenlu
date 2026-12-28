@@ -41,6 +41,8 @@ import com.lianwenqi.app.agent.data.entity.AgentMessageRole
 import com.lianwenqi.app.agent.data.entity.AgentToolExecution
 import com.lianwenqi.app.ai.CacheRateCalculator
 import com.lianwenqi.app.ai.describe
+import com.lianwenqi.app.ui.components.CollapsedUsageLine
+import com.lianwenqi.app.ui.components.formatCollapsedUsage
 
 /** 全部收起是默认覆盖；单条展开集合可在此状态下为指定消息取消覆盖。 */
 internal fun agentMessageIsCollapsed(
@@ -157,7 +159,10 @@ internal fun AgentMessageRow(
                         tint = if (deletePending) MaterialTheme.colorScheme.error else null,
                         onClick = onDeleteMessage
                     )
-                    Spacer(Modifier.weight(1f))
+                }
+            },
+            trailingTools = {
+                if (isUser || !editing) {
                     if (showVersionSwitcher) {
                         IconButton(
                             onClick = onPrevVersion,
@@ -231,8 +236,10 @@ internal fun AgentMessageRow(
                     maxLines = if (collapsed) 1 else Int.MAX_VALUE,
                     overflow = TextOverflow.Ellipsis
                 )
-                // 模型与 token / 缓存统计留在正文下方、操作栏分隔线上方。
-                if (!isUser && !collapsed) {
+                // 收起正文时保留当前回复的用量，隐藏模型名和思考过程。
+                if (!isUser && collapsed) {
+                    CollapsedUsageLine(message.collapsedUsageLabels())
+                } else if (!isUser) {
                     if (modelName.isNotBlank()) {
                         Text(
                             "model: $modelName",
@@ -348,6 +355,13 @@ private fun MessageIcon(
     }
 }
 
+// Agent 旧消息和本地提示的输入、缓存默认为 -1，不能单凭非零判断有统计。
+private val AgentMessage.hasUsageStats: Boolean
+    get() = promptTokens > 0 || completionTokens > 0 || cachedTokens > 0
+
+internal fun AgentMessage.collapsedUsageLabels(): List<String> =
+    if (hasUsageStats) formatCollapsedUsage(promptTokens, completionTokens, cachedTokens) else emptyList()
+
 /**
  * 助手回复的 token 消耗与缓存命中率。
  *
@@ -358,10 +372,8 @@ internal fun AgentUsageLine(
     message: AgentMessage,
     modifier: Modifier = Modifier
 ) {
+    if (!message.hasUsageStats) return
     val promptKnown = message.promptTokens >= 0
-    val hasStats = message.promptTokens > 0 || message.completionTokens > 0 ||
-        message.cachedTokens > 0
-    if (!hasStats) return
     val tokens = (if (promptKnown) message.promptTokens else 0) + message.completionTokens
     Text(
         buildString {

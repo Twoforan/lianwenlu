@@ -58,12 +58,23 @@ internal fun atomicWrite(path: Path, bytes: ByteArray) {
 
 internal class Library private constructor(val root: Path, private val lock: FileChannel) : Closeable {
     companion object {
-        fun open(root: Path): Library {
-            Files.createDirectories(root)
+        fun open(root: Path, expectedId: String? = null): Library {
+            if (expectedId == null) Files.createDirectories(root)
             val channel = FileChannel.open(root.resolve("library.lock"), CREATE, WRITE)
             try {
                 val acquired = try { channel.tryLock() } catch (_: OverlappingFileLockException) { null }
                 check(acquired != null) { "这个书库正在使用中，请切换到已打开的炼文炉窗口。" }
+                // A remembered path may now refer to another disk. Check before creating any data.
+                if (expectedId != null) {
+                    check(Files.readString(root.resolve("desktop.id")).trim() == expectedId &&
+                        Files.isDirectory(root.resolve("books"))) { "书库已变化，请核对位置后重新选择。" }
+                    // Windows may report isWritable=false even when file creation works.
+                    // Verify the operations used for saving without touching existing files.
+                    for (dir in listOf(root, root.resolve("books"), root.resolve("backups"))) {
+                        if (Files.notExists(dir)) continue // Older libraries may lack backups.
+                        Files.delete(Files.createTempFile(dir, ".lwl-", ".tmp"))
+                    }
+                }
                 return Library(root, channel)
             } catch (e: Exception) {
                 channel.close()
@@ -130,6 +141,7 @@ internal class Library private constructor(val root: Path, private val lock: Fil
         val latest = shelfData.meta(expected.id)
         val volumes = next.volumes.mapTo(hashSetOf()) { it.id }
         val options = latest.copy(volumeSummaries = local.volumeSummaries.filterKeys { it in volumes },
+            pendingCompressionVolumeId = local.pendingCompressionVolumeId,
             outlineTemplates = local.outlineTemplates,
             outlineCategoryOrder = local.outlineCategoryOrder,
             summaryTags = local.summaryTags,

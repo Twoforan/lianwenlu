@@ -22,6 +22,9 @@ android {
     compileSdk = 35
     buildToolsVersion = "35.0.0"
 
+    // 词库已按块压缩，保留 APK 内随机读取能力。
+    androidResources { noCompress += "lwd" }
+
     // 本地向量化（llama.cpp）需要的 NDK；仅编 arm64-v8a，模型推理在 64 位才够内存
     ndkVersion = "27.2.12479018"
 
@@ -29,8 +32,8 @@ android {
         applicationId = "com.lianwenqi.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 122
-        versionName = "5.1.4"
+        versionCode = 123
+        versionName = "5.1.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

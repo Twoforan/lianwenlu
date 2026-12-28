@@ -56,7 +56,7 @@ class FrostedGlassUiTest {
             val x = with(compose.density) { 4.dp.roundToPx() }
             return (2..4).map { image.getPixel(x, image.height * it / 5) }
         }
-        compose.onNodeWithText("使用说明").assertIsDisplayed()
+        compose.onNodeWithText("关于软件").assertIsDisplayed()
         val general = backgroundPixels()
         for (tab in listOf("模型与供应商", "提示词库")) {
             compose.onNodeWithText(tab).performClick().assertIsSelected()
@@ -88,7 +88,7 @@ class FrostedGlassUiTest {
                     }
                 }
             }
-            val card = compose.onNodeWithText("使用说明")
+            val card = compose.onNodeWithText("关于软件")
             // 只测卡片顶部空白处的局部边缘，避免把玻璃高光的缓慢渐变当成壁纸条纹。
             fun stripeEdge(): Int {
                 val image = card.captureToImage().asAndroidBitmap()

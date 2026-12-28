@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -23,6 +24,7 @@ import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
@@ -66,9 +68,9 @@ class ChatHistoryDialogUiTest {
     private var created = false
 
     @Composable
-    private fun History(rows: List<ChatSession> = sessions) {
+    private fun History(rows: List<ChatSession> = sessions, library: List<Book> = books) {
         ChatHistoryDialog(
-            sessions = rows, books = books, currentSessionId = 1,
+            sessions = rows, books = library, groups = groups, currentSessionId = 1,
             filterVolumes = listOf(Volume(id = 11, bookId = 1, title = "第一卷"), Volume(id = 12, bookId = 1, title = "第二卷")),
             filterChapters = listOf(
                 Chapter(id = 100, bookId = 1, volumeId = 11, title = "开篇"),
@@ -84,14 +86,25 @@ class ChatHistoryDialogUiTest {
         )
     }
 
-    private fun choose(description: String, label: String) {
+    private fun menuItem(label: String) = compose.onNode(hasText(label) and hasAnyAncestor(isPopup()))
+
+    private fun chooseFilter(description: String, label: String, beforeSelection: () -> Unit = {}) {
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasContentDescription(description))
+        compose.onNodeWithContentDescription(description).performScrollTo().performClick()
+        beforeSelection()
+        menuItem(label).performScrollTo().assertIsDisplayed().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(isPopup()).fetchSemanticsNodes().isEmpty() }
+        compose.onNode(hasContentDescription(description) and hasText(label)).assertExists()
+    }
+
+    private fun choosePill(description: String, label: String) {
         compose.onNode(hasText(label) and hasAnyAncestor(hasContentDescription(description)))
             .performScrollTo().performClick().assertIsSelected()
         compose.onAllNodes(isPopup()).assertCountEquals(0)
     }
 
     @Test
-    fun filterPillsKeepChapterScopeWithoutDropdowns() {
+    fun bookDropdownAndChapterPillsKeepChapterScope() {
         compose.setContent { MaterialTheme { History() } }
         val overlay = compose.onNodeWithTag("history-dialog-overlay").fetchSemanticsNode().boundsInRoot
         val card = compose.onNodeWithTag("history-dialog-card").fetchSemanticsNode().boundsInRoot
@@ -102,19 +115,19 @@ class ChatHistoryDialogUiTest {
         compose.onNodeWithText("未分组 · 1").assertDoesNotExist()
         compose.onNodeWithText("长按会话或点击 ··· 可改名、换绑书籍").assertDoesNotExist()
         screenshot("chat-history-light")
-        choose("筛选书籍", "长安夜行录")
+        chooseFilter("筛选书籍", "长安夜行录")
         compose.runOnIdle { assertEquals(1L, loaded) }
-        choose("筛选分卷", "第一卷")
-        choose("筛选章节", "开篇")
+        choosePill("筛选分卷", "第一卷")
+        choosePill("筛选章节", "开篇")
         compose.onNodeWithText(sessions[0].title).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(sessions[1].title).assertDoesNotExist()
-        choose("筛选分卷", "全部分卷")
+        choosePill("筛选分卷", "全部分卷")
         compose.onNodeWithText("全部章节").assertIsSelected()
         compose.onNodeWithText(sessions[1].title).performScrollTo().assertIsDisplayed()
-        choose("筛选分卷", "第二卷")
-        choose("筛选章节", "远行")
+        choosePill("筛选分卷", "第二卷")
+        choosePill("筛选章节", "远行")
         compose.onNodeWithText(sessions[0].title).assertDoesNotExist()
-        choose("筛选书籍", "城市来信")
+        chooseFilter("筛选书籍", "城市来信")
         compose.runOnIdle { assertEquals(2L, loaded) }
         compose.onNodeWithText("第一卷").assertDoesNotExist()
         compose.onNodeWithText("远行").assertDoesNotExist()
@@ -122,6 +135,37 @@ class ChatHistoryDialogUiTest {
         compose.onNodeWithText("全部章节").assertIsSelected()
         compose.onNodeWithText(sessions[2].title).performScrollTo().performClick()
         compose.runOnIdle { assertEquals(3L, opened) }
+    }
+
+    @Test
+    fun groupNarrowsLongBookMenuAndClearsBookVolumeAndChapterOnChange() {
+        val series = (4L..18L).map { Book(id = it, title = "山海拾遗 第 $it 册", groupId = 10) }
+        val extra = ChatSession(id = 6, title = "设计结尾", bookId = series.last().id)
+        compose.setContent { MaterialTheme { History(sessions + extra, books + series) } }
+        chooseFilter("筛选分组", "奇幻")
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(extra.title))
+        compose.onNodeWithText(extra.title).assertIsDisplayed()
+        compose.onNodeWithText(sessions[2].title).assertDoesNotExist()
+
+        chooseFilter("筛选书籍", series.last().title) {
+            menuItem("全部书籍").assertIsSelected()
+            menuItem("未绑定书籍").assertDoesNotExist()
+            menuItem("城市来信").assertDoesNotExist()
+            screenshot("chat-history-group-books")
+        }
+        compose.runOnIdle { assertEquals(series.last().id, loaded) }
+        compose.onNodeWithText(sessions[0].title).assertDoesNotExist()
+        compose.onNodeWithText(extra.title).performScrollTo().assertIsDisplayed()
+
+        chooseFilter("筛选书籍", "长安夜行录")
+        choosePill("筛选分卷", "第二卷")
+        choosePill("筛选章节", "远行")
+        chooseFilter("筛选分组", "都市")
+        compose.runOnIdle { assertEquals(null, loaded) }
+        compose.onNodeWithText("全部书籍").assertIsDisplayed()
+        compose.onNodeWithContentDescription("筛选分卷").assertDoesNotExist()
+        compose.onNodeWithContentDescription("筛选章节").assertDoesNotExist()
+        compose.onNodeWithText(sessions[2].title).performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -163,8 +207,13 @@ class ChatHistoryDialogUiTest {
     @Test
     fun unboundSearchAndEmptyHistoryRemainUsable() {
         compose.setContent { MaterialTheme { History() } }
-        choose("筛选书籍", "未绑定书籍")
+        chooseFilter("筛选分组", "未分组")
+        compose.onNodeWithText(sessions[4].title).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(sessions[3].title).assertDoesNotExist()
+        chooseFilter("筛选分组", "全部分组")
+        chooseFilter("筛选书籍", "未绑定书籍")
         compose.onNodeWithText(sessions[3].title).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(sessions[4].title).assertDoesNotExist()
         compose.onNodeWithText(sessions[0].title).assertDoesNotExist()
         compose.onNodeWithContentDescription("搜索会话标题").performScrollTo().performTextReplacement("不存在的关键词")
         compose.onNodeWithText("没有找到匹配的会话").performScrollTo().assertIsDisplayed()

@@ -253,6 +253,7 @@ fun BookDetailScreen(
     }
 
     var showEditBook by remember { mutableStateOf(false) }
+    var showOutlineVersions by remember(bookId) { mutableStateOf(false) }
     val detailColors = bookDetailColors()
     // 保持“继续上次”现有语义：进入最近编辑的章节。
     val lastChapter = remember(chapters) { chapters.maxByOrNull { it.updatedAt } }
@@ -337,6 +338,7 @@ fun BookDetailScreen(
                     OutlineTab(
                         bookId = bookId,
                         isActive = detailPagerState.currentPage == 1,
+                        onShowVersions = { showOutlineVersions = true },
                         outline = outline,
                         expandedItemIds = expandedOutlineIds,
                         onToggleExpanded = { id, expanded -> vm.setOutlineExpanded(id, expanded) },
@@ -361,6 +363,11 @@ fun BookDetailScreen(
         }
     }
 
+    if (showOutlineVersions) {
+        book?.let { current ->
+            OutlineVersionsDialog(current, vm, shelfVm) { showOutlineVersions = false }
+        }
+    }
     if (showEditBook) {
         book?.let { current ->
             BookFormDialog(
@@ -707,6 +714,7 @@ internal fun OutlineTab(
     onToggleExpanded: ((Long, Boolean) -> Unit)? = null,
     onDeleteSelected: (suspend (List<Long>) -> Unit)? = null,
     onMoveSelected: (suspend (List<Long>, String) -> Unit)? = null,
+    onShowVersions: (() -> Unit)? = null,
     isActive: Boolean = true
 ) {
     var category by remember(bookId) { mutableStateOf<String?>(null) }
@@ -919,6 +927,7 @@ internal fun OutlineTab(
             itemCount = outline.size,
             categoryCount = categories.size,
             pinnedCount = pinnedCount,
+            onShowVersions = onShowVersions,
             selectionMode = selectionMode,
             selectedCount = selectedItems.size,
             busy = batchBusy,
@@ -2012,7 +2021,7 @@ internal fun AddLabelDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) 
 }
 
 @Composable
-private fun NameInputDialog(
+internal fun NameInputDialog(
     title: String,
     initial: String,
     onDismiss: () -> Unit,

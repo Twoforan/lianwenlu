@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.lianwenqi.app.agent.data.entity.AgentTask
+import com.lianwenqi.app.agent.data.entity.AgentTaskStatus
 import com.lianwenqi.app.agent.model.AgentPlan
 import com.lianwenqi.app.agent.model.AgentPlanStep
 import com.lianwenqi.app.agent.model.AgentPlanValidationResult
@@ -105,6 +106,42 @@ class AgentPlanEditorUiTest {
         composeRule.runOnIdle {
             assertEquals(2, latest?.steps?.size)
         }
+    }
+
+    @Test
+    fun 正文生成与直接覆盖分开提示且多章计划仅提示一次自动覆盖风险() {
+        val mixedPlan = plan.copy(steps = listOf(
+            AgentPlanStep(stepId = "step_001", title = "生成第一章", capabilityKey = "GENERATE_CONTENT"),
+            AgentPlanStep(stepId = "step_002", title = "生成第二章", capabilityKey = "GENERATE_CONTENT"),
+            AgentPlanStep(stepId = "step_003", title = "修改第三章", capabilityKey = "WRITE_CHAPTER_CONTENT")
+        ))
+        composeRule.setContent {
+            MaterialTheme {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    AgentPlanCard(
+                        planView = AgentPlanView(
+                            plan = mixedPlan,
+                            validation = AgentPlanValidationResult(isValid = true, stepCount = 3),
+                            confirmed = true
+                        ),
+                        task = task.copy(status = AgentTaskStatus.RUNNING),
+                        planning = false,
+                        executing = true,
+                        onRegenerate = {}, onConfirm = {}, onStartExecution = {},
+                        onPauseTask = {}, onResumeTask = {}, onCancelTask = {}, onDeleteTask = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("执行中").assertIsDisplayed()
+        composeRule.onNodeWithText(plan.taskTitle).performClick()
+        composeRule.onNodeWithText("只读", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("写入操作只生成预览", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("写入章节正文（覆盖正文前需逐项确认）", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("同时开启自动写入和自动覆盖后", substring = true)
+            .performScrollTo().assertIsDisplayed()
     }
 
     @Test

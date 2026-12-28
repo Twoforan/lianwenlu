@@ -7,6 +7,7 @@ import java.awt.Dimension
 import java.awt.image.BufferedImage
 import java.io.File
 import java.nio.file.Files
+import java.util.Collections
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import javax.imageio.ImageIO
@@ -18,6 +19,14 @@ import org.junit.rules.TemporaryFolder
 
 class GeneralSettingsTest {
     @get:Rule val temp = TemporaryFolder()
+
+    private fun all(c: Container): List<Container> = c.components.filterIsInstance<Container>().flatMap { listOf(it) + all(it) }
+
+    private fun capture(page: JComponent, name: String) {
+        val image = BufferedImage(page.width, page.height, BufferedImage.TYPE_INT_RGB)
+        image.createGraphics().apply { page.printAll(this); dispose() }
+        ImageIO.write(image, "png", File("build/$name.png"))
+    }
 
     @Test fun backupRecoveryMakesIndependentCopiesWithoutCredentials() {
         val root = temp.newFolder().toPath()
@@ -110,19 +119,20 @@ class GeneralSettingsTest {
                             assertTrue(pixels.any { it == palette.onAccent.rgb })
                         }
                         var switched = false
-                        val page = homeSettings(library, false, SessionModel(library.root), { switched = true }, {}, {}, {})
+                        val startup = LibraryStartup(library.root.resolveSibling("Lianwenlu.exe").toString(), null, temp.root.toPath())
+                        val page = homeSettings(library, startup, SessionModel(library.root), { switched = true }, {}, {}, {}, {})
                         page.addNotify()
-                        fun all(c: Container): List<Container> = c.components.filterIsInstance<Container>().flatMap { listOf(it) + all(it) }
                         for (width in listOf(706, 1020)) {
                             page.size = Dimension(width, if (width == 706) 565 else 730)
                             repeat(3) { page.doLayout(); all(page).forEach { it.doLayout() } }
                             val rows = all(page).filterIsInstance<JButton>().filter { it.name?.startsWith("general.") == true }
-                            assertEquals(13, rows.size)
-                            assertTrue(rows.any { it.name == "general.检查更新" })
+                            assertEquals(12, rows.size)
+                            assertTrue(rows.any { it.name == "general.关于软件" })
+                            assertFalse(rows.any { it.name == "general.检查更新" || it.name == "general.使用说明" })
+                            val change = all(page).filterIsInstance<JButton>().single { it.text == "更换书库" }
+                            assertTrue(change.width >= 76 && change.height >= 30)
                             assertTrue(rows.all { it.width > 270 && it.height >= 58 })
-                            val image = BufferedImage(page.width, page.height, BufferedImage.TYPE_INT_RGB)
-                            image.createGraphics().apply { page.printAll(this); dispose() }
-                            ImageIO.write(image, "png", File("build/general-$width-$night.png"))
+                            capture(page, "general-$width-$night")
                         }
                         val themes = all(page).filterIsInstance<JButton>().filter { it.name?.startsWith("theme.") == true }
                         assertEquals(6, themes.size)
@@ -132,6 +142,71 @@ class GeneralSettingsTest {
                         page.removeNotify()
                     }
                 } finally { setupUi() }
+            }
+        }
+    }
+
+    private fun containsFullLicense(document: String, license: String): Boolean {
+        val expected = license.trimEnd('\r', '\n').lines()
+        return license.isNotBlank() && Collections.indexOfSubList(document.lines(), expected) >= 0
+    }
+
+    @Test fun licenseCheckAcceptsDifferentLineEndingsButRequiresTheFullText() {
+        val license = "MIT License\n\nCopyright\nTerms\n"
+        val document = "组件说明\r\n\r\nMIT License\r\n\r\nCopyright\r\nTerms"
+        assertTrue(containsFullLicense(document, license))
+        assertTrue(containsFullLicense(document.replace("\r\n", "\n"), license.replace("\n", "\r\n")))
+        assertFalse(containsFullLicense(document.removeSuffix("Terms"), license))
+        assertFalse(containsFullLicense(document.replace("Copyright", "Copyright "), license))
+    }
+
+    @Test fun aboutMenuOpensSearchableDocumentsAndReturnsToSettings() {
+        Library.open(temp.newFolder().toPath()).use { library ->
+            SwingUtilities.invokeAndWait {
+                var checks = 0
+                val page = homeSettings(library, null, SessionModel(library.root), {}, {}, {}, {}) { checks++ }
+                fun buttons() = all(page).filterIsInstance<JButton>()
+                fun layoutPage() = repeat(3) { page.doLayout(); all(page).forEach { it.doLayout() } }
+                page.size = Dimension(706, 565)
+                // No top-level peer exists in this off-screen fixture. Keep caret events off the screen reader.
+                page.isVisible = false
+                page.addNotify()
+                try {
+                    val about = buttons().single { it.name == "general.关于软件" }
+                    about.doClick(0)
+                    layoutPage()
+                    val names = listOf("使用说明", "检查更新", "用户隐私与协议", "开源许可", "免责声明")
+                    val entries = buttons().filter { it.name?.startsWith("about.") == true }
+                    assertEquals(names, entries.map { it.accessibleContext.accessibleName })
+                    capture(page, "about-menu")
+                    buttons().single { it.name == "about.检查更新" }.doClick(0)
+                    assertEquals(1, checks)
+                    assertTrue(entries.all { it.width > 270 && it.height >= 58 })
+                    assertTrue(all(page).filterIsInstance<JLabel>().any { it.text?.contains("Windows ${DesktopUpdates.current}") == true })
+                    for (name in names - "检查更新") {
+                        buttons().single { it.name == "about.$name" }.doClick(0)
+                        layoutPage()
+                        val document = all(page).filterIsInstance<JTextArea>().single()
+                        assertEquals(name, document.accessibleContext.accessibleName)
+                        assertTrue(document.text.isNotBlank() && !document.isEditable && document.lineWrap)
+                        assertTrue(document.parent is JViewport)
+                        if (name == "开源许可") {
+                            assertTrue("开源许可页应包含完整的 LICENSE 正文",
+                                containsFullLicense(document.text, File("../LICENSE").readText()))
+                        }
+                        if (name == "使用说明") {
+                            val search = all(page).filterIsInstance<JTextField>().single()
+                            search.text = "书库"
+                            assertEquals("书库", document.selectedText)
+                            val first = document.selectionStart
+                            search.postActionEvent()
+                            assertTrue(document.selectionStart > first)
+                        }
+                        buttons().single { it.text == "返回关于软件" }.doClick(0)
+                    }
+                    buttons().single { it.text == "返回设置" }.doClick(0)
+                    assertTrue(about in buttons())
+                } finally { page.removeNotify() }
             }
         }
     }

@@ -2,6 +2,8 @@ package com.lianwenqi.app.agent.tool
 
 import com.lianwenqi.app.agent.data.AgentToolExecutionRepository
 import com.lianwenqi.app.agent.data.jsonPayload
+import com.lianwenqi.app.agent.preview.AgentGenerationAction
+import com.lianwenqi.app.agent.preview.SavedAgentContent
 import com.lianwenqi.app.agent.rules.AgentPreferenceRule
 import com.lianwenqi.app.agent.rules.AgentPreferenceRuleLoadException
 import com.lianwenqi.app.agent.rules.AgentPreferenceRulePrompt
@@ -29,7 +31,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * Agent 生成工具：梗概保留为草稿；正文成功后只保存可编辑预览，等待用户确认写入。
+ * Agent 生成工具：梗概保留为草稿，正文成功后保留可编辑预览并应用用户的写入设置。
  * 真实请求在发送前记录到执行详情，完整产出持久化，模型上下文单独限长。
  */
 class AgentGenerationTools(
@@ -50,12 +52,12 @@ class AgentGenerationTools(
     private val preferenceRulesProvider: suspend () -> List<AgentPreferenceRule> = { emptyList() },
     /** 可选：把请求快照实时合并到当前工具执行记录；不改变 schema。 */
     toolExecutions: AgentToolExecutionRepository? = null,
-    /** 仅持久化正文草稿和章节基线，返回 CONTENT_PREVIEW 消息 ID；不得修改章节。 */
+    /** 由应用决定写入方式，模型不能传入或更改写入设置。 */
     private val saveGeneratedContentPreview: (suspend (
         context: AgentExecutionContext,
         chapter: Chapter,
         generatedText: String
-    ) -> Long)? = null,
+    ) -> SavedAgentContent)? = null,
     /** 保存执行详情中的请求 / 产出，不改变工具状态；默认复用现有仓库。 */
     private val updateToolExecutionResult: suspend (Long, String) -> Unit = { executionId, resultJson ->
         toolExecutions?.updateResult(executionId, resultJson)
@@ -136,8 +138,8 @@ class AgentGenerationTools(
     private fun generateChapterContent(): AgentTool = AgentTool(
         toolKey = "generate_chapter_content",
         name = "generate_chapter_content",
-        description = "生成指定章节的正文草稿，成功后展示可编辑预览，等待用户点击写入本章。" +
-            "生成与预览都不修改章节；不要另行调用 update_chapter_content 或重复创建正文预览。" +
+        description = "生成指定章节的正文草稿，成功后应用按用户设置处理写入，以返回的 written 为准。" +
+            "不要另行调用 update_chapter_content 或重复创建正文预览。" +
             "如果本章还没有已保存的梗概，请在 summary 参数中提供梗概。",
         capabilityKey = "GENERATE_CONTENT",
         permissionLevel = AgentToolPermission.GENERATE,
@@ -216,11 +218,11 @@ class AgentGenerationTools(
             generationType = "CONTENT", chapter = chapter, result = result,
             generationRequestJson = generationRequestJson
         ).contentJson)
-        val previewMessageId = if (saveGeneratedContentPreview != null) {
+        val saved = if (saveGeneratedContentPreview != null) {
             currentCoroutineContext().ensureActive()
             try {
                 saveGeneratedContentPreview.invoke(context, chapter, result.text).also {
-                    require(it > 0) { "正文草稿保存失败：无有效预览消息" }
+                    require(it.messageId > 0) { "正文草稿保存失败：无有效预览消息" }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -233,7 +235,7 @@ class AgentGenerationTools(
             chapter = chapter,
             result = result,
             generationRequestJson = generationRequestJson,
-            previewMessageId = previewMessageId
+            saved = saved
         )
     }
 
@@ -248,12 +250,16 @@ class AgentGenerationTools(
         chapter: Chapter,
         result: ChapterGenerationResult,
         generationRequestJson: String = "{}",
-        previewMessageId: Long? = null
+        saved: SavedAgentContent? = null
     ): AgentToolResult {
         val label = if (generationType == "SYNOPSIS") "梗概" else "正文"
+        val written = saved?.action == AgentGenerationAction.WRITTEN
         val note = when {
             generationType == "SYNOPSIS" -> "仅生成梗概草稿，尚未写入章节"
-            previewMessageId != null -> "正文草稿已保存到可编辑弹窗，等待用户点击写入本章；不要调用写入工具重复保存"
+            written -> "已按用户设置写入本章正文，并保留可编辑草稿。不要重复写入。"
+            saved?.action == AgentGenerationAction.CONFIRM_OVERWRITE ->
+                "已保存可编辑草稿，本章已有正文，等待用户确认是否覆盖。不要调用写入工具重复保存。"
+            saved != null -> "正文草稿已保存到可编辑弹窗，等待用户点击写入本章；不要调用写入工具重复保存"
             else -> "仅生成正文草稿，尚未保存预览或写入章节"
         }
         return AgentToolResult.ok(
@@ -268,13 +274,14 @@ class AgentGenerationTools(
                 put("wordRangeUnder", result.under)
                 put("generationUsage", AgentGenerationUsage.toJson(result))
                 put("truncated", false)
-                put("written", false)
-                put("previewSaved", previewMessageId != null)
-                previewMessageId?.let { put("previewMessageId", it) }
+                put("written", written)
+                put("previewSaved", saved != null)
+                saved?.let { put("previewMessageId", it.messageId) }
                 put("generationRequest", Json.parseToJsonElement(generationRequestJson))
                 put("note", note)
             },
-            summary = "已生成《${chapter.title}》$label ${result.text.length} 字（草稿，未写入章节）",
+            summary = "已生成《${chapter.title}》$label ${result.text.length} 字" +
+                if (written) "（已写入章节）" else "（草稿，未写入章节）",
             truncated = false
         )
     }

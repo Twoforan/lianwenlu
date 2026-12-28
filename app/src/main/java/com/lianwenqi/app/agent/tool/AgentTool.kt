@@ -12,7 +12,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-/** 工具权限；生成工具只产出草稿，写入工具必须经过确认 */
+/** 工具权限。生成后的正文由应用按用户设置处理，写入工具仍走独立的权限流程。 */
 enum class AgentToolPermission {
     READ_ONLY,
     GENERATE,

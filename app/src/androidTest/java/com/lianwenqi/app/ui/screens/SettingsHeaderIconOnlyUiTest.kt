@@ -60,7 +60,7 @@ class SettingsHeaderIconOnlyUiTest {
                         )
                         GeneralSettingsTab(
                             nightMode = dark,
-                            onOpenManual = {}, onOpenPrefix = {}, onOpenBackup = {},
+                            onOpenAbout = {}, onOpenPrefix = {}, onOpenBackup = {},
                             onOpenRestore = {}, onOpenAiTools = {}, onOpenCompression = {},
                             onOpenMemory = {}, onOpenStyle = {}, onOpenBackgroundRunning = {}
                         )

@@ -20,6 +20,8 @@ data class OutlineWriteCommand(
 sealed interface OutlineWriteOutcome {
     val suggestionId: Long
 
+    data class Unchanged(override val suggestionId: Long) : OutlineWriteOutcome
+
     data class Applied(
         override val suggestionId: Long,
         val operation: String,
@@ -58,6 +60,8 @@ object OutlineWritePlanner {
 
     sealed interface Plan {
         val suggestionId: Long
+
+        data class Unchanged(override val suggestionId: Long) : Plan
 
         data class Update(
             override val suggestionId: Long,
@@ -148,6 +152,11 @@ object OutlineWritePlanner {
                         Plan.Delete(command.suggestionId, current)
                     } else if (command.newContent.isBlank()) {
                         Plan.Invalid(command.suggestionId, "更新内容为空")
+                    } else if (command.title.ifBlank { current.title } == current.title &&
+                        command.newContent.trim() == current.content.trim()
+                    ) {
+                        // 预览里手动改回原值时，保持原时间戳，让其他待处理建议的基线仍有效。
+                        Plan.Unchanged(command.suggestionId)
                     } else {
                         Plan.Update(
                             command.suggestionId,

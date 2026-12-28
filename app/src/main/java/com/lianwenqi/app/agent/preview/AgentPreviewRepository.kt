@@ -6,7 +6,13 @@ import com.lianwenqi.app.agent.data.entity.AgentMessageKind
 import com.lianwenqi.app.agent.data.entity.AgentMessageRole
 import com.lianwenqi.app.agent.data.entity.AgentTaskStatus
 import com.lianwenqi.app.agent.tool.AgentExecutionContext
+import com.lianwenqi.app.ai.aiChapterBody
 import com.lianwenqi.app.data.AppDatabase
+import com.lianwenqi.app.data.GeneratedContentWriteMode
+import com.lianwenqi.app.data.OpenChapterEditor
+import com.lianwenqi.app.data.OutlineVersionRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.data.entity.OutlineItem
 import java.security.MessageDigest
@@ -20,20 +26,59 @@ data class AgentPreviewReaderTarget(
     val preview: AgentContentPreview
 )
 
-/**
- * 草稿预览的创建、编辑、确认写入与正文阅读导航校验。
- * 生成仅新增 CONTENT_PREVIEW 消息；用户显式确认写入或清空才会修改书籍业务数据。
- */
+data class SavedAgentContent(
+    val messageId: Long,
+    val action: AgentGenerationAction = AgentGenerationAction.PREVIEW
+)
+
+/** 草稿预览的创建、编辑、写入与正文阅读导航校验。 */
 class AgentPreviewRepository(private val db: AppDatabase) {
+    internal var openEditor: (Long, Long) -> OpenChapterEditor? = { _, _ -> null }
     private val messages = db.agentDao()
     private val tasks = db.agentTaskDao()
+    private val outlineVersions = OutlineVersionRepository(db)
 
-    /** 生成回调只保存草稿，并核对生成期间章节快照未变化；绝不更新业务章节。 */
+    /** 手动模式只保存草稿，保留请求时的正文快照。 */
     suspend fun createGeneratedContentPreview(
         execution: AgentExecutionContext,
         snapshot: Chapter,
         text: String
-    ): Long = db.withTransaction {
+    ): Long = saveGeneratedContent(execution, snapshot, text, GeneratedContentWriteMode.MANUAL).messageId
+
+    /** 仅由专用正文生成工具在成功后调用。判断是否已有正文与写入在同一事务内完成。 */
+    suspend fun saveGeneratedContent(
+        execution: AgentExecutionContext,
+        snapshot: Chapter,
+        text: String,
+        mode: GeneratedContentWriteMode,
+        filterMarkdown: Boolean = true
+    ): SavedAgentContent {
+        val editing = if (mode == GeneratedContentWriteMode.MANUAL) null else withContext(Dispatchers.Main.immediate) {
+            openEditor(snapshot.bookId, snapshot.id)?.content?.invoke()
+        }
+        val body = if (mode == GeneratedContentWriteMode.MANUAL) null else aiChapterBody(text, filterMarkdown)
+        val saved = persistGeneratedContent(execution, snapshot, text, mode, body, editing)
+        if (saved.action == AgentGenerationAction.WRITTEN && body != null) {
+            withContext(Dispatchers.Main.immediate) {
+                val editor = openEditor(snapshot.bookId, snapshot.id) ?: return@withContext
+                // 事务提交后同步当前编辑器及其撤销栈，保留提交期间刚输入的新内容。
+                val current = editor.content()
+                if (current != body && (current == editing || editing == null && !mode.shouldConfirm(current))) {
+                    editor.replace(body)
+                }
+            }
+        }
+        return saved
+    }
+
+    private suspend fun persistGeneratedContent(
+        execution: AgentExecutionContext,
+        snapshot: Chapter,
+        text: String,
+        mode: GeneratedContentWriteMode,
+        body: String?,
+        editing: String?
+    ): SavedAgentContent = db.withTransaction {
         val session = messages.getSession(execution.sessionId)
         val task = tasks.getTask(execution.taskId)
         val current = db.chapterDao().getById(snapshot.id)
@@ -48,20 +93,38 @@ class AgentPreviewRepository(private val db: AppDatabase) {
         require(current != null && current.bookId == snapshot.bookId && db.bookDao().getById(snapshot.bookId) != null) {
             "生成对应的书籍或章节已不存在，正文草稿未保存"
         }
+        val action = when {
+            mode == GeneratedContentWriteMode.MANUAL -> AgentGenerationAction.PREVIEW
+            mode.shouldConfirm(editing ?: current.content) -> AgentGenerationAction.CONFIRM_OVERWRITE
+            else -> AgentGenerationAction.WRITTEN
+        }
+        val baseline = when (action) {
+            AgentGenerationAction.PREVIEW -> snapshot.content
+            // 等待确认期间若章节再次变更，仍由 writeContentDraft 检测冲突。
+            AgentGenerationAction.CONFIRM_OVERWRITE -> editing ?: current.content
+            AgentGenerationAction.WRITTEN -> requireNotNull(body).also {
+                require(it.isNotBlank()) { "生成的正文为空，未写入章节" }
+            }
+        }
         val preview = AgentContentPreview(
             type = AgentContentPreviewType.CONTENT,
             title = safePreviewTitle(current.title),
             text = text,
             chapterId = current.id,
-            // CAS 基线必须是请求时快照：若之后章节变化，仍保留模型结果供预览，写入时提示冲突。
-            sourceContentHash = contentHash(snapshot.content)
+            sourceContentHash = contentHash(baseline),
+            generationAction = action
         )
-        AgentContentPreviewCodec.validate(preview)
-        createInTransaction(execution, preview)
+        val messageId = createInTransaction(execution, preview)
+        if (action == AgentGenerationAction.WRITTEN && current.content != baseline) {
+            db.chapterDao().updateContent(current.id, baseline, System.currentTimeMillis())
+            outlineVersions.onBodySaved(current.id, baseline)
+        }
+        SavedAgentContent(messageId, action)
     }
 
     /** 普通预览只写 agent_message；绑定章节时记录正文基线，供稍后的确认写入做 CAS。 */
     suspend fun create(context: AgentExecutionContext, preview: AgentContentPreview): Long = db.withTransaction {
+        require(preview.generationAction == AgentGenerationAction.PREVIEW) { "普通预览不能指定生成写入结果" }
         val session = requireNotNull(messages.getSession(context.sessionId)) { "预览所属会话不存在" }
         val task = requireNotNull(tasks.getTask(context.taskId)) { "预览所属任务不存在" }
         require(task.sessionId == context.sessionId) { "任务不属于当前会话" }
@@ -99,8 +162,20 @@ class AgentPreviewRepository(private val db: AppDatabase) {
         return id
     }
 
+    /** 取消覆盖只消费这条草稿的确认请求，保留原稿及正文基线，重进会话不再询问。 */
+    suspend fun dismissContentOverwrite(sessionId: Long, messageId: Long): Unit = db.withTransaction {
+        val message = messages.getMessage(messageId) ?: return@withTransaction
+        require(message.sessionId == sessionId && message.role == AgentMessageRole.ASSISTANT &&
+            message.kind == AgentMessageKind.CONTENT_PREVIEW) { "正文草稿不属于当前会话" }
+        val draft = requireNotNull(AgentContentPreviewCodec.decode(message.content)) { "正文草稿数据已损坏" }
+        if (draft.generationAction != AgentGenerationAction.CONFIRM_OVERWRITE) return@withTransaction
+        messages.updateMessageContent(
+            messageId, AgentContentPreviewCodec.encode(draft.copy(generationAction = AgentGenerationAction.PREVIEW))
+        )
+    }
+
     /**
-     * 用户点击「写入本章」后才修改章节；事务内核对会话、任务、书籍、章节、正文快照，
+     * 用户手动写入或确认覆盖时，在事务内核对会话、任务、书籍、章节、正文快照，
      * 同时保存编辑后的草稿消息。会话离开当前界面时可用 [stillCurrent] 令事务回滚。
      */
     suspend fun writeContentDraft(
@@ -126,21 +201,29 @@ class AgentPreviewRepository(private val db: AppDatabase) {
         val chapter = requireNotNull(db.chapterDao().getById(original.chapterId)) { "目标章节已不存在，正文未写入" }
         require(chapter.bookId == bookId) { "目标章节不属于当前书籍，正文未写入" }
         // 同一份已成功保存的草稿重复提交时，正文已是目标文本，作为 no-op 幂等成功。
-        val body = com.lianwenqi.app.ai.aiChapterBody(edited.text, filterMarkdown)
+        val body = aiChapterBody(edited.text, filterMarkdown)
         val alreadyApplied = chapter.content == body
         require(original.sourceContentHash != null || alreadyApplied) {
             "这份历史草稿没有可靠的章节快照，无法安全覆盖正文"
         }
         if (!alreadyApplied) {
+            require(edited.generationAction == original.generationAction) { "这份正文草稿的覆盖请求已处理" }
             require(edited.sourceContentHash == original.sourceContentHash) { "正文草稿快照已变更，未写入" }
             require(contentHash(chapter.content) == original.sourceContentHash) {
                 "生成期间本章正文已修改，已保留当前正文；请重新生成或手动处理冲突"
             }
         }
-        val savedPreview = edited.copy(sourceContentHash = contentHash(body))
+        val savedPreview = edited.copy(
+            sourceContentHash = contentHash(body),
+            generationAction = if (original.generationAction == AgentGenerationAction.CONFIRM_OVERWRITE)
+                AgentGenerationAction.WRITTEN else original.generationAction
+        )
         AgentContentPreviewCodec.validate(savedPreview)
         val now = System.currentTimeMillis()
-        if (!alreadyApplied) db.chapterDao().updateContent(chapter.id, body, now)
+        if (!alreadyApplied) {
+            db.chapterDao().updateContent(chapter.id, body, now)
+            outlineVersions.onBodySaved(chapter.id, body)
+        }
         require(stillCurrent()) { "当前会话已切换，正文未写入" }
         messages.updateMessageContent(messageId, AgentContentPreviewCodec.encode(savedPreview))
         messages.touchSession(sessionId, now, session.lastMessageAt)
@@ -378,6 +461,7 @@ class AgentPreviewRepository(private val db: AppDatabase) {
             require(task.sessionId == sessionId) { "预览所属任务不属于当前会话" }
             val previous = requireNotNull(AgentContentPreviewCodec.decode(message.content)) { "原预览数据已损坏" }
             require(previous.type == preview.type) { "不能更改预览类型" }
+            require(previous.generationAction == preview.generationAction) { "不能更改生成写入结果" }
             require(previous.chapterId == preview.chapterId && previous.sourceContentHash == preview.sourceContentHash) {
                 "不能更改预览目标章节或正文快照"
             }

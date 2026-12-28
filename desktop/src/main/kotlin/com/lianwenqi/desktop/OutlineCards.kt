@@ -25,6 +25,7 @@ internal class OutlineCards(
     private val onChange: (List<DraftOutline>, Map<String, OutlineTemplate>, List<String>) -> Unit
 ) : JPanel(BorderLayout(0, 8)) {
     private var bookId: String? = null
+    var onVersions: () -> Unit = {}
     private var items = emptyList<DraftOutline>()
     private var templates = emptyMap<String, OutlineTemplate>()
     private var categories = emptyList<String>()
@@ -212,6 +213,7 @@ internal class OutlineCards(
             add(label("${categories.size} 个分类 · ${items.count { it.pinned }} 条常驻", 11))
         })
         footer.add(flow(4, FlowLayout.RIGHT).apply {
+            add(compactOutlineButton("版本", "outline.versions", Tone.NORMAL, hint = "大纲版本") { onVersions() })
             add(compactOutlineButton("多选", "outline.select", Tone.NORMAL) { selectMode(true) }.apply { isEnabled = visibleItems.isNotEmpty() })
             add(compactOutlineButton("新建大纲", "outline.add", Tone.PRIMARY, Mark.ADD) {
                 val key = filter ?: pickCategory("选择大纲分类", categories, "新建") ?: return@compactOutlineButton

@@ -31,14 +31,15 @@ class CurlFlipReaderTest {
     private fun rapidTaps(style: CurlStyle) {
         val reader = colorReader(style)
         compose.waitForIdle()
-        compose.mainClock.autoAdvance = false
-        repeat(2) {
-            reader.performTouchInput { click(Offset(width * .9f, centerY)) }
-            compose.mainClock.advanceTimeBy(48)
+        for ((x, expected) in listOf(.9f to 2, .1f to 0)) {
+            compose.mainClock.autoAdvance = false
+            repeat(2) {
+                reader.performTouchInput { click(Offset(width * x, centerY)) }
+                compose.mainClock.advanceTimeBy(48)
+            }
+            compose.mainClock.autoAdvance = true
+            compose.runOnIdle { assertEquals("$style x=$x", expected, page) }
         }
-        compose.mainClock.autoAdvance = true
-        compose.waitForIdle()
-        assertEquals(2, page)
     }
 
     @Test fun classic() = exercise(CurlStyle.CLASSIC)
@@ -69,17 +70,18 @@ class CurlFlipReaderTest {
         return compose.onNodeWithTag("reader")
     }
 
-    private fun SemanticsNodeInteraction.revealed(index: Int): Pair<Int, Int> {
+    private fun SemanticsNodeInteraction.revealed(index: Int, splitByX: Boolean = false): Pair<Int, Int> {
         val pixels = captureToImage().toPixelMap()
-        var top = 0
-        var bottom = 0
+        var first = 0
+        var second = 0
         for (y in 0 until pixels.height step 10) for (x in 0 until pixels.width step 10) {
             val c = pixels[x, y]
             if (if (index % 2 == 0) c.blue > c.red else c.red > c.blue) {
-                if (y < pixels.height / 2) top++ else bottom++
+                val firstHalf = if (splitByX) x < pixels.width / 2 else y < pixels.height / 2
+                if (firstHalf) first++ else second++
             }
         }
-        return top to bottom
+        return first to second
     }
 
     private fun automaticTurns(style: CurlStyle) {
@@ -96,18 +98,94 @@ class CurlFlipReaderTest {
                 direction = requireNotNull(volumeKeyNavDirection(key))
                 tick++
             }
-            fun sample(delay: Long): Float {
+            fun sample(delay: Long, checkDirection: Boolean = false): Float {
                 compose.mainClock.advanceTimeBy(delay)
-                val area = reader.revealed(index)
-                return (area.first + area.second).toFloat() / full
+                val (left, right) = reader.revealed(index, splitByX = true)
+                if (checkDirection) {
+                    val message = "$style tap=$tap step=$step left=$left right=$right"
+                    assertTrue(message, if (step > 0) right > left else left > right)
+                }
+                return (left + right).toFloat() / full
             }
             val first = sample(64)
-            val middle = sample(millis * 2L / 5)
+            val middle = sample(millis * 2L / 5, checkDirection = true)
             val late = sample(millis / 3L)
             val label = "$style tap=$tap step=$step areas=$first, $middle, $late"
             assertTrue(label, first < .2f && middle > first && middle < .98f && late > middle)
             compose.mainClock.autoAdvance = true
             compose.runOnIdle { assertEquals(label, index + step, page) }
+        }
+    }
+
+    @Test fun queuedPreviousTapAndRightSwipeBothRevealFromTheLeft() {
+        val reader = colorReader(CurlStyle.GOOGLE)
+        compose.waitForIdle()
+        for (tap in listOf(true, false)) {
+            compose.mainClock.autoAdvance = false
+            reader.performTouchInput { click(Offset(width * .9f, centerY)) }
+            compose.mainClock.advanceTimeBy(64)
+            reader.performTouchInput {
+                if (tap) click(Offset(width * .1f, centerY)) else swipeRight(durationMillis = 100)
+            }
+            compose.mainClock.advanceTimeUntil(2_000) { page == 1 }
+            // The new page first consumes the pending gesture, then composes and captures both sheets.
+            compose.mainClock.advanceTimeBy(64)
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(144)
+            val (left, right) = reader.revealed(1, splitByX = true)
+            assertTrue("tap=$tap left=$left right=$right", left > right)
+            compose.mainClock.autoAdvance = true
+            compose.runOnIdle { assertEquals(0, page) }
+        }
+    }
+
+    @Test fun googlePreviousTapsStayLevelLikeHorizontalRightSwipes() {
+        val reader = colorReader(CurlStyle.GOOGLE)
+        for (y in listOf(.1f, .9f)) {
+            compose.runOnIdle { page = 1 }
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+            reader.performTouchInput { click(Offset(width * .1f, height * y)) }
+            compose.mainClock.advanceTimeBy(64)
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(144)
+            val (left, right) = reader.revealed(1, splitByX = true)
+            val (top, bottom) = reader.revealed(1)
+            val label = "y=$y left=$left right=$right top=$top bottom=$bottom"
+            assertTrue(label, left > right)
+            assertTrue(label, minOf(top, bottom) > maxOf(top, bottom) * .95f)
+            compose.mainClock.autoAdvance = true
+            compose.runOnIdle { assertEquals(label, 0, page) }
+        }
+    }
+
+    @Test fun classicPreviousTapPreservesTheTouchedBandEvenWhenQueued() {
+        val reader = colorReader(CurlStyle.CLASSIC)
+        for (queued in listOf(false, true)) for (y in listOf(.1f, .5f, .9f)) {
+            compose.runOnIdle { page = if (queued) 0 else 1 }
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+            if (queued) {
+                reader.performTouchInput { click(Offset(width * .9f, centerY)) }
+                compose.mainClock.advanceTimeBy(64)
+            }
+            reader.performTouchInput { click(Offset(width * .1f, height * y)) }
+            if (queued) compose.mainClock.advanceTimeUntil(2_000) { page == 1 }
+            // Allow the reader to capture both sheets before sampling the moving fold.
+            compose.mainClock.advanceTimeBy(64)
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(ReaderSettings().pageTurnSpeed.millis * 2L / 3)
+            val (left, right) = reader.revealed(1, splitByX = true)
+            val (top, bottom) = reader.revealed(1)
+            val label = "queued=$queued y=$y left=$left right=$right top=$top bottom=$bottom"
+            assertTrue(label, left > right)
+            when (y) {
+                .1f -> assertTrue(label, top > bottom * 1.1f)
+                .9f -> assertTrue(label, bottom > top * 1.1f)
+                else -> assertTrue(label, minOf(top, bottom) > maxOf(top, bottom) * .95f)
+            }
+            compose.mainClock.autoAdvance = true
+            compose.runOnIdle { assertEquals(label, 0, page) }
         }
     }
 

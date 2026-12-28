@@ -81,6 +81,7 @@ internal fun bindWriting(parent:Component,ai:AiSettings,item:AiTemplate){
 }
 
 private val runningProjects=mutableMapOf<Path,WritingProject>()
+internal fun hasActiveWritingProject() = runningProjects.values.any { it.busy }
 private fun saveNewProject(folder:Path,state:AnalysisState,parts:List<Passage>):Path{
     require(!Files.isSymbolicLink(folder))
     Files.createDirectories(folder)

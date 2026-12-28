@@ -12,6 +12,7 @@ internal val chatToolOptions = listOf(
 
 internal fun showChatToolsDialog(
     parent: Component, tools: List<ChatToolOption>, selected: Set<String>,
+    settings: ShelfData? = null,
     save: ((Set<String>) -> Unit)? = null
 ) {
     val automatic = save == null
@@ -61,6 +62,7 @@ internal fun showChatToolsDialog(
             }
             list.add(row)
         }
+        if (settings != null) list.add(bodyWriteSettingsSection(settings, colors))
         val scroll = StudioScroll.wrap(list).apply {
             isOpaque = true
             background = colors.rail
@@ -114,6 +116,34 @@ internal fun showChatToolsDialog(
             add(scroll)
             add(footer, BorderLayout.SOUTH)
             preferredSize = Dimension(cardWidth, minOf(maxHeight, preferredSize.height))
+        }
+    }
+}
+
+internal fun bodyWriteSettingsSection(data: ShelfData, colors: StudioPalette) = StudioStack(10).apply {
+    add(StudioTextBlock("写入设置", StudioFonts.sans(14f, bold = true), colors.ink, 20f,
+        padding = Insets(8, 2, 0, 2)))
+    val initial = data.state.bodyWriteSettings
+    val write = ChatToolCard(ChatToolOption("writeBody", "生成正文后自动写入",
+        "章节助手或 Agent 生成正文后写入目标章节。已有正文时默认先询问。"), colors, initial.enabled, false)
+    val overwrite = ChatToolCard(ChatToolOption("overwriteBody", "自动覆盖已有正文",
+        "不再询问，直接替换该章全部正文，包括手动修改过的内容。"), colors, initial.overwrite, false)
+    overwrite.isVisible = initial.enabled
+    for (button in listOf(write, overwrite)) {
+        add(button)
+        button.addActionListener {
+            try {
+                data.update { it.copy(bodyWriteSettings = BodyWriteSettings(write.isSelected, overwrite.isSelected)) }
+                overwrite.isVisible = write.isSelected
+                revalidate()
+                repaint()
+                if (button === write && write.isSelected) SwingUtilities.invokeLater {
+                    scrollRectToVisible(overwrite.bounds)
+                }
+            } catch (failure: Exception) {
+                button.isSelected = !button.isSelected
+                JOptionPane.showMessageDialog(dialogOwner(rootPane), failure.message, "写入设置未保存", JOptionPane.WARNING_MESSAGE)
+            }
         }
     }
 }

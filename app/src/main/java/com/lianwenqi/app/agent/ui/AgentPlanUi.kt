@@ -270,17 +270,9 @@ fun AgentPlanCard(
                 )
             }
 
-            plan.steps.forEachIndexed { index, step ->
-                HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                AgentPlanStepRow(index + 1, step)
-            }
+            AgentPlanSteps(plan)
 
             Spacer(Modifier.height(10.dp))
-            Text(
-                "执行阶段会调用工具；写入操作只生成预览，必须经你确认后才会修改小说数据。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             if (planView.confirmed) {
                 Text(
                     when {
@@ -625,9 +617,34 @@ private fun nextStepId(steps: List<AgentPlanStep>): String {
 }
 
 @Composable
+private fun AgentPlanSteps(plan: AgentPlan) {
+    plan.steps.forEachIndexed { index, step ->
+        HorizontalDivider(Modifier.padding(vertical = 6.dp))
+        AgentPlanStepRow(index + 1, step)
+    }
+    if (plan.steps.any { it.capabilityKey == "GENERATE_CONTENT" }) {
+        Text(
+            AGENT_GENERATED_CONTENT_NOTICE,
+            modifier = Modifier.padding(top = 8.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+internal fun agentPlanCapabilityLabel(key: String): String = when {
+    AgentCapabilityCatalog.find(key) == null -> "未登记"
+    !AgentExecutionPolicy.isCapabilityExecutable(key) -> "当前阶段不可执行"
+    key == "GENERATE_CONTENT" -> "按 AI 工具的写入设置处理"
+    key == "WRITE_CHAPTER_CONTENT" -> "覆盖正文前需逐项确认"
+    AgentExecutionPolicy.isGenerationCapability(key) -> "仅生成草稿，不自动写入"
+    AgentExecutionPolicy.isWriteCapability(key) -> "按写入权限和操作风险处理"
+    else -> "只读"
+}
+
+@Composable
 private fun AgentPlanStepRow(index: Int, step: AgentPlanStep) {
     val capability = AgentCapabilityCatalog.find(step.capabilityKey)
-    val executable = AgentExecutionPolicy.isCapabilityExecutable(step.capabilityKey)
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -650,14 +667,7 @@ private fun AgentPlanStepRow(index: Int, step: AgentPlanStep) {
         }
         Text(
             "能力：" + (capability?.displayName ?: step.capabilityKey) +
-                "（" + when {
-                    capability == null -> "未登记"
-                    AgentExecutionPolicy.isWriteCapability(step.capabilityKey) ->
-                        "可执行（写入需确认）"
-
-                    executable -> "可执行（只读）"
-                    else -> "当前阶段不可执行"
-                } + "）",
+                "（" + agentPlanCapabilityLabel(step.capabilityKey) + "）",
             style = MaterialTheme.typography.labelSmall,
             color = if (capability == null) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1193,7 +1203,7 @@ fun agentTaskStatusLabel(
     userEnded -> "任务完成"
     status == AgentTaskStatus.CREATED -> "待规划"
     status == AgentTaskStatus.PLANNING -> if (planning) "规划中…" else "规划可能已中断，可重试"
-    status == AgentTaskStatus.RUNNING -> "只读执行中"
+    status == AgentTaskStatus.RUNNING -> "执行中"
     status == AgentTaskStatus.WAITING_CONFIRMATION -> "等待审核计划"
     status == AgentTaskStatus.PAUSED -> "已暂停"
     status == AgentTaskStatus.COMPLETED -> "已完成"
@@ -1438,10 +1448,7 @@ private fun PlanLibraryDetail(
                 )
                 Spacer(Modifier.height(6.dp))
             }
-            item.plan.steps.forEachIndexed { index, step ->
-                HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                AgentPlanStepRow(index + 1, step)
-            }
+            AgentPlanSteps(item.plan)
             Spacer(Modifier.height(6.dp))
             if (!editable) {
                 Text(

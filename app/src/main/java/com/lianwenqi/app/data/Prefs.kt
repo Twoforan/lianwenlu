@@ -13,7 +13,9 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.lianwenqi.app.ai.PersonaPurpose
 import com.lianwenqi.app.data.entity.ContextSnapshot
+import com.lianwenqi.app.data.entity.OutlineItem
 import com.lianwenqi.app.data.entity.decodeContextSnapshot
+import com.lianwenqi.app.data.entity.defaultOutlineKeys
 import com.lianwenqi.app.util.FormatSettings
 import com.lianwenqi.app.util.IMPORTED_FONT_PREFIX
 import com.lianwenqi.app.util.IMPORTED_IMAGE_PREFIX
@@ -210,6 +212,8 @@ class Prefs(private val context: Context) {
         // 「思考过程强制使用英文」：开启后模型思考/reasoning 使用英文，正文输出仍为中文（默认关闭）
         val genForceEnglishThinking = booleanPreferencesKey("gen_force_english_thinking")
         val filterAiMarkdown = booleanPreferencesKey("filter_ai_markdown")
+        val autoWriteGeneratedContent = booleanPreferencesKey("auto_write_generated_content")
+        val autoOverwriteChapterContent = booleanPreferencesKey("auto_overwrite_chapter_content")
 
         // 生成请求方式：默认流式；猫爪菜单可切换为一次性非流式接收
         val generationNonStreaming = booleanPreferencesKey("generation_non_streaming")
@@ -581,6 +585,18 @@ class Prefs(private val context: Context) {
         context.dataStore.data.map { it[K.genForceEnglishThinking] ?: false }
     val filterAiMarkdown: Flow<Boolean> =
         context.dataStore.data.map { it[K.filterAiMarkdown] ?: true }
+    val autoWriteGeneratedContent: Flow<Boolean> =
+        context.dataStore.data.map { it[K.autoWriteGeneratedContent] ?: false }
+    val autoOverwriteChapterContent: Flow<Boolean> =
+        context.dataStore.data.map { it[K.autoOverwriteChapterContent] ?: false }
+
+    /** 写入时按同一份偏好快照判定。关闭自动写入后保留覆盖选项，但不执行覆盖。 */
+    val generatedContentWriteMode: Flow<GeneratedContentWriteMode> = context.dataStore.data.map {
+        GeneratedContentWriteMode.from(
+            it[K.autoWriteGeneratedContent] ?: false,
+            it[K.autoOverwriteChapterContent] ?: false
+        )
+    }
 
     /** 生成请求是否关闭 SSE，开启后等待完整响应再展示。 */
     val generationNonStreaming: Flow<Boolean> =
@@ -873,6 +889,10 @@ class Prefs(private val context: Context) {
         writePrefs { it[K.genForceEnglishThinking] = v }
     suspend fun setFilterAiMarkdown(v: Boolean) =
         writePrefs { it[K.filterAiMarkdown] = v }
+    suspend fun setAutoWriteGeneratedContent(v: Boolean) =
+        writePrefs { it[K.autoWriteGeneratedContent] = v }
+    suspend fun setAutoOverwriteChapterContent(v: Boolean) =
+        writePrefs { it[K.autoOverwriteChapterContent] = v }
     suspend fun setGenerationNonStreaming(v: Boolean) =
         writePrefs { it[K.generationNonStreaming] = v }
     suspend fun setGenerationAntiTruncation(v: Boolean) =
@@ -1101,6 +1121,22 @@ class Prefs(private val context: Context) {
 
     // ---------------- 大纲字段表 ----------------
 
+    /** 版本留档只读一次 DataStore，分类、模板与常驻集合始终来自同一份偏好。 */
+    internal suspend fun readOutlineSnapshot(bookId: Long, items: List<OutlineItem>): OutlineSnapshot {
+        val all = context.dataStore.data.first()
+        fun names(key: Preferences.Key<String>): List<String>? = all[key]?.let { raw ->
+            runCatching { Json.decodeFromString(ListSerializer(String.serializer()), raw) }.getOrNull()
+        }
+        val keys = names(outlineCategoriesKey(bookId)) ?: defaultOutlineKeys
+        val categories = (keys + items.map { it.category }).distinct()
+        return OutlineSnapshot(
+            items = items,
+            categories = categories,
+            pinned = names(pinnedOutlineCategoriesKey(bookId)).orEmpty().intersect(categories.toSet()),
+            fields = categories.mapNotNull { key -> names(outlineFieldsKey(bookId, key))?.let { key to it } }.toMap()
+        )
+    }
+
     /** 大纲「表」：新增条目时预填的字段名列表，按 书籍 + 分类 分别保存 */
     suspend fun outlineFields(bookId: Long, category: String): List<String>? {
         val raw = context.dataStore.data.first()[outlineFieldsKey(bookId, category)] ?: return null
@@ -1152,6 +1188,23 @@ class Prefs(private val context: Context) {
 
     private fun pinnedOutlineCategoriesKey(bookId: Long) =
         stringPreferencesKey("outline_pinned_cats_$bookId")
+
+    /** 按所选版本一次替换分类、常驻分类与模板，避免留下后续剧情新增的模板。 */
+    suspend fun replaceOutlinePrefs(bookId: Long, snapshot: OutlineSnapshot) {
+        val strings = ListSerializer(String.serializer())
+        val prefix = "outline_fields_${bookId}_"
+        writePrefs { prefs ->
+            prefs.asMap().keys.map { it.name }.filter { it.startsWith(prefix) }.forEach {
+                prefs.remove(stringPreferencesKey(it))
+            }
+            prefs[outlineCategoriesKey(bookId)] = Json.encodeToString(strings, snapshot.categories)
+            prefs[pinnedOutlineCategoriesKey(bookId)] = Json.encodeToString(strings, snapshot.pinned.toList())
+            snapshot.fields.forEach { (category, names) ->
+                prefs[outlineFieldsKey(bookId, category)] = Json.encodeToString(strings, names)
+            }
+            prefs.remove(outlineExpandedItemsKey(bookId))
+        }
+    }
 
     // ---------------- 大纲条目展开状态 ----------------
 

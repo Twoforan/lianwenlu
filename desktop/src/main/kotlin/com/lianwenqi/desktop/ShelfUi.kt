@@ -124,7 +124,7 @@ internal inline fun Graphics.drawSmooth(block: Graphics2D.() -> Unit) {
 internal enum class Mark {
     BOOK, CHAT, SETTINGS, SYNC, FOLDER, MOON, SUN, ADD, MORE, SEARCH, SORT, GRID, LIST, EYE, PEN, PIN, BACK, CHECK,
     TRASH, DOCUMENT, CHECKLIST, CHEVRON, DOWN, UP, MOVE, CLOSE, COLLAPSE, EXPAND, GRIP, DOWNLOAD, MERGE, BOOKMARK,
-    UNDO, REDO, MAGIC, BRUSH, LAYOUT, TOOLS, PASTE, SELECT, STATS, SAVE, TOP, REPLACE;
+    UNDO, REDO, MAGIC, BRUSH, LAYOUT, TOOLS, PASTE, SELECT, STATS, SAVE, TOP, REPLACE, INFO;
 
     fun icon(size: Int = 18, tint: Color? = null) = object : Icon {
         override fun getIconWidth() = size
@@ -139,6 +139,7 @@ internal enum class Mark {
                 for (i in 2 until p.size step 2) lineTo(p[i].toDouble(), p[i + 1].toDouble())
             })
             when (this@Mark) {
+                INFO -> { drawOval(2, 2, 20, 20); fillOval(11, 6, 2, 2); drawLine(12, 11, 12, 17) }
                 UNDO, REDO -> {
                     if (this@Mark == REDO) { translate(24, 0); scale(-1.0, 1.0) }
                     path(9, 4, 3, 10, 9, 16)

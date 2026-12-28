@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.text.font.FontFamily
@@ -62,9 +63,19 @@ class PagedReaderNavigationUiTest(private val pageStyle: String) {
     fun firstPageSeekCannotOverrideThePreviousChapterTail() {
         val state = showReader()
         seek(state, 0f)
+        compose.mainClock.autoAdvance = false
         compose.onNodeWithTag(READER).performTouchInput {
             click(Offset(width * 0.1f, height * 0.5f))
         }
+        if (pageStyle == ReaderPageStyle.COVER) {
+            compose.mainClock.advanceTimeBy(160)
+            fun pageX(text: String) = compose.onNodeWithText(text, substring = true)
+                .fetchSemanticsNode().positionInRoot.x
+            val offset = pageX("A 047") - pageX("Chapter B")
+            val width = compose.onNodeWithTag(READER).fetchSemanticsNode().size.width
+            assertTrue("Previous chapter should enter from the left, offset=$offset", offset < 0f && offset > -width)
+        }
+        compose.mainClock.autoAdvance = true
         awaitPage(state, 0, -1)
         assertEquals(0, state.index)
         assertEquals(1f, state.fraction, 0.001f)

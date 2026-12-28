@@ -71,6 +71,8 @@ import com.lianwenqi.app.data.entity.BookGroup
 import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.data.entity.ChatSession
 import com.lianwenqi.app.data.entity.Volume
+import com.lianwenqi.app.ui.components.HistoryBookFilter
+import com.lianwenqi.app.ui.components.HistoryBookFilters
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -80,6 +82,7 @@ import java.util.Locale
 internal fun ChatHistoryDialog(
     sessions: List<ChatSession>,
     books: List<Book>,
+    groups: List<BookGroup>,
     currentSessionId: Long?,
     filterVolumes: List<Volume>,
     filterChapters: List<Chapter>,
@@ -93,9 +96,14 @@ internal fun ChatHistoryDialog(
 ) {
     val colors = agentHistoryPalette()
     var search by rememberSaveable { mutableStateOf("") }
-    var bookId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var volumeId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var chapterId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var groupId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedBookId by rememberSaveable(groupId) { mutableStateOf<Long?>(null) }
+    val bookFilter = remember(groups, books, groupId, selectedBookId) {
+        HistoryBookFilter(groups, books, groupId, selectedBookId)
+    }
+    val bookId = bookFilter.boundBookId
+    var volumeId by rememberSaveable(bookId) { mutableStateOf<Long?>(null) }
+    var chapterId by rememberSaveable(bookId, volumeId) { mutableStateOf<Long?>(null) }
     var deleting by remember { mutableStateOf<ChatSession?>(null) }
     var actions by remember { mutableStateOf<ChatSession?>(null) }
     var renaming by remember { mutableStateOf<ChatSession?>(null) }
@@ -106,15 +114,10 @@ internal fun ChatHistoryDialog(
     val volumes = filterVolumes.filter { it.bookId == bookId }
     val chapters = filterChapters.filter { it.bookId == bookId }
     val chapterById = remember(chapters) { chapters.associateBy { it.id } }
-    LaunchedEffect(bookId) { onLoadFilterContext(bookId?.takeIf { it > 0 }) }
-    val filtered = remember(sessions, query, bookId, volumeId, chapterId, chapterById) {
+    LaunchedEffect(bookId) { onLoadFilterContext(bookId) }
+    val filtered = remember(sessions, query, bookFilter, volumeId, chapterId, chapterById) {
         sessions.filter { session ->
-            val matchBook = when (bookId) {
-                null -> true
-                -1L -> session.bookId == null
-                else -> session.bookId == bookId
-            }
-            matchBook &&
+            bookFilter.matches(session.bookId) &&
                 (volumeId == null || chapterById[session.chapterId]?.volumeId == volumeId) &&
                 (chapterId == null || session.chapterId == chapterId) &&
                 (query.isEmpty() || session.title.contains(query, ignoreCase = true))
@@ -138,17 +141,14 @@ internal fun ChatHistoryDialog(
                         AgentHistorySearch(search, { search = it }, "搜索会话标题")
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ChatHistoryFilter(
-                            "筛选书籍",
-                            listOf<Pair<Long?, String>>(null to "全部书籍", -1L to "未绑定书籍") +
-                                books.map { it.id to it.title },
-                            bookId, onSelect = { bookId = it; volumeId = null; chapterId = null }
+                        HistoryBookFilters(
+                            bookFilter, onSelectGroup = { groupId = it }, onSelectBook = { selectedBookId = it }
                         )
-                        if (bookId != null && bookId != -1L) {
+                        if (bookId != null) {
                             ChatHistoryFilter(
                                 "筛选分卷",
                                 listOf<Pair<Long?, String>>(null to "全部分卷") + volumes.map { it.id to it.title },
-                                volumeId, onSelect = { volumeId = it; chapterId = null }
+                                volumeId, onSelect = { volumeId = it }
                             )
                             ChatHistoryFilter(
                                 "筛选章节",
@@ -180,7 +180,7 @@ internal fun ChatHistoryDialog(
             }
             if (filtered.isEmpty()) {
                 item(key = "empty") {
-                    ChatHistoryEmpty(query.isNotEmpty() || bookId != null || volumeId != null || chapterId != null)
+                    ChatHistoryEmpty(query.isNotEmpty() || bookFilter.active)
                 }
             } else {
                 items(filtered, key = { "session-${it.id}" }) { session ->
@@ -328,7 +328,7 @@ private fun ChatHistoryFilter(
     selectedId: Long?,
     onSelect: (Long?) -> Unit
 ) {
-    // 与选择书籍一致：直接点击横向标签筛选，选项较多时可以左右滑动。
+    // 分卷和章节沿用横向标签，选项较多时可以左右滑动。
     Row(
         Modifier
             .fillMaxWidth()

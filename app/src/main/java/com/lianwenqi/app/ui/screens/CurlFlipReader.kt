@@ -36,13 +36,17 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private class Turn(val step: Int, val origin: Offset, val size: IntSize, val automatic: Boolean, val style: CurlStyle) {
-    val direction = if (step > 0) ReaderTurnDirection.NEXT else ReaderTurnDirection.PREVIOUS
+private data class PendingTurn(val direction: ReaderTurnDirection, val origin: Offset)
+
+private class Turn(
+    val direction: ReaderTurnDirection, val origin: Offset, val size: IntSize,
+    val automatic: Boolean, val style: CurlStyle,
+) {
+    val step = direction.step
     val width = size.width.toFloat()
     val height = size.height.toFloat()
     val corner = Touch.corner(direction, origin.y, width, height, automatic)
-    // Left-corner drags peel the current page away. Only the legacy back turn folds the incoming page.
-    val curlsIncoming = step < 0 && corner.x == width
+    val curlsIncoming = direction == ReaderTurnDirection.PREVIOUS && corner.x == width
     private val restX = Touch.settledX(direction, committed = false, width, corner.x)
     private val endX = Touch.settledX(direction, committed = true, width, corner.x)
     private val cornerDrag = Touch.isCornerDrag(origin.y, height)
@@ -58,12 +62,24 @@ private class Turn(val step: Int, val origin: Offset, val size: IntSize, val aut
     var settling = false
     var prepared = false
 
-    fun drag(point: Offset) {
+    fun drag(point: Offset, control: IosCurlTurn) {
         progress = ((origin.x - point.x) * step / width).coerceIn(0f, 1f)
         // In the middle band the folded edge tracks displacement, regardless of where the drag started.
         gripX = if (cornerDrag) Touch.dragX(direction, point.x, width) else lerp(restX, endX, progress)
         gripY = Touch.dragY(corner, origin.y, gripX, point.y, width, height)
         if (cornerDrag) tilt = (point.y - origin.y) / height
+        if (style == CurlStyle.IOS) control.drag(progress, point)
+    }
+
+    // A previous-page tap drives the real drag path to the right edge, then releases it.
+    suspend fun swipeRight(speed: PageTurnSpeed, control: IosCurlTurn) {
+        val distance = (width - origin.x).coerceIn(0f, width)
+        // A straight classic fold travels two page widths per full swipe.
+        val travel = if (style == CurlStyle.CLASSIC && !cornerDrag) 2f * distance else distance
+        val duration = (speed.millis * travel / width).toInt()
+        animate(origin.x, width, animationSpec = tween(duration, easing = LinearEasing)) { x, _ ->
+            drag(origin.copy(x = x), control)
+        }
     }
 
     suspend fun awaitSheets() {
@@ -148,7 +164,7 @@ internal fun CurlFlipReader(
     }
     var active by turnState
     val latestState by rememberUpdatedState(turnState)
-    var pending by remember(contentKey, viewport, reader) { mutableIntStateOf(0) }
+    var pending by remember(contentKey, viewport, reader) { mutableStateOf<PendingTurn?>(null) }
     // Keep the second gesture alive across the page change, but buffer only one turn.
     Box(Modifier.fillMaxSize().pointerInput(contentKey, viewport, reader) {
         awaitEachGesture {
@@ -162,11 +178,12 @@ internal fun CurlFlipReader(
                 moved = moved || delta.getDistance() > viewConfiguration.touchSlop
                 if (pointer.pressed) continue
                 if (abs(delta.x) > size.width * .18f) {
-                    pending = if (delta.x < 0) 1 else -1
+                    val direction = if (delta.x < 0) ReaderTurnDirection.NEXT else ReaderTurnDirection.PREVIOUS
+                    pending = PendingTurn(direction, down.position)
                 } else if (!moved && pointer.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) {
                     when (reader.tapGrid.actionAt(down.position.x, down.position.y, size.width, size.height)) {
-                        TapAction.PREVIOUS -> pending = -1
-                        TapAction.NEXT -> pending = 1
+                        TapAction.PREVIOUS -> pending = PendingTurn(ReaderTurnDirection.PREVIOUS, down.position)
+                        TapAction.NEXT -> pending = PendingTurn(ReaderTurnDirection.NEXT, down.position)
                         else -> Unit
                     }
                 }
@@ -181,20 +198,21 @@ internal fun CurlFlipReader(
 
             fun available(step: Int) = currentPage + step in 0 until pageCount
             fun boundary(step: Int) = if (step > 0) next() else previous()
-            fun begin(step: Int, origin: Offset, automatic: Boolean): Turn {
-                val turn = Turn(step, origin, viewport, automatic, style)
+            fun begin(direction: ReaderTurnDirection, origin: Offset, automatic: Boolean): Turn {
+                val turn = Turn(direction, origin, viewport, automatic, style)
                 if (ios != null) control.begin(turn.direction, viewport.width, viewport.height,
-                    density, scope, automatic, speed.timing, fromLeft = turn.corner.x == 0f)
+                    density, scope, automatic, origin, speed.timing, fromLeft = turn.corner.x == 0f)
                 else if (!automatic) turn.entryJob = scope.launch { turn.enter() }
                 active = turn
                 return turn
             }
-            fun finish(turn: Turn, commit: Boolean, velocity: Double = 0.0) {
+            fun finish(turn: Turn, commit: Boolean, velocity: Double = 0.0, swipeRight: Boolean = false) {
                 if (turn.settling) return
                 turn.settling = true
                 scope.launch {
                     try {
                         turn.awaitSheets()
+                        if (swipeRight) turn.swipeRight(speed, control)
                         turn.settle(commit, speed, control, velocity)
                         if (commit) change(currentPage + turn.step)
                     } finally {
@@ -204,21 +222,23 @@ internal fun CurlFlipReader(
                     }
                 }
             }
-            fun automatic(step: Int, y: Float = viewport.height * .9f) {
+            fun automatic(action: ReaderTurnDirection, origin: Offset? = null) {
                 if (active != null || viewport.width < 2 || viewport.height < 2) return
-                if (!available(step)) return boundary(step)
-                finish(begin(step, Offset(0f, y), true), true)
+                if (!available(action.step)) return boundary(action.step)
+                val swipeRight = action == ReaderTurnDirection.PREVIOUS && origin != null
+                val start = origin ?: Offset(0f, viewport.height * .9f)
+                finish(begin(action, start, automatic = !swipeRight), commit = true, swipeRight = swipeRight)
             }
             LaunchedEffect(navTick, viewport, active, pending) {
                 if (active != null) return@LaunchedEffect
                 if (navTick != handled && viewport.width > 1) {
-                    pending = 0
+                    pending = null
                     handled = navTick
-                    automatic(if (navDir > 0) 1 else -1)
-                } else if (pending != 0) {
-                    val step = pending
-                    pending = 0
-                    automatic(step)
+                    automatic(if (navDir > 0) ReaderTurnDirection.NEXT else ReaderTurnDirection.PREVIOUS)
+                } else {
+                    val action = pending ?: return@LaunchedEffect
+                    pending = null
+                    automatic(action.direction, action.origin)
                 }
             }
             Box(Modifier.fillMaxSize().onSizeChanged { viewport = it }.pointerInput(Unit) {
@@ -236,7 +256,7 @@ internal fun CurlFlipReader(
                     var longPress = false
                     while (true) {
                         val event = awaitPointerEvent()
-                        if (active?.automatic == true) return@awaitEachGesture
+                        if (active?.settling == true) return@awaitEachGesture
                         val pointer = event.changes.singleOrNull { it.id == down.id } ?: break
                         if (event.changes.size > 1 || pointer.isConsumed) break
                         point = pointer.position
@@ -247,15 +267,13 @@ internal fun CurlFlipReader(
                         // A portrait corner-to-corner gesture travels farther vertically than horizontally.
                         // Lock only after the horizontal component clears touch slop, then track both axes.
                         if (step == 0 && abs(dx) >= slop) {
-                            step = if (dx < 0) 1 else -1
-                            if (available(step)) begin(step, start, false)
+                            val action = if (dx < 0) ReaderTurnDirection.NEXT else ReaderTurnDirection.PREVIOUS
+                            step = action.step
+                            if (available(step)) begin(action, start, false)
                         }
                         if (step != 0) {
                             pointer.consume()
-                            active?.let { turn ->
-                                turn.drag(point)
-                                if (ios != null) control.drag(turn.progress)
-                            }
+                            active?.drag(point, control)
                         }
                         if (!pointer.pressed) {
                             longPress = pointer.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
@@ -272,8 +290,8 @@ internal fun CurlFlipReader(
                         if ((start.x - point.x) * step > size.width * .18f) boundary(step)
                     } else if (!cancelled && !moved && !longPress) {
                         when (reader.tapGrid.actionAt(start.x, start.y, size.width, size.height)) {
-                            TapAction.PREVIOUS -> automatic(-1, start.y)
-                            TapAction.NEXT -> automatic(1, start.y)
+                            TapAction.PREVIOUS -> automatic(ReaderTurnDirection.PREVIOUS, start)
+                            TapAction.NEXT -> automatic(ReaderTurnDirection.NEXT, start)
                             TapAction.MENU -> menu()
                             TapAction.NONE -> Unit
                         }

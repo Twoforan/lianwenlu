@@ -17,6 +17,7 @@ import javax.swing.BorderFactory
 import javax.swing.DefaultListCellRenderer
 import javax.swing.JButton
 import javax.swing.JCheckBox
+import javax.swing.JComboBox
 import javax.swing.JComponent
 import javax.swing.JDialog
 import javax.swing.JList
@@ -38,11 +39,11 @@ internal fun dialogOwner(component: Component): Component =
     ?: java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow ?: component
 
 internal fun shelfDialog(
-    parent: Component, title: String, content: JComponent, confirm: String,
+    parent: Component?, title: String, content: JComponent, confirm: String,
     focus: JComponent? = null, danger: Boolean = false, extra: JComponent? = null,
     beforeAccept: () -> Boolean = { true }, accept: () -> Unit
 ) {
-    val owner = dialogOwner(parent) as? java.awt.Window
+    val owner = parent?.let(::dialogOwner) as? java.awt.Window
     val dialog = JDialog(owner, title, Dialog.ModalityType.APPLICATION_MODAL)
     val ok = shelfButton(confirm, tone = if (danger) Tone.DANGER else Tone.PRIMARY, height = 38) {
         shelfAction(content) {
@@ -169,22 +170,48 @@ internal fun manageGroups(parent: Component, library: Library) {
     }
 }
 
-internal fun copyBook(parent: Component, data: ShelfData, book: BookDraft): BookDraft? {
+internal fun copyBook(parent: Component, data: ShelfData, book: BookDraft, selected: OutlineSource? = null): BookDraft? {
     val outline = JCheckBox("本书大纲　·　条目、分类和字段模板", true)
-    val summaries = JCheckBox("所有梗概　·　章节梗概和本机卷梗概")
-    val content = JCheckBox("章节正文　·　全部正文和目录结构")
+    val summaries = JCheckBox("复制梗概　·　章节梗概和本机卷梗概")
+    val content = JCheckBox("章节正文　·　正文和目录结构")
+    val choices = book.outlineSources(data.meta(book.id))
+    require(selected == null || selected in choices) { "大纲版本已变化，请重新选择。" }
+    val sources = JComboBox(choices.toTypedArray()).apply {
+        name = "copy.outlineSource"
+        selectedItem = selected ?: choices.first()
+        preferredSize = Dimension(436, 34)
+    }
+    val range = label("", 12, palette.link)
+    fun updateRange() {
+        sources.isEnabled = outline.isSelected
+        val version = (sources.selectedItem as OutlineSource).version
+        val through = version?.takeIf { outline.isSelected && it.volumeId != null }
+        val unavailable = through != null && runCatching { through.copyRange(book) }.isFailure
+        for (check in listOf(content, summaries)) {
+            check.isEnabled = !unavailable
+            if (unavailable) check.isSelected = false
+        }
+        range.text = when {
+            unavailable -> "卷或章节已删除或移出范围，此版本仅能复制大纲。"
+            through != null -> "正文和梗概取当前内容，仅含当时截至「${through.title.take(12)}」的 ${through.chapterIds.size} 章。"
+            else -> "勾选正文或梗概会复制全书当前内容。"
+        }
+    }
+    sources.addActionListener { updateRange() }
+    outline.addActionListener { updateRange() }
+    updateRange()
     val form = panel(10).apply {
         add(label("《${book.title.take(28)}》", 16, palette.ink, true), BorderLayout.NORTH)
-        add(JPanel(GridLayout(3, 1, 0, 10)).apply {
+        add(JPanel(GridLayout(5, 1, 0, 6)).apply {
             border = BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(palette.line), pad(14, 14, 14, 14))
-            add(outline); add(summaries); add(content)
+            add(outline); add(sources); add(summaries); add(content); add(range)
         })
         add(label("保留书籍信息、分组与绑定，新书书名将自动添加序号。"), BorderLayout.SOUTH)
     }
     var result: BookDraft? = null
     shelfDialog(parent, "复制本书", form, "创建副本") {
         require(outline.isSelected || summaries.isSelected || content.isSelected) { "请至少选择一项复制内容" }
-        result = data.duplicate(book, outline.isSelected, summaries.isSelected, content.isSelected)
+        result = data.duplicate(book, outline.isSelected, summaries.isSelected, content.isSelected, sources.selectedItem as OutlineSource)
     }
     return result
 }

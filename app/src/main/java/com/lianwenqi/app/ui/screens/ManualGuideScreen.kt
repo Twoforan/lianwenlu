@@ -287,7 +287,7 @@ private fun ManualStepsCard(
         ManualGuideStep(
             number = "01",
             heading = "先配置模型",
-            description = "前往 设置 → 通用设置 → 供应商管理，填写接口地址与 API Key，再添加或选择模型。",
+            description = "前往「设置 → 模型与供应商」，填写接口地址与 API Key，再添加或选择模型。",
             title = title,
             body = body,
             accent = accent,

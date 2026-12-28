@@ -13,12 +13,12 @@ import java.time.format.DateTimeFormatter
 import javax.swing.*
 import javax.swing.filechooser.FileNameExtensionFilter
 
-private fun <T> working(parent: Component, title: String, operation: () -> T): T {
-    val dialog = JDialog(SwingUtilities.getWindowAncestor(parent), title, Dialog.ModalityType.APPLICATION_MODAL)
+internal fun <T> working(parent: Component?, title: String, operation: () -> T): T {
+    val dialog = JDialog(parent?.let { SwingUtilities.getWindowAncestor(it) }, title, Dialog.ModalityType.APPLICATION_MODAL)
     dialog.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
     dialog.contentPane = JProgressBar().apply { isIndeterminate = true; preferredSize = Dimension(340, 20) }
     dialog.pack()
-    dialog.setLocationRelativeTo(dialogOwner(parent))
+    dialog.setLocationRelativeTo(parent?.let(::dialogOwner))
     val worker = object : SwingWorker<T, Unit>() {
         override fun doInBackground() = operation()
         override fun done() { dialog.dispose() }

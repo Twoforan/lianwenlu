@@ -51,7 +51,7 @@ class LanMigrationTest {
         }
         val desktopId = newId()
         val before = withDb { db ->
-            assertEquals(47, db.openHelper.writableDatabase.version)
+            assertEquals(48, db.openHelper.writableDatabase.version)
             assertEquals(book, db.bookDao().getById(book.id))
             assertEquals(volume, db.volumeDao().getById(volume.id))
             assertEquals(chapter, db.chapterDao().getById(chapter.id))
@@ -81,7 +81,7 @@ class LanMigrationTest {
 
     private suspend fun <T> withDb(block: suspend (AppDatabase) -> T): T {
         val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_45_46, AppDatabase.MIGRATION_46_47).build()
+            .addMigrations(AppDatabase.MIGRATION_45_46, AppDatabase.MIGRATION_46_47, AppDatabase.MIGRATION_47_48).build()
         return try { block(db) } finally { db.close() }
     }
 }

@@ -10,15 +10,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.navigation.NavBackStackEntry
 import kotlinx.coroutines.Job
-import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -67,17 +65,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.ui.theme.appPalette
-import com.lianwenqi.app.R
 import androidx.navigation.NavType
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavGraphBuilder
@@ -89,10 +88,13 @@ import androidx.navigation.compose.dialog
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.lianwenqi.app.appContainer
+import com.lianwenqi.app.about.AboutItem
 import com.lianwenqi.app.update.UpdateCheckResult
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.lianwenqi.app.creativepersona.ui.CreativePersonaScreen
 import com.lianwenqi.app.creativepersona.ui.CreativePersonaDetailScreen
+import com.lianwenqi.app.ui.screens.AboutDocumentScreen
+import com.lianwenqi.app.ui.screens.AboutScreen
 import com.lianwenqi.app.ui.screens.AiChatScreen
 import com.lianwenqi.app.ui.screens.AiToolsScreen
 import com.lianwenqi.app.ui.screens.BookDetailScreen
@@ -148,6 +150,7 @@ object Routes {
     /** 文风样本样式详情 */
     const val STYLE_SAMPLE_STYLE = "stylesample/{sampleId}"
     const val UPDATE = "update"
+    const val ABOUT = "about"
     const val MANUAL = "manual"
     /** 分卷压缩全局默认设置 */
     const val COMPRESSION_SETTINGS = "compression"
@@ -185,20 +188,6 @@ object Routes {
     fun styleSamplesImport(profileId: Long) = "stylesamples/$profileId/import"
     fun styleSampleStyle(sampleId: Long) = "stylesample/$sampleId"
 }
-
-private data class TabItem(
-    val route: String,
-    val label: String,
-    val iconRes: Int,
-    val iconWidth: Dp,
-    val iconHeight: Dp
-)
-
-private val tabs = listOf(
-    TabItem("bookshelf", "书架", R.drawable.ic_nav_shelf, 18.dp, 19.dp),
-    TabItem("ai", "AI聊天", R.drawable.ic_nav_chat, 22.dp, 22.dp),
-    TabItem("settings", "设置", R.drawable.ic_nav_settings, 23.dp, 23.dp)
-)
 
 @Composable
 fun RootNavHost(openDistillationRequest: Long = 0L) {
@@ -451,9 +440,7 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
             CheckUpdateScreen(initialResult = initialResult, onBack = { navigation.popBackStack() })
         }
 
-        settingsComposable(rootNav, Routes.MANUAL) { _, navigation ->
-            ManualGuideScreen(onBack = { navigation.popBackStack() })
-        }
+        aboutDestinations(rootNav)
 
         settingsComposable(rootNav, Routes.COMPRESSION_SETTINGS) { _, navigation ->
             VolumeCompressionSettingsScreen(onBack = { navigation.popBackStack() })
@@ -585,6 +572,31 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
     }
 }
 
+private val AboutItem.route: String
+    get() = when (this) {
+        AboutItem.MANUAL -> Routes.MANUAL
+        AboutItem.UPDATE -> Routes.UPDATE
+        else -> "${Routes.ABOUT}/$name"
+    }
+
+internal fun NavGraphBuilder.aboutDestinations(controller: NavHostController) {
+    settingsComposable(controller, Routes.ABOUT) { _, navigation ->
+        val checker = LocalContext.current.appContainer.updateChecker
+        AboutScreen(
+            version = remember(checker) { checker.currentVersionName() },
+            onBack = navigation::popBackStack,
+            onOpen = { navigation.navigate(it.route) }
+        )
+    }
+    // 检查更新沿用启动检查和设置页快捷入口共用的弹窗路由。
+    AboutItem.entries.filterNot { it == AboutItem.UPDATE }.forEach { item ->
+        settingsComposable(controller, item.route) { _, navigation ->
+            if (item == AboutItem.MANUAL) ManualGuideScreen(onBack = navigation::popBackStack)
+            else AboutDocumentScreen(item, onBack = navigation::popBackStack)
+        }
+    }
+}
+
 private fun NavGraphBuilder.settingsComposable(
     controller: NavHostController,
     route: String,
@@ -597,17 +609,15 @@ private fun NavGraphBuilder.settingsComposable(
 
 @Composable
 private fun MainShell(shellNavigation: ScreenNavigation) {
-    val tabNav = rememberNavController()
-    val backStackEntry by tabNav.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route
+    val tabState = rememberMainTabState(shellNavigation)
     val context = LocalContext.current
     val prefs = context.appContainer.prefs
     val night by prefs.nightMode.collectAsState(initial = false)
     // 壁纸铺满整个壳层，底栏和页面共用同一裁切区域。聊天模式之间不复用上一页的图片。
-    val wallpaper = if (currentRoute == "settings") {
+    val wallpaper = if (tabState.settledRoute == "settings") {
         prefs.settingsBackgroundImage.collectAsState(initial = null).value
     } else if (LocalFrostedGlass.current) {
-        val flow = when (currentRoute) {
+        val flow = when (tabState.settledRoute) {
             "bookshelf" -> prefs.shelfBackgroundImage
             "ai" -> when (prefs.aiChatMode.collectAsState(initial = null).value) {
                 AgentChatMode.AGENT -> prefs.agentBackgroundImage
@@ -623,30 +633,20 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     val rail = LocalWindowLayout.current.rail
-    val selectTab: (String) -> Unit = { tabNav.selectTab(it, shellNavigation) }
     FrostedPage(wallpaper) {
     Scaffold(
         containerColor = if (appColors.frosted || wallpaper != null) Color.Transparent else appColors.page,
         // 各 Tab 页自带 TopAppBar 处理状态栏 Insets，外层不再重复贡献顶部内边距
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (!rail && !imeVisible) ShelfBottomBar(currentRoute, night, selectTab)
+            if (!rail && !imeVisible) ShelfBottomBar(tabState, night)
         }
     ) { padding ->
         Row(Modifier.fillMaxSize().padding(padding)) {
-        if (rail) ShelfRail(currentRoute, selectTab)
-        NavHost(
-            navController = tabNav,
-            startDestination = "bookshelf",
-            modifier = Modifier.weight(1f),
-            // Tab 直接切换，避免旧设置页与新书架重叠并继续拦截点击。
-            enterTransition = { EnterTransition.None },
-            exitTransition = { ExitTransition.None },
-            popEnterTransition = { EnterTransition.None },
-            popExitTransition = { ExitTransition.None }
-        ) {
-            guardedComposable(tabNav, "bookshelf", parent = shellNavigation) { _, navigation ->
-                BookshelfScreen(
+        if (rail) ShelfRail(tabState)
+        MainTabHost(tabState, Modifier.weight(1f), swipeEnabled = !imeVisible) { route, navigation ->
+            when (route) {
+                "bookshelf" -> BookshelfScreen(
                     onOpenBook = { navigation.navigateInParent(Routes.book(it)) },
                     onPreviewBook = { bId, cId ->
                         // 全书预览：恢复上次阅读进度；迟到的查询回调也要检查来源 Tab。
@@ -654,9 +654,8 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
                     },
                     onOpenAi = { navigation.selectTab("ai") }
                 )
-            }
-            guardedComposable(tabNav, "ai", parent = shellNavigation) { _, navigation ->
-                AiChatScreen(
+                "ai" -> AiChatScreen(
+                    active = navigation.isSettled,
                     initialBookId = null,
                     onPreviewBook = { bookId, chapterId ->
                         navigation.navigateInParent(Routes.reader(bookId, chapterId))
@@ -672,15 +671,13 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
                         )
                     }
                 )
-            }
-            guardedComposable(tabNav, "settings", parent = shellNavigation) { _, navigation ->
-                SettingsScreen(
+                "settings" -> SettingsScreen(
                     onOpenAiTools = { navigation.navigateInParent(Routes.AI_TOOLS) },
                     onOpenPrefix = { navigation.navigateInParent(Routes.PREFIX_MANAGE) },
                     onOpenMemory = { navigation.navigateInParent(Routes.MEMORY) },
                     onOpenStyle = { navigation.navigateInParent(Routes.STYLE) },
                     onOpenCreativePersona = { navigation.navigateInParent(Routes.CREATIVE_PERSONA) },
-                    onOpenManual = { navigation.navigateInParent(Routes.MANUAL) },
+                    onOpenAbout = { navigation.navigateInParent(Routes.ABOUT) },
                     onOpenUpdate = { navigation.navigateInParent(Routes.UPDATE) },
                     onOpenCompression = { navigation.navigateInParent(Routes.COMPRESSION_SETTINGS) },
                     onOpenPersonalization = { navigation.navigateInParent(Routes.PERSONALIZATION) },
@@ -698,7 +695,7 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
 }
 
 @Composable
-private fun ShelfRail(currentRoute: String?, onSelect: (String) -> Unit) {
+private fun ShelfRail(state: MainTabState) {
     Column(
         Modifier.fillMaxHeight().frostedBackdrop().background(appColors.surface)
             .windowInsetsPadding(WindowInsets.systemBars).width(80.dp)
@@ -706,13 +703,15 @@ private fun ShelfRail(currentRoute: String?, onSelect: (String) -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        tabs.forEach { tab ->
-            val selected = currentRoute == tab.route
-            val color = if (selected) appColors.accent else appColors.muted
+        tabs.forEachIndexed { index, tab ->
+            val selected = state.selectedRoute == tab.route
+            val weight = state.selectionFraction(index)
+            val color = lerp(appColors.muted, appColors.accent, weight)
+            val highlight = appColors.accentSoft
             Column(
                 Modifier.width(68.dp).clip(RoundedCornerShape(16.dp))
-                    .then(if (selected) Modifier.background(appColors.accentSoft) else Modifier)
-                    .selectable(selected, role = Role.Tab) { onSelect(tab.route) }.padding(vertical = 12.dp),
+                    .background(highlight.copy(alpha = highlight.alpha * weight))
+                    .selectable(selected, role = Role.Tab) { state.select(tab.route) }.padding(vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Image(painterResource(tab.iconRes), tab.label, Modifier.size(tab.iconWidth, tab.iconHeight),
@@ -729,15 +728,12 @@ private fun ShelfRail(currentRoute: String?, onSelect: (String) -> Unit) {
  * 选中项使用设计稿紫色 #6658E8，未选中为灰蓝色 #959DAF。
  */
 @Composable
-private fun ShelfBottomBar(
-    currentRoute: String?,
-    night: Boolean,
-    onSelect: (String) -> Unit
-) {
+private fun ShelfBottomBar(state: MainTabState, night: Boolean) {
     val background = if (night && !appColors.frosted) appColors.page else appColors.surface
     val borderColor = appPalette(night).rim
     val selectedColor = appPalette(night).accent
     val normalColor = appPalette(night).muted
+    val tabWidth = 90.dp
 
     Column(
         modifier = Modifier
@@ -748,18 +744,26 @@ private fun ShelfBottomBar(
     ) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(borderColor))
         Row(
-            modifier = Modifier.fillMaxWidth().height(69.dp),
+            modifier = Modifier.fillMaxWidth().height(69.dp).drawBehind {
+                // 对齐 SpaceEvenly 排布的标签中心，与内容区共用同一个拖动进度。
+                val stride = (size.width + tabWidth.toPx()) / (tabs.size + 1)
+                val direction = if (layoutDirection == LayoutDirection.Ltr) 1 else -1
+                val x = center.x + direction * stride * (state.position - tabs.lastIndex / 2f)
+                val half = 13.dp.toPx()
+                val y = 1.5.dp.toPx()
+                drawLine(selectedColor, Offset(x - half, y), Offset(x + half, y), 3.dp.toPx(), StrokeCap.Round)
+            },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            tabs.forEach { tab ->
-                val selected = currentRoute == tab.route
-                val color = if (selected) selectedColor else normalColor
+            tabs.forEachIndexed { index, tab ->
+                val selected = state.selectedRoute == tab.route
+                val color = lerp(normalColor, selectedColor, state.selectionFraction(index))
                 Column(
                     modifier = Modifier
-                        .width(90.dp)
+                        .width(tabWidth)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelect(tab.route) }
+                        .selectable(selected, role = Role.Tab) { state.select(tab.route) }
                         .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {

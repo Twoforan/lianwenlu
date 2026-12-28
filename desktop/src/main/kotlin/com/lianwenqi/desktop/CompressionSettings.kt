@@ -65,10 +65,21 @@ internal fun outlineAdditions(items: List<DraftOutline>, reply: String): Map<Dra
         for (row in array) {
             val item = items.getOrNull(row.jsonObject.getValue("编号").jsonPrimitive.int - 1) ?: continue
             val value = row.jsonObject.str("补充").trim()
-            if (value.isNotBlank() && !item.content.contains(value)) put(item, value)
+            if (value.isNotBlank() && !item.hasAddition(value)) put(item, value)
         }
     }
 }
+
+private fun DraftOutline.hasAddition(value: String) = content.contains(value) ||
+    EditorOutlineFields(this).fields.any { it.second.contains(value) }
+
+internal fun BookDraft.withOutlineAdditions(volume: String, selected: Map<DraftOutline, String>): BookDraft =
+    copy(outlines = outlines.map { item ->
+        val addition = selected[item]?.trim().orEmpty()
+        if (addition.isBlank() || item.hasAddition(addition)) return@map item
+        val old = EditorOutlineFields(item)
+        item.copy(content = old.encode(old.title, old.fields + (volume to addition)))
+    })
 
 internal fun reviewOutlineAdditions(
     parent: Component, book: BookDraft, volume: String, changes: Map<DraftOutline, String>, apply: (BookDraft) -> Unit
@@ -92,11 +103,8 @@ internal fun reviewOutlineAdditions(
         preferredSize = Dimension(540, 355)
     }, "追加所选内容") {
         require(rows.values.any { it.first.isSelected && it.second.text.isNotBlank() }) { "请勾选需要追加的内容。" }
-        apply(book.copy(outlines = book.outlines.map { item ->
-            val (check, field) = rows[item] ?: return@map item
-            if (!check.isSelected || field.text.isBlank()) return@map item
-            val old = EditorOutlineFields(item)
-            item.copy(content = old.encode(old.title, old.fields + (volume to field.text.trim())))
-        }))
+        val next = book.withOutlineAdditions(volume, rows.filterValues { it.first.isSelected }.mapValues { it.value.second.text })
+        require(next != book) { "所选内容已在大纲中，未新增版本。" }
+        apply(next)
     }
 }

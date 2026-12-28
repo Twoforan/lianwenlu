@@ -481,7 +481,7 @@ private fun OutlineSuggestionRow(
     val statusColor = when {
         suggestion.status == OutlineSuggestionStatus.APPLIED ||
             suggestion.status == OutlineSuggestionStatus.AUTO_APPLIED -> colors.accent
-        selectable -> colors.secondary
+        selectable || suggestion.status == OutlineSuggestionStatus.UNCHANGED -> colors.secondary
         else -> MaterialTheme.colorScheme.error
     }
     val rowScope = rememberCoroutineScope()

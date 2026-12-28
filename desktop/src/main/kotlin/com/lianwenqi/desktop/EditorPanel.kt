@@ -31,6 +31,7 @@ import java.awt.GridLayout
  */
 class EditorPanel(private val onChange: (BookDraft) -> Unit) : JPanel(BorderLayout()) {
     private var draft: BookDraft? = null
+    private var paused = false
     private var chapterIndex = -1
     private val positions = mutableMapOf<String, Int>()
     private val title = input("章节标题").apply {
@@ -59,6 +60,7 @@ class EditorPanel(private val onChange: (BookDraft) -> Unit) : JPanel(BorderLayo
     internal var onCursorChanged: (String, String, Int) -> Unit = { _, _, _ -> }
     internal var onOpenAssistant: () -> Unit = {}
     internal var onPreview: () -> Unit = {}
+    internal var onOutlineVersions: () -> Unit = {}
     internal var onChapterLoaded: () -> Unit = {}
     internal var saveAfterWrite: () -> Boolean = { true }
     internal fun checkWriteLimit(kind: String, text: String) {
@@ -101,6 +103,7 @@ class EditorPanel(private val onChange: (BookDraft) -> Unit) : JPanel(BorderLayo
     private val bodyScroll = scroll(manuscript).apply { viewport.background = palette.card }
     private val toolbox by lazy { ChapterToolbox(::activeChapter, ::currentBook, { libraryRoot }, ::appendToChapter) { prompt, reply -> onAiGenerate(prompt, reply) } }
     private val navigation: EditorNavigator = EditorNavigator(::selectChapter, ::catalogAction, ::editNote, ::changeNotes)
+        .apply { onOutlineVersions = { this@EditorPanel.onOutlineVersions() } }
     private val cards = CardLayout()
     private val pages = JPanel(cards).apply { background = palette.card }
     internal val split = EditorSplit(navigation, pages)
@@ -169,6 +172,7 @@ class EditorPanel(private val onChange: (BookDraft) -> Unit) : JPanel(BorderLayo
 
     internal fun openBook(book: BookDraft, meta: ShelfMeta, requestedChapter: String?) {
         rememberCursor()
+        paused = false
         local = meta
         val previous = activeChapter()
         val sameBook = draft?.id == book.id
@@ -231,10 +235,36 @@ class EditorPanel(private val onChange: (BookDraft) -> Unit) : JPanel(BorderLayo
         if (activeChapter() == null) return
         val formatted = formatChapter(text, preferences)
         if (formatted.length > EDITOR_LIMIT) return showLimit()
+        replaceFormattedBody(formatted)
+    }
+    private fun replaceFormattedBody(formatted: String) {
         programmaticBody = true
         try { body.replaceRange(formatted, 0, body.document.length) } finally { programmaticBody = false }
         body.caretPosition = body.document.length
     }
+
+    /** 生成期间可能继续编辑或切章，按原章 ID 核对现在的稿件。 */
+    internal fun writeGeneratedBody(
+        target: AssistantTarget, text: String, settings: BodyWriteSettings, confirmOverwrite: (DraftChapter) -> Boolean
+    ): DraftChapter? {
+        if (paused || !settings.enabled || text.isBlank()) return null
+        val book = draft?.takeIf { it.id == target.bookId } ?: return null
+        val chapter = book.chapters.singleOrNull { it.id == target.chapterId } ?: return null
+        require(!chapter.isOversized()) { "原稿超过单章限制，请先拆分章节。" }
+        val formatted = formatChapter(text, preferences)
+        require(formatted.length <= EDITOR_LIMIT) { "写入后将超过 20 万字符，原稿已保留，请先缩短回答。" }
+        if (!settings.canWriteDirectly(chapter.content) && !confirmOverwrite(chapter)) return null
+        require(!paused && draft === book) { "书稿已变化，请核对后手动写入。" }
+        val updated = chapter.copy(content = formatted)
+        if (activeChapter()?.id == chapter.id) {
+            replaceFormattedBody(formatted)
+        } else {
+            // Keep the open chapter's selection, edits and undo history intact.
+            commit(book, book.copy(chapters = book.chapters.map { if (it.id == chapter.id) updated else it }))
+        }
+        return updated
+    }
+
     internal fun replaceSummary(text: String) {
         if (activeChapter() == null) return
         if (text.length > EDITOR_LIMIT) return showLimit()
@@ -264,7 +294,18 @@ class EditorPanel(private val onChange: (BookDraft) -> Unit) : JPanel(BorderLayo
         commit(book, book.copy(chapters = book.chapters + chapter), chapter.id)
         onOpenAssistant()
     }
-    internal fun disposeEditor() { rememberCursor(); cursorTimer.stop(); if (toolboxInitialized) toolbox.disposeTools() }
+    internal fun pauseEditor() {
+        rememberCursor()
+        paused = true
+        cursorTimer.stop()
+        if (toolboxInitialized) toolbox.disposeTools()
+    }
+    internal fun disposeEditor() {
+        pauseEditor()
+        // Detached controls must not be able to publish a draft through their old callbacks.
+        draft = null
+        chapterIndex = -1
+    }
     private var toolboxInitialized = false
     internal fun restorePreferences(settings: EditorPreferences) {
         preferences = settings
@@ -273,7 +314,7 @@ class EditorPanel(private val onChange: (BookDraft) -> Unit) : JPanel(BorderLayo
         writing.revalidate(); writing.repaint()
     }
     private fun rememberCursor() {
-        if (loadingChapter || activeChapter()?.isOversized() == true) return
+        if (paused || loadingChapter || activeChapter()?.isOversized() == true) return
         val book = draft ?: return
         val chapter = activeChapter() ?: return
         positions[chapter.id] = body.caretPosition
@@ -629,7 +670,7 @@ class EditorPanel(private val onChange: (BookDraft) -> Unit) : JPanel(BorderLayo
         onChapterLoaded()
     }
 
-    private fun selectChapter(id: String) {
+    internal fun selectChapter(id: String) {
         val book = draft ?: return
         val next = book.chapters.indexOfFirst { it.id == id }
         if (next < 0 || next == chapterIndex) return
@@ -640,6 +681,7 @@ class EditorPanel(private val onChange: (BookDraft) -> Unit) : JPanel(BorderLayo
     }
 
     private fun chapterChanged() {
+        if (paused) return
         val book = draft ?: return
         val before = activeChapter() ?: return
         if (before.isOversized()) return showLimit()

@@ -83,6 +83,11 @@ internal fun ReaderSelectionOverlay(
 ) {
     val selected = state.current ?: return
     BackHandler { state.clear() }
+    val actions = rememberReaderExcerptActions()
+    var dictionaryText by remember(selected) { mutableStateOf<String?>(null) }
+    dictionaryText?.let { text ->
+        ReaderDictionaryDialog(text, actions, onDismiss = { dictionaryText = null }, onLeaveReader = state::clear)
+    }
     val colors = readerChromeColors()
     val radius = with(LocalDensity.current) { 7.dp.toPx() }
     var overlayOrigin by remember { mutableStateOf<Offset?>(null) }
@@ -114,7 +119,7 @@ internal fun ReaderSelectionOverlay(
                 drawLine(colors.accent, caret.topLeft, caret.bottomLeft, 1.8.dp.toPx())
             }
         }
-        val actions = rememberReaderExcerptActions()
+        if (dictionaryText != null) return@BoxWithConstraints
         // 选中单字时两个手柄的触摸范围重叠，按距离选取最近的一端。
         Box(Modifier.fillMaxSize().pointerInput(selected, origin) {
             awaitEachGesture {
@@ -162,6 +167,7 @@ internal fun ReaderSelectionOverlay(
                         open(excerpt, Rect(first.topLeft + root, last.bottomRight + root))
                     }
                 }, state::clear,
+                onDictionary = { dictionaryText = it },
                 showLength = selected.extendsPastPage || start > selected.start || end < selected.end ||
                     first.top < 0 || last.bottom > viewportHeight,
                 modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 12.dp)
@@ -194,6 +200,7 @@ private fun ReaderSelectionToolbar(
     onBookmark: ((ReaderExcerpt) -> Unit)?,
     onNote: ((ReaderExcerpt) -> Unit)?,
     dismiss: () -> Unit,
+    onDictionary: (String) -> Unit,
     showLength: Boolean,
     modifier: Modifier
 ) {
@@ -228,7 +235,10 @@ private fun ReaderSelectionToolbar(
             selected.excerpt()?.let { excerpt -> dismiss(); onNote(excerpt) }
         })
         add(SelectionAction("浏览器搜索", Icons.Outlined.Language) { send(actions::search) })
-        add(SelectionAction("字典", Icons.AutoMirrored.Outlined.MenuBook) { send(actions::define) })
+        add(SelectionAction("字典", Icons.AutoMirrored.Outlined.MenuBook) {
+            actions.stop()
+            selected.excerpt()?.let { onDictionary(it.content) }
+        })
     }
     Surface(
         modifier = modifier.testTag("reader-selection-toolbar"), shape = RoundedCornerShape(16.dp),

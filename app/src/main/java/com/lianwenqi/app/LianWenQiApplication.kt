@@ -66,6 +66,7 @@ import com.lianwenqi.app.data.AppDatabase
 import com.lianwenqi.app.data.AttachmentStore
 import com.lianwenqi.app.data.BackupRepository
 import com.lianwenqi.app.data.BookRepository
+import com.lianwenqi.app.data.OpenChapterEditor
 import com.lianwenqi.app.data.ChatRepository
 import com.lianwenqi.app.creativepersona.background.CreativePersonaTaskController
 import com.lianwenqi.app.creativepersona.background.WorkManagerCreativePersonaScheduler
@@ -421,7 +422,10 @@ class AppContainer(val app: Application) {
         }
     )
 
-    val agentPreviewRepository: AgentPreviewRepository = AgentPreviewRepository(database)
+    internal var openChapterEditor: OpenChapterEditor? = null
+    val agentPreviewRepository: AgentPreviewRepository = AgentPreviewRepository(database).apply {
+        openEditor = { book, chapter -> openChapterEditor?.takeIf { it.bookId == book && it.chapterId == chapter } }
+    }
 
     val agentToolRegistry: AgentToolRegistry = AgentToolRegistry().apply {
         registerAll(AgentPreviewTools(agentPreviewRepository::create).create())
@@ -517,7 +521,13 @@ class AppContainer(val app: Application) {
                 generationService = chapterGenerationService,
                 preferenceRulesProvider = { agentPreferenceRuleRepository.enabled() },
                 toolExecutions = agentToolExecutionRepository,
-                saveGeneratedContentPreview = agentPreviewRepository::createGeneratedContentPreview
+                saveGeneratedContentPreview = { execution, chapter, text ->
+                    agentPreviewRepository.saveGeneratedContent(
+                        execution, chapter, text,
+                        mode = prefs.generatedContentWriteMode.first(),
+                        filterMarkdown = prefs.filterAiMarkdown.first()
+                    )
+                }
             ).create()
         )
     }

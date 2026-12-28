@@ -71,8 +71,13 @@ data class BackupBook(
      * 整卷梗概：只含当前生效版与最近一条归档版（候选属于未确认的压缩任务，不进备份）。
      * 旧备份没有该字段，按空列表处理。
      */
-    val volumeSummaries: List<BackupVolumeSummary> = emptyList()
+    val volumeSummaries: List<BackupVolumeSummary> = emptyList(),
+    val outlineVersions: List<BackupOutlineVersion> = emptyList()
 )
+
+/** 仅携带大纲。卷、章与条目的来源 ID 只用于在这本书内重新建立关联。 */
+@Serializable
+data class BackupOutlineVersion(val info: OutlineVersionInfo, val snapshot: OutlineSnapshot)
 
 /**
  * 备份文件里的整卷梗概。
@@ -121,7 +126,8 @@ data class BackupStyleProfile(
 @Serializable
 data class BackupVolume(
     val title: String,
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    val sourceId: Long = 0
 )
 
 @Serializable
@@ -133,7 +139,8 @@ data class BackupChapter(
     val volumeIndex: Int? = null,
     val sortOrder: Int = 0,
     val createdAt: Long = 0,
-    val updatedAt: Long = 0
+    val updatedAt: Long = 0,
+    val sourceId: Long = 0
 )
 
 @Serializable
@@ -146,7 +153,8 @@ data class BackupOutline(
     /** 是否参与卷梗概后的大纲更新（v23 新增，旧备份默认关闭） */
     val updatable: Boolean = false,
     /** 是否常驻化（v24 改为条目级，旧备份默认关闭） */
-    val pinned: Boolean = false
+    val pinned: Boolean = false,
+    val sourceId: Long = 0
 )
 
 /** 备份可勾选的分区：书籍内容 / 提示词库 / 系统设置 / 文风方案 */
@@ -240,6 +248,7 @@ class BackupRepository(
     private val volumeDao = db.volumeDao()
     private val chapterDao = db.chapterDao()
     private val outlineDao = db.outlineDao()
+    private val versions = OutlineVersionRepository(db, prefs)
     private val groupDao = db.bookGroupDao()
     private val memoryChunkDao = db.memoryChunkDao()
     private val styleDao = db.styleProfileDao()
@@ -570,7 +579,7 @@ class BackupRepository(
                 groupName = book.groupId?.let { groupNames[it] }.orEmpty(),
                 createdAt = book.createdAt,
                 updatedAt = book.updatedAt,
-                volumes = volumes.map { BackupVolume(it.title, it.sortOrder) },
+                volumes = volumes.map { BackupVolume(it.title, it.sortOrder, it.id) },
                 // 卷章标题和顺序保留为关系骨架，正文与梗概按选项独立省略
                 chapters = validChapters.map { chapter ->
                     BackupChapter(
@@ -584,7 +593,8 @@ class BackupRepository(
                         volumeIndex = chapter.volumeId?.let { volumeIndex[it] },
                         sortOrder = chapter.sortOrder,
                         createdAt = chapter.createdAt,
-                        updatedAt = chapter.updatedAt
+                        updatedAt = chapter.updatedAt,
+                        sourceId = chapter.id
                     )
                 },
                 outlines = outlines.map { item ->
@@ -595,12 +605,16 @@ class BackupRepository(
                         content = item.content,
                         sortOrder = item.sortOrder,
                         updatable = item.updatable,
-                        pinned = item.pinned
+                        pinned = item.pinned,
+                        sourceId = item.id
                     )
                 },
                 outlineCategories = distinctCategories,
                 pinnedOutlineCategories = pinnedCategories.toList(),
                 outlineFields = fields,
+                outlineVersions = if (includeOutlines) db.withTransaction {
+                    versions.list(book.id).map { BackupOutlineVersion(it, versions.load(book.id, it.id)) }
+                } else emptyList(),
                 styleId = book.styleId,
                 volumeSummaries = if (BackupBookContentSections.VOLUME_SUMMARIES in contentSections) {
                     exportVolumeSummaries(volumes, volumeIndex, validChapters, chapterIndex)
@@ -801,8 +815,9 @@ class BackupRepository(
             firstChapter = id to title
         }
         firstChapter?.let { (id, title) -> bookDao.touch(bookId, now, id, title) }
+        val outlineIds = mutableMapOf<Long, Long>()
         book.outlines.forEach { item ->
-            outlineDao.insert(
+            val newId = outlineDao.insert(
                 OutlineItem(
                     bookId = bookId,
                     category = item.category.ifBlank { OutlineCategory.STORY.name },
@@ -815,6 +830,14 @@ class BackupRepository(
                     pinned = item.pinned || item.category in book.pinnedOutlineCategories
                 )
             )
+            if (item.sourceId > 0) require(outlineIds.put(item.sourceId, newId) == null) { "备份中存在重复的大纲标识" }
+        }
+        if (book.outlineVersions.isNotEmpty()) {
+            restoreOutlineVersions(
+                bookId, book.outlineVersions, outlineIds,
+                volumes.map { it.sourceId }.zip(volumeIds).filter { it.first > 0 }.toMap(),
+                chapters.map { it.sourceId }.zip(chapterIds).filter { it.first > 0 }.toMap()
+            )
         }
         // 大纲分类 / 字段模板按新书 id 写回 DataStore
         if (book.outlineCategories.isNotEmpty()) {
@@ -825,6 +848,37 @@ class BackupRepository(
         }
         restoreVolumeSummaries(bookId, volumeIds, chapterIds, chapterCountByVolume, book.volumeSummaries)
         return bookId
+    }
+
+    private suspend fun restoreOutlineVersions(
+        bookId: Long,
+        records: List<BackupOutlineVersion>,
+        outlineIds: MutableMap<Long, Long>,
+        volumeIds: Map<Long, Long>,
+        chapterIds: Map<Long, Long>
+    ) {
+        // 删除过的卷保留独立分组。负值不会指向新卷，也不会被当作手动保存的版本。
+        val missingVolumes = mutableMapOf<Long, Long>()
+        records.sortedBy { it.info.id }.forEach { (info, snapshot) ->
+            val volumeId = info.volumeId?.let { old ->
+                volumeIds[old] ?: missingVolumes.getOrPut(old) { -(missingVolumes.size + 1L) }
+            }
+            val rows = snapshot.items.map { old ->
+                require(old.id > 0) { "备份中的大纲标识无效" }
+                // 只存在于旧版本的条目也要预留本库的新 ID，避免恢复时和其他书的条目冲突。
+                val id = outlineIds.getOrPut(old.id) {
+                    val reserved = outlineDao.insert(OutlineItem(bookId = bookId, title = ""))
+                    outlineDao.deleteById(reserved)
+                    reserved
+                }
+                old.copy(id = id, bookId = bookId)
+            }
+            versions.restore(
+                info.copy(bookId = bookId, volumeId = volumeId),
+                snapshot.copy(items = rows, volumeIds = snapshot.volumeIds.mapNotNull(volumeIds::get),
+                    chapterIds = snapshot.chapterIds.mapNotNull(chapterIds::get))
+            )
+        }
     }
 
     /**

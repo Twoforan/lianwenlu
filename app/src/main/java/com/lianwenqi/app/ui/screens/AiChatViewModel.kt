@@ -5,6 +5,7 @@ import android.util.Log
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.ai.AiConversation
 import com.lianwenqi.app.ai.AiRequest
@@ -161,7 +162,8 @@ class AiChatViewModel(
      * 导航栏 AI 聊天页为 true；编辑器侧边 AI 助手为 false —— 侧边对话不携带工具提示词，
      * 也不解析工具区块（避免勾选状态被两个界面共用后，工具提示词串到侧边对话里）。
      */
-    private val enableAiTools: Boolean = true
+    private val enableAiTools: Boolean = true,
+    internal val contentWrites: GeneratedContentWrites = GeneratedContentWrites(container)
 ) : ViewModel() {
 
     private val bookRepository = container.bookRepository
@@ -779,6 +781,32 @@ class AiChatViewModel(
         executeGenerateSummary(sid, input.value, editingUserMessageId.value)
     }
 
+    /** 编辑与重新生成必须匹配历史轮次，不能在记录已删除或换绑后退回当前章。 */
+    private suspend fun generationChapter(
+        sid: Long,
+        editingId: Long,
+        regenerateUserId: Long
+    ): Pair<ChapterGenerationTarget, Chapter>? {
+        val userId = if (regenerateUserId > 0L) regenerateUserId else editingId
+        val chapter = container.database.withTransaction {
+            val user = if (userId > 0L) chatRepository.getMessage(userId) else null
+            val chapterId = fixedChapterId ?: user?.chapterId ?: return@withTransaction null
+            val session = chatRepository.getSession(sid)
+            val bookId = sidePanelBookId() ?: session?.bookId ?: return@withTransaction null
+            val target = ChapterGenerationTarget(sid, bookId, chapterId, userId)
+            bookRepository.getChapter(chapterId)?.takeIf { target.matches(session, it, user) }?.let { target to it }
+        }
+        if (_sessionId.value != sid || chapter == null) {
+            generationMessage.value = if (userId > 0L) {
+                "原消息、书籍或章节已失效或与当前会话不符，请回到原章节再生成"
+            } else {
+                "当前会话与章节不匹配，请重新打开章节后再生成"
+            }
+            return null
+        }
+        return chapter
+    }
+
     /**
      * 「生成梗概」的实际执行。
      * [regenerateUserId] > 0 时表示这是对某条「生成梗概」轮次的「重新生成」：
@@ -795,15 +823,9 @@ class AiChatViewModel(
             generationMessage.value = MSG_TOO_LONG
             return
         }
-        val chapterId = fixedChapterId
-            ?: regenerateUserId.takeIf { it > 0L }
-                ?.let { chatRepository.getMessage(it)?.chapterId }
-                ?.takeIf { it > 0L }
-        if (chapterId == null) {
-            noticeThenCancel("请在章节编辑页使用「生成梗概」")
-            return
-        }
-        val chapterTitle = bookRepository.getChapter(chapterId)?.title.orEmpty()
+        val (target, chapter) = generationChapter(sid, editingId, regenerateUserId) ?: return
+        val chapterId = chapter.id
+        val chapterTitle = chapter.title
         val plan = GenerationPlan(
             mode = GenerationMode.SUMMARY_ONLY,
             summaryWordRange = prefs.genSummaryWordRange.first(),
@@ -831,15 +853,13 @@ class AiChatViewModel(
         // 本轮新增的参考资料随消息落库成为历史的一部分，故上面对选定标签的「已提交」标记语义成立。
         // 若用户点了某条历史提示词的「编辑」后再生成，则改写那一轮并追加新回答版本（见 [openGenerationRound]）
         val round = openGenerationRound(
-            sid = sid,
-            chapterId = chapterId,
+            target = target,
             label = genLabelSummary,
             userPrompt = userPrompt,
             contextSnapshot = currentSnapshot().encode(),
             promptExtra = ref.extra,
-            editingId = editingId,
-            regenerateUserId = regenerateUserId
-        )
+            regenerate = regenerateUserId > 0L
+        ) ?: return
         // 提示词已随本轮用户消息落库（相当于发送成功），清空输入框，避免下一轮误重复发送。
         // 「重新生成」不新增用户消息，也不应清空用户当前正在编辑的输入。
         if (regenerateUserId == 0L) input.value = ""
@@ -858,17 +878,15 @@ class AiChatViewModel(
         // 生成过程中的逐步输出实时回显在本轮对话的回答位置（显示「正在生成」）
         beginGenerationStreaming(round.userId)
         beginGenerationDraft("chapter-summary:$sid:${round.userId}:${generationSeq}", sid, round.userId, chapterId, "SUMMARY")
-        when (val r = runSummaryCall(plan, turns, stream = true, withTags = withTags, chapterId = chapterId, profileTags = tagProfileTags)) {
+        when (val r = runSummaryCall(plan, turns, round.target, stream = true, withTags = withTags, profileTags = tagProfileTags)) {
             is SummaryCall.Ok -> {
                 persistGenerationAnswer(
-                    sid = sid,
                     round = round,
                     text = r.text,
                     reasoning = r.reasoning,
                     promptTokens = r.promptTokens,
                     completionTokens = r.completionTokens,
                     cachedTokens = r.cachedTokens,
-                    chapterId = chapterId,
                     promptLog = buildGenerationLog(
                         systemPrompt = r.systemPrompt,
                         prefix = prefix,
@@ -937,16 +955,9 @@ class AiChatViewModel(
             generationMessage.value = MSG_TOO_LONG
             return
         }
-        val chapterId = fixedChapterId
-            ?: regenerateUserId.takeIf { it > 0L }
-                ?.let { chatRepository.getMessage(it)?.chapterId }
-                ?.takeIf { it > 0L }
-        if (chapterId == null) {
-            noticeThenCancel("请在章节编辑页使用「生成正文」")
-            return
-        }
-        val chapter = bookRepository.getChapter(chapterId)
-        val chapterTitle = chapter?.title.orEmpty()
+        val (target, chapter) = generationChapter(sid, editingId, regenerateUserId) ?: return
+        val chapterId = chapter.id
+        val chapterTitle = chapter.title
         // 先快照配置：后续选范围、生成梗概或检索期间改设置，不影响本次正文与日志。
         val contentTail = ChapterTailOptions(
             enabled = prefs.genContentTailEnabled.first(),
@@ -1063,7 +1074,7 @@ class AiChatViewModel(
                         summaryTagsEnabled, summaryTagProfileTags
                     )
                 ),
-                chapterId,
+                target,
                 onSummary,
                 withTags = summaryTagsEnabled,
                 profileTags = summaryTagProfileTags
@@ -1142,7 +1153,7 @@ class AiChatViewModel(
             reusedStyle != null -> existingSummaryTags(chapterId, summary, styleProfileId)
             else -> {
                 generationStage.value = "分析梗概中"
-                ensureSummaryTags(chapterId, summary, modelId)
+                ensureSummaryTags(target, summary, modelId)
             }
         }
         // 文风样本抽样：未勾选「文风样式」时完全不抽；勾选后只从当前书籍绑定档案里按标签权重随机抽样。
@@ -1186,7 +1197,7 @@ class AiChatViewModel(
         )
         // 尾部衔接只读当前章同书的实时正文，仅进入下面的正文请求与日志；
         // 不加入梗概子调用、promptExtra、SessionPrefix 或 ContextSnapshot。
-        val tailContext = if (plan.contentTail.enabled && chapter != null) {
+        val tailContext = if (plan.contentTail.enabled) {
             withContext(Dispatchers.Default) {
                 buildChapterTailContext(
                     currentChapterId = chapterId,
@@ -1216,15 +1227,13 @@ class AiChatViewModel(
         // 放在模型请求之前，回答位置才能就地显示流式输出（「正在生成」）。
         // 若用户点了某条历史提示词的「编辑」后再生成，则改写那一轮并追加新回答版本（见 [openGenerationRound]）
         val round = openGenerationRound(
-            sid = sid,
-            chapterId = chapterId,
+            target = target,
             label = genLabelContent,
             userPrompt = userPrompt,
             contextSnapshot = currentSnapshot().encode(),
             promptExtra = listOf(ref.extra, adaptive, memoryRef.text).filter { it.isNotBlank() }.joinToString("\n\n"),
-            editingId = editingId,
-            regenerateUserId = regenerateUserId
-        )
+            regenerate = regenerateUserId > 0L
+        ) ?: return
         // 选定标签的内容已随本轮消息落库，此时记入前缀去重（后续轮次只写「参见大纲『X』」）
         markGenerationOutlines(sid, sp, ref.freshOutlineIds)
         // 提示词即将随请求发出：立刻清空输入框，避免生成期间误以为没发送出去、再次点击重复生成。
@@ -1272,16 +1281,14 @@ class AiChatViewModel(
         } else if (enforced.under) {
             generationMessage.value = "正文略短于设定下限，可继续让 AI 补写"
         }
-        // 生成结果作为一条普通 AI 回答进入本会话：不自动写入正文，由用户在编辑器点「写入本章正文」决定
-        persistGenerationAnswer(
-            sid = sid,
+        // 先保存完整回答及版本，取消覆盖或写入失败时仍可从对话里手动写入。
+        val canWrite = persistGenerationAnswer(
             round = round,
             text = enforced.text,
             reasoning = completion.reasoning,
             promptTokens = completion.promptTokens,
             completionTokens = completion.completionTokens,
             cachedTokens = completion.cachedTokens,
-            chapterId = chapterId,
             promptLog = buildGenerationLog(
                 systemPrompt = completion.systemPrompt,
                 prefix = prefix,
@@ -1299,6 +1306,9 @@ class AiChatViewModel(
             ).encode()
         )
         finishChapterDraft(null)
+        if (canWrite && !generationCancelled && _sessionId.value == sid) {
+            contentWrites.generated(round.target, sessionId, enforced.text)
+        }
         _generationState.value = FlowState.Done
     }
 
@@ -1727,11 +1737,11 @@ class AiChatViewModel(
     private suspend fun runSummaryCall(
         plan: GenerationPlan,
         turns: List<ChatTurn>,
+        target: ChapterGenerationTarget,
         /** true：单独「生成梗概」时流式回显到对话；false：「同时生成梗概」的子调用保持静默 */
         stream: Boolean = false,
         /** true：本次要求一次结构化输出梗概 + 句子标签 */
         withTags: Boolean = false,
-        chapterId: Long = 0L,
         /** 当前绑定文风档案的已有标签；为空表示不自动打标 */
         profileTags: List<StyleTag> = emptyList()
     ): SummaryCall {
@@ -1754,7 +1764,7 @@ class AiChatViewModel(
             generationMessage.value = "梗概略短于设定下限，可直接使用"
         }
         // 打标对象必须是最终保存的梗概文本：按最终文本重新切句并每 3 句合成句段后精确映射，映射失败的丢弃
-        val tags = if (structured != null && chapterId > 0L && profileTags.isNotEmpty()) {
+        val tags = if (structured != null && profileTags.isNotEmpty()) {
             val hash = shortHash(enforced.text)
             runCatching {
                 val sentences = SummarySentenceSplitter.split(enforced.text)
@@ -1767,8 +1777,7 @@ class AiChatViewModel(
                     profileTags,
                     hash
                 )
-                container.styleTagRepository.saveSummaryTags(chapterId, hash, resolved, keepManual = true)
-                resolved
+                if (saveGenerationTags(target, hash, resolved)) resolved else emptyList()
             }.getOrElse { emptyList() }
         } else {
             emptyList()
@@ -1792,19 +1801,27 @@ class AiChatViewModel(
     private suspend fun awaitSummaryWithRetry(
         plan: GenerationPlan,
         turns: List<ChatTurn>,
-        chapterId: Long,
+        target: ChapterGenerationTarget,
         onSummary: (String) -> Unit,
         withTags: Boolean = false,
         profileTags: List<StyleTag> = emptyList()
     ): String? {
+        val sid = target.sessionId
+        val chapterId = target.chapterId
         while (true) {
-            val sid = _sessionId.value ?: return null
+            if (_sessionId.value != sid || container.database.withTransaction { target.currentChapter(container) } == null) {
+                generationMessage.value = "会话或章节已变更，已停止生成"
+                return null
+            }
             beginGenerationDraft("summary-child:$sid:$chapterId", sid, 0L, chapterId, "SUMMARY")
             when (val r = runSummaryCall(
-                plan, turns, stream = false, withTags = withTags,
-                chapterId = chapterId, profileTags = profileTags
+                plan, turns, target, stream = false, withTags = withTags, profileTags = profileTags
             )) {
                 is SummaryCall.Ok -> {
+                    if (container.database.withTransaction { target.currentChapter(container) } == null || _sessionId.value != sid) {
+                        generationMessage.value = "会话或章节已变更，未写入梗概，已停止生成正文"
+                        return null
+                    }
                     // 生成的梗概静默写回本章梗概（经编辑器本地缓冲，避免被下次整章保存覆盖）
                     onSummary(r.text)
                     finishChapterDraft(null)
@@ -1893,6 +1910,17 @@ class AiChatViewModel(
         }
     }
 
+    /** 分析返回时会话可能已换绑，不能再覆盖原章的自动标签。 */
+    private suspend fun saveGenerationTags(
+        target: ChapterGenerationTarget,
+        hash: String,
+        tags: List<ChapterSummaryTag>
+    ): Boolean = container.database.withTransaction {
+        if (target.currentChapter(container) == null || _sessionId.value != target.sessionId) return@withTransaction false
+        container.styleTagRepository.saveSummaryTags(target.chapterId, hash, tags, keepManual = true)
+        true
+    }
+
     /**
      * 正文生成前的梗概标签检查（仅勾选「文风样式」时调用）：
      * - 每个句段都已有标签（包括用户手动多选）：直接复用，不请求分析模型；
@@ -1902,10 +1930,11 @@ class AiChatViewModel(
      * - 分析失败：最多保留手动标签，绝不阻断正文生成。
      */
     private suspend fun ensureSummaryTags(
-        chapterId: Long,
+        target: ChapterGenerationTarget,
         summary: String,
         modelId: Long
     ): List<ChapterSummaryTag> {
+        val chapterId = target.chapterId
         val text = summary.trim()
         if (text.isBlank() || modelId <= 0L) return emptyList()
         val profileId = styleProfileIdOfChapter(chapterId)
@@ -1946,12 +1975,7 @@ class AiChatViewModel(
         val fresh = try {
             when (val outcome = container.styleTaggingService.analyzeSummary(modelId, text, profileId)) {
                 is SummaryTaggingOutcome.Success -> {
-                    container.styleTagRepository.saveSummaryTags(
-                        chapterId,
-                        outcome.summaryHash,
-                        outcome.tags,
-                        keepManual = true
-                    )
+                    if (!saveGenerationTags(target, outcome.summaryHash, outcome.tags)) return emptyList()
                     // 确认落库的自动关联与本次最终梗概一致，否则不参与抽样
                     container.styleTagRepository.summaryTags(chapterId).filter {
                         it.manual || SummaryTagValidity.isValidAuto(it, hash, tagIds, segments)
@@ -2080,82 +2104,88 @@ class AiChatViewModel(
      * - [staleIds]：编辑态下该轮之后的后续对话，提示词已变故作废删除（与聊天「编辑后发送」一致）。
      */
     private class GenRound(
-        val userId: Long,
+        val target: ChapterGenerationTarget,
         val variantIndex: Int,
         val staleIds: List<Long>
-    )
+    ) {
+        val userId: Long get() = target.userId
+    }
 
     /**
      * 打开生成路径的用户轮次。
-     * 未处于编辑态（[editingId] <= 0）时新建一条用户消息；
+     * 没有历史轮次时新建一条用户消息；
      * 处于编辑态时复用聊天页「重新生成」的版本机制：改写被编辑的那条消息并追加新版本，
      * 不再多发一条新的生成轮次 —— 即「编辑完提示词后生成 = 按新提示词重新生成，可切分支」。
      */
     private suspend fun openGenerationRound(
-        sid: Long,
-        chapterId: Long,
+        target: ChapterGenerationTarget,
         label: String,
         userPrompt: String,
         contextSnapshot: String,
         promptExtra: String,
-        editingId: Long,
-        regenerateUserId: Long = 0L
-    ): GenRound {
-        // 「重新生成」生成轮次：复用原用户消息，只追加新的回答版本，不改写提示词与上下文
-        if (regenerateUserId > 0L) {
-            return GenRound(
-                userId = regenerateUserId,
-                variantIndex = chatRepository.nextVariantIndex(regenerateUserId),
-                staleIds = emptyList()
-            )
+        regenerate: Boolean
+    ): GenRound? {
+        val sid = target.sessionId
+        val userId = target.userId
+        val round = container.database.withTransaction {
+            if (target.currentChapter(container) == null || _sessionId.value != sid) return@withTransaction null
+            if (userId == 0L) {
+                val id = chatRepository.addMessage(
+                    sid, ChatRole.USER, generationUserContent(label, userPrompt),
+                    contextSnapshot = contextSnapshot,
+                    promptExtra = promptExtra,
+                    chapterId = target.chapterId
+                )
+                return@withTransaction GenRound(target.copy(userId = id), 0, emptyList())
+            }
+            val next = chatRepository.nextVariantIndex(userId)
+            if (regenerate) return@withTransaction GenRound(target, next, emptyList())
+            // 编辑后生成保留原轮次和生成标记。后继对话仅在原章生成成功后作废。
+            val staleIds = chatRepository.getMessages(sid)
+                .filter { it.id > userId && !(it.role == ChatRole.ASSISTANT && it.replyToId == userId) }
+                .map { it.id }
+            chatRepository.updateMessageContent(userId, generationUserContent(label, userPrompt))
+            GenRound(target, next, staleIds)
         }
-        val target = editingId.takeIf { it > 0L }?.let { chatRepository.getMessage(it) }
-        if (target == null || target.sessionId != sid) {
-            val id = chatRepository.addMessage(
-                sid, ChatRole.USER, generationUserContent(label, userPrompt),
-                contextSnapshot = contextSnapshot,
-                promptExtra = promptExtra,
-                chapterId = chapterId
-            )
-            return GenRound(id, 0, emptyList())
-        }
-        // 编辑态：消费掉编辑状态，改写那条用户消息，并作废其后继对话。
-        // 必须保留「生成正文 / 生成梗概」标记：否则这一轮会被当成普通聊天，
-        // 后续「重新生成」无法再识别出它该走生成流程（梗概等临时块会丢失）。
-        editingUserMessageId.value = 0L
-        val staleIds = chatRepository.getMessages(sid)
-            .filter { it.id > target.id && !(it.role == ChatRole.ASSISTANT && it.replyToId == target.id) }
-            .map { it.id }
-        chatRepository.updateMessageContent(target.id, generationUserContent(label, userPrompt))
-        return GenRound(target.id, chatRepository.nextVariantIndex(target.id), staleIds)
+        if (round == null) generationMessage.value = "会话或章节已变更，已停止生成"
+        else if (!regenerate && userId > 0L) editingUserMessageId.value = 0L
+        return round
     }
 
     /** 落库生成结果：编辑态下先清除旧版本展示标记，再追加新版本，最后丢弃作废的后续对话 */
     private suspend fun persistGenerationAnswer(
-        sid: Long,
         round: GenRound,
         text: String,
         promptTokens: Int,
         completionTokens: Int,
         cachedTokens: Int?,
-        chapterId: Long,
         promptLog: String,
         reasoning: String = ""
-    ) {
-        if (round.variantIndex > 0) chatRepository.deactivateVariants(round.userId)
-        chatRepository.addMessage(
-            sid, ChatRole.ASSISTANT, text,
-            replyToId = round.userId,
-            variantIndex = round.variantIndex,
-            reasoning = reasoning,
-            promptTokens = promptTokens,
-            completionTokens = completionTokens,
-            cachedTokens = cachedTokens,
-            chapterId = chapterId,
-            promptLog = (PromptLog.decode(promptLog) ?: PromptLog())
-                .copy(recoveredDraftId = chapterDraft?.id.orEmpty()).encode()
-        )
-        if (round.staleIds.isNotEmpty()) chatRepository.deleteMessagesByIds(round.staleIds)
+    ): Boolean {
+        val target = round.target
+        val log = (PromptLog.decode(promptLog) ?: PromptLog())
+            .copy(recoveredDraftId = chapterDraft?.id.orEmpty()).encode()
+        val canWrite = container.database.withTransaction {
+            val valid = target.currentChapter(container) != null && _sessionId.value == target.sessionId
+            if (!valid) checkNotNull(chatRepository.getSession(target.sessionId)) { "原会话已删除，未写入章节" }
+            // 换绑、删除原章或原提示词时，回答单独保留，不替换旧版本、不删除后续对话。
+            if (valid && round.variantIndex > 0) chatRepository.deactivateVariants(round.userId)
+            chatRepository.addMessage(
+                target.sessionId, ChatRole.ASSISTANT, text,
+                replyToId = if (valid) round.userId else 0L,
+                variantIndex = if (valid) round.variantIndex else 0,
+                reasoning = reasoning,
+                promptTokens = promptTokens,
+                completionTokens = completionTokens,
+                cachedTokens = cachedTokens,
+                chapterId = target.chapterId,
+                promptLog = log
+            )
+            if (valid && round.staleIds.isNotEmpty()) chatRepository.deleteMessagesByIds(round.staleIds)
+            valid
+        }
+        if (!canWrite) generationMessage.value = "会话或章节已变更，结果已保留在对话中，未写入章节"
+        return canWrite
     }
 
     /**
@@ -3554,6 +3584,7 @@ class AiChatViewModel(
      * 或残留上一轮的回答卡片，表现为新会话「未对话却卡在正在生成中」。
      */
     private fun abortInFlightWork() {
+        _sessionId.value?.let(contentWrites::dismissSession)
         _replyToReveal.value = 0L
         errorMessageEpoch++
         errorMessage.value = null
@@ -4005,12 +4036,19 @@ class AiChatViewModel(
             return@launch
         }
         val target = userMessageId.takeIf { it > 0 } ?: return@launch
-        val content = chatRepository.getMessage(target)?.content.orEmpty()
+        val message = chatRepository.getMessage(target)
+        if (sid != _sessionId.value) return@launch
+        if (message == null || message.sessionId != sid || message.role != ChatRole.USER) {
+            generationMessage.value = "原消息已失效，请重新选择对话"
+            return@launch
+        }
+        val content = message.content
         val kind = generationKindOf(content)
         if (kind != null) {
             // 生成轮次：走生成流程，提示词取该轮原始内容（剥掉生成标记），结果作为该轮的新回答版本
             val prompt = generationPromptOf(content, kind)
             launchGeneration { genSid ->
+                if (genSid != sid) return@launchGeneration
                 if (kind == genLabelSummary) {
                     executeGenerateSummary(genSid, prompt, editingId = 0L, regenerateUserId = target)
                 } else {

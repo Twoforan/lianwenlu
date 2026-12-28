@@ -98,7 +98,8 @@ class ChapterGenerationService(
                 reasoning = reasoning.toString()
             )
         }
-        if (!result.success) {
+        // 部分供应商把达到输出上限也报为成功。未续写完整的正文只能作为中断稿保留。
+        if (!result.success || (purpose == PersonaPurpose.BODY && result.truncated)) {
             // 抗截断续写可能将部分正文放在 content；普通断流放在 partialContent。
             // 使用最终结果，只有结果未携带片段时才回退到本次请求累积的增量，避免重复拼接。
             return ChapterCompletion(
@@ -107,7 +108,8 @@ class ChapterGenerationService(
                 promptTokens = result.storedPromptTokens,
                 completionTokens = result.completionTokens,
                 cachedTokens = result.cachedTokens,
-                errorMessage = result.error?.userMessage?.takeIf { it.isNotBlank() } ?: "生成失败",
+                errorMessage = result.error?.userMessage?.takeIf { it.isNotBlank() }
+                    ?: if (result.truncated) "正文生成已中断" else "生成失败",
                 reasoning = result.reasoning.ifEmpty { reasoning.toString() }
             )
         }

@@ -44,7 +44,7 @@ import com.lianwenqi.app.R
 @Composable
 internal fun GeneralSettingsTab(
     nightMode: Boolean,
-    onOpenManual: () -> Unit,
+    onOpenAbout: () -> Unit,
     onOpenPrefix: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenRestore: () -> Unit,
@@ -68,7 +68,7 @@ internal fun GeneralSettingsTab(
     val scroll = rememberScrollState()
 
     val items = listOf(
-        GeneralSettingItem("使用说明", "查看内置使用说明书，并可把它交给 AI，提问本应用的用法", R.drawable.ic_general_manual, onOpenManual),
+        GeneralSettingItem("关于软件", "使用说明、版本更新、隐私协议与开源许可", R.drawable.ic_general_about, onOpenAbout),
         GeneralSettingItem("界面布局", "${LocalWindowLayout.current.mode.label} · 根据窗口宽度切换单栏和多栏", R.drawable.ic_settings_personalization, onOpenLayout),
         GeneralSettingItem("前缀词管理", "上下文前缀化、大纲前缀化与自定义前缀", R.drawable.ic_general_prefix, onOpenPrefix),
         GeneralSettingItem("数据备份", "多选书籍与已分析文风方案，按需备份提示词、设置、大纲、梗概与正文", R.drawable.ic_general_backup, onOpenBackup),

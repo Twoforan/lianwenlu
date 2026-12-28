@@ -2,13 +2,20 @@ package com.lianwenqi.app.agent.preview
 
 import com.lianwenqi.app.data.OUTLINE_HEAD_LABEL
 import com.lianwenqi.app.data.isStructuredOutlineContent
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
+/** 只记录生成完成时应用采取的动作。历史消息、预览工具与手动打开草稿不触发自动写入。 */
+@Serializable
+enum class AgentGenerationAction { PREVIEW, CONFIRM_OVERWRITE, WRITTEN }
+
 /** 本次任务生成的独立草稿；chapterId 只是来源提示，不授予书籍写入权限。 */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class AgentContentPreview(
     val type: String,
@@ -16,8 +23,11 @@ data class AgentContentPreview(
     val text: String = "",
     val chapterId: Long? = null,
     val outlineItems: List<AgentPreviewOutlineItem> = emptyList(),
-    /** SHA-256 of the chapter text at generation time; used only for explicit write CAS. */
-    val sourceContentHash: String? = null
+    /** 显式写入时用来检测正文变化的基线。 */
+    val sourceContentHash: String? = null,
+    // 手动预览沿用原 JSON，保留同任务重试去重行为。
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val generationAction: AgentGenerationAction = AgentGenerationAction.PREVIEW
 ) {
     companion object {
         const val CONTENT = AgentContentPreviewType.CONTENT
@@ -97,6 +107,10 @@ object AgentContentPreviewCodec {
         require(preview.title.isNotBlank()) { "预览标题不能为空" }
         require(preview.title.length <= MAX_TITLE_CHARS) { "预览标题不能超过 $MAX_TITLE_CHARS 字" }
         require(preview.chapterId == null || preview.chapterId > 0) { "chapterId 必须是正整数" }
+        require(preview.generationAction == AgentGenerationAction.PREVIEW ||
+            (preview.type == AgentContentPreviewType.CONTENT && preview.chapterId != null && preview.sourceContentHash != null)) {
+            "只有绑定章节的正文草稿可以记录生成写入结果"
+        }
         require(preview.sourceContentHash == null ||
             (preview.type == AgentContentPreviewType.CONTENT && preview.chapterId != null &&
                 preview.sourceContentHash.matches(Regex("[0-9a-f]{64}")))) {

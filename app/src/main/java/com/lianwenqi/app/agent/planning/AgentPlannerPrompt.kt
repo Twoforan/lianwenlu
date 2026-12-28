@@ -43,7 +43,7 @@ object AgentPlannerPrompt {
         appendLine("12. 不得输出执行日志、工具调用结果或任何虚构的数据查询结果。")
         appendLine("13. 计划只是建议，最终是否执行由用户和后续阶段决定。")
         appendLine("14. 只输出一个 JSON 对象，不要输出 Markdown 代码围栏或解释文字。")
-        appendLine("15. 生成梗概 / 正文只产出草稿；如需保存，必须另行安排 WRITE_* 受控写入步骤，生成步骤本身不写入数据。")
+        appendLine("15. 仅在用户要求生成章节正文时安排 GENERATE_CONTENT，应用按用户写入设置处理正文，不要为同一份生成结果另行安排 WRITE_CHAPTER_CONTENT。梗概生成只产出草稿。")
         appendLine("16. 计划的步骤只服务于完成目标，不要安排“向用户征求建议 / 等待用户追加需求 / 提议下一步”的步骤。")
         appendLine("17. 同一类对象需要创建或生成超过 5 个时（例如人设1、人设2……，或第一章梗概、第二章正文……），必须拆分成多个步骤，每步最多处理 5 个对象；步骤标题写明范围（如「创建人设1-5」），禁止把全部对象塞进一个步骤。")
         appendLine()
@@ -52,6 +52,8 @@ object AgentPlannerPrompt {
             val availability = when {
                 AgentExecutionPolicy.isWriteCapability(capability.key) ->
                     "可执行；写入必须经用户确认或权限策略授权"
+
+                capability.key == "GENERATE_CONTENT" -> "可执行，正文写入由用户设置决定"
 
                 AgentExecutionPolicy.isGenerationCapability(capability.key) ->
                     "可执行；只生成草稿，保存必须另安排受控写入步骤"

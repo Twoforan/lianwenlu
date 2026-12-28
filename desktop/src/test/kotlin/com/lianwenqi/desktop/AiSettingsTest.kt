@@ -226,7 +226,7 @@ class AiSettingsTest {
                         page.removeNotify()
                         page = aiPage(library, settings.config, HomePage.PROMPTS)
                         assertTrue(children(page).filterIsInstance<JTextArea>().any { it.text == "用感官细节描写场景。" })
-                        page = homeSettings(library, false, settings.config, {}, {}, {}, {})
+                        page = homeSettings(library, null, settings.config, {}, {}, {}, {}, {})
                         assertNotNull(button("选择背景图"))
                         assertFalse(children(page).filterIsInstance<JButton>().any { it.text in listOf("通用", "模型与供应商", "提示词库") })
                     }

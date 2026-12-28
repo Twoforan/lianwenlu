@@ -50,6 +50,42 @@ class LibraryFolderBarTest {
 
     @get:org.junit.Rule val temp = org.junit.rules.TemporaryFolder()
 
+    @Test fun chooserHandlesBrowsingCancellationAndDefaultReset() = SwingUtilities.invokeAndWait {
+        val target = temp.newFolder("我的 书库").toPath()
+        var result: Path? = null
+        val first = LibraryChooser(root, null, null) { _, _ -> result }
+        assertEquals(root, first.destination())
+        first.click("浏览…")
+        assertEquals(root, first.destination())
+        result = target
+        first.click("浏览…")
+        assertEquals(target, first.destination())
+        first.click("使用默认位置")
+        assertEquals(root, first.destination())
+        first.path.text = "相对路径"
+        assertThrows(IllegalStateException::class.java) { first.destination() }
+        assertEquals(target, LibraryChooser(root, root, target).destination())
+    }
+
+    @Test fun pendingPathDoesNotReplaceTheCurrentPathAndUndoPersists() = SwingUtilities.invokeAndWait {
+        val base = temp.root.toPath()
+        val startup = LibraryStartup(base.resolve("Lianwenlu.exe").toString(), null, base.resolve("prefs"))
+        val target = base.resolve("新书库")
+        startup.openSelected(startup.defaultRoot).use { library ->
+            startup.selectForNextLaunch(library, target)
+            val bar = libraryFolderBar(library, startup)
+            val paths = bar.children().filterIsInstance<JTextField>().toList()
+            assertEquals(library.root.toString(), paths.single { it.name == "library.path" }.text)
+            val next = paths.single { it.text == target.toString() }
+            assertFalse(next.isEditable)
+            assertTrue(next.parent.isVisible)
+            bar.click("撤销更换")
+            assertFalse(next.parent.isVisible)
+            assertNull(startup.pendingRoot)
+        }
+        requireNotNull(startup.open()).use { assertEquals(startup.defaultRoot, it.root) }
+    }
+
     @Test fun inAppListShowsExistingFilesAndRefreshesWithoutOpeningExplorer() = SwingUtilities.invokeAndWait {
         val folder = temp.newFolder().toPath()
         Library.open(folder).use { library ->

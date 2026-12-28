@@ -1,7 +1,14 @@
 package com.lianwenqi.app.ui.navigation
 
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -10,12 +17,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.clickable
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -38,17 +53,166 @@ class ScreenNavigationTest {
     private val fixture = NavigationFixture()
 
     @Test
+    fun tappingAcrossTwoTabsPassesThroughChatAndSystemBackReturnsToBookshelf() {
+        start()
+        composeRule.runOnUiThread {
+            fixture.tabs.select("settings")
+            assertEquals("settings", fixture.tabs.selectedRoute)
+        }
+        composeRule.mainClock.advanceTimeBy(176)
+        assertMovingBetween(.05f, .95f)
+        composeRule.mainClock.advanceTimeBy(256)
+        assertMovingBetween(1.05f, 1.95f)
+        assertSettledOn("settings")
+        composeRule.runOnUiThread { fixture.backDispatcher.onBackPressed() }
+        composeRule.mainClock.advanceTimeBy(176)
+        assertMovingBetween(1.05f, 1.95f)
+        assertSettledOn("bookshelf")
+        assertRoot("shell")
+    }
+
+    @Test
+    fun draggingFollowsTheFingerBeforeReleaseAndSwipesBothWays() {
+        start()
+        val host = composeRule.onRoot()
+        host.performTouchInput {
+            down(Offset(width * .9f, centerY))
+            moveTo(Offset(width * .65f, centerY), 64)
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        assertMovingBetween(.1f, .3f)
+        host.performTouchInput { moveTo(Offset(width * .26f, centerY), 80) }
+        composeRule.mainClock.advanceTimeByFrame()
+        assertMovingBetween(.5f, .75f)
+        composeRule.runOnUiThread {
+            val oldShelf = fixture.tabActions.getValue("bookshelf")
+            val incomingChat = fixture.tabActions.getValue("ai")
+            assertFalse(oldShelf.isCurrent)
+            assertFalse(incomingChat.isCurrent)
+            oldShelf.navigateInParent("book")
+            incomingChat.navigateInParent("reader")
+            assertEquals("shell", fixture.root.currentDestination?.route)
+        }
+        host.performTouchInput { up() }
+        assertSettledOn("ai")
+        host.performTouchInput { swipeLeft() }
+        assertSettledOn("settings")
+        host.performTouchInput { swipeRight() }
+        assertSettledOn("ai")
+        composeRule.runOnUiThread { fixture.backDispatcher.onBackPressed() }
+        assertSettledOn("bookshelf")
+    }
+
+    @Test
+    fun shortSlowDragReturnsToTheCurrentTabWithoutClickingIt() {
+        start()
+        val host = composeRule.onRoot()
+        host.performTouchInput {
+            down(Offset(width * .75f, centerY))
+            moveTo(Offset(width * .66f, centerY), 200)
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        assertMovingBetween(.01f, .12f)
+        host.performTouchInput {
+            advanceEventTime(160)
+            up()
+        }
+        assertSettledOn("bookshelf")
+    }
+
+    @Test
+    fun nestedContentKeepsItsHorizontalAndVerticalGestures() {
+        val horizontal = ScrollState(0)
+        val vertical = ScrollState(0)
+        fixture.childModifier = Modifier.horizontalScroll(horizontal).verticalScroll(vertical).size(4000.dp)
+        start()
+        composeRule.onRoot().performTouchInput { swipeLeft() }
+        settle()
+        composeRule.runOnUiThread { assertTrue(horizontal.value > 0) }
+        composeRule.onRoot().performTouchInput { swipeUp() }
+        settle()
+        composeRule.runOnUiThread {
+            assertTrue(vertical.value > 0)
+            assertEquals("bookshelf", fixture.tabs.settledRoute)
+            assertEquals(0f, fixture.tabs.position, .001f)
+        }
+    }
+
+    @Test
+    fun disablingSwipesWhileTypingStillAllowsTabSelection() {
+        fixture.swipeEnabled = false
+        // 禁用翻页后子控件仍会响应点击。只让文字可点，避免背景横滑被整屏按钮记作点击。
+        fixture.childModifier = Modifier.wrapContentSize(Alignment.TopStart)
+        start()
+        composeRule.onRoot().performTouchInput { swipeLeft() }
+        assertSettledOn("bookshelf")
+        composeRule.runOnUiThread { fixture.tabActions.getValue("bookshelf").selectTab("ai") }
+        assertSettledOn("ai")
+    }
+
+    @Test
+    fun movingTabsIgnoreContentTapsAndOnlyKeepTheLastTabRequest() {
+        start()
+        composeRule.runOnUiThread { fixture.tabs.select("ai") }
+        composeRule.mainClock.advanceTimeBy(176)
+        assertMovingBetween(.2f, .8f)
+        composeRule.onRoot().performTouchInput {
+            click(Offset(width * .1f, center.y))
+            click(Offset(width * .9f, center.y))
+        }
+        composeRule.runOnUiThread {
+            fixture.tabs.select("bookshelf")
+            fixture.tabs.select("settings")
+            assertEquals("settings", fixture.tabs.selectedRoute)
+        }
+        assertSettledOn("settings")
+        composeRule.runOnUiThread { fixture.tabs.select("ai") }
+        composeRule.mainClock.advanceTimeBy(100)
+        composeRule.runOnUiThread {
+            fixture.tabs.select("bookshelf")
+            fixture.tabs.select("ai")
+        }
+        assertSettledOn("ai")
+        composeRule.runOnUiThread { fixture.tabs.select("bookshelf") }
+        assertSettledOn("bookshelf")
+    }
+
+    private fun assertMovingBetween(min: Float, max: Float) {
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread {
+            val pager = fixture.tabs.pager
+            val position = pager.currentPage + pager.currentPageOffsetFraction
+            assertTrue("position=$position expected=$min..$max", position in min..max)
+            assertTrue(fixture.tabs.moving)
+            val visible = pager.layoutInfo.visiblePagesInfo
+            assertEquals(2, visible.size)
+            assertEquals(pager.layoutInfo.pageSize, visible.last().offset - visible.first().offset)
+        }
+    }
+
+    private fun assertSettledOn(route: String, count: Int = 0) {
+        settle()
+        composeRule.runOnUiThread {
+            assertEquals(route, fixture.tabs.selectedRoute)
+            assertEquals(route, fixture.tabs.settledRoute)
+            assertFalse(fixture.tabs.moving)
+            assertTrue(fixture.tabActions.getValue(route).isCurrent)
+        }
+        composeRule.onNodeWithText("$route:$count").assertIsDisplayed()
+    }
+
+    @Test
     fun unguardedLegacyCallbackReproducesManualOpeningOverBookshelf() {
         start()
-        composeRule.runOnUiThread { fixture.tabs.selectTab("settings", fixture.shell) }
+        composeRule.runOnUiThread { fixture.tabs.select("settings") }
         settle()
         // 旧接线直接捕获 rootNav，不检查调用时的来源页面。
         val legacyManualCallback = { fixture.root.navigate("manual") }
-        composeRule.runOnUiThread { fixture.tabs.selectTab("bookshelf", fixture.shell) }
+        composeRule.runOnUiThread { fixture.tabs.select("bookshelf") }
         settle()
         composeRule.runOnUiThread {
             legacyManualCallback()
-            assertEquals("bookshelf", fixture.tabs.currentDestination?.route)
+            assertEquals("bookshelf", fixture.tabs.selectedRoute)
             assertEquals("manual", fixture.root.currentDestination?.route)
         }
         settle()
@@ -57,16 +221,16 @@ class ScreenNavigationTest {
     @Test
     fun oldSettingsCallbackCannotOpenManualAfterSwitchingToBookshelf() {
         start()
-        composeRule.runOnUiThread { fixture.tabs.selectTab("settings", fixture.shell) }
+        composeRule.runOnUiThread { fixture.tabs.select("settings") }
         settle()
         composeRule.runOnUiThread {
             val oldSettings = fixture.tabActions.getValue("settings")
             assertTrue(oldSettings.isCurrent)
-            fixture.tabs.selectTab("bookshelf", fixture.shell)
+            fixture.tabs.select("bookshelf")
             // 模拟旧设置卡片在切换窗口内收到的点击。
             oldSettings.navigateInParent("manual")
             assertEquals("shell", fixture.root.currentDestination?.route)
-            assertEquals("bookshelf", fixture.tabs.currentDestination?.route)
+            assertEquals("bookshelf", fixture.tabs.selectedRoute)
             assertFalse(oldSettings.isCurrent)
         }
         settle()
@@ -88,7 +252,7 @@ class ScreenNavigationTest {
         }
         settle()
         assertRoot("shell")
-        composeRule.runOnUiThread { assertEquals("bookshelf", fixture.tabs.currentDestination?.route) }
+        composeRule.runOnUiThread { assertEquals("bookshelf", fixture.tabs.selectedRoute) }
     }
 
     @Test
@@ -164,10 +328,10 @@ class ScreenNavigationTest {
     @Test
     fun latePreviewAndHiddenTabCallbacksCannotReplaceTheCurrentPage() {
         start()
-        lateinit var oldShelf: ScreenNavigation
+        lateinit var oldShelf: MainTabNavigation
         composeRule.runOnUiThread {
             oldShelf = fixture.tabActions.getValue("bookshelf")
-            fixture.tabs.selectTab("settings", fixture.shell)
+            fixture.tabs.select("settings")
             // 模拟查询章节完成后的迟到回调。
             oldShelf.navigateInParent("reader")
             assertEquals("shell", fixture.root.currentDestination?.route)
@@ -179,9 +343,9 @@ class ScreenNavigationTest {
             val hiddenSettings = fixture.tabActions.getValue("settings")
             assertFalse(hiddenSettings.isCurrent)
             hiddenSettings.navigateInParent("reader")
-            fixture.tabs.selectTab("bookshelf", fixture.shell)
+            fixture.tabs.select("bookshelf")
             assertEquals("manual", fixture.root.currentDestination?.route)
-            assertEquals("settings", fixture.tabs.currentDestination?.route)
+            assertEquals("settings", fixture.tabs.selectedRoute)
         }
     }
 
@@ -227,22 +391,22 @@ class ScreenNavigationTest {
         start()
         composeRule.runOnUiThread {
             fixture.tabActions.getValue("bookshelf").navigateInParent("reader/43")
-            fixture.tabs.selectTab("settings", fixture.shell)
+            fixture.tabs.select("settings")
         }
         settle()
         composeRule.runOnUiThread {
             // The shell is still current, so checking only the root source would be insufficient.
             assertTrue(fixture.shell.isCurrent)
-            assertEquals("settings", fixture.tabs.currentDestination?.route)
+            assertEquals("settings", fixture.tabs.selectedRoute)
             fixture.readerRequests.single().commit()
             assertEquals("shell", fixture.root.currentDestination?.route)
-            fixture.tabs.selectTab("bookshelf", fixture.shell)
+            fixture.tabs.select("bookshelf")
         }
         settle()
         composeRule.runOnUiThread {
             // A rejected callback remains consumed even if its original tab becomes visible again.
             fixture.readerRequests.single().commit()
-            assertEquals("bookshelf", fixture.tabs.currentDestination?.route)
+            assertEquals("bookshelf", fixture.tabs.selectedRoute)
             assertEquals("shell", fixture.root.currentDestination?.route)
         }
     }
@@ -299,22 +463,24 @@ class ScreenNavigationTest {
     @Test
     fun switchingTabsRestoresStateAndRepeatedSelectionDoesNotDuplicateTheTab() {
         start()
-        composeRule.runOnUiThread { fixture.tabs.selectTab("settings", fixture.shell) }
-        settle()
+        composeRule.runOnUiThread { fixture.tabs.select("settings") }
+        assertSettledOn("settings")
         composeRule.onNodeWithText("settings:0").performClick()
-        settle()
-        composeRule.onNodeWithText("settings:1").assertIsDisplayed()
-        composeRule.runOnUiThread { fixture.tabs.selectTab("bookshelf", fixture.shell) }
-        settle()
-        composeRule.runOnUiThread { fixture.tabs.selectTab("settings", fixture.shell) }
-        settle()
-        composeRule.onNodeWithText("settings:1").assertIsDisplayed()
+        assertSettledOn("settings", count = 1)
+        composeRule.runOnUiThread { fixture.tabs.select("bookshelf") }
+        assertSettledOn("bookshelf")
+        composeRule.runOnUiThread { fixture.tabs.select("settings") }
+        assertSettledOn("settings", count = 1)
         composeRule.runOnUiThread {
-            val entry = fixture.tabs.currentBackStackEntry
-            fixture.tabs.selectTab("settings", fixture.shell)
-            fixture.tabs.selectTab("settings", fixture.shell)
-            assertTrue(entry === fixture.tabs.currentBackStackEntry)
+            fixture.tabs.select("settings")
+            fixture.tabs.select("settings")
+            assertFalse(fixture.tabs.moving)
+            fixture.tabActions.getValue("settings").navigateInParent("manual")
         }
+        settle()
+        assertRoot("manual")
+        composeRule.runOnUiThread { fixture.rootActions.getValue("manual").popBackStack() }
+        assertSettledOn("settings", count = 1)
     }
 
     private fun start() {
@@ -345,10 +511,13 @@ class ScreenNavigationTest {
 
     private class NavigationFixture {
         lateinit var root: NavHostController
-        lateinit var tabs: NavHostController
+        lateinit var tabs: MainTabState
         lateinit var shell: ScreenNavigation
+        lateinit var backDispatcher: OnBackPressedDispatcher
+        var swipeEnabled = true
+        var childModifier: Modifier = Modifier
         val rootActions = mutableMapOf<String, ScreenNavigation>()
-        val tabActions = mutableMapOf<String, ScreenNavigation>()
+        val tabActions = mutableMapOf<String, MainTabNavigation>()
         val readerRequests = mutableListOf<ReaderRequest>()
         private var readerEntry: ((String, () -> Unit) -> Unit)? = null
 
@@ -359,30 +528,23 @@ class ScreenNavigationTest {
         @Composable
         fun Content() {
             val rootController = rememberNavController()
-            SideEffect { root = rootController }
+            val dispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            SideEffect {
+                root = rootController
+                backDispatcher = dispatcher
+            }
             CompositionLocalProvider(LocalReaderEntry provides readerEntry) {
                 NavHost(rootController, startDestination = "shell") {
                     guardedComposable(rootController, "shell") { _, shellNavigation ->
-                        val tabController = rememberNavController()
+                        val tabState = rememberMainTabState(shellNavigation)
                         SideEffect {
                             shell = shellNavigation
-                            tabs = tabController
+                            tabs = tabState
                         }
-                        NavHost(
-                            tabController,
-                            startDestination = "bookshelf",
-                            enterTransition = { EnterTransition.None },
-                            exitTransition = { ExitTransition.None },
-                            popEnterTransition = { EnterTransition.None },
-                            popExitTransition = { ExitTransition.None }
-                        ) {
-                            listOf("bookshelf", "settings", "ai").forEach { route ->
-                                guardedComposable(tabController, route, parent = shellNavigation) { _, navigation ->
-                                    SideEffect { tabActions[route] = navigation }
-                                    var count by rememberSaveable { mutableStateOf(0) }
-                                    Text("$route:$count", Modifier.clickable { count++ })
-                                }
-                            }
+                        MainTabHost(tabState, swipeEnabled = swipeEnabled) { route, navigation ->
+                            SideEffect { tabActions[route] = navigation }
+                            var count by rememberSaveable { mutableStateOf(0) }
+                            Text("$route:$count", Modifier.fillMaxSize().then(childModifier).clickable { count++ })
                         }
                     }
                     listOf("book", "editor", "manual", "reader", "reader/{bookId}").forEach { route ->

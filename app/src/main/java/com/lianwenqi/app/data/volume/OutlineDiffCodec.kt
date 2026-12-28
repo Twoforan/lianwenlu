@@ -190,10 +190,6 @@ object OutlineDiffCodec {
 
         val newContent = buildUpdatedContent(item, providedNew, fields, modelTitle)
             ?: return invalid(index, "UPDATE 未提供可写入的新内容")
-        if (outlineContentFingerprint(newContent) == outlineContentFingerprint(localOld)) {
-            return invalid(index, "新内容与当前内容一致，无需更新")
-        }
-        usedTargets += targetId
         val fieldsNew = if (outlineContentIsFieldJson(newContent)) {
             com.lianwenqi.app.data.decodeOutlineFields(newContent)
         } else {
@@ -202,6 +198,8 @@ object OutlineDiffCodec {
         val headTitle = fieldsNew.firstOrNull { it.first == com.lianwenqi.app.data.OUTLINE_HEAD_LABEL }?.second
         val title = headTitle?.ifBlank { modelTitle }
             ?: modelTitle.ifBlank { item.title }
+        val unchanged = !oldMismatch && title.ifBlank { item.title } == item.title && newContent.trim() == localOld.trim()
+        if (!unchanged) usedTargets += targetId
 
         return OutlineSuggestionDraft(
             index = index,
@@ -217,8 +215,8 @@ object OutlineDiffCodec {
             // 版本基线取本地快照时间，模型给出的时间不可信
             expectedUpdatedAt = item.updatedAt,
             contentFingerprint = outlineContentFingerprint(localOld),
-            status = status,
-            statusMessage = statusMessage
+            status = if (unchanged) OutlineSuggestionStatus.UNCHANGED else status,
+            statusMessage = if (unchanged) "与当前大纲一致，无需写入" else statusMessage
         )
     }
 

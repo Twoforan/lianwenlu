@@ -21,6 +21,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,7 +50,8 @@ internal fun GenerationOptionsMenu(
     onAntiTruncationChange: (Boolean) -> Unit,
     tailEnabled: Boolean? = null,
     tailParagraphs: Int = 2,
-    onTailEnabledChange: (Boolean) -> Unit = {}
+    onTailEnabledChange: (Boolean) -> Unit = {},
+    onMoreClick: (() -> Unit)? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
     val colors = agentHistoryPalette()
@@ -92,6 +94,14 @@ internal fun GenerationOptionsMenu(
                     Text("生成设置", color = colors.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     Text("下次生成时生效", color = colors.muted, fontSize = 11.sp, lineHeight = 16.sp)
                 }
+                if (onMoreClick != null) {
+                    TextButton(onClick = {
+                        expanded = false
+                        onMoreClick()
+                    }) {
+                        Text("更多", color = colors.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
             HorizontalDivider(color = colors.line, modifier = Modifier.padding(top = 4.dp))
             Column(
@@ -120,8 +130,11 @@ internal fun GenerationOptionsMenu(
                 }
             }
             Text(
-                if (tailEnabled == null) "修改后，下次生成生效"
-                else "衔接段数：${tailParagraphs} 段 · AI 工具 → 生成设置",
+                when {
+                    onMoreClick != null -> "点「更多」调整字数范围、衔接段数和写入设置"
+                    tailEnabled == null -> "修改后，下次生成生效"
+                    else -> "衔接段数：${tailParagraphs} 段 · AI 工具 → 生成设置"
+                },
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 color = colors.muted, fontSize = 11.sp, lineHeight = 16.sp
             )

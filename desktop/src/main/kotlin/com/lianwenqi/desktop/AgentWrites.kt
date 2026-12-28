@@ -31,7 +31,7 @@ internal fun editAgentPermissions(parent: Component, current: AgentWritePolicy, 
     }
     update()
     list.add(StudioHLine())
-    list.add(StudioTextBlock("仅应用于后续自动化任务。正文和覆盖已有内容始终逐项确认。手动导入、历史提案和未指定目标书籍的任务都需要预览。", StudioFonts.sans(13f), colors.text, 22f))
+    list.add(StudioTextBlock("仅应用于后续自动化任务。生成正文遵循「设置 → AI 工具 → 写入设置」。其他覆盖操作、手动导入、历史提案和未指定目标书籍的任务都需要确认。", StudioFonts.sans(13f), colors.text, 22f))
     showStudioSheet(parent, "权限设置 · 写入权限", 500, "保存", onOk = { save(choice) }) {
         StudioScroll.wrap(list).apply { preferredSize = Dimension(430, 350) }
     }

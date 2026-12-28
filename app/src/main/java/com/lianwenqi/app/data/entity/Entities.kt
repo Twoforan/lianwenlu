@@ -166,6 +166,7 @@ fun normalizeOutlineCategory(raw: String): String {
 }
 
 /** 作品大纲条目 */
+@Serializable
 @Entity(tableName = "outline_item", indices = [Index("bookId")])
 data class OutlineItem(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

@@ -91,6 +91,15 @@ class ChapterGenerationServiceTest {
     }
 
     @Test
+    fun 模型返回成功但正文被截断时保留片段且不进入成功写入流程() = runBlocking {
+        val service = ChapterGenerationService { _, _, _ -> AiResult.ok("半篇正文", truncated = true) }
+        val result = service.generateContent(1L, "第一章", "", "", "", "", null)
+        assertFalse(result.success)
+        assertEquals("半篇正文", result.text)
+        assertTrue(result.errorMessage.contains("中断"))
+    }
+
+    @Test
     fun 正文超出字数上限时保留完整输出并标记超限() = runBlocking {
         val fullText = "第一句不能丢。第二句也要完整保留。".repeat(20)
         val result = service(fullText).generateContent(

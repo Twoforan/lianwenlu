@@ -7,6 +7,7 @@ import com.lianwenqi.app.data.CompressionOutlineScopeMode
 import com.lianwenqi.app.data.CompressionOutlineUpdateMode
 import com.lianwenqi.app.data.OUTLINE_HEAD_LABEL
 import com.lianwenqi.app.data.OutlineRepository
+import com.lianwenqi.app.data.OutlineVersionRepository
 import com.lianwenqi.app.data.OutlineWriteCommand
 import com.lianwenqi.app.data.OutlineWriteOutcome
 import com.lianwenqi.app.data.Prefs
@@ -48,6 +49,7 @@ class VolumeOutlineUpdateCoordinator(
     private val scope: CoroutineScope
 ) {
     private val dao: VolumeOutlineDao = db.volumeOutlineDao()
+    private val versions = OutlineVersionRepository(db, prefs)
 
     private val jobs = ConcurrentHashMap<Long, Job>()
 
@@ -205,20 +207,23 @@ class VolumeOutlineUpdateCoordinator(
 
             is OutlineDiffOutcome.Success -> {
                 compression.recordOutlineUsage(sessionId, outcome.usage, true)
-                val notes = mutableListOf(outcome.note)
-                val inserted = persistSuggestions(updateId, sessionId, outcome.suggestions)
-                val mode = CompressionOutlineUpdateMode.normalize(config.outlineUpdateMode)
-                if (mode == CompressionOutlineUpdateMode.ON) {
-                    notes += autoApply(session.bookId, inserted)
+                // 新建议、自动采纳和完成状态一起提交，避免中断后重试重复新增条目。
+                db.withTransaction {
+                    if (dao.updateById(updateId) == null) return@withTransaction
+                    val notes = mutableListOf(outcome.note)
+                    val inserted = persistSuggestions(updateId, sessionId, outcome.suggestions)
+                    val mode = CompressionOutlineUpdateMode.normalize(config.outlineUpdateMode)
+                    if (mode == CompressionOutlineUpdateMode.ON) {
+                        notes += autoApply(session.bookId, session.volumeId, inserted)
+                    }
+                    notes += "共 ${inserted.size} 条建议"
+                    saveReady(
+                        updateId = updateId,
+                        note = notes.filter { it.isNotBlank() }.joinToString("；"),
+                        raw = outcome.rawContent,
+                        usage = outcome.usage
+                    )
                 }
-                val counts = suggestionCounts(updateId)
-                notes += "共 ${counts.total} 条建议"
-                saveReady(
-                    updateId = updateId,
-                    note = notes.filter { it.isNotBlank() }.joinToString("；"),
-                    raw = outcome.rawContent,
-                    usage = outcome.usage
-                )
             }
         }
     }
@@ -227,17 +232,31 @@ class VolumeOutlineUpdateCoordinator(
      * 用户确认预览里的勾选项：在一个事务内重新校验并写入。
      * DELETE 只有在界面上被明确勾选（并且二次确认）后才会出现在 [suggestionIds]。
      */
-    suspend fun applySelected(sessionId: Long, suggestionIds: List<Long>): OutlineApplySummary {
+    suspend fun applySelected(sessionId: Long, suggestionIds: List<Long>): OutlineApplySummary = db.withTransaction {
         val update = dao.updateBySession(sessionId)
-            ?: return OutlineApplySummary(failed = 1, messages = listOf("找不到本次大纲分析记录"))
-        val rows = if (suggestionIds.isEmpty()) emptyList() else {
-            dao.suggestionsByIds(suggestionIds)
-                .filter { it.updateId == update.id && it.status in OutlineSuggestionStatus.selectable }
+            ?: return@withTransaction OutlineApplySummary(failed = 1, messages = listOf("找不到本次大纲分析记录"))
+        // 同一条 ADD 被连续确认时，后一次必须看到前一次已经提交的状态。
+        val selected = suggestionIds.toSet()
+        val rows = dao.suggestions(update.id).filter {
+            it.id in selected && it.status in OutlineSuggestionStatus.selectable
         }
         if (rows.isEmpty()) {
-            return OutlineApplySummary(messages = listOf("没有可写入的已选建议"))
+            return@withTransaction OutlineApplySummary(messages = listOf("没有可写入的已选建议"))
         }
-        val commands = rows.map { record ->
+        val result = commitSuggestions(update.bookId, update.volumeId, rows, automatic = false)
+        val note = with(result) { "本次确认：写入 $applied 条，冲突 $conflicts 条，无效 $invalid 条，失败 $failed 条" }
+        dao.updateUpdate(update.copy(note = note, updatedAt = System.currentTimeMillis()))
+        result
+    }
+
+    /** 由确认事务调用。自动采纳和手动确认共用同一条写入、版本保存和建议状态更新路径。 */
+    private suspend fun commitSuggestions(
+        bookId: Long,
+        volumeId: Long,
+        records: List<VolumeOutlineSuggestion>,
+        automatic: Boolean
+    ): OutlineApplySummary {
+        val commands = records.map { record ->
             OutlineWriteCommand(
                 suggestionId = record.id,
                 operation = record.operation,
@@ -249,82 +268,52 @@ class VolumeOutlineUpdateCoordinator(
                 expectedFingerprint = record.contentFingerprint
             )
         }
-        val messages = mutableListOf<String>()
+        val outcomes = versions.applyVolumeChanges(bookId, volumeId) {
+            outlines.applyOutlineWrites(bookId, commands)
+        }
+        val byId = records.associateBy { it.id }
         val now = System.currentTimeMillis()
-        // 大纲写入与建议状态在同一事务中提交：进程中断不会出现「写了条目但仍待确认」
-        val counters = db.withTransaction {
-            val outcomes = outlines.applyOutlineWrites(update.bookId, commands)
-            var applied = 0
-            var conflicts = 0
-            var invalid = 0
-            var failed = 0
-            outcomes.forEach { outcome ->
-                val record = rows.firstOrNull { it.id == outcome.suggestionId } ?: return@forEach
-                when (outcome) {
-                    is OutlineWriteOutcome.Applied -> {
-                        applied++
-                        dao.updateSuggestion(
-                            record.copy(
-                                status = OutlineSuggestionStatus.APPLIED,
-                                selected = false,
-                                statusMessage = "已写入",
-                                updatedAt = now
-                            )
-                        )
-                    }
-
-                    is OutlineWriteOutcome.Conflict -> {
-                        conflicts++
-                        messages += "「${record.title}」写入冲突：${outcome.message}"
-                        dao.updateSuggestion(
-                            record.copy(
-                                status = OutlineSuggestionStatus.CONFLICT,
-                                selected = false,
-                                statusMessage = outcome.message,
-                                oldContent = outcome.currentContent,
-                                updatedAt = now
-                            )
-                        )
-                    }
-
-                    is OutlineWriteOutcome.Invalid -> {
-                        invalid++
-                        messages += "「${record.title}」无效：${outcome.message}"
-                        dao.updateSuggestion(
-                            record.copy(
-                                status = OutlineSuggestionStatus.INVALID,
-                                selected = false,
-                                statusMessage = outcome.message,
-                                updatedAt = now
-                            )
-                        )
-                    }
-
-                    is OutlineWriteOutcome.Failed -> {
-                        failed++
-                        messages += "「${record.title}」写入失败：${outcome.message}"
-                        dao.updateSuggestion(
-                            record.copy(
-                                status = OutlineSuggestionStatus.FAILED,
-                                selected = false,
-                                statusMessage = outcome.message,
-                                updatedAt = now
-                            )
-                        )
-                    }
+        val messages = mutableListOf<String>()
+        var applied = 0
+        var conflicts = 0
+        var invalid = 0
+        var failed = 0
+        outcomes.forEach { outcome ->
+            val record = byId.getValue(outcome.suggestionId)
+            val next = when (outcome) {
+                is OutlineWriteOutcome.Applied -> {
+                    applied++
+                    record.copy(
+                        status = if (automatic) OutlineSuggestionStatus.AUTO_APPLIED else OutlineSuggestionStatus.APPLIED,
+                        statusMessage = if (automatic) "已按配置自动写入" else "已写入"
+                    )
+                }
+                is OutlineWriteOutcome.Unchanged -> {
+                    messages += "「${record.title}」与当前大纲一致，无需写入"
+                    record.copy(status = OutlineSuggestionStatus.UNCHANGED, statusMessage = "与当前大纲一致，无需写入")
+                }
+                is OutlineWriteOutcome.Conflict -> {
+                    conflicts++
+                    messages += "「${record.title}」写入冲突：${outcome.message}"
+                    record.copy(
+                        status = OutlineSuggestionStatus.CONFLICT,
+                        statusMessage = outcome.message,
+                        oldContent = outcome.currentContent
+                    )
+                }
+                is OutlineWriteOutcome.Invalid -> {
+                    invalid++
+                    messages += "「${record.title}」无效：${outcome.message}"
+                    record.copy(status = OutlineSuggestionStatus.INVALID, statusMessage = outcome.message)
+                }
+                is OutlineWriteOutcome.Failed -> {
+                    failed++
+                    messages += "「${record.title}」写入失败：${outcome.message}"
+                    record.copy(status = OutlineSuggestionStatus.FAILED, statusMessage = outcome.message)
                 }
             }
-            intArrayOf(applied, conflicts, invalid, failed)
+            dao.updateSuggestion(next.copy(selected = false, updatedAt = now))
         }
-        val applied = counters[0]
-        val conflicts = counters[1]
-        val invalid = counters[2]
-        val failed = counters[3]
-        val note = "本次确认：写入 $applied 条，冲突 $conflicts 条，无效 $invalid 条，失败 $failed 条"
-        dao.updateUpdate(
-            dao.updateBySession(sessionId)?.copy(note = note, updatedAt = now)
-                ?: return OutlineApplySummary(applied, conflicts, invalid, failed, messages)
-        )
         return OutlineApplySummary(applied, conflicts, invalid, failed, messages)
     }
 
@@ -336,13 +325,13 @@ class VolumeOutlineUpdateCoordinator(
         sessionId: Long,
         suggestionId: Long,
         newContent: String
-    ) {
-        if (newContent.isBlank()) return
-        val update = dao.updateBySession(sessionId) ?: return
+    ) = db.withTransaction {
+        if (newContent.isBlank()) return@withTransaction
+        val update = dao.updateBySession(sessionId) ?: return@withTransaction
         val record = dao.suggestionsByIds(listOf(suggestionId))
-            .firstOrNull { it.updateId == update.id } ?: return
-        if (record.status !in OutlineSuggestionStatus.selectable) return
-        if (record.newContent == newContent) return
+            .firstOrNull { it.updateId == update.id } ?: return@withTransaction
+        if (record.status !in OutlineSuggestionStatus.selectable) return@withTransaction
+        if (record.newContent == newContent) return@withTransaction
         val headTitle = if (outlineContentIsFieldJson(newContent)) {
             runCatching { decodeOutlineFields(newContent) }.getOrNull()
                 ?.firstOrNull { it.first == OUTLINE_HEAD_LABEL }
@@ -361,8 +350,8 @@ class VolumeOutlineUpdateCoordinator(
     }
 
     /** 放弃：只标记建议，不动大纲；之后仍可从历史记录查看结果 */
-    suspend fun dismiss(sessionId: Long) {
-        val update = dao.updateBySession(sessionId) ?: return
+    suspend fun dismiss(sessionId: Long) = db.withTransaction {
+        val update = dao.updateBySession(sessionId) ?: return@withTransaction
         val now = System.currentTimeMillis()
         dao.suggestions(update.id)
             .filter { it.status in OutlineSuggestionStatus.open }
@@ -447,6 +436,7 @@ class VolumeOutlineUpdateCoordinator(
     /** 「开」模式：只自动写安全的 ADD / UPDATE；其余留在预览中等待确认 */
     private suspend fun autoApply(
         bookId: Long,
+        volumeId: Long,
         records: List<VolumeOutlineSuggestion>
     ): String {
         val auto = records.filter { record ->
@@ -456,100 +446,13 @@ class VolumeOutlineUpdateCoordinator(
                 record.confidence >= OutlineUpdatePolicy.MIN_AUTO_CONFIDENCE
         }
         if (auto.isEmpty()) return "没有可自动写入的安全建议"
-        val commands = auto.map { record ->
-            OutlineWriteCommand(
-                suggestionId = record.id,
-                operation = record.operation,
-                targetOutlineItemId = record.targetOutlineItemId,
-                category = record.category,
-                title = record.title,
-                newContent = record.newContent,
-                expectedUpdatedAt = record.expectedUpdatedAt,
-                expectedFingerprint = record.contentFingerprint
-            )
-        }
-        val now = System.currentTimeMillis()
-        val counters = db.withTransaction {
-            val outcomes = outlines.applyOutlineWrites(bookId, commands)
-            var applied = 0
-            var conflicts = 0
-            var failed = 0
-            outcomes.forEach { outcome ->
-                val record = auto.firstOrNull { it.id == outcome.suggestionId } ?: return@forEach
-                when (outcome) {
-                    is OutlineWriteOutcome.Applied -> {
-                        applied++
-                        dao.updateSuggestion(
-                            record.copy(
-                                status = OutlineSuggestionStatus.AUTO_APPLIED,
-                                selected = false,
-                                statusMessage = "已按配置自动写入",
-                                updatedAt = now
-                            )
-                        )
-                    }
-
-                    is OutlineWriteOutcome.Conflict -> {
-                        conflicts++
-                        dao.updateSuggestion(
-                            record.copy(
-                                status = OutlineSuggestionStatus.CONFLICT,
-                                selected = false,
-                                statusMessage = outcome.message,
-                                oldContent = outcome.currentContent,
-                                updatedAt = now
-                            )
-                        )
-                    }
-
-                    is OutlineWriteOutcome.Invalid -> {
-                        failed++
-                        dao.updateSuggestion(
-                            record.copy(
-                                status = OutlineSuggestionStatus.INVALID,
-                                selected = false,
-                                statusMessage = outcome.message,
-                                updatedAt = now
-                            )
-                        )
-                    }
-
-                    is OutlineWriteOutcome.Failed -> {
-                        failed++
-                        dao.updateSuggestion(
-                            record.copy(
-                                status = OutlineSuggestionStatus.FAILED,
-                                selected = false,
-                                statusMessage = outcome.message,
-                                updatedAt = now
-                            )
-                        )
-                    }
-                }
-            }
-            intArrayOf(applied, conflicts, failed)
-        }
-        val applied = counters[0]
-        val conflicts = counters[1]
-        val failed = counters[2]
-        val message = buildString {
-            append("已自动写入 ").append(applied).append(" 条")
-            if (conflicts > 0) append("，").append(conflicts).append(" 条冲突待确认")
+        val result = commitSuggestions(bookId, volumeId, auto, automatic = true)
+        return buildString {
+            append("已自动写入 ").append(result.applied).append(" 条")
+            if (result.conflicts > 0) append("，").append(result.conflicts).append(" 条冲突待确认")
+            val failed = result.invalid + result.failed
             if (failed > 0) append("，").append(failed).append(" 条失败")
         }
-        return message
-    }
-
-    private suspend fun suggestionCounts(updateId: Long): Counts {
-        val records = dao.suggestions(updateId)
-        return Counts(
-            total = records.size,
-            applied = records.count {
-                it.status == OutlineSuggestionStatus.APPLIED ||
-                    it.status == OutlineSuggestionStatus.AUTO_APPLIED
-            },
-            pending = records.count { it.status in OutlineSuggestionStatus.selectable }
-        )
     }
 
     private suspend fun saveReady(
@@ -606,8 +509,6 @@ class VolumeOutlineUpdateCoordinator(
         } else {
             "全部大纲（$count 条）"
         }
-
-    private data class Counts(val total: Int, val applied: Int, val pending: Int)
 
     companion object {
         /** 诊断用原始响应上限，避免撑爆 CursorWindow；正式内容从不取用原始响应 */

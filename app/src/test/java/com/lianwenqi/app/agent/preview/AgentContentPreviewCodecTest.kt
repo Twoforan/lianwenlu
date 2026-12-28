@@ -34,6 +34,20 @@ class AgentContentPreviewCodecTest {
     }
 
     @Test
+    fun 历史草稿不触发自动写入且新结果只允许绑定正文() {
+        val oldJson = AgentContentPreviewCodec.encode(text())
+        assertTrue("generationAction" !in oldJson)
+        assertEquals(AgentGenerationAction.PREVIEW, AgentContentPreviewCodec.decode(oldJson)?.generationAction)
+        listOf(AgentGenerationAction.CONFIRM_OVERWRITE, AgentGenerationAction.WRITTEN).forEach { action ->
+            val draft = text().copy(sourceContentHash = "a".repeat(64), generationAction = action)
+            assertEquals(draft, AgentContentPreviewCodec.decode(AgentContentPreviewCodec.encode(draft)))
+            assertTrue(runCatching { AgentContentPreviewCodec.encode(draft.copy(chapterId = null)) }.isFailure)
+            assertTrue(runCatching { AgentContentPreviewCodec.encode(draft.copy(sourceContentHash = null)) }.isFailure)
+            assertTrue(runCatching { AgentContentPreviewCodec.encode(outline().copy(generationAction = action)) }.isFailure)
+        }
+    }
+
+    @Test
     fun 损坏未知类型和不匹配结构返回null() {
         listOf(
             "", "   ", "null", "[]", "{", "普通消息",

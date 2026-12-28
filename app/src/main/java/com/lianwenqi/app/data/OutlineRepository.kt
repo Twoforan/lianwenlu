@@ -101,15 +101,17 @@ class OutlineRepository(private val db: AppDatabase) {
     ): List<OutlineWriteOutcome> = db.withTransaction {
         if (commands.isEmpty()) return@withTransaction emptyList()
         val targetIds = commands.mapNotNull { it.targetOutlineItemId }.distinct()
-        val current = if (targetIds.isEmpty()) emptyMap() else {
-            outlineDao.getByIds(targetIds).associateBy { it.id }
-        }
-        val nextSortOrder = (outlineDao.getByBook(bookId).maxOfOrNull { it.sortOrder } ?: -1) + 1
+        val current = getByIds(targetIds).associateBy { it.id }
+        val nextSortOrder = if (commands.any { it.operation == "ADD" }) {
+            (outlineDao.getByBook(bookId).maxOfOrNull { it.sortOrder } ?: -1) + 1
+        } else 0
         val now = System.currentTimeMillis()
         val plans = OutlineWritePlanner.plan(bookId, commands, current, nextSortOrder, now)
         plans.map { plan ->
             try {
                 when (plan) {
+                    is OutlineWritePlanner.Plan.Unchanged -> OutlineWriteOutcome.Unchanged(plan.suggestionId)
+
                     is OutlineWritePlanner.Plan.Add -> {
                         val id = outlineDao.insert(plan.item)
                         OutlineWriteOutcome.Applied(

@@ -3,7 +3,6 @@ package com.lianwenqi.app.agent.ui
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import com.lianwenqi.app.ui.components.revealOnIme
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +52,8 @@ import androidx.compose.ui.unit.sp
 import com.lianwenqi.app.agent.data.entity.AgentSession
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.BookGroup
+import com.lianwenqi.app.ui.components.HistoryBookFilter
+import com.lianwenqi.app.ui.components.HistoryBookFilters
 
 /** 仅展示独立的 Agent 会话，不混入普通聊天。 */
 @Composable
@@ -79,19 +80,18 @@ fun AgentHistoryScreen(
     var renaming by remember { mutableStateOf<AgentSession?>(null) }
     var deleting by remember { mutableStateOf<AgentSession?>(null) }
     var actions by remember { mutableStateOf<AgentSession?>(null) }
-    // null=全部书籍，-1=未分组，其余为分组 id。
-    var filterGroupId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var groupId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedBookId by rememberSaveable(groupId) { mutableStateOf<Long?>(null) }
+    val bookFilter = remember(groups, books, groupId, selectedBookId) {
+        HistoryBookFilter(groups, books, groupId, selectedBookId)
+    }
     val bookById = remember(books) { books.associateBy { it.id } }
     val query = search.trim()
-    val filtered = remember(sessions, fixedBookId, filterGroupId, bookById, query) {
+    val filtered = remember(sessions, fixedBookId, bookFilter, query) {
         sessions.filter { session ->
-            val book = bookById[session.bookId]
-            (fixedBookId == null || session.bookId == fixedBookId) &&
-                (fixedBookId != null || when (filterGroupId) {
-                    null -> true
-                    -1L -> book?.groupId == null
-                    else -> book?.groupId == filterGroupId
-                }) && (query.isEmpty() || session.title.contains(query, ignoreCase = true))
+            val matchBook = if (fixedBookId != null) session.bookId == fixedBookId
+                else bookFilter.matches(session.bookId)
+            matchBook && (query.isEmpty() || session.title.contains(query, ignoreCase = true))
         }
     }
     val sections = remember(filtered, groups, bookById) {
@@ -99,6 +99,7 @@ fun AgentHistoryScreen(
         filtered.groupBy { session ->
             when {
                 session.bookId == null -> "未绑定书籍"
+                session.bookId !in bookById -> "原书已删除"
                 else -> bookById[session.bookId]?.groupId?.let { groupNames[it] } ?: "未分组"
             }
         }
@@ -125,16 +126,9 @@ fun AgentHistoryScreen(
                         AgentHistorySearch(search, onSearchChange, "搜索 Agent 会话标题")
                     }
                     if (fixedBookId == null) {
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            AgentHistoryPill("全部书籍", filterGroupId == null) { filterGroupId = null }
-                            AgentHistoryPill("未分组", filterGroupId == -1L) { filterGroupId = -1L }
-                            groups.forEach { group ->
-                                AgentHistoryPill(group.name, filterGroupId == group.id) { filterGroupId = group.id }
-                            }
-                        }
+                        HistoryBookFilters(
+                            bookFilter, onSelectGroup = { groupId = it }, onSelectBook = { selectedBookId = it }
+                        )
                     } else {
                         Text(
                             "仅显示《${bookById[fixedBookId]?.title ?: "本书"}》的 Agent 会话",
@@ -168,7 +162,7 @@ fun AgentHistoryScreen(
             }
             if (filtered.isEmpty()) {
                 item(key = "empty") {
-                    AgentHistoryEmpty(query.isNotEmpty() || filterGroupId != null)
+                    AgentHistoryEmpty(query.isNotEmpty() || (fixedBookId == null && bookFilter.active))
                 }
             } else {
                 sections.forEach { (section, rows) ->
@@ -182,7 +176,7 @@ fun AgentHistoryScreen(
                     }
                     items(rows, key = { "session-${it.id}" }) { session ->
                         AgentSessionCard(
-                            session, bookById[session.bookId]?.title, session.id == currentSessionId,
+                            session, session.bookId?.let { bookById[it]?.title ?: "原书已删除" }, session.id == currentSessionId,
                             onOpen = { onOpen(session.id) }, onMore = { actions = session },
                             onRename = { renaming = session }, onDelete = { deleting = session }, selectionEnabled = selectionEnabled,
                             selected = session.id in selectedIds, onToggleSelect = { onToggleSelect(session.id) },

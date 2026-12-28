@@ -34,11 +34,21 @@ dependencies {
 
 tasks.processResources {
     from(rootProject.file("docs/DESKTOP_LAN.md")) { rename { "desktop-guide.md" } }
+    from(rootProject.file("app/src/main/res/drawable-nodpi/author_wechat.png"))
 }
 
 val desktopVersion = file("src/main/resources/desktop-version.txt").readText().trim()
 val portableImage = layout.buildDirectory.dir("windows-image")
 val runtimeLibs = layout.buildDirectory.dir("install/Lianwenlu/lib")
+
+// A user-selected library can have any name. Never delete or distribute it with a test image.
+fun checkImageForLibrary(appDir: File) {
+    check(Files.notExists(appDir.resolve("LianwenluData").toPath(), NOFOLLOW_LINKS) &&
+        Files.walk(appDir.toPath()).use { files -> files.noneMatch { it.fileName.toString().equals("desktop.id", true) } }) {
+        "构建目录中有书库，请先备份并将书库移出构建目录。"
+    }
+}
+
 val windowsImage by tasks.registering(Exec::class) {
     dependsOn(tasks.installDist)
     inputs.dir(runtimeLibs)
@@ -55,9 +65,7 @@ val windowsImage by tasks.registering(Exec::class) {
         if (appDir.exists()) {
             check(appDir.canonicalFile == outputDir.canonicalFile.resolve("Lianwenlu") &&
                 appDir.resolve("Lianwenlu.exe").isFile) { "请检查 windows-image 中的旧构建目录" }
-            check(Files.notExists(appDir.resolve("LianwenluData").toPath(), NOFOLLOW_LINKS)) {
-                "构建目录中有便携书库，请先备份并将 LianwenluData 移出构建目录。"
-            }
+            checkImageForLibrary(appDir)
             val launcher = appDir.resolve("Lianwenlu.exe")
             check(launcher.canonicalFile == appDir.canonicalFile.resolve("Lianwenlu.exe") &&
                 launcher.setWritable(true)) { "无法更新上次生成的 Windows 启动器" }
@@ -75,6 +83,7 @@ tasks.register<Zip>("windowsZip") {
     group = "distribution"
     description = "Build a standalone Windows application with a bundled Java 17 runtime."
     dependsOn(windowsImage)
+    doFirst { checkImageForLibrary(portableImage.get().dir("Lianwenlu").asFile) }
     archiveFileName.set("Lianwenlu-$desktopVersion-Windows.zip")
     destinationDirectory.set(layout.buildDirectory.dir("distributions"))
     from(portableImage) {
@@ -89,13 +98,18 @@ tasks.register<Zip>("windowsZip") {
 tasks.register<Exec>("windowsExe") {
     group = "distribution"
     dependsOn(windowsImage)
+    val resources = file("src/windows")
+    inputs.file(resources.resolve("Lianwenlu-post-image.wsf"))
     val tool = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
     doFirst {
+        val appDir = portableImage.get().dir("Lianwenlu").asFile
+        checkImageForLibrary(appDir)
         commandLine(tool.get().metadata.installationPath.file("bin/jpackage.exe").asFile,
+            "-J-Duser.language=zh", "-J-Duser.country=CN", "--resource-dir", resources,
             "--type", "exe", "--name", "Lianwenlu", "--app-version", desktopVersion,
-            "--app-image", portableImage.get().dir("Lianwenlu").asFile,
+            "--app-image", appDir,
             "--dest", layout.buildDirectory.dir("distributions").get().asFile,
-            "--win-per-user-install", "--win-shortcut", "--win-menu",
+            "--win-per-user-install", "--win-dir-chooser", "--win-shortcut", "--win-menu",
             "--win-upgrade-uuid", "a02e100c-16ac-4dde-af31-038e9ee34391")
     }
 }

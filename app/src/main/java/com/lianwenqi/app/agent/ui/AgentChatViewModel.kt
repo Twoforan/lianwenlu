@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.agent.model.AgentCapabilityCatalog
 import com.lianwenqi.app.agent.preview.AgentContentPreview
+import com.lianwenqi.app.agent.preview.AgentGenerationAction
 import com.lianwenqi.app.agent.data.AgentPlanSaveRequest
 import com.lianwenqi.app.agent.data.selectAgentConversationMessages
 import com.lianwenqi.app.agent.data.selectAgentConversationTaskIds
@@ -149,7 +150,7 @@ data class AgentToolInfo(
     val name: String,
     val description: String,
     val readOnly: Boolean,
-    /** 生成工具：只产出草稿，不直接写入章节 */
+    /** 生成和预览类工具，专用正文生成遵循用户的写入设置。 */
     val generation: Boolean
 )
 
@@ -434,10 +435,9 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
     private val globalModelId: StateFlow<Long> = prefs.activeModelId
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0L)
 
-    /** Agent 会话列表（按标题关键词与书籍筛选，独立于普通聊天会话） */
+    /** 历史弹窗自行筛选，聊天页待绑定的书籍和历史搜索均不应限制其他会话入口。 */
     val sessions: StateFlow<List<AgentSession>> =
-        combine(searchQuery, filterBookId) { query, bookId -> query to bookId }
-            .flatMapLatest { (query, bookId) -> sessionRepository.observeSessions(query, bookId) }
+        sessionRepository.observeAllSessions()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val currentSession: StateFlow<AgentSession?> = _currentSessionId
@@ -1203,7 +1203,19 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    /** 只有此显式用户动作能把正文草稿写入本章；仓储事务复核会话与 CAS 基线。 */
+    suspend fun dismissContentOverwrite(sessionId: Long, messageId: Long): String? {
+        if (_currentSessionId.value != sessionId) return "当前会话已切换"
+        return try {
+            container.agentPreviewRepository.dismissContentOverwrite(sessionId, messageId)
+            null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            error.message ?: "取消覆盖失败，请重试"
+        }
+    }
+
+    /** 手动写入和自动写入中的覆盖确认共用同一个入口，事务复核会话与正文基线。 */
     suspend fun writeContentPreview(
         sessionId: Long,
         messageId: Long,
@@ -1220,6 +1232,10 @@ class AgentChatViewModel(private val container: AppContainer) : ViewModel() {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            // 用户已回答。正文冲突时保留草稿并显示错误，避免每次重进会话都询问同一份旧稿。
+            if (preview.generationAction == AgentGenerationAction.CONFIRM_OVERWRITE) {
+                dismissContentOverwrite(sessionId, messageId)
+            }
             error.message ?: "写入本章失败，请重试"
         }
     }

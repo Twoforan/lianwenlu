@@ -71,6 +71,7 @@ class ChapterEditorViewModel(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filterAiMarkdown = prefs.filterAiMarkdown
+    internal val contentWrites = GeneratedContentWrites(container)
     val format: StateFlow<FormatSettings> =
         prefs.format.stateIn(viewModelScope, SharingStarted.Eagerly, FormatSettings())
 
@@ -174,7 +175,7 @@ class ChapterEditorViewModel(
 
     fun createChapter(volumeId: Long?, onCreated: (Long) -> Unit) = viewModelScope.launch {
         val id = bookRepository.createChapter(bookId, volumeId)
-        currentChapterId = id
+        // 等旧编辑器解绑后再由 switchChapter 切换，避免这时完成的生成把旧章缓冲写进新章。
         onCreated(id)
     }
 
@@ -192,12 +193,11 @@ class ChapterEditorViewModel(
         if (_oversizedChapter.value) return@launch
         saveJob?.cancel()
         commit(currentChapterId, title, summary, content, cursor)
-        bookRepository.touchBook(bookId, currentChapterId, title)
     }
 
     /**
      * 切换章节时保存「上一章」的缓冲区。
-     * 必须显式指定章节 id，否则新建章节后 currentChapterId 已指向新章节，会把旧内容覆盖到新章节上。
+     * 显式指定章节 id，避免把旧内容覆盖到新章节上。
      * 这里不更新书籍的「最近阅读」指针。
      */
     fun saveChapter(chapterId: Long, title: String, summary: String, content: String, cursor: Int) =

@@ -37,12 +37,16 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -86,9 +90,11 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
@@ -144,6 +150,7 @@ import com.lianwenqi.app.util.importedName
 import com.lianwenqi.app.util.importedPath
 import com.lianwenqi.app.util.readerFontFamily
 import com.lianwenqi.app.util.volumeKeyNavDirection
+import io.legado.app.feature.reader.core.transition.ReaderTurnDirection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -811,8 +818,20 @@ fun ReaderScreen(
     var backgroundReady by remember(style.backgroundColor, settings.pageStyle, settings.backgroundType, settings.backgroundImage, settings.importedImages) {
         mutableStateOf(settings.backgroundType != ReaderBackgroundType.IMAGE)
     }
+    val ime = WindowInsets.ime
     Box(
-        Modifier.fillMaxSize().background(Color(style.backgroundColor))
+        Modifier.fillMaxSize().layout { measurable, constraints ->
+            // 字典在独立窗口避让键盘。抵消导航容器给底层书页加的键盘留白，
+            // 避免输入或收起键盘时重新分页、丢失选区。旋转和正常调整窗口仍重新测量。
+            val previous = entryViewportSize
+            val lostHeight = previous.height - constraints.maxHeight
+            val keepPage = selection.active && previous.width == constraints.maxWidth &&
+                lostHeight > 0 && lostHeight <= ime.getBottom(this)
+            val page = measurable.measure(if (keepPage) {
+                constraints.copy(minHeight = previous.height, maxHeight = previous.height)
+            } else constraints)
+            layout(page.width, minOf(page.height, constraints.maxHeight)) { page.place(0, 0) }
+        }.background(Color(style.backgroundColor))
             .onSizeChanged { entryViewportSize = it }
             .readerFirstFrame(entryReady && entryResolved && initialPositionReady && backgroundReady, onReady)
     ) {
@@ -844,11 +863,10 @@ fun ReaderScreen(
             }
             .focusable()
     ) {
-        ReaderBackgroundLayer(style, settings, onReady = {
-            if (settings.pageStyle != ReaderPageStyle.SIMULATION && settings.pageStyle != ReaderPageStyle.COVER) {
-                backgroundReady = true
-            }
-        })
+        // 仿真和覆盖翻页由每张纸绘制整屏背景，避免在系统栏下方再叠一张图。
+        if (settings.pageStyle != ReaderPageStyle.SIMULATION && settings.pageStyle != ReaderPageStyle.COVER) {
+            ReaderBackgroundLayer(style, settings, onReady = { backgroundReady = true })
+        }
 
         // 菜单 / 面板只覆盖书页，不改变正文视口，避免开合时重新分页或改变阅读位置。
         Box(
@@ -1464,7 +1482,7 @@ internal fun List<ReaderPage>.asSpreads(enabled: Boolean): List<ReaderPage> =
 /**
  * 分页阅读：同一套页面数据支持四种翻页动画。
  * [ReaderPageStyle.SLIDE] 纵向滑动；[ReaderPageStyle.SIMULATION] 3D 纸张翻动；
- * [ReaderPageStyle.NONE] 直接切换；[ReaderPageStyle.COVER] 新页固定、旧页滑出覆盖。
+ * [ReaderPageStyle.NONE] 直接切换；[ReaderPageStyle.COVER] 新页滑入覆盖旧页。
  */
 @Composable
 internal fun PagedReader(
@@ -1490,7 +1508,8 @@ internal fun PagedReader(
     onNoteSelection: ((ReaderExcerpt, Rect) -> Unit)? = null,
     notes: ReaderNotes? = null,
     onNoteTap: ((ReaderNote, Rect) -> Unit)? = null,
-    onPageAnchor: (Long, Int) -> Unit = { _, _ -> }
+    onPageAnchor: (Long, Int) -> Unit = { _, _ -> },
+    systemBars: WindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars)
 ) {
     val measurer = rememberTextMeasurer()
     val textStyle = readerTextStyle(style, format)
@@ -1503,37 +1522,43 @@ internal fun PagedReader(
         ReaderBookmarkTextMap(chapter?.title.orEmpty(), chapter?.content.orEmpty(), format.blankLines)
     }
 
-    BoxWithConstraints(
-        Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars)
-    ) {
+    var consumedInsets by remember { mutableStateOf(WindowInsets(0)) }
+    BoxWithConstraints(Modifier.fillMaxSize().onConsumedWindowInsetsChanged { consumedInsets = it }) {
         val localDensity = LocalDensity.current
-        // 页内留白与页脚占位改为在每页内部内缩，页面本身铺满整屏，
-        // 这样纸张背景可以和文字一起参与翻页动画。
+        val direction = LocalLayoutDirection.current
+        // 纸张和翻页截图始终铺满窗口。分页测量和正文只扣除父布局尚未处理的系统栏。
+        val safeViewport = Modifier.fillMaxSize().windowInsetsPadding(systemBars)
+        val insets = systemBars.exclude(consumedInsets)
+        val safeWidth = with(localDensity) {
+            constraints.maxWidth - insets.getLeft(this, direction) - insets.getRight(this, direction)
+        }
         val pagePadding = PaddingValues(
             start = format.readerPadStart.dp,
             end = format.readerPadEnd.dp,
             top = format.readerPadTop.dp,
             bottom = (format.readerPadBottom + READER_FOOTER_SPACE).dp
         )
-        val twoPages = LocalWindowLayout.current.twoPanes && reader.twoPageSpreads && maxWidth >= 760.dp
+        val twoPages = LocalWindowLayout.current.twoPanes && reader.twoPageSpreads &&
+            with(localDensity) { safeWidth.toDp() >= 760.dp }
         val gutter = 32.dp
         val targetWidthPx = with(localDensity) {
-            val inner = constraints.maxWidth - format.readerPadStart.dp.roundToPx() - format.readerPadEnd.dp.roundToPx()
+            val inner = safeWidth - pagePadding.calculateLeftPadding(direction).roundToPx() -
+                pagePadding.calculateRightPadding(direction).roundToPx()
             if (twoPages) (inner - gutter.roundToPx()) / 2 else inner
         }
         val targetHeightPx = with(localDensity) {
-            (maxHeight - (format.readerPadTop + format.readerPadBottom + READER_FOOTER_SPACE).dp)
-                .roundToPx()
+            val safeHeight = constraints.maxHeight - insets.getTop(this) - insets.getBottom(this)
+            safeHeight - pagePadding.calculateTopPadding().roundToPx() - pagePadding.calculateBottomPadding().roundToPx()
         }
         // 系统栏动画 / 首次布局会让可用宽高在连续几帧内反复变化（实测 2400→2407→2442→2454）。
         // 若每帧都重新分页，一次进入阅读器就要把当前章与前后章各排几遍，
         // 长章节会明显卡顿甚至 ANR。这里等尺寸稳定一小段时间后再排版，只排一次。
         val targetSize = Triple(targetWidthPx, targetHeightPx, twoPages)
         var stableSize by remember { mutableStateOf(targetSize) }
-        LaunchedEffect(targetSize) {
+        // 键盘出现时父容器也会消费导航栏高度，选区所在的书页应沿用原来的分页。
+        val selectionIme = selection.active && WindowInsets.ime.getBottom(localDensity) > 0
+        LaunchedEffect(targetSize, selectionIme) {
+            if (selectionIme) return@LaunchedEffect
             delay(120)
             stableSize = targetSize
         }
@@ -1644,7 +1669,7 @@ internal fun PagedReader(
         // 仿真 / 覆盖翻页：手势直接驱动翻页进度，targetPage 为 -1 表示当前没有进行中的翻页
         var turnIndex by remember(chapter?.id) { mutableIntStateOf(initialPage) }
         var targetPage by remember { mutableIntStateOf(-1) }
-        var forward by remember { mutableStateOf(true) }
+        var coverTurn by remember { mutableStateOf(ReaderTurnDirection.NEXT) }
         var turnProgress by remember { mutableFloatStateOf(0f) }
         var turnJob by remember { mutableStateOf<Job?>(null) }
 
@@ -1691,16 +1716,15 @@ internal fun PagedReader(
             }
         }
 
-        /** 触发一次完整翻页（点击 / 音量键）；越过本章首页 / 末页时切章（仿真模式由翻页组件处理） */
-        fun turnPage(next: Boolean) {
-            if (pageStyle == ReaderPageStyle.SIMULATION) return
+        /** 点击或音量键触发完整的覆盖翻页。跨章落点只看页序。 */
+        fun turnPage(turn: ReaderTurnDirection) {
             if (targetPage >= 0) return
-            val destination = flipIndex() + if (next) 1 else -1
+            val destination = flipIndex() + turn.step
             if (destination !in flipPages.indices) {
-                if (next) nextChapter() else prevChapter()
+                if (turn.step > 0) nextChapter() else prevChapter()
                 return
             }
-            forward = next
+            coverTurn = turn
             targetPage = destination
             turnProgress = 0f
             settleTurn(commit = true)
@@ -1778,7 +1802,7 @@ internal fun PagedReader(
                     } else {
                         nextChapter()
                     }
-                else -> turnPage(next = true)
+                else -> turnPage(ReaderTurnDirection.NEXT)
             }
         }
 
@@ -1792,11 +1816,11 @@ internal fun PagedReader(
                     } else {
                         prevChapter()
                     }
-                else -> turnPage(next = false)
+                else -> turnPage(ReaderTurnDirection.PREVIOUS)
             }
         }
 
-        // 音量键翻页（方向与系统音量键一致：加键下一页、减键上一页）
+        // 音量键翻页：加键上一页、减键下一页。
         LaunchedEffect(navTick) {
             if (navTick <= 0) return@LaunchedEffect
             // 仿真翻页的动画由翻页组件内部驱动（CurlFlipReader 会处理音量键）
@@ -1846,7 +1870,7 @@ internal fun PagedReader(
                 ReaderBackgroundLayer(style, reader, onReady = {
                     if (index == flipIndex()) onBackgroundReady()
                 })
-                Box(Modifier.fillMaxSize().padding(pagePadding)) {
+                Box(safeViewport.padding(pagePadding)) {
                     val owner = when {
                         index < pageBase -> previousChapterData
                         index >= pageBase + pages.size -> nextChapterData
@@ -1859,8 +1883,7 @@ internal fun PagedReader(
 
         if (pageStyle == ReaderPageStyle.NONE) {
             Box(
-                Modifier
-                    .fillMaxSize()
+                safeViewport
                     .pointerInput(chapter?.id, pages.size) {
                         var acc = 0f
                         detectHorizontalDragGestures(
@@ -1896,8 +1919,7 @@ internal fun PagedReader(
                     state = pagerState,
                     snapAnimationSpec = tween(reader.pageTurnSpeed.millis)
                 ),
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = safeViewport
                     // 纵向越界切章：末页继续上滑进下一章、首页继续下滑回上一章
                     .pointerInput(selection) {
                         val threshold = CHAPTER_SWIPE_PX
@@ -1955,7 +1977,7 @@ internal fun PagedReader(
                 pageContent = { index -> pageSurface(index) }
             )
         } else {
-            // 覆盖：旧页不动，新页连同背景从右侧（向后翻时从左侧）滑入
+            // 覆盖：旧页不动，新页连同背景一起滑入。
             val pageWidthPx = with(localDensity) { maxWidth.toPx() }
             val animating = targetPage >= 0
 
@@ -1972,16 +1994,16 @@ internal fun PagedReader(
                                 if (targetPage < 0) {
                                     // 拖动一小段后锁定方向与目标页，随后进度直接跟手
                                     if (abs(acc) > 3f) {
-                                        val next = acc < 0f
-                                        val destination = flipIndex() + if (next) 1 else -1
+                                        val turn = if (acc < 0f) ReaderTurnDirection.NEXT else ReaderTurnDirection.PREVIOUS
+                                        val destination = flipIndex() + turn.step
                                         if (destination in flipPages.indices) {
-                                            forward = next
+                                            coverTurn = turn
                                             targetPage = destination
                                         }
                                     }
                                 } else {
                                     // 朝翻页方向的位移映射成进度；拖回起点则退回到 0
-                                    val signed = if (forward) -acc else acc
+                                    val signed = -acc * coverTurn.step
                                     turnProgress =
                                         (signed / size.width.toFloat().coerceAtLeast(1f))
                                             .coerceIn(0f, 1f)
@@ -2009,7 +2031,6 @@ internal fun PagedReader(
                         onToggleMenu = { toggleMenu() }
                     )
             ) {
-                // 旧页留在底部不动，新页从右侧（向后翻时从左侧）滑入
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -2023,9 +2044,8 @@ internal fun PagedReader(
                             .fillMaxSize()
                             .zIndex(1f)
                             .graphicsLayer {
-                                // 从右侧（向后翻时从左侧）滑入，位移在图层里算，拖动时不触发重组
-                                val direction = if (forward) 1f else -1f
-                                translationX = direction * pageWidthPx * (1f - turnProgress)
+                                // 位移在图层里算，拖动时不触发重组。
+                                translationX = coverTurn.step * pageWidthPx * (1f - turnProgress)
                                 shadowElevation = 10.dp.toPx()
                                 shape = RectangleShape
                             }
@@ -2035,7 +2055,9 @@ internal fun PagedReader(
                 }
             }
         }
-        ReaderSelectionOverlay(selection, onBookmarkSelection, onNoteSelection)
+        if (selection.active) {
+            Box(safeViewport) { ReaderSelectionOverlay(selection, onBookmarkSelection, onNoteSelection) }
+        }
     }
 }
 

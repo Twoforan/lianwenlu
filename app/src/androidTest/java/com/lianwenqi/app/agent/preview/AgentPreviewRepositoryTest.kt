@@ -11,6 +11,7 @@ import com.lianwenqi.app.agent.data.entity.AgentMessageRole
 import com.lianwenqi.app.agent.data.entity.AgentTaskStatus
 import com.lianwenqi.app.agent.tool.AgentExecutionContext
 import com.lianwenqi.app.data.AppDatabase
+import com.lianwenqi.app.data.GeneratedContentWriteMode
 import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.data.entity.Volume
@@ -578,6 +579,111 @@ class AgentPreviewRepositoryTest {
             AgentContentPreviewCodec.decode(message.content)!!.copy(sourceContentHash = null)
         )
         assertNotNull(AgentContentPreviewCodec.decode(message.content)!!.sourceContentHash)
+    }
+
+    @Test
+    fun 自动写入空章按设置过滤格式并保存原稿和最新基线() = runBlocking {
+        val fixture = generatedFixture(content = "　 \n")
+        val generated = "**新正文**"
+        val saved = previews.saveGeneratedContent(
+            fixture.execution, fixture.chapter, generated, GeneratedContentWriteMode.ASK_IF_NOT_EMPTY
+        )
+        assertEquals(AgentGenerationAction.WRITTEN, saved.action)
+        val draft = previews.readerTarget(fixture.sessionId, saved.messageId).preview
+        assertEquals(saved.action, draft.generationAction)
+        assertEquals(generated, draft.text)
+        val chapter = requireNotNull(db.chapterDao().getById(fixture.chapter.id))
+        assertEquals("新正文", chapter.content)
+        assertEquals(fixture.chapter.summary, chapter.summary)
+        assertEquals(fixture.chapter.lastCursor, chapter.lastCursor)
+        previews.writeContentDraft(fixture.sessionId, saved.messageId, draft.copy(text = "修改后"))
+        assertEquals("修改后", db.chapterDao().getById(chapter.id)?.content)
+    }
+
+    @Test
+    fun 自动写入检查未保存的编辑稿并同步后台生成结果() = runBlocking {
+        val fixture = generatedFixture(content = "")
+        var buffer = "刚输入的内容"
+        val editor = com.lianwenqi.app.data.OpenChapterEditor(
+            fixture.bookId, fixture.chapter.id, { fixture.chapter.title }, { buffer }, { buffer = it }
+        )
+        previews.openEditor = { book, chapter -> editor.takeIf { it.bookId == book && it.chapterId == chapter } }
+        val ask = previews.saveGeneratedContent(
+            fixture.execution, fixture.chapter, "新稿", GeneratedContentWriteMode.ASK_IF_NOT_EMPTY
+        )
+        assertEquals(AgentGenerationAction.CONFIRM_OVERWRITE, ask.action)
+        assertEquals("刚输入的内容", buffer)
+        assertEquals("", db.chapterDao().getById(fixture.chapter.id)?.content)
+        val saved = previews.saveGeneratedContent(
+            fixture.execution, fixture.chapter, "**替换稿**", GeneratedContentWriteMode.OVERWRITE
+        )
+        assertEquals(AgentGenerationAction.WRITTEN, saved.action)
+        assertEquals("替换稿", buffer)
+        assertEquals(buffer, db.chapterDao().getById(fixture.chapter.id)?.content)
+    }
+
+    @Test
+    fun 自动写入已有正文先询问且确认前再次修改时拒绝覆盖() = runBlocking {
+        val fixture = generatedFixture(content = "")
+        val edited = fixture.chapter.copy(content = "生成期间已有手动修改")
+        db.chapterDao().update(edited)
+        val saved = previews.saveGeneratedContent(
+            fixture.execution, fixture.chapter, "待确认正文", GeneratedContentWriteMode.ASK_IF_NOT_EMPTY
+        )
+        assertEquals(AgentGenerationAction.CONFIRM_OVERWRITE, saved.action)
+        val draft = previews.readerTarget(fixture.sessionId, saved.messageId).preview
+        assertEquals(saved.action, draft.generationAction)
+        assertEquals(edited, db.chapterDao().getById(edited.id))
+        db.chapterDao().update(edited.copy(content = "弹窗期间又有修改"))
+        expectRejected { previews.writeContentDraft(fixture.sessionId, saved.messageId, draft) }
+        assertEquals("弹窗期间又有修改", db.chapterDao().getById(edited.id)?.content)
+    }
+
+    @Test
+    fun 待确认草稿重启后仍能处理且取消和写入都会清除请求() = runBlocking {
+        val fixture = generatedFixture()
+        val session = fixture.sessionId
+        val mode = GeneratedContentWriteMode.ASK_IF_NOT_EMPTY
+        val first = previews.saveGeneratedContent(fixture.execution, fixture.chapter, "保留这份草稿", mode).messageId
+        val second = previews.saveGeneratedContent(fixture.execution, fixture.chapter, "待写入草稿", mode).messageId
+        reopenDatabase()
+        val pending = previews.readerTarget(session, first).preview
+        assertEquals(AgentGenerationAction.CONFIRM_OVERWRITE, pending.generationAction)
+        expectRejected { previews.dismissContentOverwrite(session + 1, first) }
+        assertEquals(pending, previews.readerTarget(session, first).preview)
+        previews.dismissContentOverwrite(session, first)
+        previews.dismissContentOverwrite(session, first)
+        expectRejected { previews.writeContentDraft(session, first, pending) }
+        assertEquals(fixture.chapter, db.chapterDao().getById(fixture.chapter.id))
+        val draft = previews.readerTarget(session, second).preview
+        assertEquals(AgentGenerationAction.CONFIRM_OVERWRITE, draft.generationAction)
+        previews.writeContentDraft(session, second, draft.copy(text = "最终稿"))
+        previews.dismissContentOverwrite(session, second)
+        reopenDatabase()
+        assertEquals(pending.copy(generationAction = AgentGenerationAction.PREVIEW), previews.readerTarget(session, first).preview)
+        val written = previews.readerTarget(session, second).preview
+        assertEquals(AgentGenerationAction.WRITTEN, written.generationAction)
+        assertEquals("最终稿", written.text)
+        assertEquals(written.text, db.chapterDao().getById(fixture.chapter.id)?.content)
+    }
+
+    @Test
+    fun 自动覆盖会替换完整手改正文且拒绝空白暂停和跨书写入() = runBlocking {
+        val fixture = generatedFixture()
+        db.chapterDao().update(fixture.chapter.copy(content = "生成期间的作者手改正文"))
+        val generated = "**替换整章**"
+        val mode = GeneratedContentWriteMode.OVERWRITE
+        val saved = previews.saveGeneratedContent(fixture.execution, fixture.chapter, generated, mode, filterMarkdown = false)
+        assertEquals(AgentGenerationAction.WRITTEN, saved.action)
+        assertEquals(generated, db.chapterDao().getById(fixture.chapter.id)?.content)
+        expectRejected { previews.saveGeneratedContent(fixture.execution, fixture.chapter, "   ", mode) }
+        expectRejected { previews.saveGeneratedContent(fixture.execution.copy(bookId = fixture.bookId + 1), fixture.chapter, "跨书", mode) }
+        updateTask(fixture.taskId, pauseRequested = true)
+        expectRejected { previews.saveGeneratedContent(fixture.execution, fixture.chapter, "已暂停", mode) }
+        updateTask(fixture.taskId, cancelRequested = true)
+        expectRejected { previews.saveGeneratedContent(fixture.execution, fixture.chapter, "已取消", mode) }
+        assertEquals(generated, db.chapterDao().getById(fixture.chapter.id)?.content)
+        assertEquals(1, sessions.getMessages(fixture.sessionId).size)
     }
 
     @Test

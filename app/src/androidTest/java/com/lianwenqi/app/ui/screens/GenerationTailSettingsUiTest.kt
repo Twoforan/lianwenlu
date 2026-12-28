@@ -1,6 +1,7 @@
 package com.lianwenqi.app.ui.screens
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +30,12 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -41,6 +47,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -53,6 +60,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.lianwenqi.app.LianWenQiApplication
 import com.lianwenqi.app.ui.components.GenerationOptionsMenu
 import com.lianwenqi.app.ui.theme.AppTypography
+import com.lianwenqi.app.ui.theme.LianWenQiTheme
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -143,17 +151,18 @@ class GenerationTailSettingsUiTest {
         try {
             compose.setContent {
                 CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
-                    MaterialTheme(colorScheme = lightColorScheme(), typography = AppTypography) {
+                    LianWenQiTheme(darkTheme = false) {
                         when (surface) {
                             0 -> AiChatScreen(initialBookId = bookId)
-                            1 -> AiAssistantDrawer(true, bookId, chapterId, {}, {}, {}, {}, {}, {}, { _, _ -> })
+                            1 -> AiAssistantDrawer(true, bookId, chapterId, { surface = 2 }, {}, {}, {}, {}, {}, { _, _ -> })
                         }
                     }
                 }
             }
             openMenuWhenReady()
+            compose.onNode(hasText("更多") and hasAnyAncestor(isPopup())).assertDoesNotExist()
             compose.onNodeWithText("生成正文时参考上一章末尾 7 个自然段").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("尾部衔接").assertIsOff().performClick()
+            compose.onNodeWithText("尾部衔接").assertIsOff().assertIsDisplayed().performClick()
             runBlocking { withTimeout(5_000) { prefs.genContentTailEnabled.first { it } } }
             compose.waitUntil(5_000) {
                 runCatching { compose.onNodeWithText("尾部衔接").assertIsOn() }.isSuccess
@@ -165,7 +174,7 @@ class GenerationTailSettingsUiTest {
             compose.runOnIdle { stores.forEach { it.clear() }; owner = newOwner(); surface = 1 }
             openMenuWhenReady()
             compose.onNodeWithText("生成正文时参考上一章末尾 7 个自然段").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("尾部衔接").assertIsOn().performClick()
+            compose.onNodeWithText("尾部衔接").assertIsOn().assertIsDisplayed().performClick()
             runBlocking { withTimeout(5_000) { prefs.genContentTailEnabled.first { !it } } }
             compose.waitUntil(5_000) {
                 runCatching { compose.onNodeWithText("尾部衔接").assertIsOff() }.isSuccess
@@ -173,6 +182,41 @@ class GenerationTailSettingsUiTest {
             compose.onNodeWithText("尾部衔接").assertIsOff()
             assertEquals(7, runBlocking { prefs.genContentTailParagraphs.first() })
             saveScreenshot("tail-menu-sidebar-disabled", compose.onNode(isPopup()))
+            saveScreen("sidebar-generation-menu")
+
+            compose.onNode(hasText("更多") and hasAnyAncestor(isPopup())).performScrollTo().performClick()
+            compose.waitUntil(5_000) { compose.onAllNodes(isPopup()).fetchSemanticsNodes().isEmpty() }
+            val inDialog = hasAnyAncestor(isDialog())
+            compose.onNode(hasText("生成偏好") and inDialog).assertIsDisplayed()
+            compose.onNodeWithText("工具库").assertDoesNotExist()
+            compose.onNode(hasText("生成设置") and inDialog).assertIsDisplayed()
+            compose.onNode(hasText("生成内容") and inDialog).assertIsDisplayed()
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("7 段").fetchSemanticsNodes().isNotEmpty() }
+            val savedRange = runBlocking { prefs.genSummaryWordRange.first() }
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("当前保存范围：${savedRange.first} ～ ${savedRange.last} 字")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            saveScreen("generation-preferences")
+            val draft = if (savedRange.first == 111) "112" else "111"
+            val summaryMin = compose.onAllNodes(hasSetTextAction() and inDialog).onFirst()
+            summaryMin.performScrollTo().performTextReplacement(draft)
+            compose.onNodeWithContentDescription("增加衔接段数").performScrollTo().performClick()
+            runBlocking { withTimeout(5_000) { prefs.genContentTailParagraphs.first { it == 8 } } }
+            compose.onNode(hasText("写入设置") and inDialog).performClick()
+            compose.onNodeWithContentDescription("生成正文后自动写入").performScrollTo().assertIsDisplayed()
+            saveScreen("generation-write-settings")
+            compose.onNode(hasText("生成设置") and inDialog).performClick()
+            compose.onNode(hasText("8 段") and inDialog).performScrollTo().assertIsDisplayed()
+            compose.onNode(hasText("生成正文") and inDialog).performScrollTo().assertIsDisplayed()
+            saveScreen("generation-content")
+            summaryMin.performScrollTo().assertTextContains(draft)
+            compose.onNodeWithContentDescription("关闭生成偏好").performClick()
+            compose.onNode(isDialog()).assertDoesNotExist()
+            assertEquals(savedRange, runBlocking { prefs.genSummaryWordRange.first() })
+            openMenuWhenReady()
+            compose.onNodeWithText("生成正文时参考上一章末尾 8 个自然段").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("尾部衔接").assertIsOff()
         } finally {
             compose.runOnIdle { surface = 2 }
             compose.waitForIdle()
@@ -199,6 +243,7 @@ class GenerationTailSettingsUiTest {
             }
         }
         compose.onNodeWithContentDescription("生成设置").performClick()
+        compose.onNode(hasText("更多") and hasAnyAncestor(isPopup())).assertDoesNotExist()
         compose.onNodeWithText("尾部衔接").assertDoesNotExist()
         compose.onNodeWithText("衔接段数：AI 工具 → 生成设置").assertDoesNotExist()
         compose.onNodeWithText("非流式接收").assertIsOff().performClick().assertIsOn()
@@ -244,6 +289,7 @@ class GenerationTailSettingsUiTest {
         compose.onNodeWithContentDescription("生成设置").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("尾部衔接").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
     }
 
     private fun assertCompleteGlyphs(label: String, diagnostics: File) {
@@ -301,10 +347,23 @@ class GenerationTailSettingsUiTest {
     private fun screenshotDirectory() = requireNotNull(InstrumentationRegistry.getInstrumentation().targetContext
         .getExternalFilesDir("ui-test-screenshots")).apply { assertTrue(isDirectory || mkdirs()) }
 
+    private fun saveScreen(name: String) {
+        compose.waitForIdle()
+        // Window transitions and the pressed ripple can outlast Compose idleness.
+        SystemClock.sleep(500)
+        val bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        saveBitmap(name, bitmap)
+    }
+
     private fun saveScreenshot(name: String, node: SemanticsNodeInteraction) {
+        saveBitmap(name, node.captureToImage().asAndroidBitmap())
+    }
+
+    private fun saveBitmap(name: String, bitmap: Bitmap) {
         File(screenshotDirectory(), "$name.png").outputStream().use {
-            assertTrue(node.captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it))
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
+        bitmap.recycle()
     }
 
     private companion object {

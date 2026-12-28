@@ -10,6 +10,7 @@ import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.data.entity.OutlineItem
 import com.lianwenqi.app.data.entity.StyleProfile
 import com.lianwenqi.app.data.entity.Volume
+import com.lianwenqi.app.data.volume.outlineContentFingerprint
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -64,6 +65,89 @@ class BackupRepositorySelectionTest {
     private suspend fun load(file: File): BackupPayload {
         files += file
         return repository.readBackup(Uri.fromFile(file)).also { imports += it }
+    }
+
+    @Test
+    fun actualChangesOnlyAndDeletionNeverTouchesOtherSnapshotsOrText() = runBlocking {
+        val id = seed("版本删除回归")
+        val versions = OutlineVersionRepository(db)
+        val original = versions.saveOriginal(id, versions.snapshot(id))
+        val volume = db.volumeDao().getByBook(id).single().id
+        val outlines = OutlineRepository(db)
+        suspend fun submit(value: String, conflict: Boolean = false) {
+            val row = outlines.getOutline(id).single()
+            val command = OutlineWriteCommand(1, "UPDATE", row.id, row.category, row.title, value,
+                row.updatedAt, if (conflict) "已变动" else outlineContentFingerprint(row.content))
+            versions.applyVolumeChanges(id, volume) { outlines.applyOutlineWrites(id, listOf(command)) }
+        }
+        submit("设定")
+        submit("冲突", true)
+        versions.applyVolumeChanges(id, volume) { emptyList() }
+        assertEquals(listOf(original), versions.list(id).map { it.id })
+        submit("第一版")
+        submit("第一版")
+        submit("第二版")
+        val histories = versions.list(id).filterNot { it.isOriginal }
+        assertEquals(listOf("第二版", "第一版"), histories.map { versions.load(id, it.id).items.single().content })
+        assertTrue(histories.all { it.volumeId == volume })
+        assertTrue(runCatching { versions.saveManual(id, "重复") }.isFailure)
+        assertTrue(runCatching { versions.deleteHistory(id, original) }.isFailure)
+        assertTrue(runCatching { versions.deleteHistory(id + 1, histories.first().id) }.isFailure)
+        versions.deleteHistory(id, histories.first().id)
+        assertTrue(db.outlineVersionDao().chunks(histories.first().id).isEmpty())
+        assertEquals(listOf(original, histories.last().id), versions.list(id).map { it.id })
+        assertEquals("设定", versions.load(id, original).items.single().content)
+        assertEquals("第二版", outlines.getOutline(id).single().content)
+        assertEquals("正文", db.chapterDao().getByBook(id).single().content)
+        submit("第二版")
+        assertEquals(2, versions.list(id).size)
+    }
+
+    @Test
+    fun outlineBackupRemapsMissingAndRenamedItemsBeforeRestore() = runBlocking {
+        val id = seed("版本备份回归")
+        val dao = db.outlineDao()
+        val versions = OutlineVersionRepository(db, prefs)
+        val first = dao.getByBook(id).single()
+        val retired = dao.insert(OutlineItem(bookId = id, title = "旧角色"))
+        val original = versions.saveOriginal(id, versions.snapshot(id))
+        dao.update(first.copy(title = "新名字"))
+        versions.saveManual(id, "改名")
+        dao.deleteById(retired)
+        val volume = db.volumeDao().getByBook(id).single().id
+        versions.applyVolumeChanges(id, volume) {
+            OutlineRepository(db).applyOutlineWrites(id, listOf(OutlineWriteCommand(1, "ADD", null, "地点",
+                "渡口", "湖边", 0, "")))
+        }
+        val books = setOf(BackupSections.BOOKS)
+        val excluded = load(repository.createBackupZip(books, setOf(id), setOf(BackupBookContentSections.CHAPTER_CONTENT)))
+        assertTrue(excluded.books.single().outlineVersions.isEmpty())
+        val backup = load(repository.createBackupZip(books, setOf(id), setOf(BackupBookContentSections.OUTLINES)))
+        assertEquals(3, backup.books.single().outlineVersions.size)
+        repository.restore(backup.copy(books = listOf(backup.books.single().copy(title = "新版本书"))), false, books)
+        val newBook = db.bookDao().findByTitle("新版本书")!!.id
+        val infos = versions.list(newBook)
+        val baseId = infos.single { it.isOriginal }.id
+        val base = versions.load(newBook, baseId)
+        val manual = versions.load(newBook, infos.single { it.name == "改名" }.id)
+        assertNotEquals(original, baseId)
+        assertEquals(base.items.map { it.id }, manual.items.map { it.id })
+        assertTrue(base.items.none { it.id == first.id || it.id == retired || it.bookId != newBook })
+        val history = infos.single { it.volumeId != null }
+        val scope = versions.load(newBook, history.id)
+        assertEquals(db.volumeDao().getByBook(newBook).single().id, history.volumeId)
+        assertEquals(listOf(history.volumeId), scope.volumeIds)
+        assertEquals(db.chapterDao().getByBook(newBook).map { it.id }, scope.chapterIds)
+        val current = versions.snapshot(newBook)
+        val renamed = current.items.single { it.title == "新名字" }
+        assertEquals(base.items.first().id, renamed.id)
+        val edits = OutlineVersionEdits(db, prefs)
+        dao.update(renamed.copy(title = "再次改名"))
+        assertTrue(runCatching { edits.restoreCurrent(newBook, baseId, current) }.isFailure)
+        edits.restoreCurrent(newBook, baseId, versions.snapshot(newBook))
+        assertTrue(versions.snapshot(newBook).sameOutline(base))
+        assertEquals("新名字", dao.getById(first.id)!!.title)
+        assertEquals(3, versions.list(newBook).size)
     }
 
     @Test

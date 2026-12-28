@@ -1,5 +1,7 @@
 package com.lianwenqi.app.agent.tool
 
+import com.lianwenqi.app.agent.preview.AgentGenerationAction
+import com.lianwenqi.app.agent.preview.SavedAgentContent
 import com.lianwenqi.app.ai.AiError
 import com.lianwenqi.app.ai.AiRequest
 import com.lianwenqi.app.ai.AiResult
@@ -32,6 +34,7 @@ class AgentGenerationTraceRegressionTest {
     private fun generation(
         send: suspend (((String, String) -> Unit)?) -> AiResult = { AiResult.ok("完整生成正文") },
         preview: suspend (AgentExecutionContext, Chapter, String) -> Long = { _, _, _ -> 99 },
+        action: AgentGenerationAction = AgentGenerationAction.PREVIEW,
         style: String = "文风要求",
         toolName: String = "generate_chapter_content",
         traceWriter: suspend (Long, String) -> Unit = { _, _ -> }
@@ -42,7 +45,9 @@ class AgentGenerationTraceRegressionTest {
         memoryRetrieve = { _, _, _ -> emptyList() }, modelIdOfTask = { 7 },
         summaryWordRange = { 1..100_000 }, contentWordRange = { 1..100_000 },
         generationService = ChapterGenerationService { _, _, onDelta -> send(onDelta) },
-        saveGeneratedContentPreview = preview,
+        saveGeneratedContentPreview = { execution, snapshot, generated ->
+            SavedAgentContent(preview(execution, snapshot, generated), action)
+        },
         updateToolExecutionResult = traceWriter
     ).create().single { it.name == toolName }
 
@@ -127,6 +132,24 @@ class AgentGenerationTraceRegressionTest {
         assertEquals(1, previewCalls)
         assertTrue(payload.getValue("note").jsonPrimitive.content.contains("等待用户"))
         assertFalse(result.summary.contains("已写入章节"))
+    }
+
+    @Test fun contentReportsOnlyCommittedAutomaticWritesAndAlwaysKeepsTheDraft() = runBlocking {
+        for (action in listOf(AgentGenerationAction.CONFIRM_OVERWRITE, AgentGenerationAction.WRITTEN)) {
+            val result = generation(action = action).execute(args, context)
+            assertTrue(result.success)
+            val payload = Json.parseToJsonElement(result.contentJson).jsonObject
+            val written = action == AgentGenerationAction.WRITTEN
+            assertEquals(written, payload.getValue("written").jsonPrimitive.boolean)
+            assertTrue(payload.getValue("previewSaved").jsonPrimitive.boolean)
+            assertEquals(99L, payload.getValue("previewMessageId").jsonPrimitive.long)
+            assertEquals(written, result.summary.contains("已写入章节"))
+            val note = payload.getValue("note").jsonPrimitive.content
+            assertTrue(note.contains(if (written) "已按用户设置写入" else "等待用户确认是否覆盖"))
+        }
+        val synopsis = generation(toolName = "generate_chapter_synopsis", action = AgentGenerationAction.WRITTEN)
+            .execute(args, context)
+        assertFalse(Json.parseToJsonElement(synopsis.contentJson).jsonObject.getValue("written").jsonPrimitive.boolean)
     }
 
     @Test fun successfulSynopsisAndContentKeepReasoningInTheirFullResults() = runBlocking {

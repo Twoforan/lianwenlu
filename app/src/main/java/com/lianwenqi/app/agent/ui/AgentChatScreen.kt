@@ -110,7 +110,10 @@ import com.lianwenqi.app.agent.data.entity.AgentTaskStatus
 import com.lianwenqi.app.agent.data.entity.AgentWorkMode
 import com.lianwenqi.app.agent.data.entity.AgentWritePermissionPolicy
 import com.lianwenqi.app.agent.data.entity.AgentReferenceMode
+import com.lianwenqi.app.agent.preview.AgentContentPreview
 import com.lianwenqi.app.agent.preview.AgentContentPreviewCodec
+import com.lianwenqi.app.agent.preview.AgentContentPreviewType
+import com.lianwenqi.app.agent.preview.AgentGenerationAction
 import com.lianwenqi.app.agent.preview.AgentPreviewReaderTarget
 import com.lianwenqi.app.agent.model.AgentPlan
 import com.lianwenqi.app.agent.model.AgentRiskLevel
@@ -134,6 +137,8 @@ import com.lianwenqi.app.ui.screens.AttachmentPreviewDialog
 import com.lianwenqi.app.ui.screens.BookPickerDialog
 import com.lianwenqi.app.ui.screens.ChatComposer
 import com.lianwenqi.app.ui.screens.ChapterPickerDialog
+import com.lianwenqi.app.ui.screens.ChapterOverwriteDialog
+import com.lianwenqi.app.ui.screens.ChapterOverwriteTarget
 import com.lianwenqi.app.ui.screens.OutlinePickerDialog
 import com.lianwenqi.app.ui.screens.TEXT_FILE_MIME_TYPES
 import com.lianwenqi.app.ui.screens.PendingAttachmentTray
@@ -149,6 +154,7 @@ import kotlin.math.roundToInt
 @Composable
 fun AgentChatScreen(
     onModeChange: (String) -> Unit,
+    active: Boolean = true,
     onPreviewBook: (Long, Long) -> Unit = { _, _ -> },
     onPreviewDraft: (AgentPreviewReaderTarget) -> Unit = { onPreviewBook(it.bookId, it.chapterId) }
 ) {
@@ -242,25 +248,28 @@ fun AgentChatScreen(
     var contentPreviewId by remember(currentSessionId) { mutableStateOf<Long?>(null) }
     var previewSaving by remember(currentSessionId) { mutableStateOf(false) }
     var previewError by remember(currentSessionId) { mutableStateOf<String?>(null) }
-    var previewBaselineSessionId by remember { mutableStateOf<Long?>(null) }
-    var knownPreviewMessageIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    // Room 初始历史快照只作基线；新生成正文消息到达时自动打开可编辑草稿弹窗。
+    var knownPreviewMessageIds by remember(currentSessionId) { mutableStateOf<Set<Long>?>(null) }
+    val context = LocalContext.current
+    // 普通预览和写入提示只展示本次新增的消息。待确认草稿则以持久化状态为准。
     LaunchedEffect(currentSessionId, messagesLoadedSessionId, messages) {
         val sessionId = currentSessionId ?: return@LaunchedEffect
         if (messagesLoadedSessionId != sessionId) return@LaunchedEffect
         val previews = messages.filter { it.kind == AgentMessageKind.CONTENT_PREVIEW }
-        if (previewBaselineSessionId != sessionId) {
-            previewBaselineSessionId = sessionId
-            knownPreviewMessageIds = previews.mapTo(mutableSetOf()) { it.id }
-            return@LaunchedEffect
+        val known = knownPreviewMessageIds
+        knownPreviewMessageIds = previews.mapTo(mutableSetOf()) { it.id }
+        if (known == null) return@LaunchedEffect
+        for (message in previews) {
+            if (message.id in known) continue
+            val draft = AgentContentPreviewCodec.decode(message.content) ?: continue
+            if (draft.type != AgentContentPreviewType.CONTENT) continue
+            when (draft.generationAction) {
+                AgentGenerationAction.PREVIEW -> if (contentPreviewId == null) contentPreviewId = message.id
+                AgentGenerationAction.CONFIRM_OVERWRITE -> Unit
+                AgentGenerationAction.WRITTEN -> if (active) android.widget.Toast.makeText(
+                    context, "已自动写入《${draft.title}》正文", android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
         }
-        val newPreviews = previews.filter { it.id !in knownPreviewMessageIds }
-        if (newPreviews.isEmpty()) return@LaunchedEffect
-        knownPreviewMessageIds = knownPreviewMessageIds + newPreviews.map { it.id }
-        val generatedContent = newPreviews.lastOrNull { message ->
-            AgentContentPreviewCodec.decode(message.content)?.type == "CONTENT"
-        }
-        if (generatedContent != null && contentPreviewId == null) contentPreviewId = generatedContent.id
     }
     var renaming by remember { mutableStateOf<AgentSession?>(null) }
     var editingMessageId by remember { mutableStateOf<Long?>(null) }
@@ -288,7 +297,6 @@ fun AgentChatScreen(
     var showLinkDialog by remember { mutableStateOf(false) }
     var linkInput by remember { mutableStateOf("") }
     var previewAttachment by remember { mutableStateOf<ChatAttachment?>(null) }
-    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val imagePicker = rememberLauncherForActivityResult(
@@ -1052,13 +1060,26 @@ fun AgentChatScreen(
     }
     }
 
-    val previewMessage = messages.firstOrNull {
-        it.id == contentPreviewId && it.kind == AgentMessageKind.CONTENT_PREVIEW
+    // 相邻页也会在拖动中参与绘制，确认写入和正文预览只能在聊天页停稳后弹出。
+    if (!active) return
+
+    // Room 按消息顺序提供待确认项，包括不在此页时由后台完成的生成。处理完一条再展示下一条。
+    val selection = remember(currentSessionId, messageSnapshot, contentPreviewId) {
+        if (messagesLoadedSessionId != currentSessionId) return@remember null
+        val requested = contentPreviewId
+        val pending = AgentGenerationAction.CONFIRM_OVERWRITE
+        messages.firstNotNullOfOrNull { message ->
+            if (message.sessionId != currentSessionId || message.kind != AgentMessageKind.CONTENT_PREVIEW ||
+                message.role != AgentMessageRole.ASSISTANT) return@firstNotNullOfOrNull null
+            if (requested != null && message.id != requested) return@firstNotNullOfOrNull null
+            // 先跳过不含待确认标记的长正文，只有解码后的状态才决定是否弹窗。
+            if (requested == null && pending.name !in message.content) return@firstNotNullOfOrNull null
+            val draft = AgentContentPreviewCodec.decode(message.content) ?: return@firstNotNullOfOrNull null
+            if (requested != null || draft.generationAction == pending) message to draft else null
+        }
     }
-    val selectedPreview = remember(previewMessage?.content) {
-        previewMessage?.content?.let(AgentContentPreviewCodec::decode)
-    }
-    if (selectedPreview != null && previewMessage != null) {
+    if (selection != null) {
+        val (previewMessage, selectedPreview) = selection
         val previewSessionId = currentSessionId
         var previewSubtitle by remember(previewSessionId, previewMessage.id, selectedPreview.title) {
             mutableStateOf(selectedPreview.title)
@@ -1075,7 +1096,36 @@ fun AgentChatScreen(
                 } ?: selectedPreview.title
             }
         }
-        key(previewMessage.id) {
+        val id = previewMessage.id
+        fun submitDraft(action: suspend (Long, Long) -> String?) {
+            if (previewSaving) return
+            val sessionId = previewMessage.sessionId
+            previewSaving = true
+            previewError = null
+            scope.launch {
+                try {
+                    val error = action(sessionId, id)
+                    if (currentSessionId == sessionId) {
+                        previewError = error
+                        contentPreviewId = if (error == null) null else id
+                    }
+                } finally {
+                    if (currentSessionId == sessionId) previewSaving = false
+                }
+            }
+        }
+        fun writeDraft(edited: AgentContentPreview) = submitDraft { sessionId, messageId ->
+            vm.writeContentPreview(sessionId, messageId, edited)
+        }
+        if (contentPreviewId == null && selectedPreview.generationAction == AgentGenerationAction.CONFIRM_OVERWRITE) key(id) {
+            ChapterOverwriteDialog(
+                target = ChapterOverwriteTarget.CONTENT,
+                chapterTitle = previewSubtitle,
+                formatContent = false,
+                onDismiss = { submitDraft(vm::dismissContentOverwrite) },
+                onConfirm = { writeDraft(selectedPreview) }
+            )
+        } else key(previewMessage.id) {
         AgentContentPreviewDialog(
             preview = selectedPreview,
             saving = previewSaving,
@@ -1168,25 +1218,7 @@ fun AgentChatScreen(
                     }
                 }
             },
-            onWriteChapter = { edited ->
-                val sessionId = previewSessionId ?: return@AgentContentPreviewDialog
-                if (!previewSaving) {
-                    previewSaving = true
-                    previewError = null
-                    val savingId = previewMessage.id
-                    scope.launch {
-                        try {
-                            val error = vm.writeContentPreview(sessionId, savingId, edited)
-                            if (currentSessionId == sessionId && contentPreviewId == savingId) {
-                                previewError = error
-                                if (error == null) contentPreviewId = null
-                            }
-                        } finally {
-                            if (currentSessionId == sessionId) previewSaving = false
-                        }
-                    }
-                }
-            },
+            onWriteChapter = ::writeDraft,
             onPreviewChapter = { edited ->
                 val sessionId = previewSessionId ?: return@AgentContentPreviewDialog
                 if (!previewSaving) {
@@ -1740,9 +1772,11 @@ private fun AgentToolsDialog(tools: List<AgentToolInfo>, onDismiss: () -> Unit) 
                 id = tool.key,
                 name = tool.name,
                 description = when {
-                    tool.generation -> "生成（仅预览，需另行确认写入）"
+                    tool.key == "generate_chapter_content" -> AGENT_GENERATED_CONTENT_NOTICE
+                    tool.key == "update_chapter_content" -> "覆盖章节正文前需逐项确认"
+                    tool.generation -> "仅生成草稿，不自动写入"
                     tool.readOnly -> "只读"
-                    else -> "写入（需确认）"
+                    else -> "按写入权限和操作风险处理"
                 }
             )
         },

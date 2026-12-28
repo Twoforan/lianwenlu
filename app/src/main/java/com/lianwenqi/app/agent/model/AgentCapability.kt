@@ -42,7 +42,7 @@ object AgentCapabilityCatalog {
         AgentCapability("ANALYZE_PLOT_CONSISTENCY", "分析剧情一致性", "检查剧情、设定与前文是否冲突"),
         AgentCapability("GENERATE_REPORT", "生成分析报告", "把分析结果整理为报告"),
         AgentCapability("GENERATE_SYNOPSIS", "生成章节梗概", "调用现有梗概生成能力生成草稿；只返回文本，不写入章节"),
-        AgentCapability("GENERATE_CONTENT", "生成章节正文", "调用现有正文生成能力生成草稿；只返回文本，不写入章节"),
+        AgentCapability("GENERATE_CONTENT", "生成章节正文", "生成可编辑的正文草稿，按用户的写入设置处理本章正文"),
         AgentCapability("PREVIEW_CONTENT", "预览正文草稿", "保存本次生成的正文预览，在 AI 回复后显示预览按钮；不写入书籍"),
         AgentCapability("PREVIEW_OUTLINE", "预览大纲草稿", "保存本次生成的大纲预览，在 AI 回复后显示预览按钮；不写入书籍"),
         AgentCapability("PREVIEW_SYNOPSIS", "预览梗概草稿", "保存本次生成的梗概预览，在 AI 回复后显示预览按钮；不写入书籍"),

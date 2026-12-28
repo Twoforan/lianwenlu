@@ -33,6 +33,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lianwenqi.app.agent.data.entity.AgentWritePermissionPolicy
 
+internal const val AGENT_GENERATED_CONTENT_NOTICE =
+    "生成正文单独遵循「通用 → AI 工具 → 写入设置」。同时开启自动写入和自动覆盖后，" +
+        "即使选择「每次操作都询问」，也会直接替换整章正文，包括手动修改的内容。"
+
 /** Agent 写入授权策略；使用与历史、模型设置一致的弹窗卡片和固定底部操作区。 */
 @Composable
 fun AgentWritePolicyDialog(
@@ -55,7 +59,7 @@ fun AgentWritePolicyDialog(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("写入权限", color = colors.ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                Text("设置 Agent 处理一般写入的方式", color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp)
+                Text("仅适用于后续的一般写入", color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp)
             }
             IconButton(onClick = onDismiss) {
                 Icon(Icons.Filled.Close, "关闭写入权限", Modifier.size(20.dp), tint = colors.muted)
@@ -70,14 +74,19 @@ fun AgentWritePolicyDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                "此设置只影响后续一般写入，不回溯已确认操作。新增默认关闭的偏好规则为低风险，可直接保存；编辑、删除和启停规则，以及覆盖正文等高风险操作始终需要逐项确认。",
+                AGENT_GENERATED_CONTENT_NOTICE,
+                color = colors.ink, fontSize = 12.sp, lineHeight = 18.sp,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+            Text(
+                "新增偏好规则默认关闭，可直接保存。编辑、删除或启停规则，以及用「写入章节正文」工具覆盖正文，都需逐项确认。",
                 color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp,
                 modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
             )
             AgentWritePermissionOption(
                 title = "每次操作都询问",
                 level = "低权限",
-                description = "一般写入逐项确认后执行；新增默认关闭的规则可直接保存。适合希望逐项把关的场景。",
+                description = "每项一般写入都要先经你确认。",
                 policy = AgentWritePermissionPolicy.ASK_EVERY_TIME,
                 selected = current == AgentWritePermissionPolicy.ASK_EVERY_TIME,
                 onClick = { onSelect(AgentWritePermissionPolicy.ASK_EVERY_TIME) }
@@ -85,7 +94,7 @@ fun AgentWritePolicyDialog(
             AgentWritePermissionOption(
                 title = "一般写入批量确认",
                 level = "中权限",
-                description = "一般写入汇总预览后可一次批准；高风险与破坏性操作仍单独确认。",
+                description = "可一次批准多项一般写入，高风险操作仍需逐项确认。",
                 policy = AgentWritePermissionPolicy.BATCH_CONFIRM,
                 selected = current == AgentWritePermissionPolicy.BATCH_CONFIRM,
                 onClick = { onSelect(AgentWritePermissionPolicy.BATCH_CONFIRM) }
@@ -93,7 +102,7 @@ fun AgentWritePolicyDialog(
             AgentWritePermissionOption(
                 title = "一般写入自动执行",
                 level = "高权限",
-                description = "梗概、大纲等一般写入自动执行；覆盖正文和高风险操作仍需确认。",
+                description = "自动保存梗概、大纲等一般写入，高风险操作仍需逐项确认。",
                 policy = AgentWritePermissionPolicy.AUTO_ALLOW_NORMAL,
                 selected = current == AgentWritePermissionPolicy.AUTO_ALLOW_NORMAL,
                 onClick = { onSelect(AgentWritePermissionPolicy.AUTO_ALLOW_NORMAL) }
