@@ -30,8 +30,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +48,23 @@ import com.lianwenqi.app.R
 @Composable
 internal fun settingsPageBackground(nightMode: Boolean): Color =
     appPalette(nightMode).page
+
+/** 磨砂首页把设置的底色移到整个分页区，避免滑动时半边屏幕突然变亮。设置子页仍自行铺底。 */
+@Composable
+internal fun settingsTabBackground(nightMode: Boolean): Color =
+    if (appColors.frosted) Color.Transparent else settingsPageBackground(nightMode)
+
+@Composable
+internal fun Modifier.settingsTabTint(fraction: () -> Float): Modifier {
+    val colors = appColors
+    if (!colors.frosted || colors.page.alpha == 0f) return this
+    // 原本 Scaffold 与其上方的标题栏 / 内容区各绘制一次底色，保留停稳时的明暗。
+    val tint = colors.page.compositeOver(colors.page)
+    return drawBehind {
+        val weight = fraction()
+        if (weight > 0f) drawRect(tint, alpha = weight)
+    }
+}
 
 /** 设置页顶部：标题与快捷入口，以及设计稿中的三段圆角切换栏。 */
 @Composable
@@ -66,7 +85,7 @@ internal fun SettingsPageHeader(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(settingsPageBackground(nightMode))
+            .background(settingsTabBackground(nightMode))
             .windowInsetsPadding(WindowInsets.statusBars)
     ) {
         Row(

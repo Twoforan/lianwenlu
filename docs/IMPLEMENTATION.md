@@ -1,6 +1,6 @@
 # 当前实现索引
 
-本索引描述仓库源码中已有的功能，便于从需求找到代码和测试。当前源码版本为 **Android 5.1.6 / versionCode 124** 与 **Windows 1.0.2**，Room 为 **v48**（45 → 46 增加书稿标识与同步指纹，46 → 47 新增独立阅读笔记表，47 → 48 保存大纲版本）。历史与本次变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
+本索引描述仓库源码中已有的功能，便于从需求找到代码和测试。当前源码版本为 **Android 5.1.6 / versionCode 125** 与 **Windows 1.0.2**，Room 为 **v48**（45 → 46 增加书稿标识与同步指纹，46 → 47 新增独立阅读笔记表，47 → 48 保存大纲版本）。历史与本次变更见 [更新日志](../CHANGELOG.md)，实际验证范围见 [验证记录](VALIDATION.md)。
 
 以下源码路径除特别标注外，均相对于 `app/src/main/java/com/lianwenqi/app/`。使用方法见 [项目 README](../README.md) 与 [内置说明书](../app/src/main/assets/manual.txt)，目录和构建规范见 [工作区说明](WORKSPACE.md)。
 
@@ -32,6 +32,7 @@ MainActivity / LianWenQiApplication
 
 | 功能 | 已有实现与主要入口 | 关键数据/服务 |
 | --- | --- | --- |
+| 首页磨砂背景 | `MainShell` 按标签提供壁纸，`FrostedPage` 按滑动位置混合原图和模糊图，`settingsTabTint` 在整个分页区绘制设置页底色 | `MainTabState.position`、`Prefs`、`FrostedGlassUiTest` |
 | 书架与书籍 | `BookshelfScreen` / `BookshelfViewModel`：封面、分组、置顶、排序、编辑/预览模式、删除与复制选项 | `BookRepository`；复制可选大纲/全部梗概/正文，复制大纲时另迁移分类偏好 |
 | 目录与分卷 | `BookDetailScreen`、`BookDetailCatalogUi`、`BookDetailManagementUi`：卷章创建、移动、排序、合并与批量管理 | `BookDetailViewModel` / `BookRepository`；大纲展开与最近章节偏好在 `Prefs` |
 | 作品大纲 | `BookDetailOutlineUi` / `BookDetailOutlineCreationUi`：分类、字段、常驻/可更新标记和条目编辑 | `OutlineRepository`、`OutlineFields`、`OutlineWritePlanner`；AI 导入在 `AiOutlineImporter` |

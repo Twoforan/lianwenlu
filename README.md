@@ -2,13 +2,15 @@
 
 一款把 **AI 对话融入写作流程** 的本地写作应用，提供 Android 版和 Windows 桌面版。
 
-## Android 5.1.6（2026-12-29）与 Windows 1.0.2
+## Android 5.1.6 修订版（2026-12-29）与 Windows 1.0.2
 
-全屏阅读时，打开菜单可以查看状态栏，收起菜单后正文仍在原位。文风蒸馏遇到长文请求失败，可以从失败的那一批开始缩小字数，不必重新导入样本。本次仅更新 Android，Windows 沿用 1.0.2。
+开启磨砂后，在书架、AI 聊天和设置之间滑动，壁纸、卡片和导航栏会随手指同步过渡。滑到一半往回拖，背景也会跟着退回。修订版还修复了滑入设置页时半边屏幕突然变亮的问题。
+
+已安装 5.1.6 初版（版本码 124）也可以直接更新到修订版（版本码 125）。从 5.1.5 升级还可获得全屏阅读、仿真翻页、系统字典和文风蒸馏改进。Windows 沿用 1.0.2。
 
 | 下载 | 使用方式 |
 | --- | --- |
-| [Android 5.1.6](https://github.com/Twoforan/lianwenlu/releases/download/v5.1.6/lianwenlu-release5.1.6.apk) | Android 8.0 及以上，arm64-v8a，版本码 124 |
+| [Android 5.1.6](https://github.com/Twoforan/lianwenlu/releases/download/v5.1.6/lianwenlu-release5.1.6.apk) | Android 8.0 及以上，arm64-v8a，版本码 125 |
 | [Windows 1.0.2 安装包](https://github.com/Twoforan/lianwenlu/releases/download/v5.1.5/Lianwenlu-1.0.2-Windows.exe) | 双击 EXE，为当前用户安装，可选程序目录 |
 | [Windows 1.0.2 便携版](https://github.com/Twoforan/lianwenlu/releases/download/v5.1.5/Lianwenlu-1.0.2-Windows.zip) | 完整解压到新文件夹，运行 Lianwenlu.exe |
 
@@ -59,7 +61,7 @@
 - **后台运行**：开启后通过常驻状态通知保持后台写作会话，切出应用后可继续 AI 请求；需允许通知、后台运行通知渠道及电池不受限制，空闲时不持有唤醒锁，可从通知直接关闭
 - **创作人格**：设置 → 通用 → 创作人格分析，导入 TXT / EPUB / DOCX，配置场景与综合模型，分层生成画像、深层心理、六价值及最终创作人格。报告和观点可修订、补写、启停，只根据已采纳观点重新提炼；支持后台暂停续跑、外发预览、补充概要、历史恢复与多模型绑定。全局分别控制梗概、正文、Agent 聊天和普通聊天，内部分析与协议任务不携带人格。当前界面为总览、画像、深层心理、六价值四页，详细实现和边界见 [V3 实现与验收](docs/CREATIVE_PERSONA_V3_IMPLEMENTATION.md)。
 - **后台文风蒸馏**默认每批约 50,000 字，按顺序处理全部样本。某批蒸馏失败后，可按原字数重试，也可从该批起改为每批约 12,000 字。已成功或跳过的批次保持不变，无需重新导入。支持离页运行、中途保存累计文风、更新档案或另存。失败批次可核对范围后手动跳过，任务保留检查点供恢复。
-- 当前源码为 **Android 5.1.6**（versionCode 124，minSdk 26 / targetSdk 35，Room v48）与 **Windows 1.0.2**。Android 从 5.1.5 升级时数据库版本不变。5.1.4 及更早版本无法直接打开升级后的数据库。见[配对与恢复指南](docs/DESKTOP_LAN.md)和[更新日志](CHANGELOG.md)。已发布的安装包见 [Releases](https://github.com/Twoforan/lianwenlu/releases/latest)。
+- 当前源码为 **Android 5.1.6**（versionCode 125，minSdk 26 / targetSdk 35，Room v48）与 **Windows 1.0.2**。Android 从 5.1.5 或 5.1.6 初版升级时数据库版本不变。5.1.4 及更早版本无法直接打开升级后的数据库。见[配对与恢复指南](docs/DESKTOP_LAN.md)和[更新日志](CHANGELOG.md)。已发布的安装包见 [Releases](https://github.com/Twoforan/lianwenlu/releases/latest)。
 - 文风管理的“标签”页可指定“梗概标签标注模型”：独立打标签请求使用所选模型，正文仍用当前写作模型；默认跟随，已有有效标签复用。适合选用不同额度池的模型分担标注消耗，共用额度池仍按供应商规则计次。
 - 压缩完成后的“待确认”弹窗统一浅深色卡片样式，固定标题及操作、长内容滚动；编辑完成先返回预览，确认后才使候选生效。
 - 检查更新开始下载后保留弹窗显示进度；点击“后台下载”收起弹窗并继续下载，右上角 X 取消本次下载并关闭，再次进入时重新检查。下载期间点击外部或系统返回不会误关闭。

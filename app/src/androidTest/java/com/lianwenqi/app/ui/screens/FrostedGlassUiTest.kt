@@ -4,9 +4,11 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
@@ -17,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
@@ -50,7 +53,95 @@ class FrostedGlassUiTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun highTransparencySwipeNeverExposesTheLightBaseBetweenWallpapers() {
+    fun highTransparencySwipeNeverExposesTheLightBaseBetweenWallpapers() = withWallpapers { blue, green ->
+        var useDefault by mutableStateOf(false)
+        compose.setContent {
+            LianWenQiTheme(darkTheme = false, frosted = true) {
+                CompositionLocalProvider(LocalNavigationTransparency provides 100) {
+                    val pager = rememberPagerState { 2 }
+                    FrostedPage(if (useDefault) listOf(null, null) else listOf(blue, green),
+                        position = { pager.currentPage + pager.currentPageOffsetFraction }) {
+                        HorizontalPager(pager, Modifier.fillMaxSize().frostedBackdrop().background(appColors.surface)) {}
+                    }
+                }
+            }
+        }
+        val root = compose.onRoot()
+        fun centerPixel(): Int = root.captureToImage().asAndroidBitmap().let {
+            it.getPixel(it.width / 2, it.height / 2)
+        }
+        compose.waitUntil(8_000) { Color.green(centerPixel()) < 120 }
+        val initial = centerPixel()
+        // 手指未抬起时已经过渡；往回拖时立刻反向，松手回弹不残留另一张图。
+        root.performTouchInput {
+            down(Offset(width * .90f, centerY))
+            moveTo(Offset(width * .38f, centerY), 120)
+        }
+        val middle = centerPixel()
+        assertTrue("mid-drag: ${Integer.toHexString(middle)}", Color.red(middle) < 120 &&
+            Color.green(middle) in 130..185 && Color.blue(middle) in 130..185)
+        root.performTouchInput { moveTo(Offset(width * .80f, centerY), 120) }
+        assertTrue(Color.green(centerPixel()) < 105)
+        root.performTouchInput { advanceEventTime(160); up() }
+        assertEquals(initial, centerPixel())
+
+        // 两张壁纸都没有红色分量，浅色底则有。逐帧检查，不能只断言滑动结束后的截图。
+        compose.mainClock.autoAdvance = false
+        for (left in listOf(true, false)) {
+            root.performTouchInput { if (left) swipeLeft() else swipeRight() }
+            compose.waitUntil(8_000) {
+                compose.mainClock.advanceTimeByFrame()
+                val pixel = centerPixel()
+                assertTrue("Unexpected light frame: ${Color.red(pixel)}", Color.red(pixel) < 120)
+                if (left) Color.green(pixel) > 240 else Color.blue(pixel) > 240
+            }
+        }
+        compose.mainClock.autoAdvance = true
+        compose.runOnIdle { useDefault = true }
+        assertTrue(Color.red(centerPixel()) > 180)
+    }
+
+    @Test
+    fun wallpaperAndGlassTrackTheSamePositionInBothDirections() = withWallpapers { blue, green ->
+        var position by mutableStateOf(0f)
+        compose.setContent {
+            LianWenQiTheme(darkTheme = false, frosted = true) {
+                FrostedPage(listOf(blue, green, null, blue, blue), position = { position }) {
+                    Column(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxWidth().weight(1f))
+                        Box(Modifier.fillMaxWidth().weight(1f).frostedBackdrop(transparency = 50))
+                        Box(Modifier.fillMaxWidth().weight(1f).frostedBackdrop(transparency = 75))
+                    }
+                }
+            }
+        }
+        fun sample(at: Float): List<Int> {
+            compose.runOnIdle { position = at }
+            val image = compose.onRoot().captureToImage().asAndroidBitmap()
+            return listOf(1, 3, 5).map { image.getPixel(image.width / 2, image.height * it / 6) }
+        }
+        compose.waitUntil(8_000) { Color.green(sample(0f)[1]) < 30 && Color.blue(sample(1f)[1]) < 30 }
+        val start = sample(0f)
+        val end = sample(1f)
+        val plain = sample(2f)
+        fun checkBlend(at: Float, from: List<Int>, to: List<Int>) {
+            val pixels = sample(at)
+            val fraction = at - at.toInt()
+            pixels.indices.forEach { i ->
+                for (shift in listOf(16, 8, 0)) {
+                    fun channel(color: Int) = (color shr shift) and 255
+                    val expected = channel(from[i]) * (1f - fraction) + channel(to[i]) * fraction
+                    assertEquals("position=$at layer=$i channel=$shift", expected, channel(pixels[i]).toFloat(), 3f)
+                }
+            }
+        }
+        for (at in listOf(.25f, .49f, .51f, .75f, .5f, .25f)) checkBlend(at, start, end)
+        checkBlend(1.5f, end, plain)
+        checkBlend(2.5f, plain, start)
+        assertEquals(start, sample(3.5f))
+    }
+
+    private fun withWallpapers(test: (String, String) -> Unit) {
         val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
         val files = List(2) { File.createTempFile("glass-tab", ".png", cache) }
         try {
@@ -59,36 +150,7 @@ class FrostedGlassUiTest {
                 bitmap.eraseColor(if (index == 0) Color.BLUE else Color.GREEN)
                 file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             }
-            var useDefault by mutableStateOf(false)
-            compose.setContent {
-                LianWenQiTheme(darkTheme = false, frosted = true) {
-                    CompositionLocalProvider(LocalNavigationTransparency provides 100) {
-                        val pager = rememberPagerState { files.size }
-                        FrostedPage(if (useDefault) null else files[pager.settledPage].path) {
-                            HorizontalPager(pager, Modifier.fillMaxSize().frostedBackdrop().background(appColors.surface)) {}
-                        }
-                    }
-                }
-            }
-            val root = compose.onRoot()
-            fun centerPixel(): Int = root.captureToImage().asAndroidBitmap().let {
-                it.getPixel(it.width / 2, it.height / 2)
-            }
-            compose.waitUntil(8_000) { Color.green(centerPixel()) < 120 }
-            // 两张壁纸都没有红色分量，浅色底则有。逐帧检查，不能只断言滑动结束后的截图。
-            compose.mainClock.autoAdvance = false
-            for (left in listOf(true, false)) {
-                root.performTouchInput { if (left) swipeLeft() else swipeRight() }
-                compose.waitUntil(8_000) {
-                    compose.mainClock.advanceTimeByFrame()
-                    val pixel = centerPixel()
-                    assertTrue("Unexpected light frame: ${Color.red(pixel)}", Color.red(pixel) < 120)
-                    if (left) Color.green(pixel) > 200 else Color.blue(pixel) > 200
-                }
-            }
-            compose.mainClock.autoAdvance = true
-            compose.runOnIdle { useDefault = true }
-            assertTrue(Color.red(centerPixel()) > 180)
+            test(files[0].path, files[1].path)
         } finally {
             compose.mainClock.autoAdvance = true
             files.forEach { it.delete() }
@@ -96,10 +158,39 @@ class FrostedGlassUiTest {
     }
 
     @Test
+    fun settingsTintCoversBothSidesOfTheSwipeWithoutASeam() = withWallpapers { blue, green ->
+        compose.setContent {
+            LianWenQiTheme(darkTheme = false, frosted = true) {
+                val pager = rememberPagerState(initialPageOffsetFraction = .5f) { 2 }
+                val position = { pager.currentPage + pager.currentPageOffsetFraction }
+                FrostedPage(listOf(blue, green), position) {
+                    HorizontalPager(pager, Modifier.fillMaxSize().settingsTabTint(position)) { page ->
+                        if (page == 1) SettingsScreen()
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("设置").assertIsDisplayed()
+        fun shot() = compose.onRoot().captureToImage().asAndroidBitmap()
+        // 纯色壁纸在同一高度没有横向色差。取分页缝两侧的留白，不采到标题和卡片。
+        val margin = with(compose.density) { 4.dp.roundToPx() }
+        compose.waitUntil(8_000) {
+            val image = shot()
+            Color.red(image.getPixel(image.width / 2 - margin, image.height / 2)) in 95..135
+        }
+        val image = shot()
+        for (y in listOf(image.height / 10, image.height / 2)) {
+            val left = image.getPixel(image.width / 2 - margin, y)
+            val right = image.getPixel(image.width / 2 + margin, y)
+            assertEquals("settings seam at y=$y", Color.red(left).toFloat(), Color.red(right).toFloat(), 2f)
+        }
+    }
+
+    @Test
     fun settingsTabsKeepTheSameBackgroundAsGeneral() {
         compose.setContent {
             LianWenQiTheme(darkTheme = false, frosted = true) {
-                FrostedPage { SettingsScreen() }
+                FrostedPage { Box(Modifier.fillMaxSize().settingsTabTint { 1f }) { SettingsScreen() } }
             }
         }
         // 在内容区左侧留白的相同位置取色，避开卡片和控件。

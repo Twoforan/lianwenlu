@@ -486,7 +486,7 @@ fun SettingsScreen(
         }
     }
 
-    val pageBackground = settingsPageBackground(nightMode)
+    val pageBackground = settingsTabBackground(nightMode)
     // 弹窗使用独立原生窗口处理系统栏与键盘边距，定位不受页面布局影响。
     Box(Modifier.fillMaxSize()) {
         Scaffold(

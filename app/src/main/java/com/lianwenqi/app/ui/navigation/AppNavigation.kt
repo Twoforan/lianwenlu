@@ -110,6 +110,7 @@ import com.lianwenqi.app.ui.screens.BackgroundRunningSettingsScreen
 import com.lianwenqi.app.ui.screens.PrefixManageScreen
 import com.lianwenqi.app.ui.screens.ReaderScreen
 import com.lianwenqi.app.ui.screens.SettingsScreen
+import com.lianwenqi.app.ui.screens.settingsTabTint
 import com.lianwenqi.app.ui.screens.StorageManagementScreen
 import com.lianwenqi.app.ui.screens.StyleNewProfileScreen
 import com.lianwenqi.app.ui.screens.StyleProfileDetailScreen
@@ -613,30 +614,34 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
     // 订阅跟随壳层而非当前标签。换页时只选择已读出的路径，不能把重新订阅的初始 null 当作无壁纸。
     val frosted = LocalFrostedGlass.current
     val settings by prefs.settingsBackgroundImage.collectAsState(initial = null)
-    val shelf = if (frosted) prefs.shelfBackgroundImage.collectAsState(initial = null).value else null
-    val chat = if (frosted) {
+    // 关闭磨砂时书架和聊天自行绘制背景，壳层只负责设置页。
+    val settingsOnly = if (!frosted && tabState.settledRoute == "settings") settings else null
+    val wallpapers = if (frosted) {
+        val shelf by prefs.shelfBackgroundImage.collectAsState(initial = null)
         val mode by prefs.aiChatMode.collectAsState(initial = null)
-        when (mode) {
-            AgentChatMode.AGENT -> prefs.agentBackgroundImage.collectAsState(initial = null).value
-            null -> null
-            else -> prefs.aiChatBackgroundImage.collectAsState(initial = null).value
+        val chat by prefs.aiChatBackgroundImage.collectAsState(initial = null)
+        val agent by prefs.agentBackgroundImage.collectAsState(initial = null)
+        tabs.map { tab ->
+            when (tab.route) {
+                "bookshelf" -> shelf
+                "ai" -> when (mode) {
+                    AgentChatMode.AGENT -> agent
+                    null -> null
+                    else -> chat
+                }
+                "settings" -> settings
+                else -> null
+            }
         }
-    } else null
-    // 底栏和页面共用同一张壁纸，拖动未落定时保持原页，取消手势不触发换图。
-    val wallpaper = when (tabState.settledRoute) {
-        "bookshelf" -> shelf
-        "ai" -> chat
-        "settings" -> settings
-        else -> null
-    }
+    } else listOf(settingsOnly)
 
     // 输入法弹出时隐藏底部导航栏，避免它占位导致输入框与键盘之间出现大块空白
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     val rail = LocalWindowLayout.current.rail
-    FrostedPage(wallpaper) {
+    FrostedPage(wallpapers, position = { tabState.position }) {
     Scaffold(
-        containerColor = if (appColors.frosted || wallpaper != null) Color.Transparent else appColors.page,
+        containerColor = if (appColors.frosted || settingsOnly != null) Color.Transparent else appColors.page,
         // 各 Tab 页自带 TopAppBar 处理状态栏 Insets，外层不再重复贡献顶部内边距
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
@@ -645,7 +650,9 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
     ) { padding ->
         Row(Modifier.fillMaxSize().padding(padding)) {
         if (rail) ShelfRail(tabState)
-        MainTabHost(tabState, Modifier.weight(1f), swipeEnabled = !imeVisible) { route, navigation ->
+        val settingsIndex = tabs.indexOfFirst { it.route == "settings" }
+        val pagerModifier = Modifier.weight(1f).settingsTabTint { tabState.selectionFraction(settingsIndex) }
+        MainTabHost(tabState, pagerModifier, swipeEnabled = !imeVisible) { route, navigation ->
             when (route) {
                 "bookshelf" -> BookshelfScreen(
                     active = navigation.isSettled,
