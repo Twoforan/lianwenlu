@@ -118,7 +118,8 @@ data class StyleDistillationTask(
     val saveReceipt: StyleDistillationSaveReceipt? = null,
     val saveError: String? = null,
     /** True only when this checkpoint's last model request failed (not a storage/scheduler failure). */
-    val batchRequestFailed: Boolean? = null
+    val batchRequestFailed: Boolean? = null,
+    val originalBatches: StyleDistillationBatchPrefix? = null
 ) {
     /** Existing completedBatches is the durable processing cursor; skipped batches also advance it. */
     val processedBatches: Int get() = completedBatches
@@ -133,9 +134,32 @@ data class StyleDistillationTask(
     val canSkipBatch: Boolean get() = status == StyleDistillationTaskStatus.FAILED &&
         stage == StyleDistillationTaskStage.BATCH && completedBatches < totalBatches &&
         batchRequestFailed != false
-    val canRetrySmaller: Boolean get() = canSkipBatch && processedBatches == 0 && pendingSave == null &&
-        minOf(batchChars, totalChars) > StyleRequestBudget.SMALL_CHARS
+    val canRetrySmaller: Boolean get() = canSkipBatch && pendingSave == null && originalBatches == null &&
+        minOf(batchChars, totalChars - processedChars) > StyleDistillationPlanner.RETRY_BATCH_CHARS
     val isActive: Boolean get() = status == StyleDistillationTaskStatus.QUEUED || status == StyleDistillationTaskStatus.RUNNING
+
+    internal fun plan(samples: List<StyleSampleInput>) = StyleDistillationPlanner.plan(samples, batchChars, originalBatches)
+
+    internal fun checkedPlan(samples: List<StyleSampleInput>): StyleDistillationPlan {
+        val plan = plan(samples)
+        require(plan.totalBatches == totalBatches && plan.totalChars == totalChars) {
+            "蒸馏样本与检查点不一致，请放弃该任务后重新导入"
+        }
+        require(processedBatches in 0..totalBatches && (originalBatches == null ||
+            originalBatches.count in 1..processedBatches)) { "蒸馏检查点批次无效" }
+        val skipped = skippedBatches.mapTo(mutableSetOf()) { it.index }
+        require(skipped.size == skippedBatches.size && skippedBatches.all {
+            it.index in 1..processedBatches && plan.batches[it.index - 1].charCount == it.charCount
+        }) { "蒸馏跳过批次无效" }
+        require(completedChars == plan.batches.take(processedBatches).filterNot { it.index in skipped }
+            .sumOf { it.charCount }) { "蒸馏检查点字符数无效" }
+        val validResult = if (successfulBatches > 0) {
+            accumulated != null && accumulated.schemaVersion == STYLE_ANALYSIS_SCHEMA_VERSION &&
+                StyleAnalysisCodec.validate(accumulated) == null
+        } else accumulated == null
+        require(validResult) { "累计蒸馏结果已损坏，请重新蒸馏" }
+        return plan
+    }
 }
 
 data class StyleDistillationTaskState(

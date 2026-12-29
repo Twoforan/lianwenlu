@@ -3,8 +3,11 @@ package com.lianwenqi.app.ui.screens
 import android.app.SearchManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -41,8 +44,18 @@ internal fun rememberReaderExcerptActions(): ReaderExcerptActions {
     return actions
 }
 
+internal data class DictionaryApp(val component: ComponentName, val label: String)
+
+// Intent.ACTION_DEFINE 从 API 29 起才公开，低版本也沿用同一个 action。
+private const val DEFINE = "android.intent.action.DEFINE"
+
 /** 仅在用户点选操作后才把本次选文交给对应的系统服务。 */
-internal class ReaderExcerptActions(private val context: Context) {
+internal class ReaderExcerptActions(
+    private val context: Context,
+    private val queryActivities: (Intent) -> List<ResolveInfo> = {
+        context.packageManager.queryIntentActivities(it, PackageManager.MATCH_DEFAULT_ONLY)
+    }
+) {
     private val main = Handler(Looper.getMainLooper())
     private var engine: TextToSpeech? = null
     private var session = 0
@@ -81,9 +94,26 @@ internal class ReaderExcerptActions(private val context: Context) {
         context.startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, text))
     }
 
-    fun define(text: String): Boolean = perform(text, 4096, "未找到支持查词的字典应用") {
-        val action = if (Build.VERSION.SDK_INT >= 29) Intent.ACTION_DEFINE else "android.intent.action.DEFINE"
-        context.startActivity(Intent(action).putExtra(Intent.EXTRA_TEXT, text))
+    // 查询候选时不带选文。部分系统把 DEFINE 也交给默认搜索应用。
+    fun dictionaryApps(): List<DictionaryApp> {
+        val searchApps = queryActivities(Intent(Intent.ACTION_WEB_SEARCH)).mapTo(mutableSetOf()) {
+            it.activityInfo.packageName
+        }
+        // 即使系统没有列出网页搜索入口，也排除 Google 搜索和 Google Go。
+        searchApps += "com.google.android.googlequicksearchbox"
+        searchApps += "com.google.android.apps.searchlite"
+        return queryActivities(Intent(DEFINE)).asSequence()
+            .map { it.activityInfo }
+            .filter { it.exported && it.packageName !in searchApps && it.packageName != context.packageName }
+            .distinctBy { it.packageName }
+            .map {
+                val name = it.applicationInfo.loadLabel(context.packageManager).toString()
+                DictionaryApp(ComponentName(it.packageName, it.name), name)
+            }.toList()
+    }
+
+    fun define(text: String, app: DictionaryApp): Boolean = perform(text, 4096, "无法打开所选字典，请重新选择") {
+        context.startActivity(Intent(DEFINE).setComponent(app.component).putExtra(Intent.EXTRA_TEXT, text))
     }
 
     fun speak(text: String) {

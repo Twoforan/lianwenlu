@@ -462,7 +462,7 @@ class Prefs(private val context: Context) {
     val styleAnalysisCollapsed: Flow<Boolean> =
         context.dataStore.data.map { it[K.styleAnalysisCollapsed] ?: false }
 
-    /** 阅读器全屏（隐藏系统状态栏与导航栏） */
+    /** 全屏阅读时隐藏导航栏，状态栏随阅读菜单显示。 */
     val readerImmersive: Flow<Boolean> = context.dataStore.data.map { it[K.readerImmersive] ?: true }
 
     /** 进入阅读时默认隐藏菜单栏；与全屏阅读互相独立 */

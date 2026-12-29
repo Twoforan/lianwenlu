@@ -169,9 +169,11 @@ internal fun StyleNewProfilePage(
     val usable = samples.filter { it.isUsable }
     val usableChars = usable.sumOf { it.charCount }
     val model = models.firstOrNull { it.id == selectedModelId }
-    val requestChars = backgroundTask?.batchChars ?: StyleRequestBudget.sampleChars(
-        model?.contextWindow ?: 0, model?.maxTokens ?: 0, mode == StyleAnalysisMode.DISTILLATION
-    )
+    val requestChars = if (mode == StyleAnalysisMode.DISTILLATION) {
+        backgroundTask?.batchChars ?: StyleDistillationPlanner.DEFAULT_BATCH_CHARS
+    } else {
+        StyleRequestBudget.sampleChars(model?.contextWindow ?: 0, model?.maxTokens ?: 0)
+    }
     val analyzing = phase == StyleAnalysisPhase.Analyzing
     val distilling = phase is StyleAnalysisPhase.Distilling ||
         (backgroundTask?.status in setOf(StyleDistillationTaskStatus.QUEUED, StyleDistillationTaskStatus.RUNNING) &&
@@ -334,7 +336,9 @@ internal fun StyleNewProfilePage(
                     StyleDistillationTaskStatus.QUEUED, StyleDistillationTaskStatus.RUNNING ->
                         "离开此页后任务仍会在后台继续，成功批次会自动保存。"
                     StyleDistillationTaskStatus.PAUSED -> "任务已暂停，检查点已保存；可返回后继续处理。"
-                    StyleDistillationTaskStatus.FAILED -> "任务遇到问题，已保留成功批次，可稍后重试。"
+                    StyleDistillationTaskStatus.FAILED -> if (backgroundTask.canRetrySmaller && onRetrySmallBatches != null) {
+                        "可按原字数重试，或从本批起缩小每批字数。缩小后会增加模型调用次数，费用可能上升。"
+                    } else "任务遇到问题，已保留成功批次，可稍后重试。"
                     StyleDistillationTaskStatus.READY_TO_SAVE -> if (taskSkipped > 0) {
                         "累计结果已保留，含 $taskSkipped 个跳过批次；可命名保存实际覆盖范围。"
                     } else "蒸馏结果已保留；可稍后返回命名并保存。"
@@ -419,6 +423,15 @@ internal fun StyleNewProfilePage(
                         taskCommandError?.takeIf { it.isNotBlank() }?.let {
                             Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp, lineHeight = 16.sp)
                         }
+                        if (backgroundTask.canRetrySmaller && onRetrySmallBatches != null) {
+                            OutlinedButton(
+                                onClick = { onRetrySmallBatches(backgroundTask.id, backgroundTask.generation) },
+                                enabled = !taskMutationBusy,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                                shape = RoundedCornerShape(10.dp), border = uiBorderStroke(1.dp, palette.border),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.accent)
+                            ) { Text("改为每批约 ${StyleDistillationPlanner.RETRY_BATCH_CHARS} 字并重试") }
+                        }
                         if (backgroundTask.status != StyleDistillationTaskStatus.SAVED) {
                             OutlinedButton(
                                 onClick = onLeaveBackgroundTask,
@@ -501,7 +514,11 @@ internal fun StyleNewProfilePage(
                 HorizontalDivider(color = palette.border)
                 Text(
                     if (mode == StyleAnalysisMode.DISTILLATION) {
-                        "按约 $requestChars 字分批处理全部样本，每批成功后更新累计结果。每批和最终整理分别调用模型，失败批次可重试或手动跳过。"
+                        if (backgroundTask?.originalBatches != null) {
+                            "前 ${backgroundTask.originalBatches.count} 批保留原划分，之后每批约 $requestChars 字。每批和最终整理各调用一次模型。"
+                        } else {
+                            "按约 $requestChars 字分批处理全部样本，每批成功后更新累计结果。每批和最终整理各调用一次模型。"
+                        }
                     } else {
                         "单次最多分析 $requestChars 字符；超出时，将均匀节选样本的开头、中段与结尾。"
                     },
@@ -648,7 +665,7 @@ internal fun StyleNewProfilePage(
                             Text(recoveryMessage, color = palette.secondary, fontSize = 11.sp, lineHeight = 17.sp)
                             if (backgroundTask?.canSkipBatch == true) {
                                 val currentTask = backgroundTask
-                                val sourceDetails = remember(samples, currentTask.id, currentTask.batchChars, currentTask.processedBatches) {
+                                val sourceDetails = remember(samples, currentTask.id, currentTask.generation) {
                                     failedDistillationBatchSources(samples, currentTask)
                                 }
                                 Surface(
@@ -670,14 +687,6 @@ internal fun StyleNewProfilePage(
                                                 color = palette.secondary, fontSize = 10.sp, lineHeight = 15.sp)
                                         }
                                     }
-                                }
-                                if (currentTask.canRetrySmaller && onRetrySmallBatches != null) {
-                                    Text("缩小批次会增加模型调用次数和费用，仍会处理全部样本。",
-                                        color = palette.secondary, fontSize = 11.sp, lineHeight = 17.sp)
-                                    Button(
-                                        onClick = { onRetrySmallBatches(currentTask.id, currentTask.generation) },
-                                        enabled = !taskMutationBusy, modifier = Modifier.fillMaxWidth()
-                                    ) { Text("改为每批约 ${StyleRequestBudget.SMALL_CHARS} 字并重试") }
                                 }
                                 OutlinedButton(
                                     onClick = { skipDialogTask = currentTask },
@@ -802,7 +811,7 @@ private fun failedDistillationBatchSources(
     val inputs = samples.asSequence().filter { it.isUsable }.sortedBy { it.order }.map {
         StyleSampleInput(it.fileName, it.format, it.order, it.charCount, it.text)
     }.toList()
-    val batch = StyleDistillationPlanner.plan(inputs, task.batchChars).batches.getOrNull(task.processedBatches)
+    val batch = task.plan(inputs).batches.getOrNull(task.processedBatches)
         ?: return null
     val namesByOrder = inputs.associate { it.order to it.fileName }
     val ranges = batch.segments.groupBy { it.sampleOrder }.map { (order, segments) ->

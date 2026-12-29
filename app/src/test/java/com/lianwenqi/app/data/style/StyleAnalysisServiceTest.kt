@@ -141,11 +141,10 @@ class StyleAnalysisServiceTest {
     }
 
     @Test
-    fun `文风预算按上下文预留提示词输出和累计结果`() {
-        assertEquals(12_000, StyleRequestBudget.sampleChars(0, 8_192, distilling = true))
-        assertEquals(50_000, StyleRequestBudget.sampleChars(128_000, 8_192, distilling = true))
-        assertEquals(8_192, StyleRequestBudget.sampleChars(16_384, 8_192, distilling = false))
-        assertEquals(4_096, StyleRequestBudget.sampleChars(16_384, 8_192, distilling = true))
+    fun `快速分析按上下文预留提示词和输出并限制节选长度`() {
+        assertEquals(12_000, StyleRequestBudget.sampleChars(0, 8_192))
+        assertEquals(12_000, StyleRequestBudget.sampleChars(128_000, 8_192))
+        assertEquals(8_192, StyleRequestBudget.sampleChars(16_384, 8_192))
     }
 
     @Test

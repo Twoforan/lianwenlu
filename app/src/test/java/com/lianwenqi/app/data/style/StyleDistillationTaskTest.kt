@@ -38,7 +38,9 @@ class StyleDistillationTaskTest {
         val samples = input.map { it.copy(text = "甲".repeat(49_981), charCount = 49_981) }
         fixture.manager.start(7, samples).join()
         val original = fixture.manager.state.value.task!!
-        assertEquals(12_000, original.batchChars)
+        assertEquals(50_000, original.batchChars)
+        assertEquals(1, original.totalBatches)
+        assertFalse(original.canRetrySmaller)
         fixture.batch = { _, _, _, _ -> StyleDistillationOutcome.Failed("请求过大") }
         fixture.manager.run(original.id, original.generation)
         assertTrue(fixture.manager.state.value.task!!.canRetrySmaller)
@@ -48,16 +50,102 @@ class StyleDistillationTaskTest {
         val restored = Fixture(this, directory)
         restored.manager.awaitReady()
         val checkpoint = restored.manager.state.value.task!!
-        assertEquals(4_000, checkpoint.batchChars)
-        assertEquals(13, checkpoint.totalBatches)
+        assertEquals(12_000, checkpoint.batchChars)
+        assertEquals(5, checkpoint.totalBatches)
+        assertFalse(checkpoint.copy(status = StyleDistillationTaskStatus.FAILED, batchRequestFailed = true).canRetrySmaller)
         assertEquals(samples, restored.manager.state.value.samples)
         restored.manager.run(original.id, original.generation)
         assertTrue(restored.calls.isEmpty())
         restored.manager.resume(checkpoint.id, checkpoint.generation).join()
         restored.manager.run(checkpoint.id, restored.manager.state.value.task!!.generation)
-        assertEquals((1..13).toList(), restored.calls)
+        assertEquals((1..5).toList(), restored.calls)
         assertEquals(49_981, restored.manager.state.value.task!!.completedChars)
         assertEquals(49_981, restored.manager.draft(restored.manager.state.value)!!.includedChars)
+    }
+
+    @Test
+    fun `small context does not shrink new jobs or normal retries and only failed requests allow smaller batches`() = runTest {
+        val fixture = Fixture(this, batchChars = StyleDistillationPlanner.DEFAULT_BATCH_CHARS,
+            selectedModel = model.copy(contextWindow = 8_192))
+        val manager = fixture.manager
+        val samples = input.map { it.copy(text = "甲".repeat(100_001), charCount = 100_001) }
+        manager.start(7, samples).join()
+        val initial = manager.state.value.task!!
+        assertEquals(50_000, initial.batchChars)
+        assertEquals(3, initial.totalBatches)
+        manager.pause(initial.id).join()
+        val paused = manager.state.value.task!!
+        manager.resume(paused.id, paused.generation, smallBatches = true).join()
+        assertEquals(paused, manager.state.value.task)
+        manager.resume(paused.id).join()
+        val sizes = mutableListOf<Int>()
+        fixture.batch = { _, batch, _, _ ->
+            sizes += batch.charCount
+            if (sizes.size == 1) StyleDistillationOutcome.Failed("超时") else StyleDistillationOutcome.Success(analysis)
+        }
+        manager.run(initial.id, manager.state.value.task!!.generation)
+        val failed = manager.state.value.task!!
+        assertEquals(listOf(50_000), sizes)
+        assertTrue(failed.canRetrySmaller)
+        assertFalse(failed.copy(batchRequestFailed = false).canRetrySmaller)
+        assertFalse(failed.copy(stage = StyleDistillationTaskStage.FINALIZING).canRetrySmaller)
+        assertFalse(failed.copy(totalBatches = 1, totalChars = 12_000).canRetrySmaller)
+        assertTrue(failed.copy(totalBatches = 1, totalChars = 12_001).canRetrySmaller)
+        assertFalse(failed.copy(batchChars = 4_000).canRetrySmaller)
+        assertFalse(failed.copy(completedBatches = 2, completedChars = 100_000).canRetrySmaller)
+        manager.resume(failed.id, failed.generation).join()
+        manager.run(initial.id, manager.state.value.task!!.generation)
+        assertEquals(listOf(50_000, 50_000, 50_000, 1), sizes)
+        assertEquals(1, fixture.finalCalls)
+    }
+
+    @Test
+    fun `shrinking after success and skip keeps natural boundaries across restart and save`() = runTest {
+        val directory = temporary.newFolder()
+        val fixture = Fixture(this, directory, batchChars = 50_000)
+        val kept = "甲".repeat(39_999) + "。"
+        val skipped = "乙".repeat(50_000)
+        val tail = "丙".repeat(25_001)
+        val text = kept + skipped + tail
+        val samples = input.map { it.copy(text = text, charCount = text.length) }
+        fixture.batch = { _, batch, _, _ ->
+            if (batch.index == 1) StyleDistillationOutcome.Success(analysis) else StyleDistillationOutcome.Failed("请求过大")
+        }
+        val manager = fixture.manager
+        manager.start(7, samples).join()
+        val initial = manager.state.value.task!!
+        manager.run(initial.id, initial.generation)
+        manager.skip(initial.id, initial.generation).join()
+        manager.run(initial.id, manager.state.value.task!!.generation)
+        val failed = manager.state.value.task!!
+        assertEquals(90_000, failed.processedChars)
+        assertTrue(failed.canRetrySmaller)
+        manager.resume(failed.id, initial.generation, smallBatches = true).join()
+        assertEquals(failed, manager.state.value.task)
+        manager.resume(failed.id, failed.generation, smallBatches = true).join()
+
+        val restored = Fixture(this, directory)
+        restored.manager.awaitReady()
+        val checkpoint = restored.manager.state.value.task!!
+        assertEquals(5, checkpoint.totalBatches)
+        assertEquals(12_000, checkpoint.batchChars)
+        assertEquals(failed.skippedBatches, checkpoint.skippedBatches)
+        assertEquals(kept.length, checkpoint.completedChars)
+        restored.manager.saveSnapshot(checkpoint.id, "阶段文风").join()
+        assertTrue(restored.saved!!.sourceMeta.contains("1-40000"))
+        val sent = mutableListOf<String>()
+        restored.batch = { _, batch, _, previous ->
+            assertEquals(analysis, previous)
+            sent += batch.segments.single().text
+            StyleDistillationOutcome.Success(analysis)
+        }
+        restored.manager.resume(checkpoint.id).join()
+        restored.manager.run(checkpoint.id, restored.manager.state.value.task!!.generation)
+        assertEquals(listOf(3, 4, 5), restored.calls)
+        assertEquals(tail.chunked(12_000), sent)
+        val draft = restored.manager.draft(restored.manager.state.value)!!
+        assertEquals(kept + tail, draft.sampling.blocks.single().text)
+        assertTrue(draft.sourceMeta.contains("1-40000,90001-102000,102001-114000,114001-115001"))
     }
 
     @Test
@@ -527,7 +615,8 @@ class StyleDistillationTaskTest {
         directory: File = temporary.newFolder(),
         existingProfile: StyleProfile? = null,
         storeOverride: StyleDistillationTaskStore? = null,
-        batchChars: Int = 100
+        batchChars: Int = 100,
+        selectedModel: AiModel = model
     ) {
         val calls = mutableListOf<Int>()
         var finalCalls = 0
@@ -558,7 +647,7 @@ class StyleDistillationTaskTest {
                     cancelWork(taskId, generation)
                 }
             },
-            loadModel = { model },
+            loadModel = { selectedModel },
             distill = { id, value, total, previous -> calls += value.index; batch(id, value, total, previous) },
             finalize = { id, previous, total -> finalCalls++; finalize(id, previous, total) },
             saveProfile = { name, draft -> saveCalls++; saver(name, draft) },

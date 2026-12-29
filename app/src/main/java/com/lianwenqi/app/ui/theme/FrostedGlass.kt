@@ -12,11 +12,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -47,6 +46,29 @@ import kotlin.math.roundToInt
 private data class Backdrop(val image: ImageBitmap, val size: IntSize, val origin: Offset)
 private val LocalBackdrop = compositionLocalOf<Backdrop?> { null }
 
+private data class Wallpaper(val path: String, val photo: Bitmap, val blurred: ImageBitmap?)
+
+/** 路径改变只重启加载任务，不重置已显示的图。原图和磨砂底图就绪后在同一帧替换。 */
+@Composable
+private fun rememberWallpaper(path: String?, blurSize: IntSize?, step: Float): Wallpaper? {
+    // 明确恢复默认时立即移除旧图，同时取消未完成的解码。
+    if (path == null) return null
+    var wallpaper by remember { mutableStateOf<Wallpaper?>(null) }
+    LaunchedEffect(path, blurSize, step) {
+        if (blurSize != null && (blurSize.width <= 0 || blurSize.height <= 0)) return@LaunchedEffect
+        // 窗口尺寸变化只重新模糊，不重复读取原图。解码失败则回退到默认背景。
+        val source = wallpaper?.takeIf { it.path == path }?.photo
+            ?: withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }
+        wallpaper = source?.let { photo ->
+            val blurred = if (blurSize == null) null else withContext(Dispatchers.Default) {
+                blurWallpaper(photo, blurSize, step)
+            }
+            Wallpaper(path, photo, blurred)
+        }
+    }
+    return wallpaper
+}
+
 /** 仅在主界面与设置子页提供透明色板。页面树保持稳定，切换时保留滚动位置和输入。 */
 @Composable
 internal fun FrostedPage(path: String? = null, content: @Composable () -> Unit) {
@@ -54,11 +76,12 @@ internal fun FrostedPage(path: String? = null, content: @Composable () -> Unit) 
     val base = appColors
     val original = LocalThemeAccent.current.palette(base.night, enabled)
     val percent = LocalNavigationTransparency.current
-    val photo = if (path != null) key(path) {
-        produceState<Bitmap?>(null) {
-            value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }
-        }.value
-    } else null
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val step = with(LocalDensity.current) { 3.dp.toPx() }
+    val wallpaper = rememberWallpaper(path, if (enabled) size else null, step)
+    val photo = wallpaper?.photo
+    val backdrop = wallpaper?.blurred?.let { Backdrop(it, size, origin) }
     val wallpaperOnly = !enabled && photo != null
     val palette = remember(original, percent, wallpaperOnly) {
         original.adjusted(percent, wallpaperOnly)
@@ -77,15 +100,6 @@ internal fun FrostedPage(path: String? = null, content: @Composable () -> Unit) 
             outlineVariant = palette.divider
         )
     }
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    var origin by remember { mutableStateOf(Offset.Zero) }
-    val step = with(LocalDensity.current) { 3.dp.toPx() }
-    val backdrop = if (photo != null && size.width > 0 && size.height > 0) key(photo, size, step) {
-        val blurred by produceState<ImageBitmap?>(null) {
-            value = withContext(Dispatchers.Default) { blurWallpaper(photo, size, step) }
-        }
-        blurred?.let { Backdrop(it, size, origin) }
-    } else null
 
     val background = if (!enabled) Modifier else Modifier
         .onGloballyPositioned {

@@ -39,6 +39,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -457,6 +458,29 @@ class ScreenNavigationTest {
             assertTrue(originalBook.isCurrent)
             fixture.readerRequests.single().commit()
             assertEquals("book", fixture.root.currentDestination?.route)
+        }
+    }
+
+    @Test
+    fun retainedTabsStayInactiveUntilSelected() {
+        start()
+        val prepared = composeRule.runOnUiThread { fixture.tabActions.toMap() }
+        assertEquals(tabs.map { it.route }.toSet(), prepared.keys)
+        composeRule.onNodeWithText("settings:0").assertDoesNotExist()
+        composeRule.runOnUiThread {
+            assertFalse(prepared.getValue("settings").isCurrent)
+            fixture.tabs.select("settings")
+        }
+        assertSettledOn("settings")
+        composeRule.onNodeWithText("bookshelf:0").assertDoesNotExist()
+        composeRule.runOnUiThread {
+            assertFalse(prepared.getValue("bookshelf").isCurrent)
+            assertTrue(prepared.getValue("settings").isCurrent)
+            fixture.tabs.select("bookshelf")
+        }
+        assertSettledOn("bookshelf")
+        composeRule.runOnUiThread {
+            prepared.forEach { (route, tab) -> assertSame(tab, fixture.tabActions.getValue(route)) }
         }
     }
 

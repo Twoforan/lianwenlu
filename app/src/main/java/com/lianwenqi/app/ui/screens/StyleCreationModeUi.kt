@@ -67,7 +67,7 @@ internal fun StyleCreationModePage(onBack: () -> Unit, onSelect: (StyleAnalysisM
             )
             ModeCard(
                 title = "文风蒸馏", badge = "全量分批",
-                description = "根据模型上下文分批处理全部样本。每批成功后更新累计结果，全部完成后生成最终档案。",
+                description = "每批约 50,000 字，按顺序处理全部样本。每批成功后更新累计结果，全部完成后生成最终档案。",
                 detail = "可离开页面后台运行；失败批次可重试或手动跳过，中途可保存累计文风",
                 onClick = { onSelect(StyleAnalysisMode.DISTILLATION) }
             )

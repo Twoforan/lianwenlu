@@ -12,11 +12,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.util.lerp
@@ -127,13 +136,45 @@ private class Turn(
     }
 }
 
-private class Snapshot {
+private class Snapshot(private val layer: GraphicsLayer?) {
     var bitmap: Bitmap? = null
-    fun capture(size: IntSize, draw: (androidx.compose.ui.graphics.Canvas) -> Unit) {
-        val image = bitmap ?: Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
-        draw(androidx.compose.ui.graphics.Canvas(image.asImageBitmap()))
-        bitmap = image
+        private set
+    private var image: ImageBitmap? = null
+
+    fun capture(scope: ContentDrawScope, size: IntSize) = with(scope) {
+        if (layer != null) {
+            // 正面和镜像共用 GPU 缓存，移动折线时不重复栅格化整页文字。
+            layer.compositingStrategy = CompositingStrategy.Offscreen
+            layer.record(size = size) { scope.drawContent() }
+        } else {
+            val target = bitmap ?: Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
+                .also { bitmap = it; image = it.asImageBitmap() }
+            val original = drawContext.canvas
+            try {
+                drawContext.canvas = androidx.compose.ui.graphics.Canvas(requireNotNull(image))
+                drawContent()
+            } finally {
+                drawContext.canvas = original
+            }
+            target.prepareToDraw()
+        }
     }
+
+    fun draw(scope: DrawScope, paper: Color, alpha: Float = 1f) = with(scope) {
+        if (layer != null) {
+            drawLayer(layer)
+            // 不透明纸背上叠一层纸色，避免为同一图层的镜像单独创建透明缓冲区。
+            if (alpha < 1f) drawRect(paper, alpha = 1f - alpha)
+        } else {
+            drawImage(requireNotNull(image), alpha = alpha)
+        }
+    }
+}
+
+@Composable
+private fun rememberSnapshot(viewport: IntSize, useLayer: Boolean): Snapshot {
+    val layer = if (useLayer) rememberGraphicsLayer() else null
+    return remember(viewport, layer) { Snapshot(layer) }
 }
 
 @Composable
@@ -156,8 +197,10 @@ internal fun CurlFlipReader(
     val google = remember(style) { if (style == CurlStyle.GOOGLE) GoogleCurlRenderer() else null }
     DisposableEffect(style) { onDispose { ios?.close(); google?.close() } }
     val paths = remember { ReaderCurlRenderPaths() }
-    val front = remember(viewport) { Snapshot() }
-    val back = remember(viewport) { Snapshot() }
+    // 普通折页直接复用两页的绘制指令。网格渲染器及半透明纸张仍使用位图。
+    val useLayers = style == CurlStyle.CLASSIC && pageColor.alpha == 1f && LocalView.current.isHardwareAccelerated
+    val front = rememberSnapshot(viewport, useLayers)
+    val back = rememberSnapshot(viewport, useLayers)
 
     val turnState = remember(currentPage, contentKey, viewport, reader, pageColor, density) {
         mutableStateOf<Turn?>(null)
@@ -305,26 +348,20 @@ internal fun CurlFlipReader(
                         .then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier)
                         .drawWithContent {
                             if (turn == null) drawContent()
-                            else if (!turn.prepared) {
-                                val original = drawContext.canvas
-                                try {
-                                    snapshot.capture(turn.size) {
-                                        drawContext.canvas = it
-                                        drawContent()
-                                    }
-                                } finally { drawContext.canvas = original }
-                            }
+                            else if (!turn.prepared) snapshot.capture(this, turn.size)
                         }.background(pageColor)) { pageContent(index) }
                 }
                 sheet(currentPage, front, false)
                 if (turn != null) {
                     sheet(currentPage + turn.step, back, true)
-                    Canvas(Modifier.fillMaxSize()) {
-                        val a = front.bitmap ?: return@Canvas
-                        val b = back.bitmap ?: return@Canvas
+                    Canvas(Modifier.fillMaxSize().graphicsLayer()) {
                         if (!turn.prepared) {
-                            google?.prepare(a, b)
-                            ios?.prepare(a, b, pageColor.alpha == 1f)
+                            if (!useLayers) {
+                                val a = front.bitmap ?: return@Canvas
+                                val b = back.bitmap ?: return@Canvas
+                                google?.prepare(a, b)
+                                ios?.prepare(a, b, pageColor.alpha == 1f)
+                            }
                             control.rendererReady()
                             turn.prepared = true
                         }
@@ -338,10 +375,12 @@ internal fun CurlFlipReader(
                                 ios.draw(native, config, control.values, pageColor, ink) -> Unit
                             else -> {
                                 val incoming = turn.curlsIncoming
-                                drawClassic(paths, (if (incoming) b else a).asImageBitmap(),
-                                    (if (incoming) a else b).asImageBitmap(), pageColor, ink,
-                                    turn.x, turn.y, turn.corner,
-                                    if (incoming) 1f - turn.visibleProgress else turn.visibleProgress)
+                                val base = if (incoming) back else front
+                                val reveal = if (incoming) front else back
+                                drawClassic(paths, pageColor, ink, turn.x, turn.y, turn.corner,
+                                    if (incoming) 1f - turn.visibleProgress else turn.visibleProgress,
+                                    drawBase = { alpha -> base.draw(this, pageColor, alpha) },
+                                    drawReveal = { reveal.draw(this, pageColor) })
                             }
                         }
                     }

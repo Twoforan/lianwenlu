@@ -4,6 +4,7 @@ import android.content.res.AssetManager
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lianwenqi.app.data.DictionaryEntry
@@ -104,6 +106,7 @@ internal fun ReaderDictionaryDialog(
     val query = single ?: term.orEmpty()
     var result by remember(query) { mutableStateOf<Result<DictionaryEntry?>?>(null) }
     var info by remember { mutableStateOf(false) }
+    var choosingApp by remember(query) { mutableStateOf(false) }
     LaunchedEffect(query, dictionary) {
         if (query.isEmpty()) return@LaunchedEffect
         if (edited && single == null) delay(150)
@@ -193,7 +196,7 @@ internal fun ReaderDictionaryDialog(
                 }
                 HorizontalDivider(color = colors.divider)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    TextButton(enabled = query.isNotEmpty(), onClick = { if (actions.define(query)) onLeaveReader() }) {
+                    TextButton(enabled = query.isNotEmpty(), onClick = { focus.clearFocus(); choosingApp = true }) {
                         Text("系统字典")
                     }
                     TextButton(enabled = query.isNotEmpty(), onClick = { if (actions.search(query)) onLeaveReader() }) {
@@ -204,6 +207,50 @@ internal fun ReaderDictionaryDialog(
         }
     }
     if (info) DictionarySources(result?.getOrNull()) { info = false }
+    if (choosingApp) {
+        DictionaryAppPicker(query, actions, onDismiss = { choosingApp = false }) { app ->
+            choosingApp = false
+            if (actions.define(query, app)) onLeaveReader()
+        }
+    }
+}
+
+@Composable
+private fun DictionaryAppPicker(
+    query: String,
+    actions: ReaderExcerptActions,
+    onDismiss: () -> Unit,
+    onPick: (DictionaryApp) -> Unit
+) {
+    val colors = readerChromeColors()
+    var result by remember(actions) { mutableStateOf<Result<List<DictionaryApp>>?>(null) }
+    LaunchedEffect(actions) { result = readDictionary { actions.dictionaryApps() } }
+    val apps = result?.getOrNull().orEmpty()
+    CenteredDialog(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp)) {
+        Surface(Modifier.widthIn(max = 400.dp).fillMaxWidth().dialogContentTouchShield(),
+            shape = RoundedCornerShape(18.dp), color = overlayColor(colors.surface), contentColor = colors.text) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("选择字典应用", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                val message = when {
+                    result == null -> "正在查找字典应用…"
+                    result?.isFailure == true -> "无法获取字典应用列表，请稍后重试。"
+                    apps.isEmpty() -> "未找到支持查词的字典应用。你可以继续使用离线字典。"
+                    else -> "将“$query”发送给所选应用。"
+                }
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    Text(message, color = colors.secondary, fontSize = 14.sp, lineHeight = 22.sp)
+                    for (app in apps) {
+                        Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(app) }
+                            .padding(vertical = 10.dp)) {
+                            Text(app.label, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(app.component.packageName, color = colors.secondary, fontSize = 12.sp)
+                        }
+                    }
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("返回离线字典") }
+            }
+        }
+    }
 }
 
 private suspend fun <T> readDictionary(read: () -> T): Result<T> = try {
@@ -275,7 +322,7 @@ private fun DictionarySources(entry: DictionaryEntry?, onDismiss: () -> Unit) {
                 }
                 Text("中文维基词典贡献者提供的词条经 Kaikki 提取、筛选、简化和合并，改编词库按 CC BY-SA 4.0 共享。单字读音和笔画由 Unicode Unihan 补充，简繁转换使用 OpenCC 词表。",
                     fontSize = 14.sp, lineHeight = 22.sp)
-                Text("本机查词不联网。点击外部查询或下方链接时会打开其他应用。",
+                Text("离线查词不联网。选择字典应用、点网页搜索或打开下方链接时，才会跳转到其他应用。",
                     color = colors.secondary, fontSize = 13.sp, lineHeight = 20.sp)
                 val sources = entry?.sources.orEmpty()
                 sources.forEachIndexed { index, source ->

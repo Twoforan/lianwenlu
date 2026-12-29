@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
 import android.util.Log
 import android.view.View
 import android.view.ViewTreeObserver
@@ -92,6 +93,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -477,7 +479,7 @@ fun ReaderScreen(
 
     var currentId by remember { mutableStateOf(chapterId) }
     var chapterPageCount by remember { mutableIntStateOf(1) }
-    // 菜单栏初始状态只跟随「隐藏菜单栏」；全屏阅读只决定系统栏。
+    // 菜单栏初始状态只跟随「隐藏菜单栏」。
     var menuVisible by remember { mutableStateOf(!hideMenuBar) }
     // 进入阅读页之前就按下的点击会在加载卡顿后穿透到正文区域，这里按事件时间识别并忽略。
     val enteredAtUptime = remember { android.os.SystemClock.uptimeMillis() }
@@ -539,24 +541,34 @@ fun ReaderScreen(
     val volumeProgress = progressGroup?.let { (progressInGroupIndex + chapterFraction) / it.chapters.size }
     val bookProgress = if (index < 0) 0f else (index + chapterFraction) / chapters.size
 
-    // 阅读系统栏只跟随已保存的沉浸式设置；Activity 恢复或窗口重新获焦时重新应用，
-    // 避免不同 Android ROM 在授权页、通知栏或应用切换后留下各自的系统栏状态。
+    // 旧版 Android 默认会在显示状态栏时缩小应用窗口。全屏阅读期间让菜单覆盖在书页上。
+    DisposableEffect(view, immersive) {
+        val window = if (immersive && Build.VERSION.SDK_INT < 35) view.context.findActivity()?.window else null
+        window?.let { WindowCompat.setDecorFitsSystemWindows(it, false) }
+        onDispose { window?.let { WindowCompat.setDecorFitsSystemWindows(it, true) } }
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     val systemBarsSynchronizer = remember(view) {
-        ReaderSystemBarsSynchronizer { hideBars ->
+        ReaderSystemBarsSynchronizer { mode ->
             val controller = view.context.findActivity()?.window
                 ?.let { WindowCompat.getInsetsController(it, view) }
-            if (hideBars) {
-                controller?.systemBarsBehavior =
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                controller?.hide(WindowInsetsCompat.Type.systemBars())
+                ?: return@ReaderSystemBarsSynchronizer
+            controller.systemBarsBehavior = if (mode == ReaderSystemBarsMode.VISIBLE) {
+                WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             } else {
-                controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-                controller?.show(WindowInsetsCompat.Type.systemBars())
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+            when (mode) {
+                ReaderSystemBarsMode.VISIBLE -> controller.show(WindowInsetsCompat.Type.systemBars())
+                ReaderSystemBarsMode.STATUS_ONLY -> {
+                    controller.hide(WindowInsetsCompat.Type.navigationBars())
+                    controller.show(WindowInsetsCompat.Type.statusBars())
+                }
+                ReaderSystemBarsMode.HIDDEN -> controller.hide(WindowInsetsCompat.Type.systemBars())
             }
         }
     }
-    SideEffect { systemBarsSynchronizer.setDesired(immersive) }
+    SideEffect { systemBarsSynchronizer.setDesired(immersive, menuVisible) }
 
     DisposableEffect(view, lifecycleOwner, systemBarsSynchronizer) {
         val lifecycleObserver = LifecycleEventObserver { _, event ->
@@ -604,7 +616,7 @@ fun ReaderScreen(
     }
 
     var entryViewportSize by remember { mutableStateOf(IntSize.Zero) }
-    val entryReady = rememberReaderEntryReady(immersive, entryViewportSize)
+    val entryReady = rememberReaderEntryReady(immersive, entryViewportSize, menuVisible)
     val selection = remember(bookId, chapters, style, format, settings.pageStyle, entryViewportSize) {
         ReaderSelectionState()
     }
@@ -868,7 +880,13 @@ fun ReaderScreen(
             ReaderBackgroundLayer(style, settings, onReady = { backgroundReady = true })
         }
 
-        // 菜单 / 面板只覆盖书页，不改变正文视口，避免开合时重新分页或改变阅读位置。
+        // 从最近任务返回时，系统可能短暂恢复导航栏。全屏书页和页脚保持原位，
+        // 只有菜单随系统栏避让。分屏等多窗口下仍为系统常驻的导航栏留出空间。
+        val inMultiWindow = remember(view, LocalConfiguration.current) {
+            view.context.findActivity()?.isInMultiWindowMode == true
+        }
+        val navigationInsets = if (immersive && !inMultiWindow) WindowInsets(0) else WindowInsets.navigationBars
+        val pageInsets = if (immersive) navigationInsets else WindowInsets.statusBars.union(navigationInsets)
         Box(
             Modifier
                 .fillMaxSize()
@@ -884,6 +902,7 @@ fun ReaderScreen(
         ) {
             when (settings.pageStyle) {
                 ReaderPageStyle.SCROLL -> ScrollReader(
+                    systemBars = pageInsets,
                     notes = notes, onNoteTap = vm::editNote,
                     selection = selection,
                     onBookmarkSelection = bookmarkSelection,
@@ -924,6 +943,7 @@ fun ReaderScreen(
                 )
 
                 else -> PagedReader(
+                    systemBars = pageInsets,
                     onPageAnchor = { id, offset ->
                         returnChapter = id
                         returnOffset = offset
@@ -965,7 +985,7 @@ fun ReaderScreen(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .windowInsetsPadding(navigationInsets)
                     .padding(
                         start = format.readerPadStart.dp,
                         end = format.readerPadEnd.dp,
@@ -1252,11 +1272,11 @@ internal fun ScrollReader(
     onBookmarkSelection: ((ReaderExcerpt) -> Unit)? = null,
     onNoteSelection: ((ReaderExcerpt, Rect) -> Unit)? = null,
     notes: ReaderNotes? = null,
-    onNoteTap: ((ReaderNote, Rect) -> Unit)? = null
+    onNoteTap: ((ReaderNote, Rect) -> Unit)? = null,
+    systemBars: WindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars)
 ) {
     BoxWithConstraints(
-        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars)
+        Modifier.fillMaxSize().windowInsetsPadding(systemBars)
             .then(if (LocalWindowLayout.current.twoPanes) Modifier.wrapContentWidth().widthIn(max = 760.dp) else Modifier)
     ) {
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex.coerceAtLeast(0))

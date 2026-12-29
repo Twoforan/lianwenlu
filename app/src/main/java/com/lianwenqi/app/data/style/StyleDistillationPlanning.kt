@@ -1,5 +1,7 @@
 package com.lianwenqi.app.data.style
 
+import kotlinx.serialization.Serializable
+
 /** 一段连续来源文本，范围使用原样本文本中的 UTF-16 offset；文本切片彼此无重叠、不漏字。 */
 data class StyleDistillationSegment(
     val sampleOrder: Int,
@@ -29,6 +31,10 @@ data class StyleDistillationBatch(
     }
 }
 
+/** 缩小批次前已处理的部分仍用原来的字数预算切分，保留自然断句和跳过记录。 */
+@Serializable
+data class StyleDistillationBatchPrefix(val count: Int, val batchChars: Int)
+
 data class StyleDistillationPlan(
     val batches: List<StyleDistillationBatch>,
     val totalChars: Int,
@@ -43,14 +49,16 @@ data class StyleDistillationPlan(
  */
 object StyleDistillationPlanner {
     const val DEFAULT_BATCH_CHARS = 50_000
+    const val RETRY_BATCH_CHARS = 12_000
     private const val MIN_PREFERRED_BOUNDARY_RATIO = 0.70
     private val preferredBreaks = setOf('。', '！', '？', '!', '?', '；', ';', '\n', '\r', '…')
 
     fun plan(
         samples: List<StyleSampleInput>,
-        batchChars: Int = DEFAULT_BATCH_CHARS
+        batchChars: Int = DEFAULT_BATCH_CHARS,
+        originalBatches: StyleDistillationBatchPrefix? = null
     ): StyleDistillationPlan {
-        require(batchChars > 0) { "每批字符数必须大于 0" }
+        require(batchChars > 0 && (originalBatches == null || originalBatches.batchChars > 0)) { "每批字符数必须大于 0" }
         val usable = samples.asSequence()
             // 保留纯空白文本，它仍属于来源原文；仅忽略真正为空的样本。
             .filter { it.text.isNotEmpty() }
@@ -73,7 +81,10 @@ object StyleDistillationPlanner {
         usable.forEach { sample ->
             var start = 0
             while (start < sample.text.length) {
-                val available = batchChars - currentChars
+                val limit = if (originalBatches != null && result.size < originalBatches.count) {
+                    originalBatches.batchChars
+                } else batchChars
+                val available = limit - currentChars
                 if (available <= 0) {
                     flush()
                     continue
@@ -91,7 +102,7 @@ object StyleDistillationPlanner {
                 currentChars += boundary.end - start
                 start = boundary.end
                 // A natural break inside a sample is a batch boundary; sample ends can still pack together.
-                if (currentChars >= batchChars || (boundary.isNatural && start < sample.text.length)) flush()
+                if (currentChars >= limit || (boundary.isNatural && start < sample.text.length)) flush()
             }
         }
         flush()

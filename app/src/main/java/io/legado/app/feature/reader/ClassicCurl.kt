@@ -8,29 +8,30 @@ import io.legado.app.feature.reader.core.transition.*
 import kotlin.math.*
 
 internal fun DrawScope.drawClassic(
-    renderPaths: ReaderCurlRenderPaths, base: ImageBitmap, reveal: ImageBitmap,
-    background: Color, ink: Float, x: Float, y: Float, corner: CurlPoint, progress: Float
+    renderPaths: ReaderCurlRenderPaths,
+    background: Color, ink: Float, x: Float, y: Float, corner: CurlPoint, progress: Float,
+    drawBase: DrawScope.(alpha: Float) -> Unit, drawReveal: DrawScope.() -> Unit
 ) {
     val frame = PageCurlGeometry.calculate(size.width, size.height, x, y, corner)
     if (frame == null) {
-        drawImage(reveal)
+        drawReveal()
         val travel = if (corner.x == 0f) size.width else -size.width
-        drawImage(base, topLeft = Offset(travel * progress, 0f))
+        translate(left = travel * progress) { drawBase(1f) }
         return
     }
     val paths = renderPaths.update(frame, size.width, size.height)
-    drawImage(base)
+    drawBase(1f)
     clipPath(paths.front) {
         clipPath(paths.reveal) {
-            drawImage(reveal)
+            drawReveal()
             drawCurlBackShadow(frame)
         }
         clipPath(paths.back) {
             drawRect(background)
-            withTransform({
+            if (ink > 0f) withTransform({
                 transform(paths.mirror)
                 clipRect(0f, 0f, size.width, size.height)
-            }) { drawImage(base, alpha = ink) }
+            }) { drawBase(ink) }
             drawCurlFolderShadow(frame)
         }
     }

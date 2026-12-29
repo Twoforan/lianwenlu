@@ -199,7 +199,7 @@ class ReaderSelectionReturnUiTest {
             for ((label, action) in listOf(
                 "分享" to Intent.ACTION_CHOOSER,
                 "浏览器搜索" to Intent.ACTION_WEB_SEARCH,
-                "字典" to "android.intent.action.DEFINE"
+                "字典" to Intent.ACTION_WEB_SEARCH
             )) {
                 selectAndClick(label)
                 if (label == "字典") {
@@ -209,6 +209,11 @@ class ReaderSelectionReturnUiTest {
                     }
                     compose.runOnIdle { assertTrue("离线查词不应向外发送选文", requests.isEmpty()) }
                     compose.onNodeWithText("系统字典").assertIsDisplayed().performTouchInput { click() }
+                    compose.onNodeWithText("返回离线字典").assertIsDisplayed().performTouchInput { click() }
+                    compose.runOnIdle { assertTrue("取消选择字典不应向外发送选文", requests.isEmpty()) }
+                    compose.onNodeWithTag("reader-dictionary-result").assertIsDisplayed()
+                    // 设备上可能没有字典应用。由用户明确选择网页搜索后再验证窗口交接。
+                    compose.onNodeWithText("网页搜索").assertIsDisplayed().performTouchInput { click() }
                 }
                 awaitWindow {
                     receiver()?.hasWindowFocus() == true && !host.hasWindowFocus() &&

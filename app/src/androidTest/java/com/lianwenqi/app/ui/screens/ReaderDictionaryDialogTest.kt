@@ -1,8 +1,10 @@
 package com.lianwenqi.app.ui.screens
 
 import android.app.SearchManager
+import android.content.ActivityNotFoundException
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ResolveInfo
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,7 +67,7 @@ class ReaderDictionaryDialogTest {
 
     @Test
     fun typingNameInPartsAndLookingUpFirstCharacterKeepsTheCorrectReading() {
-        show("晨曦")
+        show("晨曦", listOf(dictionaryHandler("local.dict", "本地词典")))
         awaitHeadword("晨曦")
         compose.onNodeWithContentDescription("清空查询").performClick()
         input().performTextInput("乾")
@@ -83,7 +85,51 @@ class ReaderDictionaryDialogTest {
         awaitHeadword("乾")
         assertOnlyLocalQueries()
         compose.onNodeWithText("系统字典").performClick()
-        compose.runOnIdle { assertEquals("乾", requests.single().getStringExtra(Intent.EXTRA_TEXT)) }
+        awaitText("本地词典")
+        assertOnlyLocalQueries()
+        compose.onNodeWithText("本地词典").performClick()
+        compose.onNodeWithTag(DIALOG).assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(1, left)
+            val request = requests.single()
+            assertEquals("local.dict", request.component?.packageName)
+            assertEquals("乾", request.getStringExtra(Intent.EXTRA_TEXT))
+        }
+    }
+
+    @Test
+    fun googleSearchAloneLeavesOfflineResultAndSelectionInPlace() {
+        show("晨曦", listOf(dictionaryHandler("com.google.android.googlequicksearchbox", "Google")))
+        awaitHeadword("晨曦")
+        tab("曦").performClick()
+        awaitHeadword("曦")
+        compose.onNodeWithText("系统字典").performClick()
+        awaitText("未找到支持查词的字典应用。你可以继续使用离线字典。")
+        compose.onNodeWithText("Google").assertDoesNotExist()
+        compose.onNodeWithText("返回离线字典").performClick()
+        tab("曦").assertIsSelected()
+        awaitHeadword("曦")
+        assertOnlyLocalQueries()
+    }
+
+    @Test
+    fun cancellingOrLosingChosenDictionaryNeverFallsBackToSearch() {
+        show("晨曦", listOf(dictionaryHandler("first.dict", "甲词典"), dictionaryHandler("second.dict", "乙词典")),
+            failLaunch = true)
+        awaitHeadword("晨曦")
+        compose.onNodeWithText("系统字典").performClick()
+        awaitText("甲词典")
+        compose.onNodeWithText("返回离线字典").performClick()
+        assertOnlyLocalQueries()
+        compose.onNodeWithText("系统字典").performClick()
+        awaitText("乙词典")
+        compose.onNodeWithText("乙词典").performClick()
+        compose.onNodeWithText("选择字典应用").assertDoesNotExist()
+        awaitHeadword("晨曦")
+        compose.runOnIdle {
+            assertEquals(0, left)
+            assertEquals("second.dict", requests.single().component?.packageName)
+        }
     }
 
     @Test
@@ -158,14 +204,17 @@ class ReaderDictionaryDialogTest {
         assertOnlyLocalQueries()
     }
 
-    private fun show(selection: String) {
+    private fun show(selection: String, handlers: List<ResolveInfo> = emptyList(), failLaunch: Boolean = false) {
         compose.setContent {
             var showing by remember { mutableStateOf(true) }
             val context = LocalContext.current
             val actions = remember(context) {
                 ReaderExcerptActions(object : ContextWrapper(context) {
-                    override fun startActivity(intent: Intent) { requests.add(intent) }
-                })
+                    override fun startActivity(intent: Intent) {
+                        requests.add(intent)
+                        if (failLaunch) throw ActivityNotFoundException()
+                    }
+                }) { intent -> if (intent.action == "android.intent.action.DEFINE") handlers else emptyList() }
             }
             if (showing) MaterialTheme {
                 ReaderDictionaryDialog(selection, actions, onDismiss = { showing = false },

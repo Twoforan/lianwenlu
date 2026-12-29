@@ -142,11 +142,12 @@ object StyleDistillationDraftFactory {
         includedChars: Int? = null,
         totalBatches: Int = batchCount,
         skippedBatches: List<StyleDistillationSkippedBatch> = emptyList(),
-        finalized: Boolean = true
+        finalized: Boolean = true,
+        originalBatches: StyleDistillationBatchPrefix? = null
     ): StyleAnalysisDraft {
         val usable = samples.filter { it.text.isNotEmpty() }.sortedBy { it.order }
         val totalChars = usable.sumOf { it.text.length }
-        val plannerPlan = StyleDistillationPlanner.plan(usable, batchChars)
+        val plannerPlan = StyleDistillationPlanner.plan(usable, batchChars, originalBatches)
         val skippedIndexes = skippedBatches.mapTo(mutableSetOf()) { it.index }
         val cursor = batchCount + skippedBatches.size
         // Compatibility for old callers that supplied a summary batch count without a real plan.
@@ -200,7 +201,7 @@ object StyleDistillationDraftFactory {
         }
         val sourceMeta = buildSourceMeta(
             usable.size, coverageMetadata, model, totalChars, effectiveIncludedChars,
-            batchCount, totalBatches, batchChars, skippedBatches, finalized
+            batchCount, totalBatches, batchChars, skippedBatches, finalized, originalBatches
         )
 
         return StyleAnalysisDraft(
@@ -238,7 +239,8 @@ object StyleDistillationDraftFactory {
         totalBatches: Int,
         batchChars: Int,
         skippedBatches: List<StyleDistillationSkippedBatch>,
-        finalized: Boolean
+        finalized: Boolean,
+        originalBatches: StyleDistillationBatchPrefix?
     ): String {
         var sampleLimit = minOf(samples.size, MAX_META_SAMPLES)
         var nameLimit = MAX_META_NAME_CHARS
@@ -251,6 +253,10 @@ object StyleDistillationDraftFactory {
             put("totalChars", totalChars)
             put("includedChars", includedChars.coerceIn(0, totalChars))
             put("batchChars", batchChars)
+            if (originalBatches != null) {
+                put("originalBatchCount", originalBatches.count)
+                put("originalBatchChars", originalBatches.batchChars)
+            }
             put("batchCount", batchCount)
             put("totalBatches", totalBatches)
             put("successfulBatches", batchCount)

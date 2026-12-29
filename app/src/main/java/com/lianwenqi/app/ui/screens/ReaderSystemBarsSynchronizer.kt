@@ -1,20 +1,22 @@
 package com.lianwenqi.app.ui.screens
 
-/**
- * Keeps the persisted reader immersion choice authoritative when Android resumes the
- * activity or gives its window focus again. Some system UI implementations restore
- * their own bar state during those transitions.
- */
-internal class ReaderSystemBarsSynchronizer(
-    private val apply: (immersive: Boolean) -> Unit
-) {
-    private var desiredImmersive: Boolean? = null
+internal enum class ReaderSystemBarsMode { VISIBLE, STATUS_ONLY, HIDDEN }
 
-    /** Update the policy and apply only when the persisted choice actually changes. */
-    fun setDesired(immersive: Boolean) {
-        if (desiredImmersive == immersive) return
-        desiredImmersive = immersive
-        apply(immersive)
+/** Android 可能在恢复 Activity 或窗口重新获焦时重置系统栏，届时重新应用当前菜单对应的状态。 */
+internal class ReaderSystemBarsSynchronizer(
+    private val apply: (ReaderSystemBarsMode) -> Unit
+) {
+    private var desired: ReaderSystemBarsMode? = null
+
+    fun setDesired(immersive: Boolean, menuVisible: Boolean) {
+        val mode = when {
+            !immersive -> ReaderSystemBarsMode.VISIBLE
+            menuVisible -> ReaderSystemBarsMode.STATUS_ONLY
+            else -> ReaderSystemBarsMode.HIDDEN
+        }
+        if (desired == mode) return
+        desired = mode
+        apply(mode)
     }
 
     fun onResume() = reapply()
@@ -24,6 +26,6 @@ internal class ReaderSystemBarsSynchronizer(
     }
 
     private fun reapply() {
-        desiredImmersive?.let(apply)
+        desired?.let(apply)
     }
 }

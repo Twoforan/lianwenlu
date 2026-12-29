@@ -119,15 +119,55 @@ class StyleNewProfileUiTest {
                 StyleCreationModePage(onBack = {}, onSelect = { selectedModes += it })
             }
         }
-        compose.onNodeWithText("一次模型调用 · 原分析逻辑保持不变").assertIsDisplayed()
-        compose.onNodeWithText("可离开页面后台运行；失败可重试，全部批次完成后可单独重试最终整理")
-            .assertIsDisplayed()
+        compose.onNodeWithText("一次模型调用 · 按模型上下文调整节选长度").assertIsDisplayed()
+        compose.onNodeWithText("每批约 50,000 字", substring = true).performScrollTo().assertIsDisplayed()
         savePageImage("style-creation-mode", root = true)
-        compose.onNodeWithText("文风分析").performClick()
-        compose.onNodeWithText("文风蒸馏").performClick()
+        compose.onNodeWithText("文风分析").performScrollTo().performClick()
+        compose.onNodeWithText("文风蒸馏").performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals(listOf(StyleAnalysisMode.ANALYSIS, StyleAnalysisMode.DISTILLATION), selectedModes)
         }
+    }
+
+    @Test
+    fun distillationOffersSmallerBatchesOnlyAfterRequestFailure() {
+        val sample = readySample().copy(text = "甲".repeat(70_000), charCount = 70_000)
+        val fixture = PageFixture(samples = listOf(sample), mode = StyleAnalysisMode.DISTILLATION)
+        showPage(fixture)
+        val small = compose.onNodeWithText("改为每批约 12000 字并重试")
+        compose.onNodeWithText("每批约 50000 字", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("按约 50000 字分批处理全部样本", substring = true).performScrollTo().assertIsDisplayed()
+        small.assertDoesNotExist()
+        val task = backgroundTask(StyleDistillationTaskStatus.PAUSED, completedBatches = 1,
+            totalBatches = 2, completedChars = 50_000, totalChars = 70_000)
+        compose.runOnIdle {
+            fixture.backgroundTask = task
+            fixture.phase = StyleAnalysisPhase.DistillationPaused(1, 2)
+        }
+        small.assertDoesNotExist()
+        compose.runOnIdle {
+            fixture.backgroundTask = task.copy(status = StyleDistillationTaskStatus.FAILED, batchRequestFailed = false)
+            fixture.phase = StyleAnalysisPhase.DistillationFailed(2, 2, "调度失败")
+        }
+        small.assertDoesNotExist()
+        compose.runOnIdle {
+            fixture.backgroundTask = task.copy(status = StyleDistillationTaskStatus.FAILED, batchRequestFailed = true)
+            fixture.phase = StyleAnalysisPhase.DistillationFailed(2, 2, "请求过大")
+        }
+        compose.onNodeWithText("重试第 2 批").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(1, fixture.resumeTaskCount)
+            assertTrue(fixture.smallRetries.isEmpty())
+        }
+        small.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(listOf(task.id to task.generation), fixture.smallRetries) }
+        compose.runOnIdle {
+            fixture.backgroundTask = task.copy(status = StyleDistillationTaskStatus.FAILED,
+                stage = StyleDistillationTaskStage.FINALIZING, completedBatches = 2, completedChars = 70_000)
+            fixture.phase = StyleAnalysisPhase.DistillationFinalizeFailed("整理失败")
+        }
+        small.assertDoesNotExist()
+        compose.onNodeWithText("重试最终整理").assertIsEnabled()
     }
 
     @Test
@@ -148,7 +188,8 @@ class StyleNewProfileUiTest {
         }
         compose.onNodeWithText("文风蒸馏任务").assertIsDisplayed()
         compose.onNodeWithText("正在后台蒸馏 · 第 2 / 3 批").assertIsDisplayed()
-        compose.onNodeWithText("已完成 1 / 3 批 · 50000 / 120000 字").assertIsDisplayed()
+        compose.onNodeWithText("已处理 1 / 3 批 · 成功 1 · 跳过 0 · 剩余 2").assertIsDisplayed()
+        compose.onNodeWithText("成功 50000 / 120000 字 · 已处理 50000 字").assertIsDisplayed()
         compose.onNodeWithTag("style-distillation-task-card").performClick()
         compose.runOnIdle { assertEquals(1, opened) }
     }
@@ -192,7 +233,7 @@ class StyleNewProfileUiTest {
         showPage(fixture)
         compose.onNodeWithTag("style-remove-${sample.key}").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithTag("chat-model-selector").performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithText("任务已暂停，检查点已保存；可返回文风中心后再继续。")
+        compose.onNodeWithText("任务已暂停，检查点已保存；可返回后继续处理。")
             .performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("继续蒸馏").performClick()
         compose.onNodeWithText("放弃本次蒸馏").performClick()
@@ -219,7 +260,7 @@ class StyleNewProfileUiTest {
         compose.onNodeWithTag("chat-model-selector").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithTag("style-primary-action").assertIsNotEnabled()
         compose.onNodeWithText("暂停蒸馏").assertIsDisplayed().assertIsEnabled().performClick()
-        compose.onNodeWithText("已完成 2 / 2 批 · 正在整理最终文风档案").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("已处理 2 / 2 批 · 成功 2 · 跳过 0 · 正在整理最终文风档案").performScrollTo().assertIsDisplayed()
         savePageImage("style-distillation-finalizing")
         compose.onNodeWithText("查看累计结果").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("后台蒸馏检查点保存在本机；离开页面不会取消任务。完成后需命名并保存，才会创建档案。")
@@ -567,6 +608,7 @@ class StyleNewProfileUiTest {
                                 taskCommandError = fixture.taskCommandError,
                                 onPauseTask = { _, _ -> fixture.pauseTaskCount++ },
                                 onResumeTask = { _ -> fixture.resumeTaskCount++ },
+                                onRetrySmallBatches = { id, generation -> fixture.smallRetries += id to generation },
                                 onDiscardTask = { _ -> fixture.discardTaskCount++ },
                                 onSaveTask = { _, _ -> fixture.taskSaveCount++ },
                                 onLeaveBackgroundTask = { fixture.leaveTaskCount++ },
@@ -705,7 +747,8 @@ class StyleNewProfileUiTest {
         var profileName by mutableStateOf(profileName)
         var progress by mutableStateOf(progress)
         var distillationPreview by mutableStateOf(distillationPreview)
-        val backgroundTask = backgroundTask
+        var backgroundTask by mutableStateOf(backgroundTask)
+        val smallRetries = mutableListOf<Pair<String, Long>>()
         val taskCommandBusy = taskCommandBusy
         val taskCommandError = taskCommandError
         var leaveTaskCount = 0

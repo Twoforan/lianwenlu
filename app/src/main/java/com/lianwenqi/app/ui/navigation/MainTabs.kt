@@ -12,12 +12,15 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -25,6 +28,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withResumed
 import com.lianwenqi.app.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -110,10 +115,20 @@ internal fun MainTabHost(
     }
     // 即使从首页进入二级页面，仍保留每个标签的列表位置和子页签。
     val savedPages = rememberSaveableStateHolder()
+    // 首屏先画当前标签。等入场结束再分帧准备其余两页，避免横滑中途创建聊天和设置页。
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var retained by remember(state) { mutableIntStateOf(0) }
+    LaunchedEffect(state, lifecycle, state.moving) {
+        while (retained < tabs.lastIndex && !state.moving) {
+            withFrameNanos { }
+            lifecycle.withResumed { if (!state.moving) retained++ }
+        }
+    }
     HorizontalPager(
         state = state.pager,
         modifier = modifier.fillMaxSize(),
         key = { tabs[it].route },
+        beyondViewportPageCount = retained,
         userScrollEnabled = swipeEnabled,
         flingBehavior = PagerDefaults.flingBehavior(
             state = state.pager,

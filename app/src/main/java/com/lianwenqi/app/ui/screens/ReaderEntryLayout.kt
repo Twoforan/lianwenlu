@@ -2,8 +2,10 @@ package com.lianwenqi.app.ui.screens
 
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.areNavigationBarsVisible
 import androidx.compose.foundation.layout.areSystemBarsVisible
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,8 +28,20 @@ import kotlinx.coroutines.delay
 internal fun rememberReaderEntryReady(
     immersive: Boolean,
     viewportSize: IntSize,
-    systemBars: WindowInsets = WindowInsets.systemBars,
-    systemBarsVisible: Boolean = WindowInsets.areSystemBarsVisible
+    menuVisible: Boolean
+): Boolean = rememberReaderEntryReady(
+    immersive, viewportSize,
+    // 菜单默认展开时状态栏会一直显示，只等导航栏收起。
+    systemBars = if (menuVisible) WindowInsets.navigationBars else WindowInsets.systemBars,
+    systemBarsVisible = if (menuVisible) WindowInsets.areNavigationBarsVisible else WindowInsets.areSystemBarsVisible
+)
+
+@Composable
+internal fun rememberReaderEntryReady(
+    immersive: Boolean,
+    viewportSize: IntSize,
+    systemBars: WindowInsets,
+    systemBarsVisible: Boolean
 ): Boolean {
     var ready by remember { mutableStateOf(!immersive) }
     val density = LocalDensity.current

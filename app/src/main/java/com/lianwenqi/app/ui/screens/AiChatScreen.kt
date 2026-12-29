@@ -337,7 +337,7 @@ internal fun NormalAiChatScreen(
     val genContentTailEnabled by vm.genContentTailEnabled.collectAsState()
     val genContentTailParagraphs by vm.genContentTailParagraphs.collectAsState()
 
-    VolumeSummaryDialogs(vm)
+    if (active) VolumeSummaryDialogs(vm)
 
     var showBooks by remember { mutableStateOf(false) }
     var showChapters by remember { mutableStateOf(false) }

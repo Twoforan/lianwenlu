@@ -22,7 +22,6 @@ internal object StyleRequestBudget {
     private const val MIN_OUTPUT = 4_096
     private const val MAX_OUTPUT = 8_192
     private const val PROMPT_RESERVE = 4_096
-    private const val LEDGER_RESERVE = 4_096
 
     private fun outputTokens(window: Int, configured: Int): Int {
         val limit = if (window > 0) (window / 4).coerceIn(MIN_OUTPUT, MAX_OUTPUT) else MAX_OUTPUT
@@ -35,13 +34,11 @@ internal object StyleRequestBudget {
         maxTokens = outputTokens(base.contextWindow, base.maxTokens)
     )
 
-    // 中文按约一字一 token 估算。上下文未知时不把整批 5 万字直接交给网关。
-    fun sampleChars(window: Int, maxTokens: Int, distilling: Boolean): Int {
+    // 只有快速分析按模型窗口缩短节选，蒸馏使用任务保存的分批方案。
+    fun sampleChars(window: Int, maxTokens: Int): Int {
         if (window <= 0) return StyleSampleSampler.DEFAULT_BUDGET_CHARS
         val output = outputTokens(window, maxTokens.takeIf { it > 0 } ?: MAX_OUTPUT)
-        val available = window - output - PROMPT_RESERVE - if (distilling) LEDGER_RESERVE else 0
-        val ceiling = if (distilling) StyleDistillationPlanner.DEFAULT_BATCH_CHARS else StyleSampleSampler.DEFAULT_BUDGET_CHARS
-        return available.coerceIn(1_000, ceiling)
+        return (window - output - PROMPT_RESERVE).coerceIn(1_000, StyleSampleSampler.DEFAULT_BUDGET_CHARS)
     }
 }
 

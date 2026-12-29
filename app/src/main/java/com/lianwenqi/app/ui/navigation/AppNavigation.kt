@@ -14,7 +14,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.navigation.NavBackStackEntry
 import kotlinx.coroutines.Job
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,11 +40,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import com.lianwenqi.app.ui.LocalWindowLayout
-import androidx.compose.material3.Text
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -52,11 +54,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -65,9 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -613,21 +610,25 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
     val context = LocalContext.current
     val prefs = context.appContainer.prefs
     val night by prefs.nightMode.collectAsState(initial = false)
-    // 壁纸铺满整个壳层，底栏和页面共用同一裁切区域。聊天模式之间不复用上一页的图片。
-    val wallpaper = if (tabState.settledRoute == "settings") {
-        prefs.settingsBackgroundImage.collectAsState(initial = null).value
-    } else if (LocalFrostedGlass.current) {
-        val flow = when (tabState.settledRoute) {
-            "bookshelf" -> prefs.shelfBackgroundImage
-            "ai" -> when (prefs.aiChatMode.collectAsState(initial = null).value) {
-                AgentChatMode.AGENT -> prefs.agentBackgroundImage
-                null -> null
-                else -> prefs.aiChatBackgroundImage
-            }
-            else -> null
+    // 订阅跟随壳层而非当前标签。换页时只选择已读出的路径，不能把重新订阅的初始 null 当作无壁纸。
+    val frosted = LocalFrostedGlass.current
+    val settings by prefs.settingsBackgroundImage.collectAsState(initial = null)
+    val shelf = if (frosted) prefs.shelfBackgroundImage.collectAsState(initial = null).value else null
+    val chat = if (frosted) {
+        val mode by prefs.aiChatMode.collectAsState(initial = null)
+        when (mode) {
+            AgentChatMode.AGENT -> prefs.agentBackgroundImage.collectAsState(initial = null).value
+            null -> null
+            else -> prefs.aiChatBackgroundImage.collectAsState(initial = null).value
         }
-        key(flow) { flow?.collectAsState(initial = null)?.value }
     } else null
+    // 底栏和页面共用同一张壁纸，拖动未落定时保持原页，取消手势不触发换图。
+    val wallpaper = when (tabState.settledRoute) {
+        "bookshelf" -> shelf
+        "ai" -> chat
+        "settings" -> settings
+        else -> null
+    }
 
     // 输入法弹出时隐藏底部导航栏，避免它占位导致输入框与键盘之间出现大块空白
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -647,6 +648,7 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
         MainTabHost(tabState, Modifier.weight(1f), swipeEnabled = !imeVisible) { route, navigation ->
             when (route) {
                 "bookshelf" -> BookshelfScreen(
+                    active = navigation.isSettled,
                     onOpenBook = { navigation.navigateInParent(Routes.book(it)) },
                     onPreviewBook = { bId, cId ->
                         // 全书预览：恢复上次阅读进度；迟到的查询回调也要检查来源 Tab。
@@ -696,6 +698,9 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
 
 @Composable
 private fun ShelfRail(state: MainTabState) {
+    val normal = appColors.muted
+    val accent = appColors.accent
+    val highlight = appColors.accentSoft
     Column(
         Modifier.fillMaxHeight().frostedBackdrop().background(appColors.surface)
             .windowInsetsPadding(WindowInsets.systemBars).width(80.dp)
@@ -705,28 +710,42 @@ private fun ShelfRail(state: MainTabState) {
     ) {
         tabs.forEachIndexed { index, tab ->
             val selected = state.selectedRoute == tab.route
-            val weight = state.selectionFraction(index)
-            val color = lerp(appColors.muted, appColors.accent, weight)
-            val highlight = appColors.accentSoft
             Column(
                 Modifier.width(68.dp).clip(RoundedCornerShape(16.dp))
-                    .background(highlight.copy(alpha = highlight.alpha * weight))
+                    .drawBehind { drawRect(highlight, alpha = state.selectionFraction(index)) }
                     .selectable(selected, role = Role.Tab) { state.select(tab.route) }.padding(vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Image(painterResource(tab.iconRes), tab.label, Modifier.size(tab.iconWidth, tab.iconHeight),
-                    colorFilter = ColorFilter.tint(color))
-                Spacer(Modifier.height(6.dp))
-                Text(tab.label, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                TabIconAndLabel(tab, rail = true) { lerp(normal, accent, state.selectionFraction(index)) }
             }
         }
     }
 }
 
-/**
- * 底部导航：主题底色 + 顶部分割线，图标在上、11sp 标签在下；
- * 选中项使用设计稿紫色 #6658E8，未选中为灰蓝色 #959DAF。
- */
+/** 图标和文字只在绘制时读取滑动进度，避免每帧重组导航栏。 */
+@Composable
+private fun TabIconAndLabel(tab: TabItem, rail: Boolean, color: () -> Color) {
+    val painter = painterResource(tab.iconRes)
+    val slotHeight = if (rail) tab.iconHeight else 22.dp
+    Box(Modifier.height(slotHeight), contentAlignment = Alignment.Center) {
+        // 三个矢量图都是方形画布，沿用 Image 默认等比居中显示。
+        Spacer(Modifier.size(minOf(tab.iconWidth, tab.iconHeight, slotHeight))
+            .semantics {
+                contentDescription = tab.label
+                role = Role.Image
+            }
+            .drawBehind { with(painter) { draw(size, colorFilter = ColorFilter.tint(color())) } })
+    }
+    Spacer(Modifier.height(if (rail) 6.dp else 4.dp))
+    BasicText(
+        text = tab.label,
+        style = LocalTextStyle.current.copy(fontSize = if (rail) 12.sp else 11.sp, fontWeight = FontWeight.Medium),
+        color = { color() },
+        maxLines = 1
+    )
+}
+
+/** 底部导航保留顶部分割线，选中项通过图标和文字颜色区分。 */
 @Composable
 private fun ShelfBottomBar(state: MainTabState, night: Boolean) {
     val background = if (night && !appColors.frosted) appColors.page else appColors.surface
@@ -744,21 +763,12 @@ private fun ShelfBottomBar(state: MainTabState, night: Boolean) {
     ) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(borderColor))
         Row(
-            modifier = Modifier.fillMaxWidth().height(69.dp).drawBehind {
-                // 对齐 SpaceEvenly 排布的标签中心，与内容区共用同一个拖动进度。
-                val stride = (size.width + tabWidth.toPx()) / (tabs.size + 1)
-                val direction = if (layoutDirection == LayoutDirection.Ltr) 1 else -1
-                val x = center.x + direction * stride * (state.position - tabs.lastIndex / 2f)
-                val half = 13.dp.toPx()
-                val y = 1.5.dp.toPx()
-                drawLine(selectedColor, Offset(x - half, y), Offset(x + half, y), 3.dp.toPx(), StrokeCap.Round)
-            },
+            modifier = Modifier.fillMaxWidth().height(69.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             tabs.forEachIndexed { index, tab ->
                 val selected = state.selectedRoute == tab.route
-                val color = lerp(normalColor, selectedColor, state.selectionFraction(index))
                 Column(
                     modifier = Modifier
                         .width(tabWidth)
@@ -767,22 +777,9 @@ private fun ShelfBottomBar(state: MainTabState, night: Boolean) {
                         .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Box(Modifier.height(22.dp), contentAlignment = Alignment.Center) {
-                        Image(
-                            painter = painterResource(tab.iconRes),
-                            contentDescription = tab.label,
-                            colorFilter = ColorFilter.tint(color),
-                            modifier = Modifier.size(width = tab.iconWidth, height = tab.iconHeight)
-                        )
+                    TabIconAndLabel(tab, rail = false) {
+                        lerp(normalColor, selectedColor, state.selectionFraction(index))
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        tab.label,
-                        color = color,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1
-                    )
                 }
             }
         }

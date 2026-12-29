@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -25,6 +27,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lianwenqi.app.data.entity.Book
@@ -34,6 +39,7 @@ import com.lianwenqi.app.ui.theme.LianWenQiTheme
 import com.lianwenqi.app.ui.theme.LocalNavigationTransparency
 import com.lianwenqi.app.ui.theme.LocalShelfTransparency
 import com.lianwenqi.app.ui.theme.appColors
+import com.lianwenqi.app.ui.theme.frostedBackdrop
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -42,6 +48,52 @@ import org.junit.Test
 
 class FrostedGlassUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun highTransparencySwipeNeverExposesTheLightBaseBetweenWallpapers() {
+        val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        val files = List(2) { File.createTempFile("glass-tab", ".png", cache) }
+        try {
+            files.forEachIndexed { index, file ->
+                val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(if (index == 0) Color.BLUE else Color.GREEN)
+                file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            var useDefault by mutableStateOf(false)
+            compose.setContent {
+                LianWenQiTheme(darkTheme = false, frosted = true) {
+                    CompositionLocalProvider(LocalNavigationTransparency provides 100) {
+                        val pager = rememberPagerState { files.size }
+                        FrostedPage(if (useDefault) null else files[pager.settledPage].path) {
+                            HorizontalPager(pager, Modifier.fillMaxSize().frostedBackdrop().background(appColors.surface)) {}
+                        }
+                    }
+                }
+            }
+            val root = compose.onRoot()
+            fun centerPixel(): Int = root.captureToImage().asAndroidBitmap().let {
+                it.getPixel(it.width / 2, it.height / 2)
+            }
+            compose.waitUntil(8_000) { Color.green(centerPixel()) < 120 }
+            // 两张壁纸都没有红色分量，浅色底则有。逐帧检查，不能只断言滑动结束后的截图。
+            compose.mainClock.autoAdvance = false
+            for (left in listOf(true, false)) {
+                root.performTouchInput { if (left) swipeLeft() else swipeRight() }
+                compose.waitUntil(8_000) {
+                    compose.mainClock.advanceTimeByFrame()
+                    val pixel = centerPixel()
+                    assertTrue("Unexpected light frame: ${Color.red(pixel)}", Color.red(pixel) < 120)
+                    if (left) Color.green(pixel) > 200 else Color.blue(pixel) > 200
+                }
+            }
+            compose.mainClock.autoAdvance = true
+            compose.runOnIdle { useDefault = true }
+            assertTrue(Color.red(centerPixel()) > 180)
+        } finally {
+            compose.mainClock.autoAdvance = true
+            files.forEach { it.delete() }
+        }
+    }
 
     @Test
     fun settingsTabsKeepTheSameBackgroundAsGeneral() {

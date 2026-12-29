@@ -169,7 +169,8 @@ private fun shelfPalette(night: Boolean) = with(appPalette(night)) {
 fun BookshelfScreen(
     onOpenBook: (Long) -> Unit,
     onPreviewBook: (Long, Long) -> Unit,
-    onOpenAi: () -> Unit
+    onOpenAi: () -> Unit,
+    active: Boolean = true
 ) {
     val vm = appViewModel { BookshelfViewModel(it) }
     val context = LocalContext.current
@@ -262,7 +263,7 @@ fun BookshelfScreen(
     }
 
     // 批量管理下按返回键退出多选
-    BackHandler(enabled = batchMode) {
+    BackHandler(enabled = active && batchMode) {
         batchMode = false
         selected.value = emptySet()
     }

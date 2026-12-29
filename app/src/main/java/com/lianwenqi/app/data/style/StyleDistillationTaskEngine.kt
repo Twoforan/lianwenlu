@@ -31,25 +31,7 @@ class StyleDistillationTaskEngine(
         val initial = current(taskId, generation) ?: return
         var batchRequestInFlight = false
         try {
-            val samples = repository.state.value.samples
-            val plan = StyleDistillationPlanner.plan(samples, initial.batchChars)
-            require(plan.totalBatches == initial.totalBatches && plan.totalChars == initial.totalChars) {
-                "蒸馏样本与检查点不一致，请放弃该任务后重新导入"
-            }
-            require(initial.completedBatches in 0..plan.totalBatches) { "蒸馏检查点批次无效" }
-            require(initial.completedChars == plan.batches.take(initial.completedBatches)
-                .filter { batch -> initial.skippedBatches.none { it.index == batch.index } }
-                .sumOf { it.charCount }) {
-                "蒸馏检查点字符数无效"
-            }
-            require(initial.skippedBatches.all { it.index in 1..initial.completedBatches &&
-                plan.batches[it.index - 1].charCount == it.charCount &&
-                initial.skippedBatches.count { skipped -> skipped.index == it.index } == 1
-            }) { "蒸馏跳过批次无效" }
-            if (initial.completedBatches > 0 && initial.successfulBatches > 0) {
-                require(initial.accumulated != null && initial.accumulated.schemaVersion == STYLE_ANALYSIS_SCHEMA_VERSION &&
-                    StyleAnalysisCodec.validate(initial.accumulated) == null) { "累计蒸馏结果已损坏，请重新蒸馏" }
-            }
+            val plan = initial.checkedPlan(repository.state.value.samples)
             repository.change(taskId, generation) { it.copy(status = StyleDistillationTaskStatus.RUNNING) }
             while (true) {
                 currentCoroutineContext().ensureActive()

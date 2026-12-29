@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
@@ -53,6 +55,35 @@ class CurlFlipReaderTest {
     @Test fun classicAutomaticTurns() = automaticTurns(CurlStyle.CLASSIC)
     @Test fun googleAutomaticTurns() = automaticTurns(CurlStyle.GOOGLE)
     @Test fun iosAutomaticTurns() = automaticTurns(CurlStyle.IOS)
+
+    @Test fun classicReusesCapturedPagesDuringAnimation() {
+        val draws = Array(2) { mutableListOf<Boolean>() }
+        compose.setContent {
+            Box(Modifier.fillMaxSize().testTag("reader")) {
+                CurlFlipReader(ReaderSettings(curlStyle = CurlStyle.CLASSIC), Color.White, 2, "chapter",
+                    page, tick, direction, { page = it }, {}, {}, {}) { index ->
+                    Box(Modifier.fillMaxSize().drawBehind {
+                        draws[index].add(drawContext.canvas.nativeCanvas.isHardwareAccelerated)
+                        drawRect(if (index == 0) Color.Red else Color.Blue)
+                    })
+                }
+            }
+        }
+        val reader = compose.onNodeWithTag("reader")
+        val hardware = compose.runOnIdle { draws[0].last() }
+        compose.mainClock.autoAdvance = false
+        reader.performTouchInput { click(Offset(width * .9f, centerY)) }
+        compose.mainClock.advanceTimeBy(144)
+        val first = reader.revealed(0)
+        val captured = compose.runOnUiThread { draws.map { it.toList() } }
+        assertEquals(listOf(hardware), captured[1])
+        compose.mainClock.advanceTimeBy(160)
+        val second = reader.revealed(0)
+        assertTrue(second.first + second.second > first.first + first.second)
+        compose.runOnUiThread { assertEquals(captured, draws.map { it.toList() }) }
+        compose.mainClock.autoAdvance = true
+        compose.runOnIdle { assertEquals(1, page) }
+    }
 
     private var page by mutableIntStateOf(0)
     private var tick by mutableIntStateOf(0)
@@ -161,6 +192,10 @@ class CurlFlipReaderTest {
 
     @Test fun classicPreviousTapPreservesTheTouchedBandEvenWhenQueued() {
         val reader = colorReader(CurlStyle.CLASSIC)
+        // 横屏时折线走过相同的屏宽比例会更接近竖直，提前在折角仍明显时采样。
+        val size = reader.fetchSemanticsNode().size
+        val sampleDelay = ReaderSettings().pageTurnSpeed.millis * 2L / 3
+        val foldDelay = if (size.width > size.height) sampleDelay * size.height / size.width else sampleDelay
         for (queued in listOf(false, true)) for (y in listOf(.1f, .5f, .9f)) {
             compose.runOnIdle { page = if (queued) 0 else 1 }
             compose.waitForIdle()
@@ -174,7 +209,8 @@ class CurlFlipReaderTest {
             // Allow the reader to capture both sheets before sampling the moving fold.
             compose.mainClock.advanceTimeBy(64)
             compose.waitForIdle()
-            compose.mainClock.advanceTimeBy(ReaderSettings().pageTurnSpeed.millis * 2L / 3)
+            // 中间区域走直线，动画时长是折角的两倍，仍按原时刻取样。
+            compose.mainClock.advanceTimeBy(if (y == .5f) sampleDelay else foldDelay)
             val (left, right) = reader.revealed(1, splitByX = true)
             val (top, bottom) = reader.revealed(1)
             val label = "queued=$queued y=$y left=$left right=$right top=$top bottom=$bottom"
@@ -225,10 +261,13 @@ class CurlFlipReaderTest {
         page = 1
         val reader = colorReader(style)
         val full = reader.revealed(0).let { it.first + it.second }
+        // 滑动 8% 屏宽时控制在 200 dp/s 以内，避免宽屏上被识别为快速甩动。
+        val widthDp = reader.fetchSemanticsNode().size.width / compose.density.density
+        val dragMillis = maxOf(200L, kotlin.math.ceil(widthDp * .4f).toLong())
         for (sign in listOf(-1, 1)) {
             reader.performTouchInput {
                 down(Offset(centerX - sign * width * .1f, centerY))
-                moveTo(Offset(centerX - sign * width * .02f, centerY), 200)
+                moveTo(Offset(centerX - sign * width * .02f, centerY), dragMillis)
             }
             val area = reader.revealed(1)
             assertTrue("$area out of $full", area.first + area.second < full / 5)

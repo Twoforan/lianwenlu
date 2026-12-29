@@ -82,8 +82,7 @@ class StyleDistillationTaskManager(
         val input = samples.filter { it.text.isNotEmpty() }.sortedBy { it.order }.toList()
         check(input.isNotEmpty()) { "没有可用于蒸馏的样本" }
         val model = loadModel(modelId) ?: error("未找到所选模型，请检查模型配置")
-        val limit = StyleRequestBudget.sampleChars(model.contextWindow, model.maxTokens, distilling = true)
-        val plan = StyleDistillationPlanner.plan(input, minOf(batchChars, limit))
+        val plan = StyleDistillationPlanner.plan(input, batchChars)
         check(plan.totalBatches > 0) { "没有可用于蒸馏的文本" }
         val base = input.first().fileName.substringBeforeLast('.').trim()
         val name = if (base.isBlank()) "文风档案" else "${base.take(StyleProfile.MAX_NAME_LENGTH - 3)}·文风"
@@ -114,16 +113,20 @@ class StyleDistillationTaskManager(
             repository.change(taskId) { it.copy(error = ALL_SKIPPED) }
             return@command
         }
-        // 仅在用户明确选择且尚无已处理批次时重排。普通重试始终沿用原检查点边界。
-        val newPlan = if (smallBatches) {
+        // 普通重试沿用检查点。仅在用户选择缩小批次时，从失败批次的起点重新划分。
+        val retry = if (smallBatches) {
             if (expectedGeneration == null || !current.canRetrySmaller) return@command
-            StyleDistillationPlanner.plan(state.value.samples, StyleRequestBudget.SMALL_CHARS).also {
-                check(it.totalChars == current.totalChars) { "蒸馏样本与检查点不一致，未更改批次" }
-            }
-        } else null
+            val samples = state.value.samples
+            current.checkedPlan(samples)
+            val prefix = if (current.processedBatches > 0) {
+                StyleDistillationBatchPrefix(current.processedBatches, current.batchChars)
+            } else null
+            val plan = StyleDistillationPlanner.plan(samples, StyleDistillationPlanner.RETRY_BATCH_CHARS, prefix)
+            current.copy(batchChars = plan.batchChars, totalBatches = plan.totalBatches, originalBatches = prefix)
+        } else current
         val task = repository.change(taskId, current.generation) {
             it.copy(generation = it.generation + 1, status = StyleDistillationTaskStatus.QUEUED,
-                batchChars = newPlan?.batchChars ?: it.batchChars, totalBatches = newPlan?.totalBatches ?: it.totalBatches,
+                batchChars = retry.batchChars, totalBatches = retry.totalBatches, originalBatches = retry.originalBatches,
                 error = null, invalidFormat = false, currentBatchChars = 0, batchRequestFailed = false)
         } ?: return@command
         schedule(task)
@@ -133,21 +136,7 @@ class StyleDistillationTaskManager(
         val current = state.value.task?.takeIf {
             it.id == taskId && it.generation == expectedGeneration && it.canSkipBatch
         } ?: return@command
-        val plan = StyleDistillationPlanner.plan(state.value.samples, current.batchChars)
-        check(plan.totalBatches == current.totalBatches && plan.totalChars == current.totalChars) {
-            "蒸馏样本与检查点不一致，未跳过批次"
-        }
-        val batch = plan.batches[current.processedBatches]
-        val skippedIndexes = current.skippedBatches.mapTo(mutableSetOf()) { it.index }
-        check(skippedIndexes.size == current.skippedBatches.size && current.skippedBatches.all {
-            it.index in 1..current.processedBatches && plan.batches[it.index - 1].charCount == it.charCount
-        } && current.completedChars == plan.batches.take(current.processedBatches)
-            .filterNot { it.index in skippedIndexes }.sumOf { it.charCount }) {
-            "蒸馏检查点无效，未跳过批次"
-        }
-        check(if (current.successfulBatches > 0) current.accumulated?.let {
-            it.schemaVersion == STYLE_ANALYSIS_SCHEMA_VERSION && StyleAnalysisCodec.validate(it) == null
-        } == true else current.accumulated == null) { "累计蒸馏结果无效，未跳过批次" }
+        val batch = current.checkedPlan(state.value.samples).batches[current.processedBatches]
         val skip = StyleDistillationSkippedBatch(batch.index, batch.charCount,
             (current.error ?: "用户跳过失败批次").take(1000))
         val noResult = batch.index == current.totalBatches && current.successfulBatches == 0
@@ -341,7 +330,7 @@ class StyleDistillationTaskManager(
             batchCount = snapshot.completedBatches - snapshot.skippedBatches.size,
             batchChars = task.batchChars, includedChars = snapshot.completedChars,
             totalBatches = task.totalBatches, skippedBatches = snapshot.skippedBatches,
-            finalized = snapshot.finalAnalysis
+            finalized = snapshot.finalAnalysis, originalBatches = task.originalBatches
         )
         if (operationId == null) return draft
         val source = Json.parseToJsonElement(draft.sourceMeta) as JsonObject
@@ -354,10 +343,11 @@ class StyleDistillationTaskManager(
     private fun validateSnapshot(current: StyleDistillationTask, frozen: StyleDistillationTask): Boolean {
         if (!frozen.canSaveCurrent || current.id != frozen.id || current.modelId != frozen.modelId ||
             current.totalBatches != frozen.totalBatches || current.totalChars != frozen.totalChars ||
-            current.batchChars != frozen.batchChars || frozen.generation > current.generation ||
+            current.batchChars != frozen.batchChars || current.originalBatches != frozen.originalBatches ||
+            frozen.generation > current.generation ||
             frozen.completedBatches !in 0..current.completedBatches) return false
         if (frozen.skippedBatches != current.skippedBatches.filter { it.index <= frozen.completedBatches }) return false
-        val plan = StyleDistillationPlanner.plan(state.value.samples, frozen.batchChars)
+        val plan = frozen.plan(state.value.samples)
         if (plan.totalBatches != frozen.totalBatches || plan.totalChars != frozen.totalChars) return false
         val skipped = frozen.skippedBatches.mapTo(mutableSetOf()) { it.index }
         if (skipped.size != frozen.skippedBatches.size || frozen.skippedBatches.any {

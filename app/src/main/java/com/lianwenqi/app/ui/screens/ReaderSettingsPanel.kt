@@ -197,7 +197,7 @@ fun ReaderSettingsPanel(
                 )
                 SettingsToggle(
                     title = "全屏阅读",
-                    subtitle = "隐藏手机状态栏",
+                    subtitle = "阅读时隐藏状态栏，打开菜单时显示",
                     checked = immersive,
                     onChange = onImmersive
                 )

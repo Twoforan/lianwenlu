@@ -73,7 +73,7 @@ class StyleAnalysisService(
         val endpoint = endpointLoader(modelId)
             ?: return StyleAnalysisOutcome.Failed("模型配置不完整，请先检查供应商与模型设置")
 
-        val limit = StyleRequestBudget.sampleChars(endpoint.contextWindow, endpoint.maxTokens, distilling = false)
+        val limit = StyleRequestBudget.sampleChars(endpoint.contextWindow, endpoint.maxTokens)
         val requested = if (smallSample) minOf(budgetChars, StyleRequestBudget.SMALL_CHARS) else budgetChars
         val plan = StyleSampleSampler.plan(usable, minOf(requested, limit))
         val requestEndpoint = StyleRequestBudget.endpoint(
