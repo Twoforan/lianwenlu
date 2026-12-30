@@ -54,7 +54,10 @@ class ConfigRepository(
         if (prompt.id == 0L) promptDao.insert(prompt) else promptDao.update(prompt)
     }
 
-    suspend fun deletePrompt(id: Long) = promptDao.deleteById(id)
+    suspend fun deletePrompt(id: Long) {
+        promptDao.deleteById(id)
+        prefs.clearPinnedQuickPromptIfMatching(id)
+    }
 
     // ---------------- 供应商 / 模型 ----------------
 

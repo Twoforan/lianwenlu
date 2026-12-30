@@ -152,6 +152,11 @@ private const val MSG_TOO_LONG = "消息过长，请缩短后重试"
 /** 记忆检索自动向量化的日志 tag：失败不打断发送，但必须能在 logcat 里定位原因 */
 private const val MEMORY_LOG_TAG = "MemoryAutoVectorize"
 
+/** 固定项只从当前快捷列表解析，编辑后使用新内容，失效时回退到选择面板。 */
+internal data class ChatQuickPrompts(val items: List<Prompt> = emptyList(), private val pinnedId: Long? = null) {
+    val pinned = items.firstOrNull { it.id == pinnedId && it.type == PromptType.QUICK && it.content.isNotBlank() }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class AiChatViewModel(
     private val container: AppContainer,
@@ -200,9 +205,9 @@ class AiChatViewModel(
     private val sendChatMessage = SendChatMessageUseCase(chatRepository, configRepository)
 
     // 聊天输入栏只展示快捷提示词，模型提示词仅用于模型配置
-    val prompts: StateFlow<List<Prompt>> =
-        configRepository.observePrompts(PromptType.QUICK)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    internal val quickPrompts = combine(
+        configRepository.observePrompts(PromptType.QUICK), prefs.pinnedQuickPromptId, ::ChatQuickPrompts
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000, replayExpirationMillis = 0), ChatQuickPrompts())
 
     val models: StateFlow<List<AiModel>> =
         configRepository.observeModels().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -3750,7 +3755,12 @@ class AiChatViewModel(
         stopGenerating()
     }
 
+    /** 指定文本时独立发送新一轮，不消费输入框草稿、附件或历史消息的编辑状态。 */
     fun send(overrideText: String? = null, systemPrompt: String = "") = viewModelScope.launch {
+        if (overrideText != null && (generateJob?.isActive == true || generationJob?.isActive == true)) {
+            generationMessage.value = "当前正在生成中，请稍后再发送"
+            return@launch
+        }
         val sendToken = generationToken
         errorMessageEpoch++
         errorMessage.value = null
@@ -3831,7 +3841,8 @@ class AiChatViewModel(
     /** 真正开始一次发送（原 [send] 的生成逻辑；弹窗确认后也走这里） */
     private fun startSend(overrideText: String?, systemPrompt: String) = launchGenerating {
         val rawText = (overrideText ?: input.value).trim()
-        val hasAttachments = _pendingAttachments.value.isNotEmpty()
+        val fromComposer = overrideText == null
+        val hasAttachments = fromComposer && _pendingAttachments.value.isNotEmpty()
         if ((rawText.isBlank() && !hasAttachments) || sending.value) return@launchGenerating
         // 只有附件没有文字时给一句兜底指令，避免空内容落库与空 user 轮次
         val text = rawText.ifBlank { "请查看附件内容" }
@@ -3847,7 +3858,7 @@ class AiChatViewModel(
 
         // 编辑历史提示词后发送：改写该条消息，并追加一个新的回答版本
         // （旧回答保留为历史版本，可翻页回看；只丢弃这条之后的后续对话）
-        val editingId = editingUserMessageId.value
+        val editingId = if (fromComposer) editingUserMessageId.value else 0L
         if (editingId > 0L) {
             editingUserMessageId.value = 0L
             val target = chatRepository.getMessage(editingId)
@@ -3882,7 +3893,7 @@ class AiChatViewModel(
                     .joinToString("\n\n")
                 chatRepository.updateMessageContent(editingId, text)
                 chatRepository.updateMessagePromptExtra(editingId, extra)
-                if (overrideText == null) input.value = ""
+                input.value = ""
                 val ok = runGeneration(
                     sid, modelId, systemPrompt,
                     replyToUserId = editingId, historyEndId = editingId, variantIndex = next,
@@ -3928,10 +3939,12 @@ class AiChatViewModel(
             // 记录本轮对话发生在哪一章，供聊天页按章节分组收起历史对话
             chapterId = currentRoundChapterId(),
             // 附件清单随消息落库：图片与文件只存本地路径，重新生成时按路径重新读取
-            attachments = attachmentStore.encode(_pendingAttachments.value)
+            attachments = if (fromComposer) attachmentStore.encode(_pendingAttachments.value) else ""
         )
-        if (overrideText == null) input.value = ""
-        _pendingAttachments.value = emptyList()
+        if (fromComposer) {
+            input.value = ""
+            _pendingAttachments.value = emptyList()
+        }
         runGeneration(
             sid, modelId, systemPrompt,
             replyToUserId = userId, historyEndId = userId, variantIndex = 0, prefix = prefix,

@@ -137,6 +137,7 @@ class Prefs(private val context: Context) {
         val bgColor = intPreferencesKey("style_bg_color")
 
         val activeModelId = longPreferencesKey("active_model_id")
+        val pinnedQuickPromptId = longPreferencesKey("pinned_quick_prompt_id")
         val lastBookId = longPreferencesKey("last_book_id")
         val lastChapterId = longPreferencesKey("last_chapter_id")
 
@@ -371,6 +372,7 @@ class Prefs(private val context: Context) {
         prefs[K.agentBgImage]?.takeIf { it.isNotBlank() }
     }
     val activeModelId: Flow<Long> = context.dataStore.data.map { it[K.activeModelId] ?: 0L }
+    val pinnedQuickPromptId: Flow<Long?> = context.dataStore.data.map { it[K.pinnedQuickPromptId] }
     val lastBookId: Flow<Long> = context.dataStore.data.map { it[K.lastBookId] ?: 0L }
     val lastChapterId: Flow<Long> = context.dataStore.data.map { it[K.lastChapterId] ?: 0L }
 
@@ -827,6 +829,15 @@ class Prefs(private val context: Context) {
         if (path.isNullOrBlank()) prefs.remove(K.agentBgImage) else prefs[K.agentBgImage] = path
     }
     suspend fun setActiveModelId(v: Long) = writePrefs { it[K.activeModelId] = v }
+
+    suspend fun togglePinnedQuickPrompt(id: Long) = writePrefs {
+        if (it[K.pinnedQuickPromptId] == id) it.remove(K.pinnedQuickPromptId)
+        else it[K.pinnedQuickPromptId] = id
+    }
+
+    suspend fun clearPinnedQuickPromptIfMatching(id: Long) = writePrefs {
+        if (it[K.pinnedQuickPromptId] == id) it.remove(K.pinnedQuickPromptId)
+    }
     suspend fun setReaderImmersive(v: Boolean) = writePrefs { it[K.readerImmersive] = v }
     suspend fun setReaderHideMenuBar(v: Boolean) = writePrefs { it[K.readerHideMenuBar] = v }
     suspend fun setAiOutlineFirstRound(v: Boolean) = writePrefs { it[K.aiOutlineFirstRound] = v }
@@ -1321,8 +1332,8 @@ class Prefs(private val context: Context) {
         if (entries.isEmpty()) return
         writePrefs { prefs ->
             entries.forEach { entry ->
-                // 模型配置不随设置备份，跨设备恢复时不能把本机模型 ID 绑定到无关模型。
-                if (entry.key == K.summaryTaggingModelId.name) return@forEach
+                // 模型和提示词的本机 ID 在另一台设备上可能指向完全不同的记录。
+                if (entry.key == K.summaryTaggingModelId.name || entry.key == K.pinnedQuickPromptId.name) return@forEach
                 when (entry.type) {
                     "bool" -> entry.value.toBooleanStrictOrNull()
                         ?.let { prefs[booleanPreferencesKey(entry.key)] = it }
@@ -1352,7 +1363,7 @@ class Prefs(private val context: Context) {
             name.startsWith("manual_") ||
             name.startsWith("chat_expanded_") ||
             GroupFilterPage.entries.any { name == it.key.name } ||
-            name in setOf("active_model_id", "summary_tagging_model_id", "last_book_id", "last_chapter_id")
+            name in setOf("active_model_id", "summary_tagging_model_id", K.pinnedQuickPromptId.name, "last_book_id", "last_chapter_id")
 
     private suspend fun <T> Flow<T>.firstValue(): T = first()
 }

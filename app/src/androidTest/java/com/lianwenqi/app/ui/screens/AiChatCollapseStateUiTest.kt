@@ -15,19 +15,27 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -151,6 +159,47 @@ class AiChatCollapseStateUiTest {
         compose.waitUntil(10_000) { key in vm.expandedChatGroups.value }
         assertEquals(0L, vm.replyToReveal.value)
         compose.onNodeWithText("已落库回复", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun editingOlderReplyPreservesComposerDraftAndReadingPosition() {
+        val fixture = history(rounds = 12, bindChapter = false)
+        val reply = fixture.replyIds.first()
+        val vm = showMainChat(reply)
+        compose.runOnIdle {
+            vm.input.value = "尚未发送的提问"
+            vm.setChatGroupExpanded("r:${fixture.userIds.first()}", true)
+        }
+        conversationList().performScrollToIndex(0)
+        waitForActions("编辑", 2)
+        compose.onAllNodesWithContentDescription("编辑").onLast().performScrollTo().performClick()
+        compose.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog())).assertCountEquals(1)
+        compose.onNodeWithText("保存并发送").assertIsDisplayed()
+        compose.onNodeWithContentDescription("AI 回复正文").assertIsFocused().performTextReplacement("改过的第一条回复")
+        compose.onNodeWithText("保存").performClick()
+        compose.waitUntil(5_000) { vm.messages.value.any { it.id == reply && it.content == "改过的第一条回复" } }
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNodeWithText("改过的第一条回复", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("尚未发送的提问").assertIsDisplayed()
+    }
+
+    @Test
+    fun drawerReplyScrollAndCancelLeaveTheOriginalIntact() {
+        val fixture = history()
+        val id = fixture.replyIds.single()
+        val original = "雨停时，渡口只剩下一盏灯。\n".repeat(100)
+        runBlocking { container.chatRepository.updateMessageContent(id, original) }
+        showDrawer(fixture)
+        compose.onAllNodesWithContentDescription("编辑").onLast().performScrollTo().performClick()
+        val field = compose.onNodeWithContentDescription("AI 回复正文")
+        field.assertIsDisplayed().assertIsFocused().assertTextEquals(original)
+        field.performTouchInput { swipeUp() }
+        compose.onNodeWithText("保存").assertIsDisplayed()
+        field.performTextReplacement("不保存这段修改")
+        compose.onNodeWithText("取消").assertIsDisplayed().performClick()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNodeWithText("说点什么吧……").assertIsDisplayed()
+        assertEquals(original, runBlocking { container.chatRepository.getMessage(id)?.content })
     }
 
     @Test

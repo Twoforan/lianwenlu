@@ -12,7 +12,6 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
 import java.io.File
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +30,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -86,6 +86,7 @@ import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.NoteAdd
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -189,6 +190,7 @@ import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.ui.components.ChatToolOption
 import com.lianwenqi.app.ui.components.ChatToolsDialog
 import com.lianwenqi.app.ui.components.QuickPromptPanel
+import com.lianwenqi.app.ui.components.ReplyEditorDialog
 import com.lianwenqi.app.agent.ui.AgentChatMode
 import com.lianwenqi.app.agent.ui.AgentChatScreen
 import com.lianwenqi.app.agent.preview.AgentPreviewReaderTarget
@@ -215,6 +217,7 @@ import com.lianwenqi.app.data.CompressionSourceMode
 import com.lianwenqi.app.data.decodeOutlineFields
 import com.lianwenqi.app.data.isStructuredOutlineContent
 import com.lianwenqi.app.data.entity.OutlineItem
+import com.lianwenqi.app.data.entity.Prompt
 import com.lianwenqi.app.data.entity.outlineCategoryLabel
 import com.lianwenqi.app.data.entity.Provider
 import com.lianwenqi.app.data.entity.ProviderKey
@@ -296,7 +299,7 @@ internal fun NormalAiChatScreen(
     val input by vm.input.collectAsState()
     val sending by vm.sending.collectAsState()
     val activeModelId by vm.activeModelId.collectAsState()
-    val prompts by vm.prompts.collectAsState()
+    val quickPrompts by vm.quickPrompts.collectAsState()
     val chapters by vm.chapters.collectAsState()
     val outline by vm.outline.collectAsState()
     val volumes by vm.volumes.collectAsState()
@@ -324,7 +327,6 @@ internal fun NormalAiChatScreen(
     val importToast by vm.importToast.collectAsState()
     val memoryRetrieval by vm.memoryRetrievalEnabled.collectAsState()
     val memorySearch by vm.memorySearchState.collectAsState()
-    val memoryAsk by vm.pendingMemoryAsk.collectAsState()
     val memoryVectorizing by vm.memoryVectorizing.collectAsState()
     val memoryEmptyAsk by vm.pendingEmptyVectorizeAsk.collectAsState()
     val memoryScopePick by vm.pendingMemoryScopePick.collectAsState()
@@ -376,7 +378,7 @@ internal fun NormalAiChatScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    val ui = remember { MessageUiState() }
+    val ui = remember(sessionId) { MessageUiState() }
     val modelName = models.firstOrNull { it.id == activeModelId }?.displayName ?: "未选择模型"
     val modelSelected = models.any { it.id == activeModelId }
     val modelSetupMessage = if (models.isEmpty()) {
@@ -390,7 +392,7 @@ internal fun NormalAiChatScreen(
     // 「导入」按钮：仅当至少一个导入工具在导航栏 AI 中真正生效时显示
     val importOutlineOn = AI_TOOL_WRITE_OUTLINE in chatTools && outlineToolEnabled
     val importChapterOn = AI_TOOL_IMPORT_CHAPTER in chatTools && chapterToolEnabled
-    BackHandler(enabled = active && ui.editingId != null) { ui.editingId = null }
+    if (active) ChatReplyEditor(ui, vm)
 
     ChatWorkspace(
         sessions = sessions, currentId = sessionId, books = books,
@@ -517,8 +519,6 @@ internal fun NormalAiChatScreen(
                     onRegenerate = { vm.regenerate(it) },
                     onCopy = { clipboard.setText(AnnotatedString(it)) },
                     onDelete = { vm.deleteMessage(it) },
-                    onSaveEdit = { id, text -> vm.updateMessage(id, text) },
-                    onSaveAndSend = { id, text, uid -> vm.saveAndContinue(id, text, uid) },
                     onSwitchVariant = { uid, mid -> vm.switchVariant(uid, mid) },
                     onSetContentCollapsed = { id, collapsed -> vm.setContentCollapsed(id, collapsed) },
                     onViewLog = { logTarget = it },
@@ -545,16 +545,7 @@ internal fun NormalAiChatScreen(
                     pendingReplyTo > 0L -> listState.scrollToBottom()
                 }
             }
-            // 输入法弹出会把对话区从底部压缩：键盘动画期间持续贴回最新一条，
-            // 否则最后几条消息会随可视区缩短被键盘挡住，看起来像「对话框没顶起」。
-            // 只在输入法高度变化时触发，输入文字 / 普通重组 / 回答落库都不会触发跳转。
-            val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
-            LaunchedEffect(imeBottomPx) {
-                if (imeBottomPx <= 0) return@LaunchedEffect
-                if (entries.isEmpty()) return@LaunchedEffect
-                snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
-                listState.scrollToBottom()
-            }
+            if (entries.isNotEmpty()) FollowComposerIme(ui, listState)
             // 流式输出到达时：只有用户仍停在底部才向下补滚一次；
             // 用户已上滑阅读时视角保持不动，且不再「先滚到条目顶部再滚到底部」造成抖动
             val followSlop = with(LocalDensity.current) { 48.dp.toPx() }
@@ -706,17 +697,11 @@ internal fun NormalAiChatScreen(
                     tailParagraphs = genContentTailParagraphs,
                     onTailEnabledChange = vm::setGenContentTailEnabled
                 )
-                // 常用提示词：快捷气泡图标，展开/收起提示词面板
-                ChatToolbarAction(
-                    iconRes = R.drawable.ic_chat_shortcut,
-                    description = "常用提示词",
-                    selected = showPrompts,
-                    onClick = {
-                        focusManager.clearFocus()
-                        keyboard?.hide()
-                        showPrompts = !showPrompts
-                        if (showPrompts) manifestState = 0
-                    }
+                ChatQuickPromptAction(
+                    pinned = quickPrompts.pinned,
+                    expanded = showPrompts,
+                    onExpandedChange = { showPrompts = it; manifestState = 0 },
+                    onSend = { vm.send(overrideText = it.content) }
                 )
                 // AI 工具多选（被工具页关闭的工具不出现在列表里）；右上角角标显示已勾选数量
                 if (outlineToolEnabled || chapterToolEnabled) {
@@ -812,7 +797,7 @@ internal fun NormalAiChatScreen(
             // 与 Agent 共用快捷提示词回显，点选后追加到输入框。
             if (showPrompts) {
                 QuickPromptPanel(
-                    prompts = prompts,
+                    prompts = quickPrompts.items,
                     onSelect = { prompt ->
                         focusManager.clearFocus()
                         keyboard?.hide()
@@ -841,6 +826,7 @@ internal fun NormalAiChatScreen(
                 value = input,
                 onValueChange = { vm.input.value = it },
                 placeholder = "说点什么吧……",
+                inputInteraction = ui.composerInteraction,
                 sendEnabled = modelSelected && !sending &&
                     (input.isNotBlank() || pendingAttachments.isNotEmpty()),
                 onSend = {
@@ -1053,23 +1039,6 @@ internal fun NormalAiChatScreen(
             onDismiss = { if (!manualImportLoading) manualImportTarget = null }
         )
     }
-    // A3 关闭时：正文有更新，发送前询问是否向量化到最新章节
-    memoryAsk?.let {
-        AlertDialog(
-            onDismissRequest = { vm.resolveMemoryAsk(false) },
-            title = { Text("正文有更新") },
-            text = {
-                Text(
-                    "本书正文比已向量化的进度更新，是否向量化到最新章节？\n\n" +
-                        "选「是」：先续跑向量化，再用最新进度检索参考资料；\n" +
-                        "选「否」：只用之前已向量化的进度检索。\n\n" +
-                        "检索结果只作为本轮临时参考资料，不写入会话前缀、不在对话中显示。"
-                )
-            },
-            confirmButton = { TextButton(onClick = { vm.resolveMemoryAsk(true) }) { Text("是") } },
-            dismissButton = { TextButton(onClick = { vm.resolveMemoryAsk(false) }) { Text("否") } }
-        )
-    }
     // 向量化进行中的轻提示（避免等待时界面看起来卡住）。
     // 只以书籍为键：一轮向量化只提示一次，不再随每章进度重复弹出一串 toast
     LaunchedEffect(memoryVectorizing?.bookId) {
@@ -1242,7 +1211,7 @@ private fun AiAssistantPanel(
     val models by vm.models.collectAsState()
     val providers by vm.providers.collectAsState()
     val activeModelId by vm.activeModelId.collectAsState()
-    val prompts by vm.prompts.collectAsState()
+    val quickPrompts by vm.quickPrompts.collectAsState()
     val chapters by vm.chapters.collectAsState()
     val volumes by vm.volumes.collectAsState()
     val outline by vm.outline.collectAsState()
@@ -1292,7 +1261,7 @@ private fun AiAssistantPanel(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val clipboard = LocalClipboardManager.current
-    val ui = remember { MessageUiState() }
+    val ui = remember(bookId, chapterId) { MessageUiState() }
     // 「查看日志 / 查看本轮提示词」的目标消息（为空表示弹窗关闭）
     var logTarget by remember { mutableStateOf<ChatMessage?>(null) }
     var promptTarget by remember { mutableStateOf<ChatMessage?>(null) }
@@ -1301,8 +1270,7 @@ private fun AiAssistantPanel(
     // 长按未绑定章节的「第X轮对话」分组标题后可改名（目标消息 id + 当前显示名）
     var renamingRound by remember { mutableStateOf<Pair<Long, String>?>(null) }
 
-    // 编辑回答时，返回键直接取消编辑
-    BackHandler(enabled = ui.editingId != null) { ui.editingId = null }
+    ChatReplyEditor(ui, vm)
 
     val colors = bookDetailColors()
     // 只为抽屉提供白 / 灰 / 紫及对应夜间色，不改变普通 AI 页的主题。
@@ -1482,15 +1450,7 @@ private fun AiAssistantPanel(
             LaunchedEffect(pendingReplyTo, streamingContent.length, streamingReasoning.length) {
                 if (pendingReplyTo > 0L) listState.followStreaming(followSlop)
             }
-            // 侧边栏同理：输入法弹出压缩对话区时持续贴回最新一条，
-            // 保证最后一条对话始终紧贴输入框上方，而不是被键盘挡住。
-            val panelImeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
-            LaunchedEffect(panelImeBottomPx) {
-                if (panelImeBottomPx <= 0) return@LaunchedEffect
-                if (entries.isEmpty()) return@LaunchedEffect
-                snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
-                listState.scrollToBottom()
-            }
+            if (entries.isNotEmpty()) FollowComposerIme(ui, listState)
             // 一条对话的渲染（侧边栏专属：回答可一键写入当前章节）
             val renderEntry: @Composable (ChatEntry) -> Unit = { entry ->
                 ChatMessageItem(
@@ -1511,8 +1471,6 @@ private fun AiAssistantPanel(
                     onRegenerate = { vm.regenerate(it, onGeneratedSummary) },
                     onCopy = { clipboard.setText(AnnotatedString(it)) },
                     onDelete = { vm.deleteMessage(it) },
-                    onSaveEdit = { id, text -> vm.updateMessage(id, text) },
-                    onSaveAndSend = { id, text, uid -> vm.saveAndContinue(id, text, uid) },
                     onSwitchVariant = { uid, mid -> vm.switchVariant(uid, mid) },
                     onSetContentCollapsed = { id, collapsed -> vm.setContentCollapsed(id, collapsed) },
                     onViewLog = { logTarget = it },
@@ -1648,7 +1606,7 @@ private fun AiAssistantPanel(
             if (openPanel == "prompt") {
                 Box(Modifier.fillMaxWidth().heightIn(max = expandedPanelMaxHeight)) {
                     QuickPromptPanel(
-                        prompts = prompts,
+                        prompts = quickPrompts.items,
                         onSelect = { prompt ->
                             focusManager.clearFocus()
                             keyboard?.hide()
@@ -1731,6 +1689,7 @@ private fun AiAssistantPanel(
                     value = input,
                     onValueChange = { vm.input.value = it },
                     placeholder = "说点什么吧……",
+                    inputInteraction = ui.composerInteraction,
                     // 侧栏发送统一由底部操作栏提供，输入框内不重复显示发送图标。
                     showSend = false,
                     sendEnabled = !sending && input.isNotBlank(),
@@ -1810,19 +1769,16 @@ private fun AiAssistantPanel(
                         }
                     )
                 }
-                AssistantBarAction(
+                ChatQuickPromptAction(
                     modifier = Modifier.weight(1f),
-                    selected = openPanel == "prompt",
-                    onClick = {
-                        focusManager.clearFocus()
-                        keyboard?.hide()
-                        openPanel = if (openPanel == "prompt") null else "prompt"
+                    sidebar = true,
+                    pinned = quickPrompts.pinned,
+                    expanded = openPanel == "prompt",
+                    onExpandedChange = {
+                        openPanel = if (it) "prompt" else null
                         manifestState = 0
                     },
-                    iconRes = R.drawable.ic_chat_shortcut,
-                    iconSize = 13.dp,
-                    contentDescription = "快捷提示词",
-                    label = "快捷"
+                    onSend = { vm.send(overrideText = it.content) }
                 )
                 AssistantBarAction(
                     modifier = Modifier.weight(1f),
@@ -2094,11 +2050,65 @@ internal val SummarizeIcon: ImageVector by lazy {
     }.build()
 }
 
+/** 两个普通聊天入口共用手势；长按始终只打开原来的填词面板。 */
+@Composable
+internal fun ChatQuickPromptAction(
+    pinned: Prompt?,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onSend: (Prompt) -> Unit,
+    modifier: Modifier = Modifier,
+    sidebar: Boolean = false
+) {
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun showPanel(show: Boolean) {
+        focusManager.clearFocus()
+        keyboard?.hide()
+        onExpandedChange(show)
+    }
+    val onClick = {
+        showPanel(pinned == null && !expanded)
+        if (pinned != null) onSend(pinned)
+    }
+    val onLongClick = { showPanel(true) }
+    val longClickLabel = "选择快捷提示词"
+    val description = pinned?.let { "发送快捷提示词：${it.title}" }
+    if (sidebar) {
+        AssistantBarAction(
+            modifier = modifier,
+            selected = expanded || pinned != null,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            onLongClickLabel = longClickLabel,
+            iconRes = R.drawable.ic_chat_shortcut,
+            iconSize = 13.dp,
+            contentDescription = description ?: "快捷提示词",
+            label = if (pinned == null) "快捷" else "直发"
+        )
+    } else {
+        ChatToolbarAction(
+            iconRes = R.drawable.ic_chat_shortcut,
+            description = description ?: "常用提示词",
+            selected = expanded || pinned != null,
+            badge = if (pinned == null) null else {
+                { Icon(Icons.Filled.PushPin, null, Modifier.size(11.dp), tint = appColors.accent) }
+            },
+            onLongClickLabel = longClickLabel,
+            onLongClick = onLongClick,
+            onClick = onClick
+        )
+    }
+}
+
 /** 侧边 AI 抽屉底部操作行的一个动作：参考稿使用 36dp 高的横向胶囊按钮。 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AssistantBarAction(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
     enabled: Boolean = true,
     selected: Boolean = false,
     primary: Boolean = false,
@@ -2136,7 +2146,10 @@ private fun AssistantBarAction(
                 },
                 shape
             )
-            .clickable(enabled = enabled, onClick = onClick)
+            .combinedClickable(
+                enabled = enabled, onClick = onClick,
+                onLongClick = onLongClick, onLongClickLabel = onLongClickLabel
+            )
             .padding(horizontal = if (label == null) 0.dp else 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
@@ -3188,6 +3201,24 @@ private fun GenerationDialogHost(
     vm: AiChatViewModel,
     outline: List<OutlineItem>
 ) {
+    val memoryAsk by vm.pendingMemoryAsk.collectAsState()
+    // A3 关闭时：正文有更新，发送前询问是否向量化到最新章节
+    memoryAsk?.let {
+        AlertDialog(
+            onDismissRequest = { vm.resolveMemoryAsk(false) },
+            title = { Text("正文有更新") },
+            text = {
+                Text(
+                    "本书正文比已向量化的进度更新，是否向量化到最新章节？\n\n" +
+                        "选「是」：先续跑向量化，再用最新进度检索参考资料；\n" +
+                        "选「否」：只用之前已向量化的进度检索。\n\n" +
+                        "检索结果只作为本轮临时参考资料，不写入会话前缀、不在对话中显示。"
+                )
+            },
+            confirmButton = { TextButton(onClick = { vm.resolveMemoryAsk(true) }) { Text("是") } },
+            dismissButton = { TextButton(onClick = { vm.resolveMemoryAsk(false) }) { Text("否") } }
+        )
+    }
     val dialog by vm.generationDialog.collectAsState()
     // 生成相关提示（超上限已截断 / 略短 / 失败 / 正在生成中 等）
     val message by vm.generationMessage.collectAsState()
@@ -3708,17 +3739,53 @@ private fun PromptTextDialog(log: PromptLog?, onCopy: (String) -> Unit, onClose:
     }
 }
 
-/** 对话项上的临时 UI 状态：待确认删除的消息、正在内联编辑的回答 */
+/** 对话项上的临时 UI 状态：待确认删除的消息、正在编辑的回答 */
 @Stable
 private class MessageUiState {
     var pendingDeleteId by mutableStateOf<Long?>(null)
-    var editingId by mutableStateOf<Long?>(null)
-    var editingText by mutableStateOf("")
+    var editingReply by mutableStateOf<ReplyEdit?>(null)
+    val composerInteraction = MutableInteractionSource()
     /**
      * 文本选择重置计数：点击消息区空白处时 +1，
      * 通过 key() 重建 SelectionContainer 来取消已选中的文本。
      */
     var selectionReset by mutableIntStateOf(0)
+}
+
+/** 只跟随提问框自己的键盘；回复编辑器打开或收起键盘时，保持正在阅读的轮次。 */
+@Composable
+private fun FollowComposerIme(ui: MessageUiState, listState: LazyListState) {
+    val focused by ui.composerInteraction.collectIsFocusedAsState()
+    if (!focused || ui.editingReply != null) return
+    val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(imeBottomPx) {
+        if (imeBottomPx <= 0) return@LaunchedEffect
+        // 抽屉在 BoxWithConstraints 测量期间重组，等本帧布局完成后再请求列表滚动。
+        withFrameNanos { }
+        listState.scrollToBottom()
+    }
+}
+
+private data class ReplyEdit(val id: Long, val userMessageId: Long, val original: String)
+
+/** 编辑器不挂在 LazyColumn 的条目上，键盘改变可视范围时也不会回收正在编辑的草稿。 */
+@Composable
+private fun ChatReplyEditor(ui: MessageUiState, vm: AiChatViewModel) {
+    val reply = ui.editingReply ?: return
+    var draft by remember(reply) { mutableStateOf(reply.original) }
+    ReplyEditorDialog(
+        value = draft,
+        onValueChange = { draft = it },
+        onDismiss = { ui.editingReply = null },
+        onSave = {
+            vm.updateMessage(reply.id, draft)
+            ui.editingReply = null
+        },
+        onSaveAndSend = {
+            vm.saveAndContinue(reply.id, draft, reply.userMessageId)
+            ui.editingReply = null
+        }
+    )
 }
 
 /** 编辑历史提示词的状态卡片：沿用侧栏灰底描边、紫色图标与胶囊操作。 */
@@ -3818,8 +3885,6 @@ private fun ChatMessageItem(
     onRegenerate: (Long) -> Unit,
     onCopy: (String) -> Unit,
     onDelete: (Long) -> Unit,
-    onSaveEdit: (Long, String) -> Unit,
-    onSaveAndSend: (Long, String, Long) -> Unit,
     onSwitchVariant: (Long, Long) -> Unit,
     /** 单条消息的展开 / 收起沿用消息表中的状态，分组或列表重建时不重置 */
     onSetContentCollapsed: (Long, Boolean) -> Unit,
@@ -3980,8 +4045,6 @@ private fun ChatMessageItem(
                             onRegenerate = onRegenerate,
                             onCopy = onCopy,
                             onDelete = onDelete,
-                            onSaveEdit = onSaveEdit,
-                            onSaveAndSend = onSaveAndSend,
                             onViewLog = onViewLog,
                             onViewPrompt = onViewPrompt,
                             onWriteToChapter = onWriteToChapter,
@@ -4007,8 +4070,6 @@ private fun ChatMessageItem(
                 onRegenerate = onRegenerate,
                 onCopy = onCopy,
                 onDelete = onDelete,
-                onSaveEdit = onSaveEdit,
-                onSaveAndSend = onSaveAndSend,
                 onViewLog = onViewLog,
                 onViewPrompt = onViewPrompt,
                 onWriteToChapter = onWriteToChapter,
@@ -4019,7 +4080,7 @@ private fun ChatMessageItem(
     }
 }
 
-/** 助手回答：深度思考（可选）+ 正文 + 操作行；编辑态下变为输入框 + 保存类按钮 */
+/** 助手回答：深度思考（可选）+ 正文 + 操作行 */
 @Composable
 private fun AssistantBlock(
     msg: ChatMessage,
@@ -4033,8 +4094,6 @@ private fun AssistantBlock(
     onRegenerate: (Long) -> Unit,
     onCopy: (String) -> Unit,
     onDelete: (Long) -> Unit,
-    onSaveEdit: (Long, String) -> Unit,
-    onSaveAndSend: (Long, String, Long) -> Unit,
     onViewLog: (ChatMessage) -> Unit,
     onViewPrompt: (ChatMessage) -> Unit,
     onWriteToChapter: ((String) -> Unit)? = null,
@@ -4043,143 +4102,116 @@ private fun AssistantBlock(
     /** 导航栏 AI 专属：模型不支持工具调用时的降级入口（回答操作栏「导入」）；为空则不显示 */
     onManualImport: ((ChatMessage) -> Unit)? = null
 ) {
-    // 单条回答的「小收起」：状态由父级传入，用户消息操作栏也能操作同一条回答
-    if (ui.editingId == msg.id) {
-        MessageCard(
-            ai = true,
-            tools = {
-                TextButton(onClick = {
-                    onSaveEdit(msg.id, ui.editingText)
-                    ui.editingId = null
-                }) { Text("保存") }
-                TextButton(onClick = {
-                    onSaveAndSend(msg.id, ui.editingText, userMessageId)
-                    ui.editingId = null
-                }) { Text("保存并发送") }
-                TextButton(onClick = { ui.editingId = null }) { Text("取消") }
+    MessageCard(
+        ai = true,
+        tools = {
+            MessageAction(
+                Icons.Filled.Refresh, "重新生成",
+                enabled = !sending && userMessageId > 0
+            ) {
+                ui.pendingDeleteId = null
+                onRegenerate(userMessageId)
             }
-        ) {
-            OutlinedTextField(
-                value = ui.editingText,
-                onValueChange = { ui.editingText = it },
-                modifier = Modifier.revealOnIme().fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
-                maxLines = 12
-            )
+            MessageAction(Icons.Filled.Edit, "编辑") {
+                ui.pendingDeleteId = null
+                ui.editingReply = ReplyEdit(msg.id, userMessageId, msg.content)
+            }
+            MessageAction(Icons.Filled.ContentCopy, "复制") {
+                ui.pendingDeleteId = null
+                onCopy(msg.content)
+            }
+            // 「查看日志」：分预设 / 上下文 / 本轮三部分回显本次发送的提示词
+            MessageAction(Icons.Filled.ReceiptLong, "查看日志") {
+                ui.pendingDeleteId = null
+                onViewLog(msg)
+            }
+            // 「查看本轮提示词」：只看本轮真正发给 AI 的提示词
+            MessageAction(Icons.Filled.Article, "查看本轮提示词") {
+                ui.pendingDeleteId = null
+                onViewPrompt(msg)
+            }
+            // 手动导入（模型不支持工具调用时的降级入口）
+            onManualImport?.let { import ->
+                MessageAction(Icons.Filled.UploadFile, "导入") {
+                    ui.pendingDeleteId = null
+                    import(msg)
+                }
+            }
+            // 侧边栏专属：把本条回答正文写入当前章节（覆盖 + 一键排版）
+            onWriteToChapter?.let { write ->
+                MessageAction(Icons.Filled.EditNote, "写入当前章节") {
+                    ui.pendingDeleteId = null
+                    write(msg.content)
+                }
+            }
+            // 单独「生成梗概」产出的回答：写入本章梗概改由用户点此图标触发（不再自动写回）
+            onWriteSummary?.let { write ->
+                if (PromptLog.decode(msg.promptLog)?.genKind == GEN_KIND_SUMMARY) {
+                    MessageAction(Icons.Filled.NoteAdd, "写入梗概") {
+                        ui.pendingDeleteId = null
+                        write(msg)
+                    }
+                }
+            }
+            DeleteAction(msg.id, ui, onDelete)
+            // 小收起：只折叠当前这条回答
+            MessageAction(
+                if (collapsed) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
+                if (collapsed) "展开" else "收起"
+            ) {
+                ui.pendingDeleteId = null
+                onToggleCollapsed()
+            }
         }
-    } else {
-        MessageCard(
-            ai = true,
-            tools = {
-                MessageAction(
-                    Icons.Filled.Refresh, "重新生成",
-                    enabled = !sending && userMessageId > 0
-                ) {
-                    ui.pendingDeleteId = null
-                    onRegenerate(userMessageId)
-                }
-                MessageAction(Icons.Filled.Edit, "编辑") {
-                    ui.pendingDeleteId = null
-                    ui.editingText = msg.content
-                    ui.editingId = msg.id
-                }
-                MessageAction(Icons.Filled.ContentCopy, "复制") {
-                    ui.pendingDeleteId = null
-                    onCopy(msg.content)
-                }
-                // 「查看日志」：分预设 / 上下文 / 本轮三部分回显本次发送的提示词
-                MessageAction(Icons.Filled.ReceiptLong, "查看日志") {
-                    ui.pendingDeleteId = null
-                    onViewLog(msg)
-                }
-                // 「查看本轮提示词」：只看本轮真正发给 AI 的提示词
-                MessageAction(Icons.Filled.Article, "查看本轮提示词") {
-                    ui.pendingDeleteId = null
-                    onViewPrompt(msg)
-                }
-                // 手动导入（模型不支持工具调用时的降级入口）
-                onManualImport?.let { import ->
-                    MessageAction(Icons.Filled.UploadFile, "导入") {
-                        ui.pendingDeleteId = null
-                        import(msg)
-                    }
-                }
-                // 侧边栏专属：把本条回答正文写入当前章节（覆盖 + 一键排版）
-                onWriteToChapter?.let { write ->
-                    MessageAction(Icons.Filled.EditNote, "写入当前章节") {
-                        ui.pendingDeleteId = null
-                        write(msg.content)
-                    }
-                }
-                // 单独「生成梗概」产出的回答：写入本章梗概改由用户点此图标触发（不再自动写回）
-                onWriteSummary?.let { write ->
-                    if (PromptLog.decode(msg.promptLog)?.genKind == GEN_KIND_SUMMARY) {
-                        MessageAction(Icons.Filled.NoteAdd, "写入梗概") {
-                            ui.pendingDeleteId = null
-                            write(msg)
-                        }
-                    }
-                }
-                DeleteAction(msg.id, ui, onDelete)
-                // 小收起：只折叠当前这条回答
-                MessageAction(
-                    if (collapsed) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
-                    if (collapsed) "展开" else "收起"
-                ) {
-                    ui.pendingDeleteId = null
-                    onToggleCollapsed()
-                }
-            }
-        ) {
-            if (collapsed) {
-                // 只折叠正文和思考过程，用量仍随当前版本显示。
-                Text(
-                    text = msg.content.replace('\n', ' ').trim(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = bodyTextColor ?: MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                CollapsedUsageLine(msg.collapsedUsageLabels())
-            } else {
-                if (msg.reasoning.isNotBlank()) {
-                    ThinkingBlock(msg.reasoning)
-                    Spacer(Modifier.height(6.dp))
-                }
-                // 回答正文：整条折叠由操作栏的「小收起」负责，章节级折叠见 ChapterGroupCard
-                AnswerBlock(
-                    content = msg.content,
-                    resetKey = ui.selectionReset,
-                    bodyTextColor = bodyTextColor
-                )
+    ) {
+        if (collapsed) {
+            // 只折叠正文和思考过程，用量仍随当前版本显示。
+            Text(
+                text = msg.content.replace('\n', ' ').trim(),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = bodyTextColor ?: MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            CollapsedUsageLine(msg.collapsedUsageLabels())
+        } else {
+            if (msg.reasoning.isNotBlank()) {
+                ThinkingBlock(msg.reasoning)
                 Spacer(Modifier.height(6.dp))
-                // 模型独占一行；token 消耗与缓存命中率另起一行，避免和模型名挤在一起
+            }
+            // 回答正文：整条折叠由操作栏的「小收起」负责，章节级折叠见 ChapterGroupCard
+            AnswerBlock(
+                content = msg.content,
+                resetKey = ui.selectionReset,
+                bodyTextColor = bodyTextColor
+            )
+            Spacer(Modifier.height(6.dp))
+            // 模型独占一行；token 消耗与缓存命中率另起一行，避免和模型名挤在一起
+            Text(
+                "model: $modelName",
+                style = MaterialTheme.typography.labelSmall,
+                color = appColors.muted
+            )
+            val promptKnown = msg.promptTokens >= 0
+            val tokens = (if (promptKnown) msg.promptTokens else 0) + msg.completionTokens
+            if (msg.hasUsageStats) {
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    "model: $modelName",
+                    buildString {
+                        append(
+                            "消耗 $tokens tokens（输入 ${
+                                if (promptKnown) msg.promptTokens else "未知"
+                            } / 输出 ${msg.completionTokens}）"
+                        )
+                        // 缓存三态 + 分母三态：未知不显示成 0%，分母未知不计算百分比
+                        val rate = CacheRateCalculator.of(msg.promptTokens, msg.cachedTokens)
+                        append(" · ").append(
+                            rate.describe(msg.promptTokens, msg.cachedTokens)
+                        )
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = appColors.muted
                 )
-                val promptKnown = msg.promptTokens >= 0
-                val tokens = (if (promptKnown) msg.promptTokens else 0) + msg.completionTokens
-                if (msg.hasUsageStats) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        buildString {
-                            append(
-                                "消耗 $tokens tokens（输入 ${
-                                    if (promptKnown) msg.promptTokens else "未知"
-                                } / 输出 ${msg.completionTokens}）"
-                            )
-                            // 缓存三态 + 分母三态：未知不显示成 0%，分母未知不计算百分比
-                            val rate = CacheRateCalculator.of(msg.promptTokens, msg.cachedTokens)
-                            append(" · ").append(
-                                rate.describe(msg.promptTokens, msg.cachedTokens)
-                            )
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = appColors.muted
-                    )
-                }
             }
         }
     }
@@ -4259,10 +4291,10 @@ internal fun ChatComposer(
     containerColor: Color = appColors.page,
     contentColor: Color = appColors.text,
     placeholderColor: Color = appColors.muted,
-    cursorColor: Color = appColors.accent
+    cursorColor: Color = appColors.accent,
+    inputInteraction: MutableInteractionSource = remember { MutableInteractionSource() }
 ) {
     // 每次点按输入框都回到底部（已获得焦点时不会再触发 onFocusChanged）
-    val inputInteraction = remember { MutableInteractionSource() }
     LaunchedEffect(inputInteraction) {
         inputInteraction.interactions.collect { interaction ->
             if (interaction is PressInteraction.Release) onFocus()

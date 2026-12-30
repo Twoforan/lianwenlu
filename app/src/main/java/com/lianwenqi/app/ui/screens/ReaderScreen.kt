@@ -237,6 +237,10 @@ internal fun readerFooterText(bookTitle: String, chapterIndex: Int, chapterCount
     return if (bookTitle.isBlank()) position else "$position·$bookTitle"
 }
 
+/** 页脚、进度面板和跳页都按章内首尾页换算，页码从 1 开始。 */
+internal fun readerPageNumber(progress: Float, pageCount: Int): Int =
+    (progress.coerceIn(0f, 1f) * (pageCount.coerceAtLeast(1) - 1)).roundToInt() + 1
+
 /**
  * 按「段距」重组正文：正文按自然段切分（丢弃段与段之间已有的空行），
  * 再用「段距」指定的空行数重新拼接，段落之间的距离完全由该设置控制。
@@ -478,7 +482,7 @@ fun ReaderScreen(
     val style = remember(rawStyle, fontFamily) { rawStyle.copy(fontFamily = fontFamily) }
 
     var currentId by remember { mutableStateOf(chapterId) }
-    var chapterPageCount by remember { mutableIntStateOf(1) }
+    var chapterPageCount by remember { mutableIntStateOf(0) }
     // 菜单栏初始状态只跟随「隐藏菜单栏」。
     var menuVisible by remember { mutableStateOf(!hideMenuBar) }
     // 进入阅读页之前就按下的点击会在加载卡顿后穿透到正文区域，这里按事件时间识别并忽略。
@@ -712,6 +716,7 @@ fun ReaderScreen(
             if (!isAgentDraftPreview && resume) vm.flushProgress()
             seekRequest = null
             chapterProgress = 0f
+            chapterPageCount = 0
             visiblePage = null
             jumpIndex = target
             jumpTick++
@@ -980,7 +985,7 @@ fun ReaderScreen(
                 )
             }
 
-            // 常驻页脚：左侧与目录编号一致，右侧有分卷时显示本卷进度。
+            // 常驻页脚：左侧为目录章号和书名，右侧为章内页码和本卷（未分卷时为全书）进度。
             Row(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -991,22 +996,33 @@ fun ReaderScreen(
                         end = format.readerPadEnd.dp,
                         bottom = 6.dp
                     ),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 val progress = volumeProgress ?: bookProgress
+                val footerStyle = MaterialTheme.typography.labelSmall
+                val footerColor = Color(style.textColor).copy(alpha = 0.6f)
                 Text(
                     readerFooterText(book?.title.orEmpty(), index, chapters.size),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(style.textColor).copy(alpha = 0.6f),
+                    modifier = Modifier.weight(1f).alignByBaseline(),
+                    style = footerStyle,
+                    color = footerColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.width(12.dp))
+                if (chapter != null && chapterPageCount > 0) {
+                    Text(
+                        "${readerPageNumber(chapterFraction, chapterPageCount)}/${chapterPageCount}页",
+                        modifier = Modifier.alignByBaseline(),
+                        style = footerStyle,
+                        color = footerColor,
+                        maxLines = 1
+                    )
+                }
                 Text(
                     "${(progress * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(style.textColor).copy(alpha = 0.6f),
+                    modifier = Modifier.alignByBaseline(),
+                    style = footerStyle,
+                    color = footerColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1461,12 +1477,14 @@ internal fun ScrollReader(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .readerTapZones(tapGrid, { scrollPage(-1) }, { scrollPage(1) }, onToggleMenu),
+            .readerTapZones(tapGrid, { scrollPage(-1) }, { scrollPage(1) }, onToggleMenu)
+            // contentPadding 只在列表末尾留白，常驻页脚需要在滚动视口外预留空间。
+            .padding(bottom = READER_FOOTER_SPACE.dp),
         contentPadding = PaddingValues(
             start = format.readerPadStart.dp,
             end = format.readerPadEnd.dp,
             top = format.readerPadTop.dp,
-            bottom = (format.readerPadBottom + READER_FOOTER_SPACE).dp
+            bottom = format.readerPadBottom.dp
         )
     ) {
         itemsIndexed(chapters, key = { _, ch -> ch.id }) { i, ch ->
@@ -1671,7 +1689,7 @@ internal fun PagedReader(
         fun seekAnchor(request: ReaderSeekRequest): Int {
             request.layoutOffset?.let { return it.coerceIn(0, full.length) }
             request.characterOffset?.let { return sourceMap.renderedOffset(it, request.excerpt) }
-            return pages[(request.fraction.coerceIn(0f, 1f) * pages.lastIndex).roundToInt()].startChar
+            return pages[readerPageNumber(request.fraction, pages.size) - 1].startChar
         }
 
         // 初始请求在首次 composition 就决定页码，不等 effect 从首页跳转。

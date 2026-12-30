@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -36,6 +38,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -103,6 +106,27 @@ class PromptLibraryUiTest {
         composeRule.onNodeWithText("共1条").assertIsDisplayed()
         composeRule.onNodeWithText("添加提示词").performClick()
         composeRule.runOnIdle { assertEquals(listOf(PromptType.QUICK, PromptType.MODEL), additions) }
+    }
+
+    @Test
+    fun longPressPinsOneQuickPromptReplacesItAndUnpinsWithoutEditing() {
+        val edits = mutableListOf<Prompt>()
+        showPage(listOf(polishing, character, model), onEdit = { edits += it })
+        fun hold(prompt: Prompt) {
+            composeRule.onNodeWithText(prompt.title).performScrollTo().performTouchInput { longClick() }
+        }
+        hold(polishing)
+        composeRule.onNodeWithText("已固定").assertIsDisplayed()
+        hold(character)
+        composeRule.onAllNodesWithText("已固定").assertCountEquals(1)
+        selectType("模型提示词")
+        hold(model)
+        composeRule.onNodeWithText("已固定").assertDoesNotExist()
+        selectType("快捷提示词")
+        composeRule.onNodeWithText("已固定").performScrollTo().assertIsDisplayed()
+        hold(character)
+        composeRule.onNodeWithText("已固定").assertDoesNotExist()
+        composeRule.runOnIdle { assertTrue(edits.isEmpty()) }
     }
 
     @Test
@@ -200,7 +224,12 @@ class PromptLibraryUiTest {
                             .background(settingsPageBackground(variant.dark)).testTag(PAGE_TAG)
                     ) {
                         SettingsPageHeader(1, variant.dark, {}, {}, {})
-                        Box(Modifier.weight(1f)) { PromptsTab(prompts, onAdd, onEdit, onDelete) }
+                        var pinnedId by remember { mutableStateOf<Long?>(null) }
+                        Box(Modifier.weight(1f)) {
+                            PromptsTab(prompts, onAdd, onEdit, onDelete, pinnedId) { id ->
+                                pinnedId = if (id == pinnedId) null else id
+                            }
+                        }
                     }
                 }
             }

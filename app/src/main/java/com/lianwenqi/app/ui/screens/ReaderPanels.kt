@@ -48,7 +48,6 @@ import com.lianwenqi.app.util.ReaderBackgroundType
 import com.lianwenqi.app.util.ReaderSettings
 import com.lianwenqi.app.util.StyleSettings
 import com.lianwenqi.app.util.readerBackgroundModel
-import kotlin.math.roundToInt
 
 /** 底部三个主入口（进度 / 设置 / 样式），再次点击当前入口即收起 */
 const val READER_PANEL_PROGRESS = "progress"
@@ -117,7 +116,7 @@ fun ReaderProgressPanel(
     var draggingValue by remember { mutableStateOf<Float?>(null) }
     val shown = (draggingValue ?: progress).coerceIn(0f, 1f)
     val pageCount = totalPages.coerceAtLeast(1)
-    val currentPage = (shown * (pageCount - 1)).roundToInt() + 1
+    val currentPage = readerPageNumber(shown, pageCount)
     val accent = appColors.accent
     val muted = appColors.muted
     val cardColor = appColors.page

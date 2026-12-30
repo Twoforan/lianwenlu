@@ -7,6 +7,20 @@ import org.junit.Test
 
 class ReaderFooterTest {
     @Test
+    fun chapterProgressMapsToOneBasedPagesFromFirstToLast() {
+        for (page in 1..6) {
+            assertEquals(page, readerPageNumber((page - 1) / 5f, 6))
+        }
+    }
+
+    @Test
+    fun scrollProgressRoundsToTheNearestPageAndSinglePageStaysAtOne() {
+        assertEquals(3, readerPageNumber(0.49f, 6))
+        assertEquals(4, readerPageNumber(0.50f, 6))
+        assertEquals(1, readerPageNumber(1f, 1))
+    }
+
+    @Test
     fun chapterTenOfTheLastVolumeUsesItsFullCatalogNumberAndCountsTheEmptyLastChapter() {
         val first = Volume(1L, 1L, "上卷", sortOrder = 0)
         val last = Volume(2L, 1L, "下卷", sortOrder = 1)

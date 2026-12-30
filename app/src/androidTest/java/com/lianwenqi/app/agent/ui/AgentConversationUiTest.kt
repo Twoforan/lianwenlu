@@ -19,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -271,7 +273,7 @@ class AgentConversationUiTest {
     }
 
     @Test
-    fun replyEditorKeepsSaveAndCancelInTheFooter() {
+    fun replyEditorFocusesTheReplyAndKeepsSaveAndCancelAvailable() {
         val actions = mutableListOf<String>()
         var saved = ""
         composeRule.setContent {
@@ -288,7 +290,11 @@ class AgentConversationUiTest {
                 }
             }
         }
-        composeRule.onNodeWithText("原回复").performTextReplacement("修改后的回复")
+        composeRule.onNodeWithText("保存并发送").assertDoesNotExist()
+        val field = composeRule.onNodeWithContentDescription("AI 回复正文")
+        field.assertIsFocused().performTextReplacement("   ")
+        composeRule.onNodeWithText("保存").assertIsNotEnabled()
+        field.performTextReplacement("修改后的回复")
         composeRule.onNodeWithText("保存").performClick()
         composeRule.onNodeWithContentDescription("编辑回复").performClick()
         composeRule.onNodeWithText("取消").performClick()

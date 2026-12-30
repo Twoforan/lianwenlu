@@ -204,6 +204,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         configRepository.observeModels().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val prompts: StateFlow<List<Prompt>> =
         configRepository.observePrompts().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val pinnedQuickPromptId = prefs.pinnedQuickPromptId
     /** 模型配置页「从提示词库选择」只看模型提示词，不会混入快捷提示词 */
     val modelPrompts: StateFlow<List<Prompt>> =
         configRepository.observePrompts(PromptType.MODEL)
@@ -299,6 +300,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setActiveModel(id: Long) = viewModelScope.launch { prefs.setActiveModelId(id) }
 
     fun savePrompt(prompt: Prompt) = viewModelScope.launch { configRepository.savePrompt(prompt) }
+    fun togglePinnedQuickPrompt(id: Long) = viewModelScope.launch { prefs.togglePinnedQuickPrompt(id) }
     fun deletePrompt(id: Long) = viewModelScope.launch { configRepository.deletePrompt(id) }
 
     fun setLayout(mode: LayoutMode) = viewModelScope.launch { prefs.setLayoutMode(mode) }
@@ -530,6 +532,8 @@ fun SettingsScreen(
                     )
                     1 -> PromptsTab(
                         prompts = prompts,
+                        pinnedQuickPromptId = vm.pinnedQuickPromptId.collectAsState(initial = null).value,
+                        onTogglePin = vm::togglePinnedQuickPrompt,
                         onAdd = { type -> newPromptType = type; editPrompt = null; showPromptDialog = true },
                         onEdit = { editPrompt = it; showPromptDialog = true },
                         onDelete = { deletePromptTarget = it }

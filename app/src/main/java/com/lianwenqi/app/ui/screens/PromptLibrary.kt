@@ -11,6 +11,7 @@ import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -42,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -50,12 +53,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -90,7 +97,9 @@ internal fun PromptsTab(
     prompts: List<Prompt>,
     onAdd: (PromptType) -> Unit,
     onEdit: (Prompt) -> Unit,
-    onDelete: (Prompt) -> Unit
+    onDelete: (Prompt) -> Unit,
+    pinnedQuickPromptId: Long?,
+    onTogglePin: (Long) -> Unit
 ) {
     var selectedType by rememberSaveable { mutableStateOf(PromptType.QUICK) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -139,6 +148,14 @@ internal fun PromptsTab(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (selectedType == PromptType.QUICK && shown.isNotEmpty()) {
+                item(key = "pin-hint") {
+                    Text(
+                        "长按卡片固定，再次长按取消。在 AI 对话和侧边栏，点按快捷按钮直接发送固定词，长按选择其他词。",
+                        color = colors.muted, fontSize = 11.sp, lineHeight = 17.sp
+                    )
+                }
+            }
             if (shown.isEmpty()) {
                 item {
                     PromptLibraryEmptyState(selectedType, search.isNotEmpty(), colors)
@@ -148,6 +165,8 @@ internal fun PromptsTab(
                 PromptLibraryCard(
                     prompt = prompt,
                     colors = colors,
+                    pinned = prompt.type == PromptType.QUICK && prompt.id == pinnedQuickPromptId,
+                    onTogglePin = { focusManager.clearFocus(); onTogglePin(prompt.id) },
                     onEdit = { focusManager.clearFocus(); onEdit(prompt) },
                     onCopy = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -285,17 +304,35 @@ private fun PromptSearchField(query: String, onQueryChange: (String) -> Unit, co
 private fun PromptLibraryCard(
     prompt: Prompt,
     colors: PromptLibraryColors,
+    pinned: Boolean,
+    onTogglePin: () -> Unit,
     onEdit: () -> Unit,
     onCopy: () -> Unit,
     onDelete: () -> Unit
 ) {
     var expanded by rememberSaveable(prompt.id, prompt.content) { mutableStateOf(false) }
     var contentOverflows by rememberSaveable(prompt.id, prompt.content) { mutableStateOf(false) }
+    // 卡片原本没有单击动作；仅监听长按，保留展开、编辑、复制、删除各自的点击区域。
+    val pinGesture = if (prompt.type == PromptType.QUICK && (pinned || prompt.content.isNotBlank())) {
+        val haptic = LocalHapticFeedback.current
+        val toggle by rememberUpdatedState(onTogglePin)
+        Modifier.pointerInput(prompt.id) {
+            detectTapGestures(onLongPress = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                toggle()
+            })
+        }.semantics {
+            onLongClick(if (pinned) "取消固定${prompt.title}" else "固定${prompt.title}") {
+                toggle()
+                true
+            }
+        }
+    } else Modifier
     Surface(
-        modifier = Modifier.fillMaxWidth().frostedBackdrop(10.dp),
+        modifier = Modifier.fillMaxWidth().frostedBackdrop(10.dp).then(pinGesture),
         shape = RoundedCornerShape(10.dp),
         color = colors.card,
-        border = uiBorderStroke(1.dp, colors.border),
+        border = uiBorderStroke(1.dp, if (pinned) colors.accent else colors.border),
         shadowElevation = if (appColors.frosted) 0.dp else 3.dp
     ) {
         Column(Modifier.padding(horizontal = 14.dp)) {
@@ -312,6 +349,7 @@ private fun PromptLibraryCard(
                 Spacer(Modifier.width(7.dp))
                 Text(
                     prompt.title,
+                    modifier = Modifier.weight(1f),
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.Medium,
@@ -319,6 +357,10 @@ private fun PromptLibraryCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (pinned) {
+                    Icon(Icons.Filled.PushPin, null, Modifier.size(14.dp), tint = colors.accent)
+                    Text("已固定", color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
             }
             Text(
                 prompt.content,

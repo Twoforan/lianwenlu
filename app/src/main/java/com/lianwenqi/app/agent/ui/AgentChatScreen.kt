@@ -582,7 +582,7 @@ fun AgentChatScreen(
                                     messageDraft = message.content
                                     vm.setInput(message.content)
                                 } else {
-                                    // Agent 回复直接在卡片内编辑，以原文为基础
+                                    // 编辑回复使用独立草稿，保留底部尚未发送的提问
                                     editingReplyId = message.id
                                     replyDraft = message.content
                                 }

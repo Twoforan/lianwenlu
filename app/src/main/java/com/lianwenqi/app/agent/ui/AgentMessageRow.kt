@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -42,6 +41,7 @@ import com.lianwenqi.app.agent.data.entity.AgentToolExecution
 import com.lianwenqi.app.ai.CacheRateCalculator
 import com.lianwenqi.app.ai.describe
 import com.lianwenqi.app.ui.components.CollapsedUsageLine
+import com.lianwenqi.app.ui.components.ReplyEditorDialog
 import com.lianwenqi.app.ui.components.formatCollapsedUsage
 
 /** 全部收起是默认覆盖；单条展开集合可在此状态下为指定消息取消覆盖。 */
@@ -102,107 +102,106 @@ internal fun AgentMessageRow(
         isUser -> "你"
         else -> "Agent"
     }
+    if (!isUser && editing) {
+        ReplyEditorDialog(
+            value = draft,
+            onValueChange = onDraftChange,
+            onDismiss = onCancelEdit,
+            onSave = onSubmitEdit,
+            saveEnabled = draft.isNotBlank()
+        )
+    }
     // 用户提问与 Agent 回复使用参考稿的整宽卡片，原有操作回调保持不变。
     if (chatStyle) {
         AgentMessageCard(
             ai = !isUser,
             tools = {
-                if (!isUser && editing) {
-                    TextButton(
-                        onClick = onSubmitEdit,
-                        enabled = draft.isNotBlank()
-                    ) { Text("保存") }
-                    TextButton(onClick = onCancelEdit) { Text("取消") }
-                } else {
-                    if (isUser) {
-                        MessageIcon(
-                            icon = Icons.Filled.Refresh,
-                            description = "重新生成",
-                            enabled = editable,
-                            onClick = onRegenerate
-                        )
-                        MessageIcon(
-                            icon = Icons.Filled.Edit,
-                            description = "编辑",
-                            enabled = editable,
-                            onClick = onStartEdit
-                        )
-                    } else if (showAssistantActions) {
-                        MessageIcon(
-                            icon = Icons.Filled.Refresh,
-                            description = "重新生成",
-                            enabled = canRegenerateAssistant,
-                            onClick = onRegenerateAssistant
-                        )
-                        MessageIcon(
-                            icon = Icons.Filled.Edit,
-                            description = "编辑回复",
-                            enabled = canRegenerateAssistant,
-                            onClick = onStartEdit
-                        )
-                    }
+                if (isUser) {
                     MessageIcon(
-                        icon = Icons.Filled.ContentCopy,
-                        description = "复制",
-                        onClick = onCopy
+                        icon = Icons.Filled.Refresh,
+                        description = "重新生成",
+                        enabled = editable,
+                        onClick = onRegenerate
                     )
-                    if (!isUser && message.promptLog.isNotBlank()) {
-                        MessageIcon(
-                            icon = Icons.AutoMirrored.Filled.ReceiptLong,
-                            description = "查看提交日志",
-                            onClick = onViewLog
-                        )
-                    }
                     MessageIcon(
-                        icon = if (deletePending) Icons.Filled.Check else Icons.Filled.Delete,
-                        description = if (deletePending) "确认删除" else "删除",
-                        tint = if (deletePending) MaterialTheme.colorScheme.error else null,
-                        onClick = onDeleteMessage
+                        icon = Icons.Filled.Edit,
+                        description = "编辑",
+                        enabled = editable,
+                        onClick = onStartEdit
+                    )
+                } else if (showAssistantActions) {
+                    MessageIcon(
+                        icon = Icons.Filled.Refresh,
+                        description = "重新生成",
+                        enabled = canRegenerateAssistant,
+                        onClick = onRegenerateAssistant
+                    )
+                    MessageIcon(
+                        icon = Icons.Filled.Edit,
+                        description = "编辑回复",
+                        enabled = canRegenerateAssistant,
+                        onClick = onStartEdit
                     )
                 }
+                MessageIcon(
+                    icon = Icons.Filled.ContentCopy,
+                    description = "复制",
+                    onClick = onCopy
+                )
+                if (!isUser && message.promptLog.isNotBlank()) {
+                    MessageIcon(
+                        icon = Icons.AutoMirrored.Filled.ReceiptLong,
+                        description = "查看提交日志",
+                        onClick = onViewLog
+                    )
+                }
+                MessageIcon(
+                    icon = if (deletePending) Icons.Filled.Check else Icons.Filled.Delete,
+                    description = if (deletePending) "确认删除" else "删除",
+                    tint = if (deletePending) MaterialTheme.colorScheme.error else null,
+                    onClick = onDeleteMessage
+                )
             },
             trailingTools = {
-                if (isUser || !editing) {
-                    if (showVersionSwitcher) {
-                        IconButton(
-                            onClick = onPrevVersion,
-                            enabled = versionIndex > 1,
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "上一版本",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Text(
-                            "$versionIndex/$versionCount",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                if (showVersionSwitcher) {
+                    IconButton(
+                        onClick = onPrevVersion,
+                        enabled = versionIndex > 1,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "上一版本",
+                            modifier = Modifier.size(18.dp)
                         )
-                        IconButton(
-                            onClick = onNextVersion,
-                            enabled = versionIndex < versionCount,
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "下一版本",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
                     }
-                    MessageIcon(
-                        icon = if (collapsed) {
-                            Icons.Filled.KeyboardArrowDown
-                        } else {
-                            Icons.Filled.KeyboardArrowUp
-                        },
-                        description = if (collapsed) "展开" else "收起",
-                        onClick = onToggleCollapsed,
-                        testTag = "agent-message-collapse-${message.id}"
+                    Text(
+                        "$versionIndex/$versionCount",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    IconButton(
+                        onClick = onNextVersion,
+                        enabled = versionIndex < versionCount,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "下一版本",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
+                MessageIcon(
+                    icon = if (collapsed) {
+                        Icons.Filled.KeyboardArrowDown
+                    } else {
+                        Icons.Filled.KeyboardArrowUp
+                    },
+                    description = if (collapsed) "展开" else "收起",
+                    onClick = onToggleCollapsed,
+                    testTag = "agent-message-collapse-${message.id}"
+                )
             }
         ) {
             if (!isUser && showThinkingHeader && !collapsed) {
@@ -218,41 +217,29 @@ internal fun AgentMessageRow(
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            if (!isUser && editing) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = onDraftChange,
-                    modifier = Modifier.revealOnIme().fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    minLines = 3,
-                    maxLines = 12,
-                    textStyle = MaterialTheme.typography.bodyMedium
-                )
-            } else {
-                Text(
-                    if (collapsed) message.content.replace('\n', ' ').trim() else message.content,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = if (collapsed) 1 else Int.MAX_VALUE,
-                    overflow = TextOverflow.Ellipsis
-                )
-                // 收起正文时保留当前回复的用量，隐藏模型名和思考过程。
-                if (!isUser && collapsed) {
-                    CollapsedUsageLine(message.collapsedUsageLabels())
-                } else if (!isUser) {
-                    if (modelName.isNotBlank()) {
-                        Text(
-                            "model: $modelName",
-                            modifier = Modifier.padding(top = 6.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    AgentUsageLine(
-                        message = message,
-                        modifier = Modifier.padding(top = 4.dp)
+            Text(
+                if (collapsed) message.content.replace('\n', ' ').trim() else message.content,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = if (collapsed) 1 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis
+            )
+            // 收起正文时保留当前回复的用量，隐藏模型名和思考过程。
+            if (!isUser && collapsed) {
+                CollapsedUsageLine(message.collapsedUsageLabels())
+            } else if (!isUser) {
+                if (modelName.isNotBlank()) {
+                    Text(
+                        "model: $modelName",
+                        modifier = Modifier.padding(top = 6.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                AgentUsageLine(
+                    message = message,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
             }
         }
         return
@@ -264,7 +251,7 @@ internal fun AgentMessageRow(
             color = MaterialTheme.colorScheme.primary
         )
         Spacer(Modifier.height(4.dp))
-        if (editing) {
+        if (isUser && editing) {
             OutlinedTextField(
                 value = draft,
                 onValueChange = onDraftChange,
@@ -277,15 +264,11 @@ internal fun AgentMessageRow(
                 TextButton(
                     onClick = onSubmitEdit,
                     enabled = draft.isNotBlank()
-                ) { Text(if (isUser) "重新生成" else "保存") }
+                ) { Text("重新生成") }
                 TextButton(onClick = onCancelEdit) { Text("取消") }
             }
             Text(
-                if (isUser) {
-                    "提交后会创建新分支，原提问与计划保持不变。"
-                } else {
-                    "保存后直接更新这条回复的内容。"
-                },
+                "提交后会创建新分支，原提问与计划保持不变。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -224,7 +224,7 @@ data class MemoryChunk(
 /**
  * 提示词类型：
  * - [MODEL]：模型提示词，只作为模板复制到模型的 systemPrompt，不参与对话注入；
- * - [QUICK]：快捷提示词，在 AI 对话 / AI Agent 输入栏点击后追加到输入框。
+ * - [QUICK]：在 AI 对话 / Agent 面板选取后追加到输入框；普通对话与侧栏可直接发送固定项。
  */
 enum class PromptType(val label: String) {
     MODEL("模型提示词"),
