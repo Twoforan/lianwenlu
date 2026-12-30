@@ -1,0 +1,34 @@
+炼文炉离线字典的来源与授权
+
+各项资料按各自的许可使用。下文的 CC BY-SA 4.0 仅适用于根据中文维基词典改编的词库。
+
+中文维基词典
+
+原文由中文维基词典贡献者编写。可从词条的原文链接查看页面及其修订历史，了解作者和历次改动。
+https://zh.wiktionary.org/
+
+本词库取自 Kaikki.org 用 Wiktextract 提取的中文维基词典数据（zh-extract.jsonl.gz，2026 年 10 月 30 日的压缩文件）。炼文炉筛选了汉语词条、读音和释义，清理标记，合并重复项，将繁体文字转换为简体，并建立离线索引。自动提取和简繁转换可能有误，原文页面也可能已更新。
+
+https://kaikki.org/dictionary/rawdata.html
+https://github.com/tatuylonen/wiktextract
+
+本改编词库沿用知识共享署名－相同方式共享 4.0 国际许可协议（CC BY-SA 4.0）。协议全文见同目录的 CC-BY-SA-4.0.txt。
+https://creativecommons.org/licenses/by-sa/4.0/
+
+炼文炉补充词条
+
+词库另有 1,109 条原创简体中文释义，仅用于没有中文释义的字词。部分缺少读音的词语也补充了拼音。补充内容单独维护在 scripts/reader_dictionary_supplement.tsv 中。查询结果的「词库来源」会标明补充释义，原文链接指向中文维基词典的相关条目。
+
+Unicode Unihan 17.0.0
+
+汉字读音和笔画数的补充资料取自 Unicode Character Database 的 Unihan 数据库，按 Unicode License v3 使用。完整版权及许可声明见同目录的 UNICODE-LICENSE.txt。
+© 2025 Unicode®, Inc.
+https://www.unicode.org/Public/17.0.0/ucd/Unihan.zip
+https://www.unicode.org/reports/tr38/
+https://www.unicode.org/license.txt
+
+OpenCC 简繁转换词表
+
+制作离线词库和查询索引时使用了 Yichen Huang 的 OpenCC-Python（opencc-python-reimplemented 0.1.7）所附的 OpenCC 词表。词表由 BYVoid 和 OpenCC 项目贡献者开发，适用 Apache License 2.0。许可和原始声明见同目录的 OpenCC-LICENSE.txt 和 OpenCC-NOTICE.txt。
+https://github.com/BYVoid/OpenCC
+https://pypi.org/project/opencc-python-reimplemented/0.1.7/

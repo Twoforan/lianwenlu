@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2024 The Android Open Source Project. Apache-2.0; see LICENSE.txt.
+     Converted from Compose Material Icons 1.7.5: Icons.AutoMirrored.Filled.Undo. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="撤回">
+  <title>撤回</title>
+  <path fill-rule="nonzero" d="M 12.5 8.0 c -2.65 0.0 -5.05 0.99 -6.9 2.6 L 2.0 7.0 v 9.0 h 9.0 l -3.62 -3.62 c 1.39 -1.16 3.16 -1.88 5.12 -1.88 c 3.54 0.0 6.55 2.31 7.6 5.5 l 2.37 -0.78 C 21.08 11.03 17.15 8.0 12.5 8.0 Z"/>
+</svg>

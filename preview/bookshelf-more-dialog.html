@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>书架 · 更多菜单优化预览</title>
+  <style>
+    :root {
+      --page: #f5f6fa;
+      --card: #ffffff;
+      --card-border: #eaecf2;
+      --text: #111217;
+      --muted: #939bad;
+      --muted-2: #6f7688;
+      --chip: #ffffff;
+      --chip-border: #e3e6ee;
+      --accent: #6658e8;
+      --accent-soft: #f0edff;
+      --accent-soft-2: #e8e5ff;
+      --danger: #c64556;
+      --shadow: 0 14px 36px rgba(35, 34, 74, .16), 0 2px 8px rgba(35, 34, 74, .08);
+      --radius: 15px;
+    }
+
+    [data-theme="dark"] {
+      --page: #17161c;
+      --card: #201f28;
+      --card-border: #2e2c38;
+      --text: #f2eff7;
+      --muted: #9c97a8;
+      --muted-2: #bbb5c8;
+      --chip: #201f28;
+      --chip-border: #34313f;
+      --accent: #8b7df3;
+      --accent-soft: #2c274d;
+      --accent-soft-2: #36305c;
+      --shadow: 0 18px 42px rgba(0, 0, 0, .38), 0 2px 8px rgba(0, 0, 0, .24);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-width: 320px;
+      color: var(--text);
+      background: #e9ebf2;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      transition: background .2s ease;
+    }
+
+    button { font: inherit; color: inherit; }
+    .stage {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .phone {
+      position: relative;
+      width: min(100%, 430px);
+      min-height: 780px;
+      overflow: hidden;
+      border: 1px solid rgba(34, 36, 54, .09);
+      border-radius: 32px;
+      background: var(--page);
+      box-shadow: 0 24px 70px rgba(36, 40, 64, .18);
+      transition: background .2s ease, color .2s ease;
+    }
+    .statusbar { height: 26px; }
+    .app { padding: 0 19px 28px; }
+    .topbar {
+      height: 54px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    h1 { margin: 0; font-size: 24px; line-height: 1; letter-spacing: -.5px; font-weight: 760; }
+    .actions { display: flex; align-items: center; gap: 10px; }
+    .icon-btn {
+      width: 38px;
+      height: 38px;
+      display: grid;
+      place-items: center;
+      padding: 0;
+      border: 1px solid var(--chip-border);
+      border-radius: 12px;
+      background: var(--chip);
+      cursor: pointer;
+      transition: transform .16s ease, border-color .16s ease, background .16s ease;
+    }
+    .icon-btn:hover { transform: translateY(-1px); border-color: color-mix(in srgb, var(--accent) 42%, var(--chip-border)); }
+    .icon-btn.primary { color: #fff; border-color: transparent; background: var(--accent); box-shadow: 0 7px 16px color-mix(in srgb, var(--accent) 32%, transparent); }
+    .icon-btn.open { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+    .icon { width: 18px; height: 18px; display: block; }
+    .more-dots { width: 18px; height: 4px; display: flex; justify-content: space-between; align-items: center; }
+    .more-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      height: 31px;
+      margin-top: 19px;
+      margin-bottom: 10px;
+    }
+    .count { color: var(--muted); font-size: 11px; }
+    .toolbar-right { display: flex; gap: 10px; margin-left: auto; }
+    .chip {
+      height: 31px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 0 11px;
+      border: 1px solid var(--chip-border);
+      border-radius: 10px;
+      background: var(--chip);
+      color: var(--text);
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .chip .chevron { width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translateY(-2px); }
+
+    .books { display: grid; gap: 12px; }
+    .book {
+      min-height: 128px;
+      display: flex;
+      gap: 14px;
+      padding: 12px;
+      border: 1px solid var(--card-border);
+      border-radius: var(--radius);
+      background: var(--card);
+      box-shadow: 0 2px 6px rgba(35, 34, 74, .04);
+    }
+    .cover {
+      width: 72px;
+      height: 96px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      padding: 10px;
+      overflow: hidden;
+      border-radius: 10px;
+      color: #fff;
+      text-align: center;
+      font-family: Georgia, "Songti SC", serif;
+      font-size: 13px;
+      line-height: 1.35;
+      letter-spacing: 1px;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.16);
+    }
+    .cover.purple { background: linear-gradient(150deg, #7669dc, #332d78); }
+    .cover.orange { background: linear-gradient(150deg, #d89565, #74442e); }
+    .cover.blue { background: linear-gradient(150deg, #7197c9, #274c78); }
+    .book-body { min-width: 0; flex: 1; padding: 2px 2px 0 0; }
+    .book-title-row { display: flex; align-items: center; gap: 8px; }
+    .book-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; font-weight: 650; }
+    .pin { color: var(--accent); font-size: 10px; }
+    .book-meta { margin-top: 12px; color: var(--muted); font-size: 10px; line-height: 1.7; }
+    .book-more { margin-left: auto; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; cursor: pointer; color: var(--muted-2); }
+    .book-more:hover { background: var(--accent-soft); color: var(--accent); }
+
+    .menu-layer { position: absolute; z-index: 5; inset: 0; pointer-events: none; }
+    .menu-backdrop { position: absolute; inset: 0; background: rgba(26, 26, 44, .04); opacity: 0; transition: opacity .18s ease; }
+    .menu {
+      position: absolute;
+      top: 83px;
+      right: 19px;
+      width: min(310px, calc(100% - 38px));
+      padding: 10px;
+      border: 1px solid color-mix(in srgb, var(--accent) 12%, var(--card-border));
+      border-radius: 18px;
+      background: color-mix(in srgb, var(--card) 94%, transparent);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+      transform-origin: top right;
+      transform: translateY(-5px) scale(.96);
+      opacity: 0;
+      transition: transform .18s ease, opacity .18s ease;
+    }
+    .menu-layer.open { pointer-events: auto; }
+    .menu-layer.open .menu-backdrop { opacity: 1; }
+    .menu-layer.open .menu { transform: translateY(0) scale(1); opacity: 1; }
+    .menu-head { display: flex; align-items: center; justify-content: space-between; padding: 5px 8px 10px; }
+    .menu-title { font-size: 13px; font-weight: 700; }
+    .menu-caption { color: var(--muted); font-size: 10px; }
+    .menu-section { padding: 7px 0 3px; }
+    .menu-section + .menu-section { border-top: 1px solid var(--card-border); }
+    .section-label { padding: 0 8px 5px; color: var(--muted); font-size: 10px; }
+    .menu-item {
+      width: 100%;
+      min-height: 42px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 8px;
+      border: 0;
+      border-radius: 11px;
+      background: transparent;
+      text-align: left;
+      cursor: pointer;
+      transition: background .14s ease, color .14s ease;
+    }
+    .menu-item:hover { background: var(--accent-soft); }
+    .menu-item.selected { background: var(--accent-soft); color: var(--accent); }
+    .menu-icon { width: 30px; height: 30px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 9px; color: var(--accent); background: var(--accent-soft-2); }
+    .menu-item strong { display: block; font-size: 12px; font-weight: 650; }
+    .menu-item small { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; }
+    .menu-item.selected small { color: color-mix(in srgb, var(--accent) 62%, var(--muted)); }
+    .check { width: 16px; height: 16px; display: grid; place-items: center; margin-left: auto; border: 1.5px solid var(--chip-border); border-radius: 50%; color: transparent; font-size: 11px; }
+    .selected .check { border-color: var(--accent); color: #fff; background: var(--accent); }
+    .sort-row { display: flex; gap: 7px; padding: 0 8px 6px; }
+    .sort-pill { flex: 1; height: 30px; border: 1px solid var(--chip-border); border-radius: 9px; background: var(--chip); color: var(--muted-2); font-size: 10px; cursor: pointer; }
+    .sort-pill.active { border-color: color-mix(in srgb, var(--accent) 46%, var(--chip-border)); color: var(--accent); background: var(--accent-soft); }
+    .toast { position: absolute; left: 50%; bottom: 22px; z-index: 8; padding: 9px 13px; border-radius: 11px; color: #fff; background: #29263d; font-size: 11px; opacity: 0; transform: translate(-50%, 10px); pointer-events: none; transition: opacity .18s ease, transform .18s ease; white-space: nowrap; }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .hint { margin-top: 15px; color: var(--muted); text-align: center; font-size: 10px; }
+
+    @media (max-width: 520px) {
+      body { background: var(--page); }
+      .stage { padding: 0; }
+      .phone { width: 100%; min-height: 100vh; border: 0; border-radius: 0; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="stage">
+    <section class="phone" id="phone" data-theme="light">
+      <div class="statusbar"></div>
+      <div class="app">
+        <header class="topbar">
+          <h1 id="pageTitle">书架</h1>
+          <div class="actions">
+            <button class="icon-btn" id="themeBtn" aria-label="切换深色模式" title="切换深色模式">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20.5 15.3A8.2 8.2 0 0 1 8.7 3.5 8.7 8.7 0 1 0 20.5 15.3Z"/></svg>
+            </button>
+            <button class="icon-btn primary" id="addBtn" aria-label="新建书籍" title="新建书籍"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
+            <button class="icon-btn" id="moreBtn" aria-label="更多" title="更多"><span class="more-dots"><i></i><i></i><i></i></span></button>
+          </div>
+        </header>
+
+        <div class="toolbar">
+          <span class="count">共 6 本</span>
+          <div class="toolbar-right">
+            <button class="chip" id="groupBtn">全部分组 <span class="chevron"></span></button>
+            <button class="chip" id="sortBtn">按时间 <span class="chevron"></span></button>
+          </div>
+        </div>
+
+        <div class="books">
+          <article class="book"><div class="cover purple">雾中<br>灯塔</div><div class="book-body"><div class="book-title-row"><div class="book-title">雾中灯塔</div><span class="pin">置顶</span><button class="book-more" aria-label="书籍更多"><span class="more-dots"><i></i><i></i><i></i></span></button></div><div class="book-meta">上次编辑：第十二章 · 雨夜来客<br>修改 2026-11-28 09:24<br>创建 2026-10-04 21:16</div></div></article>
+          <article class="book"><div class="cover orange">长安<br>旧梦</div><div class="book-body"><div class="book-title-row"><div class="book-title">长安旧梦</div><button class="book-more" aria-label="书籍更多"><span class="more-dots"><i></i><i></i><i></i></span></button></div><div class="book-meta">上次编辑：第三十六章 · 归舟<br>修改 2026-11-27 18:42<br>创建 2026-09-19 13:08</div></div></article>
+          <article class="book"><div class="cover blue">星河<br>回声</div><div class="book-body"><div class="book-title-row"><div class="book-title">星河回声</div><button class="book-more" aria-label="书籍更多"><span class="more-dots"><i></i><i></i><i></i></span></button></div><div class="book-meta">上次编辑：第七章 · 失重<br>修改 2026-11-24 11:03<br>创建 2026-08-12 16:35</div></div></article>
+        </div>
+        <p class="hint">点击右上角「更多」查看优化后的菜单</p>
+      </div>
+
+      <div class="menu-layer open" id="menuLayer">
+        <div class="menu-backdrop" id="backdrop"></div>
+        <aside class="menu" role="menu" aria-label="更多操作">
+          <div class="menu-head"><span class="menu-title">更多操作</span><span class="menu-caption">书架视图</span></div>
+          <section class="menu-section">
+            <div class="section-label">视图</div>
+            <button class="menu-item selected" data-action="view-grid"><span class="menu-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg></span><span><strong>图墙模式</strong><small>封面优先，适合快速浏览</small></span><span class="check">✓</span></button>
+            <button class="menu-item" data-action="view-list"><span class="menu-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 6h14M5 12h14M5 18h14"/></svg></span><span><strong>列表模式</strong><small>显示最近编辑与创建时间</small></span><span class="check">✓</span></button>
+          </section>
+          <section class="menu-section">
+            <div class="section-label">排序方式</div>
+            <div class="sort-row"><button class="sort-pill active" data-sort="time">按时间</button><button class="sort-pill" data-sort="name">按名称</button><button class="sort-pill" data-sort="pin">置顶优先</button></div>
+            <div class="sort-row"><button class="sort-pill active" data-order="desc">倒序排列</button><button class="sort-pill" data-order="asc">正序排列</button></div>
+          </section>
+          <section class="menu-section">
+            <div class="section-label">管理</div>
+            <button class="menu-item" data-action="batch"><span class="menu-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 12 4 4L19 6"/><path d="M5 6h4M5 18h4"/></svg></span><span><strong>批量管理</strong><small>批量选择、移动分组或删除</small></span><span class="chevron" style="margin-left:auto;transform:rotate(-45deg)"></span></button>
+            <button class="menu-item" data-action="group"><span class="menu-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7.5A1.5 1.5 0 0 1 5.5 6h4l2 2h7A1.5 1.5 0 0 1 20 9.5v8A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5Z"/></svg></span><span><strong>创建分组</strong><small>整理不同题材与写作计划</small></span><span class="chevron" style="margin-left:auto;transform:rotate(-45deg)"></span></button>
+          </section>
+        </aside>
+      </div>
+      <div class="toast" id="toast"></div>
+    </section>
+  </main>
+
+  <script>
+    const phone = document.getElementById('phone');
+    const layer = document.getElementById('menuLayer');
+    const moreBtn = document.getElementById('moreBtn');
+    const toast = document.getElementById('toast');
+    let toastTimer;
+
+    function showToast(message) {
+      toast.textContent = message;
+      toast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove('show'), 1500);
+    }
+    function setMenu(open) {
+      layer.classList.toggle('open', open);
+      moreBtn.classList.toggle('open', open);
+    }
+    moreBtn.addEventListener('click', () => setMenu(!layer.classList.contains('open')));
+    document.getElementById('backdrop').addEventListener('click', () => setMenu(false));
+    document.getElementById('themeBtn').addEventListener('click', () => {
+      const dark = phone.dataset.theme === 'dark';
+      phone.dataset.theme = dark ? 'light' : 'dark';
+      showToast(dark ? '已切换日间模式' : '已切换夜间模式');
+    });
+    document.getElementById('addBtn').addEventListener('click', () => showToast('这里打开“新建书籍”弹窗'));
+    document.getElementById('groupBtn').addEventListener('click', () => showToast('打开分组筛选'));
+    document.getElementById('sortBtn').addEventListener('click', () => showToast('排序入口已集中到“更多”菜单'));
+
+    document.querySelectorAll('[data-action]').forEach(item => item.addEventListener('click', () => {
+      const labels = { 'view-grid': '已切换到图墙模式', 'view-list': '已切换到列表模式', batch: '进入批量管理', group: '打开创建分组' };
+      if (item.dataset.action === 'view-grid' || item.dataset.action === 'view-list') {
+        document.querySelectorAll('[data-action^="view-"]').forEach(el => el.classList.remove('selected'));
+        item.classList.add('selected');
+      }
+      showToast(labels[item.dataset.action]);
+    }));
+    document.querySelectorAll('.sort-pill').forEach(item => item.addEventListener('click', () => {
+      const group = item.dataset.sort ? '[data-sort]' : '[data-order]';
+      document.querySelectorAll(group).forEach(el => el.classList.remove('active'));
+      item.classList.add('active');
+      showToast(item.textContent + '已生效');
+    }));
+  </script>
+</body>
+</html>

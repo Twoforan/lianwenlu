@@ -20,4 +20,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "LianWenQi"
-include(":app")
+include(":sync-core", ":desktop")
+if (!providers.gradleProperty("desktopOnly").isPresent) include(":app")

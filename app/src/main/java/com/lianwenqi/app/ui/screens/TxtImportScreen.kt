@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,7 +39,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +46,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,9 +56,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.withResumed
 import com.lianwenqi.app.AppContainer
-import com.lianwenqi.app.data.TxtBookImporter
 import com.lianwenqi.app.data.entity.BookGroup
 import com.lianwenqi.app.ui.appViewModel
 import com.lianwenqi.app.ui.components.CoverColors
@@ -91,10 +91,9 @@ sealed interface TxtImportState {
     data class Done(val bookId: Long, val chapterCount: Int) : TxtImportState
 }
 
-class TxtImportViewModel(private val container: AppContainer) : ViewModel() {
+class TxtImportViewModel(container: AppContainer) : ViewModel() {
 
     private val bookRepository = container.bookRepository
-    private val importer = TxtBookImporter(container.bookRepository)
 
     val groups: StateFlow<List<BookGroup>> =
         bookRepository.observeGroups().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -146,9 +145,11 @@ class TxtImportViewModel(private val container: AppContainer) : ViewModel() {
     fun reparse() {
         val bytes = rawBytes ?: return
         val current = mode.value
-        viewModelScope.launch(Dispatchers.Default) {
-            val text = withContext(Dispatchers.IO) { TxtImport.decodeText(bytes) }
-            val parsed = TxtImport.parse(text, fileName, current)
+        state.value = TxtImportState.Reading
+        viewModelScope.launch {
+            val parsed = withContext(Dispatchers.Default) {
+                TxtImport.parse(TxtImport.decodeText(bytes), fileName, current)
+            }
             state.value = TxtImportState.Preview(parsed)
         }
     }
@@ -157,11 +158,6 @@ class TxtImportViewModel(private val container: AppContainer) : ViewModel() {
         if (newMode == mode.value) return
         mode.value = newMode
         reparse()
-    }
-
-    fun pickAnother() {
-        rawBytes = null
-        state.value = TxtImportState.Idle
     }
 
     /** 确认导入：写库并进入完成态 */
@@ -173,7 +169,7 @@ class TxtImportViewModel(private val container: AppContainer) : ViewModel() {
         }
         state.value = TxtImportState.Importing
         val result = runCatching {
-            importer.import(
+            bookRepository.importTxtBook(
                 parsed = parsed.copy(suggestedTitle = bookTitle.value.trim().ifEmpty { parsed.suggestedTitle }),
                 intro = bookIntro.value.trim(),
                 coverColor = coverColor.value,
@@ -181,7 +177,7 @@ class TxtImportViewModel(private val container: AppContainer) : ViewModel() {
             )
         }
         result.fold(
-            onSuccess = { state.value = TxtImportState.Done(it.bookId, it.chapterCount) },
+            onSuccess = { state.value = TxtImportState.Done(it, parsed.chapterCount) },
             onFailure = {
                 state.value = TxtImportState.Preview(parsed)
                 message.value = "导入失败：${it.message}"
@@ -204,6 +200,8 @@ fun TxtImportScreen(
     onOpenBook: (Long) -> Unit
 ) {
     val vm = appViewModel { TxtImportViewModel(it) }
+    var selectedGroupId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val state by vm.state.collectAsState()
     val mode by vm.mode.collectAsState()
     val groups by vm.groups.collectAsState()
@@ -267,13 +265,15 @@ fun TxtImportScreen(
                         onIntro = { vm.bookIntro.value = it },
                         onColor = { vm.coverColor.value = it },
                         onMode = { vm.setMode(it) },
-                        onImport = { vm.confirmImport(it) }
+                        selectedGroupId = selectedGroupId,
+                        onGroup = { selectedGroupId = it },
+                        onImport = { vm.confirmImport(selectedGroupId) }
                     )
 
                     TxtImportState.Importing -> LoadingContent("正在导入…")
 
                     is TxtImportState.Done -> LaunchedEffect(s.bookId) {
-                        onOpenBook(s.bookId)
+                        lifecycle.withResumed { onOpenBook(s.bookId) }
                     }
                 }
             }
@@ -356,10 +356,10 @@ private fun PreviewContent(
     onIntro: (String) -> Unit,
     onColor: (Int) -> Unit,
     onMode: (TxtParseMode) -> Unit,
-    onImport: (Long?) -> Unit
+    selectedGroupId: Long?,
+    onGroup: (Long?) -> Unit,
+    onImport: () -> Unit
 ) {
-    var selectedGroupId by remember { mutableStateOf<Long?>(null) }
-
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         // 统计卡片
         Surface(
@@ -425,7 +425,7 @@ private fun PreviewContent(
 
         // 分组
         if (groups.isNotEmpty()) {
-            GroupSelector(groups = groups, selected = selectedGroupId, onSelect = { selectedGroupId = it })
+            GroupSelector(groups = groups, selected = selectedGroupId, onSelect = onGroup)
             Spacer(Modifier.height(12.dp))
         }
 
@@ -484,7 +484,7 @@ private fun PreviewContent(
         // 操作
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
-                onClick = { onImport(selectedGroupId) },
+                onClick = onImport,
                 enabled = parsed.chapterCount > 0,
                 modifier = Modifier.weight(1f)
             ) { Text("确认导入") }

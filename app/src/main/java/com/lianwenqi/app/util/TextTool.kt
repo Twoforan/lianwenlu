@@ -17,6 +17,11 @@ data class FormatSettings(
     val paddingBottom: Int = 24,
     /** 阅读页上下边距（dp），仅阅读器使用 */
     val paddingVertical: Int = 12,
+    /** 阅读页四边边距（dp），仅阅读器使用；左右 / 上下可分别设置 */
+    val readerPadStart: Int = 16,
+    val readerPadEnd: Int = 16,
+    val readerPadTop: Int = 12,
+    val readerPadBottom: Int = 12,
     /** 首行缩进字符数 */
     val indent: Int = 2,
     /** 段落之间空行数 */
@@ -26,7 +31,9 @@ data class FormatSettings(
     /** 智能标点：成对标点补全 */
     val autoPair: Boolean = true,
     /** 智能标点：冒号紧随双引号 */
-    val colonFollowQuote: Boolean = true
+    val colonFollowQuote: Boolean = true,
+    /** 编辑页正文行底参考线，只影响显示 */
+    val textBaseline: Boolean = false
 )
 
 data class StyleSettings(
@@ -36,6 +43,8 @@ data class StyleSettings(
     val bold: Boolean = false,
     val italic: Boolean = false,
     val center: Boolean = false,
+    /** 细体：字重比常规更细，与加粗互斥（阅读器专用，编辑页不使用） */
+    val thin: Boolean = false,
     val textColor: Int = 0xFF1A1A1A.toInt(),
     val backgroundColor: Int = 0xFFFFFFFF.toInt()
 )
@@ -152,11 +161,15 @@ object TextTool {
     }
 
     fun fontFamilyOf(label: String): FontFamily = when (label) {
-        "衬线" -> FontFamily.Serif
+        "衬线", "宋体" -> FontFamily.Serif
+        "楷体", "手写" -> FontFamily.Cursive
         "等宽" -> FontFamily.Monospace
-        "手写" -> FontFamily.Cursive
         else -> FontFamily.Default
     }
 
-    fun weightOf(bold: Boolean): FontWeight = if (bold) FontWeight.Bold else FontWeight.Normal
+    fun weightOf(bold: Boolean, thin: Boolean = false): FontWeight = when {
+        bold -> FontWeight.Bold
+        thin -> FontWeight.Light
+        else -> FontWeight.Normal
+    }
 }

@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <title>炼文炉 · 书籍预览 UI</title>
+  <style>
+    :root {
+      --accent: #6658e8;
+      --paper: #faf9f7;
+      --ui: #ffffff;
+      --ink: #25232c;
+      --muted: #777481;
+      --faint: #9b96a4;
+      --line: #eeecf2;
+      --soft: #f0edff;
+      --border: #e3e0ed;
+      --text: #46424a;
+      --font-size: 18px;
+      --line-height: 1.95;
+      --paragraph-gap: 15px;
+      --reader-pad: 27px;
+      --indent: 2em;
+      --reading-font: "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", serif;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; color: #322f3d; background: #eeedf2; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; color: inherit; border: 0; touch-action: manipulation; }
+    button, input, select, a { -webkit-tap-highlight-color: transparent; }
+    button:disabled { opacity: .3; cursor: default; }
+    button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 3px solid #a99df6; outline-offset: 3px; }
+    button { transition: background .18s, color .18s, border-color .18s; }
+    svg.icon { display: block; width: 22px; height: 22px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+    .symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
+    .canvas { position: relative; min-height: 100vh; overflow: hidden; background: radial-gradient(ellipse at 76% 43%, #e5e1f5 0, transparent 47%), linear-gradient(125deg, #f5f4f3, #eeedf3); }
+    .canvas::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .35; background-image: radial-gradient(#bdb7c9 .65px, transparent .65px); background-size: 7px 7px; mask-image: linear-gradient(90deg, transparent 45%, black); }
+    .page-header { position: relative; max-width: 1220px; margin: auto; padding: 30px 56px 0; display: flex; align-items: center; justify-content: space-between; }
+    .brand { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; letter-spacing: .09em; }
+    .brand-mark { display: grid; place-items: center; color: #fff; background: #6658e8; width: 32px; height: 32px; border-radius: 11px; box-shadow: 0 4px 10px #6658e821; }
+    .brand-mark .icon { width: 19px; height: 19px; }
+    .header-label { color: #8b8598; font-size: 11px; letter-spacing: .05em; display: flex; gap: 9px; align-items: center; }
+    .header-label i { width: 5px; height: 5px; border-radius: 50%; background: #9e93cc; }
+    .stage { position: relative; max-width: 1090px; margin: auto; display: grid; grid-template-columns: 1fr 408px; gap: 88px; align-items: center; padding: 26px 55px 34px; }
+    .introduction { max-width: 382px; padding-bottom: 20px; }
+    .eyebrow { display: flex; gap: 11px; align-items: center; color: #83749e; font-size: 10px; font-weight: 600; letter-spacing: .2em; }
+    .eyebrow::before { content: ""; width: 23px; height: 1px; background: #aaa0c7; }
+    .introduction h1 { margin: 23px 0 19px; font-size: 43px; font-weight: 650; line-height: 1.46; letter-spacing: -.055em; }
+    .introduction h1 span { color: #6a59c4; }
+    .intro-copy { margin: 0; color: #8b8395; font-size: 13px; line-height: 2; max-width: 303px; }
+    .design-notes { margin: 34px 0; padding: 0; list-style: none; display: grid; gap: 20px; }
+    .design-notes li { display: flex; gap: 13px; align-items: flex-start; }
+    .note-symbol { width: 32px; height: 32px; display: grid; place-items: center; background: #ffffff80; border: 1px solid #e2deeb; border-radius: 11px; color: #8d7db3; flex-shrink: 0; }
+    .note-symbol .icon { width: 16px; height: 16px; }
+    .design-notes b { display: block; margin: 1px 0 4px; font-size: 12px; color: #625a70; font-weight: 600; }
+    .design-notes p { margin: 0; color: #9b93a5; font-size: 11px; line-height: 1.7; }
+    .scene-label { margin: 0 0 10px; font-size: 9px; color: #9b93a5; letter-spacing: .1em; }
+    .scene-buttons { display: flex; gap: 6px; flex-wrap: wrap; max-width: 350px; }
+    .scene-buttons button { background: #ffffff80; border: 1px solid #ded9e8; padding: 9px 12px; border-radius: 9px; font-size: 10px; color: #8b819a; }
+    .scene-buttons button:hover, .scene-buttons button.active { color: #6658e8; background: #f7f5ff; border-color: #cfc6f0; }
+    .swatch-note { display: flex; gap: 6px; align-items: center; margin-top: 29px; font-size: 9px; color: #a49bac; }
+    .swatch-note i { width: 12px; height: 12px; border: 1px solid #dcd7e5; border-radius: 4px; }
+    .swatch-note span { margin-left: 5px; }
+    .preview-wrap { width: 408px; }
+    .device-caption { display: flex; justify-content: space-between; align-items: center; margin: 0 10px 10px; color: #a198ad; font-size: 9px; letter-spacing: .04em; }
+    .device-caption span:first-child { color: #7b6c9a; }
+    .phone { width: 408px; height: 838px; position: relative; overflow: hidden; border-radius: 35px; border: 7px solid #fdfcfe; outline: 1px solid #dcd6e6; box-shadow: 0 28px 65px -24px #44325740, 0 5px 15px #49385808; }
+    .app { width: 100%; height: 100%; position: relative; overflow: hidden; color: var(--ink); background: var(--paper); }
+    .app[data-theme="warm"] { --paper: #f3ebdd; --text: #554a3d; }
+    .app[data-theme="green"] { --paper: #e5ece3; --text: #3f4d41; }
+    .app[data-theme="dark"] { --paper: #17161c; --ui: #201f28; --ink: #e6e0ed; --muted: #a29aaa; --faint: #807889; --line: #322e3b; --soft: #30294e; --border: #443c55; --accent: #aa9bf9; --text: #c2b9c9; }
+    .app-shell { height: 100%; display: flex; flex-direction: column; }
+    .statusbar { height: 31px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 4px 22px 0; color: var(--ink); font-size: 10px; font-weight: 650; }
+    .status-icons { display: flex; align-items: center; gap: 5px; }
+    .status-icons .icon { width: 13px; height: 13px; stroke-width: 1.9; }
+    .status-icons .battery { width: 19px; }
+    .topbar { min-height: 64px; height: 64px; flex: none; padding: 8px 15px 9px; display: flex; gap: 11px; align-items: center; transition: margin .25s, opacity .2s; }
+    .icon-button { width: 38px; height: 38px; flex: none; border-radius: 12px; display: grid; place-items: center; padding: 0; background: transparent; color: var(--muted); }
+    .icon-button:hover { color: var(--accent); background: var(--soft); }
+    .back-button { background: var(--ui); border: 1px solid var(--line); color: var(--ink); }
+    .back-button .icon { width: 18px; height: 18px; }
+    .top-title { flex: 1; min-width: 0; }
+    .top-title b { display: block; font-size: 14px; font-weight: 650; letter-spacing: .05em; }
+    .top-title span { display: block; margin-top: 4px; font-size: 9px; letter-spacing: .02em; color: var(--faint); }
+    .top-actions { display: flex; gap: 3px; }
+    .top-actions .icon { width: 19px; height: 19px; }
+    .catalog-button { background: var(--soft); color: var(--accent); }
+    .reading-area { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-y; position: relative; }
+    .reading-area::-webkit-scrollbar { display: none; }
+    .manuscript { padding: 24px var(--reader-pad) 30px; min-height: 100%; }
+    .chapter-kicker { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 17px; color: var(--faint); font-size: 10px; letter-spacing: .04em; }
+    .volume-label { display: flex; align-items: center; gap: 7px; }
+    .volume-label::before { content: ""; width: 3px; height: 10px; border-radius: 2px; background: #a99ce1; }
+    .chapter-number { color: var(--accent); font-size: 9px; padding: 4px 7px; background: var(--soft); border-radius: 5px; white-space: nowrap; }
+    .chapter-title { font-family: "STZhongsong", "Songti SC", "SimSun", serif; font-size: 28px; font-weight: 700; line-height: 1.4; letter-spacing: .1em; margin: 0 0 11px; color: var(--ink); }
+    .chapter-meta { display: flex; gap: 15px; font-size: 9px; color: var(--faint); margin-bottom: 26px; align-items: center; }
+    .chapter-meta span { display: flex; gap: 4px; align-items: center; }
+    .chapter-meta .icon { width: 11px; height: 11px; }
+    .chapter-content { font-family: var(--reading-font); font-size: var(--font-size); font-weight: 400; line-height: var(--line-height); color: var(--text); text-align: justify; overflow-wrap: anywhere; }
+    .chapter-content p { margin: 0 0 var(--paragraph-gap); text-indent: var(--indent); }
+    .chapter-content p:last-child { margin-bottom: 0; }
+    .chapter-end { margin: 32px 0 0; color: var(--faint); display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 10px; }
+    .chapter-end::before, .chapter-end::after { content: ""; height: 1px; width: 25px; background: var(--border); }
+    .reading-footer { flex: none; padding: 9px 25px 13px; }
+    .page-meta { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 9px; color: var(--faint); font-size: 9px; font-variant-numeric: tabular-nums; }
+    .page-meta > span { display: flex; align-items: center; gap: 4px; }
+    .page-meta .icon { height: 11px; width: 11px; }
+    .page-meta button { background: transparent; padding: 0; font-size: inherit; color: var(--muted); }
+    .hairline-progress { height: 2px; background: var(--border); border-radius: 4px; overflow: hidden; }
+    .hairline-progress i { height: 100%; width: 0; display: block; background: #b5a8e8; transition: width .15s; }
+    .bottom-nav { flex: none; display: grid; grid-template-columns: 1fr 1fr 1fr 1fr 1fr; align-items: center; gap: 4px; padding: 10px 13px 8px; height: 73px; background: var(--ui); border-top: 1px solid var(--line); transition: margin .25s, opacity .2s; }
+    .nav-button { min-width: 0; height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 0; border-radius: 11px; background: transparent; color: var(--muted); font-size: 9px; }
+    .nav-button .icon { width: 21px; height: 21px; }
+    .nav-button:hover, .nav-button.active { background: var(--soft); color: var(--accent); }
+    .nav-button.chapter-nav { color: var(--faint); }
+    .nav-button.chapter-nav .icon { width: 18px; height: 18px; }
+    .home { background: var(--ui); flex: none; height: 16px; display: grid; place-items: center; transition: background .2s; }
+    .home::after { content: ""; width: 91px; height: 3px; border-radius: 3px; background: var(--ink); opacity: .75; }
+    .app.immersive .topbar { margin-top: -64px; opacity: 0; pointer-events: none; }
+    .app.immersive .bottom-nav { margin-bottom: -73px; opacity: 0; pointer-events: none; }
+    .app.immersive .home { background: var(--paper); }
+    .immersive-restore { position: absolute; z-index: 8; top: 34px; right: 12px; width: 33px; height: 33px; border: 1px solid var(--line); border-radius: 10px; background: var(--ui); color: var(--faint); display: grid; place-items: center; box-shadow: 0 3px 12px #24202b08; }
+    .immersive-restore .icon { width: 15px; height: 15px; }
+    .device-note { margin: 13px 0 0; color: #a69caf; font-size: 9px; text-align: center; letter-spacing: .02em; }
+    .device-note kbd { font-family: inherit; font-size: 9px; color: #8d829c; }
+    .modal-layer { position: absolute; inset: 0; z-index: 20; }
+    .scrim { position: absolute; inset: 0; background: #1e182f34; animation: fade-in .2s ease; }
+    .sheet { position: absolute; left: 10px; right: 10px; bottom: 14px; max-height: calc(100% - 110px); background: var(--ui); color: var(--ink); border: 1px solid var(--line); border-radius: 23px; overflow: hidden; box-shadow: 0 15px 50px #24163226; display: flex; flex-direction: column; animation: sheet-in .25s ease; }
+    .sheet-grip { width: 29px; height: 3px; border-radius: 5px; background: var(--border); margin: 10px auto 0; flex: none; }
+    .sheet-header { display: flex; gap: 10px; align-items: center; padding: 16px 19px 14px; flex: none; }
+    .sheet-symbol { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 12px; background: var(--soft); color: var(--accent); flex: none; }
+    .sheet-symbol .icon { width: 18px; height: 18px; }
+    .sheet-header h2 { margin: 0 0 4px; font-size: 15px; font-weight: 650; letter-spacing: .02em; }
+    .sheet-header p { margin: 0; color: var(--faint); font-size: 9px; }
+    .sheet-header .icon-button { margin-left: auto; width: 30px; height: 30px; color: var(--faint); }
+    .sheet-header .icon-button .icon { width: 17px; height: 17px; }
+    .sheet-body { padding: 2px 19px 18px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+    .sheet-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 19px 14px; border-top: 1px solid var(--line); flex: none; }
+    .sheet-bottom span { font-size: 9px; color: var(--faint); }
+    .primary-button { border-radius: 10px; padding: 10px 20px; color: #fff; background: #6658e8; font-size: 11px; font-weight: 550; }
+    .primary-button:hover { background: #5749d3; }
+    .section-label { font-size: 10px; font-weight: 600; color: var(--muted); display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; }
+    .section-label output, .section-label .value { font-size: 10px; font-weight: 500; color: var(--accent); font-variant-numeric: tabular-nums; }
+    .settings-section { padding: 17px 0; border-bottom: 1px solid var(--line); }
+    .settings-section:first-child { padding-top: 4px; }
+    .settings-section:last-child { border-bottom: 0; padding-bottom: 3px; }
+    .paper-options { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
+    .paper-option { padding: 0; background: transparent; min-width: 0; }
+    .paper-tile { position: relative; display: grid; place-items: center; height: 47px; border: 1px solid #e3dfdf; border-radius: 10px; color: #7f7782; font-family: "SimSun", serif; font-size: 21px; }
+    .paper-option[data-paper="white"] .paper-tile { background: #faf9f7; }
+    .paper-option[data-paper="warm"] .paper-tile { background: #f3ebdd; color: #8d7e65; }
+    .paper-option[data-paper="green"] .paper-tile { background: #e5ece3; color: #74856e; }
+    .paper-option[data-paper="dark"] .paper-tile { background: #24212c; color: #b4a9bf; border-color: #302b3b; }
+    .paper-option.active .paper-tile { border: 1.5px solid var(--accent); box-shadow: 0 0 0 2px var(--soft); }
+    .paper-option.active .paper-tile::after { content: "✓"; position: absolute; right: 4px; bottom: 3px; width: 12px; height: 12px; display: grid; place-items: center; color: #fff; background: #6658e8; border-radius: 50%; font-family: sans-serif; font-size: 8px; }
+    .paper-option small { display: block; margin-top: 8px; font-size: 9px; color: var(--faint); }
+    .paper-option.active small { color: var(--accent); }
+    .segmented { display: flex; padding: 4px; gap: 3px; border: 1px solid var(--line); background: var(--paper); border-radius: 10px; }
+    .segmented button { min-width: 0; flex: 1; height: 30px; padding: 0 2px; font-size: 10px; border-radius: 7px; color: var(--muted); background: transparent; }
+    .segmented button.active { background: var(--ui); color: var(--accent); box-shadow: 0 2px 6px #3024450b; font-weight: 600; }
+    .font-option[data-font="song"] { font-family: "SimSun", serif; }
+    .font-option[data-font="kai"] { font-family: "KaiTi", "STKaiti", serif; }
+    .font-option[data-font="serif"] { font-family: "STZhongsong", "SimSun", serif; }
+    .range-row { display: flex; gap: 13px; align-items: center; min-height: 25px; }
+    .range-row > .icon { width: 14px; height: 14px; color: var(--faint); }
+    .range-row button { background: var(--paper); border: 1px solid var(--line); width: 31px; height: 29px; border-radius: 8px; display: grid; place-items: center; padding: 0; color: var(--muted); flex: none; }
+    .range-row button .icon { width: 13px; height: 13px; }
+    input[type="range"] { --fill: 50%; appearance: none; -webkit-appearance: none; flex: 1; width: 0; min-width: 0; height: 4px; border-radius: 10px; margin: 10px 0; background: linear-gradient(to right, var(--accent) 0 var(--fill), var(--border) var(--fill) 100%); cursor: pointer; accent-color: var(--accent); }
+    input[type="range"]::-webkit-slider-thumb { appearance: none; width: 15px; height: 15px; border-radius: 50%; background: var(--ui); border: 3px solid var(--accent); box-shadow: 0 2px 5px #6658e821; }
+    input[type="range"]::-moz-range-thumb { width: 11px; height: 11px; border-radius: 50%; background: var(--ui); border: 3px solid var(--accent); }
+    .type-row { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
+    .type-options { display: flex; gap: 6px; }
+    .type-options button { width: 33px; height: 30px; border: 1px solid var(--border); border-radius: 8px; background: transparent; font-family: Georgia, serif; color: var(--muted); font-size: 14px; }
+    .type-options button.active { color: var(--accent); background: var(--soft); border-color: var(--accent); }
+    .text-colors { display: flex; align-items: center; gap: 12px; }
+    .text-colors button { width: 20px; height: 20px; border-radius: 50%; padding: 0; border: 3px solid var(--ui); outline: 1px solid var(--border); }
+    .text-colors button.active { outline: 1.5px solid var(--accent); }
+    .inline-action { display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; font-size: 10px; padding: 10px; margin-top: 13px; background: transparent; color: var(--muted); border: 1px dashed var(--border); border-radius: 9px; }
+    .inline-action .icon { width: 13px; height: 13px; }
+    .advanced-settings { margin-top: 4px; }
+    .advanced-settings summary { cursor: pointer; color: var(--muted); font-size: 10px; padding: 11px 0 5px; }
+    .advanced-settings .settings-section { padding-top: 17px; }
+    .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+    .switch-row:last-child { margin-bottom: 0; }
+    .switch-copy b { display: block; font-size: 11px; font-weight: 500; margin-bottom: 4px; }
+    .switch-copy small { color: var(--faint); font-size: 9px; }
+    .switch { position: relative; width: 34px; height: 20px; border-radius: 20px; padding: 3px; background: var(--border); flex: none; }
+    .switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; background: #fff; border-radius: 50%; box-shadow: 0 1px 3px #231c2822; transition: transform .18s; }
+    .switch[aria-checked="true"] { background: var(--accent); }
+    .switch[aria-checked="true"]::after { transform: translateX(14px); }
+    .progress-card { padding: 15px; margin-top: 1px; background: var(--paper); border: 1px solid var(--line); border-radius: 13px; }
+    .progress-volume { color: var(--faint); font-size: 10px; margin-bottom: 8px; }
+    .progress-chapter { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .progress-chapter b { font-size: 13px; font-weight: 600; }
+    .progress-chapter span { font-size: 9px; color: var(--accent); }
+    .progress-count { display: flex; align-items: baseline; justify-content: center; gap: 6px; margin: 25px 0 20px; }
+    .progress-count strong { font-size: 40px; line-height: 1; font-weight: 350; color: var(--ink); letter-spacing: -.04em; }
+    .progress-count span { color: var(--faint); font-size: 12px; }
+    .progress-range { display: flex; }
+    .progress-range input { height: 5px; }
+    .progress-controls { display: flex; justify-content: space-between; align-items: center; margin-top: 11px; }
+    .progress-controls button { display: flex; align-items: center; gap: 5px; font-size: 10px; color: var(--muted); background: transparent; padding: 6px 0; }
+    .progress-controls .icon { width: 13px; height: 13px; }
+    .progress-controls output { font-size: 10px; color: var(--accent); font-variant-numeric: tabular-nums; }
+    .whole-book-progress { padding: 19px 0 4px; }
+    .whole-book-progress .section-label { margin-bottom: 10px; font-weight: 400; }
+    .book-progress-track { height: 4px; border-radius: 5px; background: var(--border); overflow: hidden; }
+    .book-progress-track i { display: block; height: 100%; background: #ae9fe5; border-radius: inherit; }
+    .chapter-step { display: flex; gap: 9px; margin-top: 18px; }
+    .chapter-step button { min-height: 35px; display: flex; gap: 5px; align-items: center; justify-content: center; flex: 1; font-size: 10px; border: 1px solid var(--border); border-radius: 9px; color: var(--muted); background: var(--ui); }
+    .chapter-step .icon { width: 14px; height: 14px; }
+    .drawer { position: absolute; right: 0; top: 0; bottom: 0; width: 87%; background: var(--ui); display: flex; flex-direction: column; box-shadow: -12px 0 40px #21182e19; border-radius: 23px 0 0 23px; animation: drawer-in .25s ease; color: var(--ink); }
+    .drawer-top { padding: 34px 17px 17px; display: flex; gap: 8px; align-items: center; }
+    .drawer-top h2 { font-size: 18px; letter-spacing: .05em; margin: 0; }
+    .drawer-top > span { font-size: 9px; color: var(--faint); padding-top: 3px; }
+    .drawer-top .icon-button { margin-left: auto; width: 28px; height: 28px; }
+    .drawer-top .icon-button .icon { width: 16px; height: 16px; }
+    .drawer-book { display: flex; gap: 12px; margin: 0 17px 17px; padding: 12px; background: var(--paper); border-radius: 13px; border: 1px solid var(--line); }
+    .mini-cover { width: 43px; height: 59px; border-radius: 4px 6px 6px 4px; flex: none; position: relative; overflow: hidden; background: linear-gradient(140deg, #e9e3f4, #b9b3d5); box-shadow: 2px 3px 6px #30264819; }
+    .mini-cover::before { position: absolute; content: ""; inset: 0 auto 0 3px; border-left: 1px solid #aca2c355; }
+    .mini-cover .mountains { position: absolute; width: 100%; height: 35px; left: 0; bottom: 0; }
+    .mini-cover span { writing-mode: vertical-rl; font-family: "SimSun", serif; font-size: 9px; letter-spacing: 2px; color: #605570; position: absolute; top: 7px; right: 9px; font-weight: 600; }
+    .drawer-book-info { min-width: 0; align-self: center; }
+    .drawer-book-info b { font-size: 13px; font-weight: 600; }
+    .drawer-book-info p { margin: 6px 0; font-size: 9px; color: var(--faint); }
+    .drawer-book-info small { font-size: 8px; color: var(--accent); }
+    .catalog-search { margin: 0 17px 13px; height: 34px; display: flex; align-items: center; gap: 7px; padding: 0 10px; background: var(--paper); border: 1px solid var(--line); border-radius: 9px; color: var(--faint); }
+    .catalog-search .icon { width: 14px; height: 14px; }
+    .catalog-search input { width: 100%; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; color: var(--ink); font-size: 10px; }
+    .catalog-search input::placeholder { color: var(--faint); }
+    .catalog-list { flex: 1; min-height: 0; overflow: auto; padding: 0 10px 10px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+    .volume-heading { display: flex; width: 100%; align-items: center; gap: 7px; padding: 14px 9px; color: var(--muted); background: transparent; text-align: left; }
+    .volume-heading .icon { height: 12px; width: 12px; transition: transform .18s; }
+    .volume-heading[aria-expanded="false"] .icon { transform: rotate(-90deg); }
+    .volume-heading b { font-size: 10px; font-weight: 600; }
+    .volume-heading small { margin-left: auto; color: var(--faint); font-size: 8px; }
+    .catalog-entry { display: flex; align-items: center; gap: 10px; padding: 12px 11px; width: 100%; background: transparent; border-radius: 10px; text-align: left; min-height: 49px; margin-bottom: 3px; }
+    .catalog-entry:hover { background: var(--paper); }
+    .entry-number { color: var(--faint); width: 23px; font-size: 10px; text-align: center; font-variant-numeric: tabular-nums; flex: none; }
+    .entry-copy { flex: 1; min-width: 0; }
+    .entry-copy b { display: block; font-size: 11px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .entry-copy small { font-size: 8px; color: var(--faint); display: block; margin-top: 5px; }
+    .catalog-entry.active { background: var(--soft); color: var(--accent); padding-top: 13px; padding-bottom: 13px; }
+    .catalog-entry.active .entry-copy b { font-weight: 600; }
+    .catalog-entry.active .entry-number { background: var(--accent); color: var(--ui); width: 25px; height: 25px; display: grid; place-items: center; border-radius: 8px; font-size: 9px; }
+    .catalog-entry.active .entry-copy small { color: var(--accent); opacity: .7; }
+    .active-wave { display: flex; align-items: center; gap: 2px; height: 14px; }
+    .active-wave i { display: block; width: 2px; background: var(--accent); border-radius: 2px; height: 7px; }
+    .active-wave i:nth-child(2) { height: 13px; }
+    .active-wave i:nth-child(3) { height: 10px; }
+    .drawer-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding: 14px 18px 24px; }
+    .drawer-footer span { font-size: 9px; color: var(--faint); }
+    .drawer-footer button { display: flex; gap: 4px; align-items: center; border-radius: 8px; color: var(--accent); background: var(--soft); font-size: 9px; padding: 9px 10px; }
+    .drawer-footer .icon { width: 12px; height: 12px; }
+    .empty-catalog { padding: 45px 14px; color: var(--faint); text-align: center; line-height: 1.8; font-size: 11px; }
+    .toast { position: absolute; z-index: 40; left: 50%; bottom: 116px; transform: translate(-50%, 8px); opacity: 0; pointer-events: none; max-width: 85%; padding: 10px 15px; border-radius: 10px; background: #332b42ed; color: #fff; font-size: 10px; text-align: center; width: max-content; line-height: 1.7; transition: opacity .18s, transform .18s; }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .page-turn { animation: page-turn .3s ease; }
+    .cover-turn { animation: cover-turn .3s ease; }
+    .curl-turn { animation: curl-turn .36s ease; transform-origin: left center; }
+    @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes sheet-in { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes drawer-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
+    @keyframes page-turn { from { opacity: .4; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
+    @keyframes cover-turn { from { opacity: .5; transform: translateX(45px); } to { opacity: 1; transform: translateX(0); } }
+    @keyframes curl-turn { 0% { transform: perspective(700px) rotateY(-8deg); opacity: .5; } 100% { transform: perspective(700px) rotateY(0); opacity: 1; } }
+    @media (min-width: 1500px) { .stage { gap: 110px; max-width: 1150px; } .introduction h1 { font-size: 47px; } }
+    @media (max-width: 1000px) { .stage { grid-template-columns: 1fr 390px; padding-left: 35px; padding-right: 35px; gap: 45px; } .phone, .preview-wrap { width: 390px; } .page-header { padding-left: 35px; padding-right: 35px; } .introduction h1 { font-size: 36px; } .intro-copy { font-size: 12px; } .scene-buttons { max-width: 270px; } .scene-buttons button { padding: 8px 10px; } }
+    @media (max-width: 740px) {
+      body { background: #faf9f7; }
+      .canvas { min-height: 100dvh; background: #faf9f7; }
+      .canvas::before, .page-header, .introduction, .device-caption, .device-note { display: none; }
+      .stage { display: block; padding: 0; min-height: 100dvh; }
+      .phone, .preview-wrap { width: 100%; }
+      .phone { height: 100dvh; min-height: 0; border: 0; border-radius: 0; outline: 0; box-shadow: none; }
+      .statusbar { height: calc(30px + env(safe-area-inset-top)); padding-top: calc(4px + env(safe-area-inset-top)); }
+      .home { height: calc(16px + env(safe-area-inset-bottom)); }
+      .sheet { bottom: calc(12px + env(safe-area-inset-bottom)); }
+      .drawer { padding-top: env(safe-area-inset-top); }
+      .drawer-footer { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+      .immersive-restore { top: calc(35px + env(safe-area-inset-top)); }
+    }
+    @media (max-width: 355px) { :root { --reader-pad: 21px; } .topbar { padding-left: 11px; padding-right: 11px; gap: 9px; } .manuscript { padding-top: 18px; } .chapter-title { font-size: 25px; } .sheet { left: 7px; right: 7px; } .sheet-header, .sheet-body, .sheet-bottom { padding-left: 15px; padding-right: 15px; } .drawer { width: 91%; } .drawer-book { margin-bottom: 10px; } }
+    @media (max-height: 720px) and (max-width: 740px) { .topbar { min-height: 58px; height: 58px; } .app.immersive .topbar { margin-top: -58px; } .manuscript { padding-top: 17px; } .chapter-meta { margin-bottom: 20px; } .sheet { max-height: calc(100% - 75px); } .drawer-top { padding-top: 22px; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+  </style>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M3 4.5h6a4 4 0 0 1 3 1.7 4 4 0 0 1 3-1.7h6v15h-6a4 4 0 0 0-3 1.7 4 4 0 0 0-3-1.7H3zM12 6.2v15M6.5 8.5h2M15.5 8.5h2M6.5 12h2M15.5 12h2"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
+    <symbol id="i-forward" viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></symbol>
+    <symbol id="i-catalog" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.1M4 12h.1M4 18h.1"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14.4A8.8 8.8 0 0 1 9.6 3.5a8.8 8.8 0 1 0 10.9 10.9Z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M19 5l-1.4 1.4M6.4 17.6 5 19"/></symbol>
+    <symbol id="i-progress" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 6.5V12l3.5 2"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="var(--ui)"/><circle cx="15" cy="17" r="2.5" fill="var(--ui)"/></symbol>
+    <symbol id="i-style" viewBox="0 0 24 24"><path d="m3 19 6-14 6 14M5 14h8M17 10c5-2 5 5 0 5-3 0-2 5 2 4l2-1M21 10v9"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+    <symbol id="i-focus" viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"/><path d="M9 9h6v6H9z"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 17 5-5 4 4 3-6 6 7"/></symbol>
+    <symbol id="i-signal" viewBox="0 0 24 24"><path d="M4 18v3M9 14v7M14 9v12M19 4v17" stroke-width="2.5"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3 8a14 14 0 0 1 18 0M6 12a9 9 0 0 1 12 0M9 16a4 4 0 0 1 6 0M12 20h.01"/></symbol>
+    <symbol id="i-battery" viewBox="0 0 26 14"><rect x="1" y="2" width="21" height="10" rx="2"/><path d="M25 5v4"/><rect x="3" y="4" width="16" height="6" rx=".5" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M4 6h16M12 6v14M8 20h8M4 6v3M20 6v3"/></symbol>
+    <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M20 3C8 1 2 7 5 14s17 6 15-11ZM4 21 16 9M9 16l-1-5M13 12l4 1"/></symbol>
+    <symbol id="i-flame" viewBox="0 0 24 24"><path d="M13 2c2 5-2 6 0 9 1-1 3-2 3-4 3 3 4 6 3 9a7.5 7.5 0 0 1-14-1c-1-4 2-7 4-9-1 5 1 5 2 6 2-3 0-6 2-10Z"/></symbol>
+  </defs></svg>
+  <div class="canvas">
+    <header class="page-header"><div class="brand"><span class="brand-mark"><svg class="icon"><use href="#i-flame"/></svg></span>炼文炉</div><div class="header-label"><i></i>书籍预览 · 界面设计</div></header>
+    <main class="stage">
+      <aside class="introduction">
+        <div class="eyebrow">A QUIETER READING SPACE</div>
+        <h1>让故事，<br>回到<span>阅读本身。</span></h1>
+        <p class="intro-copy">延续炼文炉的轻盈与淡紫，<br>把纸张的温度，留给每一行文字。</p>
+        <ul class="design-notes">
+          <li><span class="note-symbol"><svg class="icon"><use href="#i-text"/></svg></span><div><b>正文先行，留白有度</b><p>暖白纸面、宋体正文，更舒展的阅读节奏。</p></div></li>
+          <li><span class="note-symbol"><svg class="icon"><use href="#i-settings"/></svg></span><div><b>常用操作，就在手边</b><p>进度、设置与样式，统一为轻量底部面板。</p></div></li>
+          <li><span class="note-symbol"><svg class="icon"><use href="#i-catalog"/></svg></span><div><b>章节有序，位置清楚</b><p>分卷目录与当前章高亮，随时接着读。</p></div></li>
+        </ul>
+        <p class="scene-label">点击切换预览场景</p>
+        <div class="scene-buttons" aria-label="预览场景">
+          <button class="active" data-scene="reading" aria-pressed="true">阅读界面</button>
+          <button data-scene="progress" aria-pressed="false">阅读进度</button>
+          <button data-scene="style" aria-pressed="false">样式面板</button>
+          <button data-scene="catalog" aria-pressed="false">章节目录</button>
+        </div>
+        <div class="swatch-note"><i style="background:#faf9f7"></i><i style="background:#6658e8;border-color:#6658e8"></i><i style="background:#f0edff"></i><span>书架白 × 炼文紫 · 可交互 HTML 提案</span></div>
+      </aside>
+      <section class="preview-wrap" aria-label="书籍预览交互原型">
+        <div class="device-caption"><span>01 / 阅读</span><span>LIVE PREVIEW · 可点击体验</span></div>
+        <div class="phone">
+          <div class="app" id="app" data-theme="white">
+            <div class="app-shell" id="app-shell">
+              <div class="statusbar" aria-hidden="true"><span>9:41</span><div class="status-icons"><svg class="icon"><use href="#i-signal"/></svg><svg class="icon"><use href="#i-wifi"/></svg><svg class="icon battery"><use href="#i-battery"/></svg></div></div>
+              <header class="topbar" id="topbar">
+                <button class="icon-button back-button" id="back" aria-label="返回书籍信息" title="书籍信息"><svg class="icon"><use href="#i-back"/></svg></button>
+                <div class="top-title"><b>雾隐山河</b><span>书籍预览</span></div>
+                <div class="top-actions"><button class="icon-button" id="theme-toggle" aria-label="切换夜间阅读" title="切换夜间阅读"><svg class="icon"><use href="#i-moon"/></svg></button><button class="icon-button catalog-button" id="catalog-open" aria-label="打开章节目录" title="章节目录"><svg class="icon"><use href="#i-catalog"/></svg></button></div>
+              </header>
+              <div class="reading-area" id="reading-area" tabindex="0" aria-label="书籍正文。可滚动阅读，左右方向键翻页，点击中间区域收起工具栏。">
+                <article class="manuscript" id="manuscript"><div class="chapter-kicker"><span class="volume-label" id="volume-label"></span><span class="chapter-number" id="chapter-number"></span></div><h2 class="chapter-title" id="chapter-title"></h2><div class="chapter-meta"><span><svg class="icon"><use href="#i-text"/></svg><span id="chapter-words"></span></span><span><svg class="icon"><use href="#i-progress"/></svg><span id="reading-time"></span></span></div><div class="chapter-content" id="chapter-content"></div><div class="chapter-end">本章完</div></article>
+              </div>
+              <footer class="reading-footer"><div class="page-meta"><span><svg class="icon"><use href="#i-book"/></svg>雾隐山河</span><button id="footer-progress" aria-label="查看阅读进度"><span id="page-count"></span><span aria-hidden="true"> · </span><span id="book-percent"></span></button></div><div class="hairline-progress" aria-hidden="true"><i id="footer-fill"></i></div></footer>
+              <nav class="bottom-nav" id="bottom-nav" aria-label="阅读工具">
+                <button class="nav-button chapter-nav" id="prev-chapter"><svg class="icon"><use href="#i-back"/></svg><span>上一章</span></button>
+                <button class="nav-button" data-panel="progress" aria-haspopup="dialog" aria-expanded="false"><svg class="icon"><use href="#i-progress"/></svg><span>进度</span></button>
+                <button class="nav-button" data-panel="settings" aria-haspopup="dialog" aria-expanded="false"><svg class="icon"><use href="#i-settings"/></svg><span>设置</span></button>
+                <button class="nav-button" data-panel="style" aria-haspopup="dialog" aria-expanded="false"><svg class="icon"><use href="#i-style"/></svg><span>样式</span></button>
+                <button class="nav-button chapter-nav" id="next-chapter"><svg class="icon"><use href="#i-forward"/></svg><span>下一章</span></button>
+              </nav>
+              <div class="home" aria-hidden="true"></div>
+            </div>
+            <button class="immersive-restore" id="immersive-restore" aria-label="显示阅读工具栏" title="显示工具栏" hidden><svg class="icon"><use href="#i-focus"/></svg></button>
+            <div class="modal-layer" id="modal-layer" hidden><div class="scrim" id="scrim"></div><section id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" tabindex="-1"></section></div>
+            <div class="toast" id="toast" role="status" aria-live="polite"></div>
+            <input type="file" id="background-file" accept="image/png,image/jpeg,image/webp" hidden>
+            <input type="file" id="font-file" accept=".ttf,.otf,.woff,.woff2" hidden>
+          </div>
+        </div>
+        <p class="device-note">点击正文中间进入沉浸阅读 · <kbd>←</kbd> <kbd>→</kbd> 翻页 · 示例内容</p>
+      </section>
+    </main>
+  </div>
+  <script>
+    'use strict';
+    const $ = selector => document.querySelector(selector);
+    const $$ = selector => [...document.querySelectorAll(selector)];
+    const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+    const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const app = $('#app'), reader = $('#reading-area');
+    const volumes = ['第一卷 · 山雨欲来', '第二卷 · 旧城听雪', '第三卷 · 雨夜渡口'];
+    const names = ['故人归','青石巷','一封密信','春水初生','山外来客','灯下旧事','长街听雨','南境往事','无字碑','过客','问渡','风声渐起','雪落旧城','夜访','残卷','故纸堆','局中人','雪中行','暗巷灯影','前尘如梦','见字如面','不速之客','山河旧梦','一夜长安','雨夜渡口','渡水','河灯','不归舟','旧驿站','半阙童谣','故人相逢','暮色将至','无灯之船','潮生','长夜未明','风起霜河'];
+    const mainParagraphs = [
+      '霜河的风，是从暮色里起的。',
+      '沈知微站在渡口的石阶上，望着对岸渐次亮起的灯火。水面铺着一层薄雾，远处的山影被揉成了淡墨，像一幅尚未落款的画。',
+      '她记得父亲说过，霜河有三不渡：风急不渡，月隐不渡，无灯之船，更不可渡。',
+      '可今夜，河面上偏偏有一艘没有点灯的船。',
+      '船来得很慢，仿佛只是被水流推着向前。船头立着一个人，披着蓑衣，看不清面目，唯有一只提在手里的铜铃，在风里轻轻地响。',
+      '身后传来脚步声。裴照停在离她三步远的地方，没有说话，只将一件外衣递了过来。衣袖上的雨意还未散尽，带着一丝清冷的松木香。',
+      '「你也看见了？」她问。',
+      '裴照的目光越过她，落在那艘无灯的船上。过了许久，他才低声答道：「十年前，我见过这只铜铃。」',
+      '风忽然紧了。岸边的芦苇一齐俯下身去，发出细碎的声响。沈知微攥紧了藏在袖中的半封信，封蜡硌着掌心，那一点微凉让她想起很多年前，同样的一场雨。',
+      '那时她还不懂，有些人远行，是为了归来；而有些人归来，却是为了再也不必离开。',
+      '铜铃又响了一声。',
+      '船靠了岸。那人没有系缆绳，只抬起头，露出一双被岁月磨得平静的眼睛。他的目光在沈知微脸上停了停，像是在确认一个已经等了很久的答案。',
+      '「沈姑娘，」他说，「有人托我带你过河。」',
+      '她没有立刻回答。对岸灯火明灭，仿佛有一整座城在雾里缓缓呼吸。她忽然明白，父亲留给她的从来不只是一封信，还有一条尚未走完的路。',
+      '「是谁？」裴照先开了口。',
+      '摆渡人垂眼看了看手里的铜铃，指腹抚过上面一道旧痕。',
+      '「一个本该在十年前，就已经死去的人。」',
+      '最后一线天光沉入了远山。沈知微迈下石阶，脚步落在潮湿的木板上，发出轻微的声响。她回过头，裴照还站在岸边，风将他的衣角吹得猎猎作响。',
+      '「这一次，」她说，「你要一起走吗？」',
+      '他没有回答，只把掌中的那枚旧印收进了衣襟，踏上了船。',
+      '水声在船舷两侧徐徐展开。岸上的灯火一点点退远，而那个被藏了十年的名字，终于在这一夜，重新浮出了水面。'
+    ];
+    const chapterIntroductions = {
+      0: ['青石路上的晨雾还没有散，沈知微已经走到了城门前。','她背着一只旧竹篓，里面装着几包药材和一本翻得起毛的书。离乡三年，这座城似乎什么也没变，连街口卖茶的老人，都还坐在原来的位置。'],
+      24: ['雨落下来的时候，渡口只剩下最后一盏灯。','沈知微将斗笠压低了一些，脚下的青石路被雨水洗得发亮。摆渡人没有问她的来意，只将系在木桩上的绳索解开，向她做了一个上船的手势。'],
+      34: ['夜色沿着霜河一寸寸漫上来，城里的灯，却迟迟没有亮。','裴照推开驿站的木门。门后积了薄薄一层灰，像一封多年无人拆阅的信。桌上那盏铜灯早已熄灭，灯座下面，却压着一张新写的纸。']
+    };
+    const chapters = names.map((name, i) => ({name, number:i+1, volume:Math.floor(i/12), words:i===35?3208:2680+(i*137)%820, paragraphs:i===35?mainParagraphs:[...(chapterIntroductions[i]||[`${name}。这一日的霜河，与她记忆里的样子有些不同。`,'远山隐在雾里，来往的行人走过长街。沈知微停下脚步，看着手中的半封信，终于做了一个迟疑已久的决定。']),...mainParagraphs.slice(1,14)]}));
+    const state = { chapter:35, theme:'white', lastLight:'white', font:'song', size:18, line:1.95, gap:15, padding:27, indent:true, bold:false, italic:false, turn:'scroll', panel:null, immersive:false, color:null, image:null, expanded:new Set([2]), toastTimer:null, restoreFocus:null };
+    const fonts = { default:'-apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif', song:'"Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", serif', kai:'"KaiTi", "STKaiti", "Kaiti SC", serif', serif:'"STZhongsong", "Songti SC", "SimSun", serif' };
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let resizeFrame, scrollFrame, turnTimer;
+    const paintRange = node => node.style.setProperty('--fill', `${(Number(node.value)-Number(node.min))/(Number(node.max)-Number(node.min))*100}%`);
+    function toast(text) { $('#toast').textContent=text; $('#toast').classList.add('show'); clearTimeout(state.toastTimer); state.toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),2300); }
+    function metrics() {
+      const max=Math.max(0,reader.scrollHeight-reader.clientHeight), ratio=max?Math.min(1,reader.scrollTop/max):0;
+      const total=Math.max(1,Math.ceil(reader.scrollHeight/Math.max(1,reader.clientHeight)));
+      const page=ratio>=.999?total:Math.min(total,Math.floor(reader.scrollTop/Math.max(1,reader.clientHeight))+1);
+      return {max,ratio,total,page,book:(state.chapter+ratio)/chapters.length*100};
+    }
+    function syncProgress() {
+      const m=metrics();
+      $('#page-count').textContent=`${m.page} / ${m.total} 页`;
+      $('#book-percent').textContent=`全书 ${m.book.toFixed(1)}%`;
+      $('#footer-fill').style.width=`${m.book}%`;
+      if(state.panel==='progress') {
+        $('#progress-page').textContent=m.page; $('#progress-total').textContent=`/ ${m.total} 页`;
+        const range=$('#chapter-progress'); if(document.activeElement!==range)range.value=Math.round(m.ratio*100);
+        paintRange(range); $('#chapter-percent').textContent=`本章 ${Math.round(m.ratio*100)}%`;
+        $('#whole-percent').textContent=`${m.book.toFixed(1)}%`; $('#whole-fill').style.width=`${m.book}%`;
+        $('#prev-page').disabled=state.chapter===0&&m.ratio===0;
+        $('#next-page').disabled=state.chapter===chapters.length-1&&m.ratio>=.999;
+      }
+    }
+    function renderChapter(index, fraction=0) {
+      state.chapter=Math.max(0,Math.min(chapters.length-1,index)); const c=chapters[state.chapter];
+      $('#volume-label').textContent=volumes[c.volume]; $('#chapter-number').textContent=`第 ${c.number} 章`;
+      $('#chapter-title').textContent=c.name; $('#chapter-words').textContent=`${c.words.toLocaleString('zh-CN')} 字`; $('#reading-time').textContent=`约 ${Math.ceil(c.words/300)} 分钟`;
+      $('#chapter-content').innerHTML=c.paragraphs.map(p=>`<p>${esc(p)}</p>`).join('');
+      $('#prev-chapter').disabled=state.chapter===0; $('#next-chapter').disabled=state.chapter===chapters.length-1;
+      reader.scrollTop=metrics().max*fraction; syncProgress();
+    }
+    function changeChapter(index, fraction=0) { closePanel(false); renderChapter(index,fraction); reader.focus({preventScroll:true}); }
+    function seek(percent) { reader.scrollTop=metrics().max*Math.max(0,Math.min(100,percent))/100; syncProgress(); }
+    function pageTurn(direction) {
+      const m=metrics();
+      if(direction>0&&m.ratio>=.999) { if(state.chapter<35)changeChapter(state.chapter+1); else toast('已读到全书结尾'); return; }
+      if(direction<0&&m.ratio<=.001) { if(state.chapter>0)changeChapter(state.chapter-1,1); else toast('已经是第一章'); return; }
+      const next=Math.max(0,Math.min(m.max,reader.scrollTop+direction*reader.clientHeight*.9));
+      if(state.turn==='scroll') reader.scrollTo({top:next,behavior:reduceMotion?'auto':'smooth'});
+      else {
+        reader.scrollTop=next;
+        const node=$('#manuscript'), animation=state.turn==='cover'?'cover-turn':state.turn==='curl'?'curl-turn':state.turn==='slide'?'page-turn':'';
+        node.classList.remove('page-turn','cover-turn','curl-turn'); clearTimeout(turnTimer);
+        if(animation&&!reduceMotion) { void node.offsetWidth; node.classList.add(animation); turnTimer=setTimeout(()=>node.classList.remove(animation),380); }
+      }
+      syncProgress();
+    }
+    function applyStyle(keepPosition=true) {
+      const ratio=metrics().ratio;
+      app.dataset.theme=state.theme;
+      app.style.setProperty('--font-size',state.size+'px'); app.style.setProperty('--line-height',state.line);
+      app.style.setProperty('--paragraph-gap',state.gap+'px'); app.style.setProperty('--reader-pad',state.padding+'px'); app.style.setProperty('--indent',state.indent?'2em':'0');
+      app.style.setProperty('--reading-font',fonts[state.font]||fonts.song);
+      const content=$('#chapter-content'); content.style.fontWeight=state.bold?'700':'400'; content.style.fontStyle=state.italic?'italic':'normal';
+      content.style.color=state.color||'';
+      reader.style.backgroundImage=state.image?`linear-gradient(${state.theme==='dark'?'#17161cdb,#17161cdb':'#faf9f7db,#faf9f7db'}), url("${state.image}")`:'';
+      reader.style.backgroundSize='cover'; reader.style.backgroundPosition='center';
+      $('#theme-toggle').innerHTML=icon(state.theme==='dark'?'sun':'moon'); $('#theme-toggle').setAttribute('aria-label',state.theme==='dark'?'切换日间阅读':'切换夜间阅读');
+      if(keepPosition)reader.scrollTop=metrics().max*ratio;
+      syncProgress();
+      $$('[data-paper]').forEach(b=>{b.classList.toggle('active',b.dataset.paper===state.theme);b.setAttribute('aria-pressed',b.dataset.paper===state.theme)});
+      $$('[data-font]').forEach(b=>{b.classList.toggle('active',b.dataset.font===state.font);b.setAttribute('aria-pressed',b.dataset.font===state.font)});
+    }
+    function setTheme(theme) { state.theme=theme; if(theme!=='dark')state.lastLight=theme; state.color=null; applyStyle(); }
+    function toggleImmersive(force) {
+      if(state.panel)closePanel(false);
+      state.immersive=typeof force==='boolean'?force:!state.immersive;
+      app.classList.toggle('immersive',state.immersive); $('#immersive-restore').hidden=!state.immersive;
+      $('#topbar').inert=state.immersive; $('#bottom-nav').inert=state.immersive;
+      if(state.immersive)$('#immersive-restore').focus({preventScroll:true}); else reader.focus({preventScroll:true});
+      setTimeout(syncProgress,280);
+    }
+    function sceneSync(scene) { $$('[data-scene]').forEach(b=>{const active=b.dataset.scene===scene;b.classList.toggle('active',active);b.setAttribute('aria-pressed',active)}); }
+    function closePanel(restore=true) {
+      if(!state.panel)return;
+      state.panel=null; $('#modal-layer').hidden=true; $('#dialog').innerHTML=''; $('#dialog').className=''; $('#app-shell').inert=false;
+      $('#immersive-restore').inert=false;
+      $$('[data-panel]').forEach(b=>{b.classList.remove('active');b.setAttribute('aria-expanded','false')}); sceneSync('reading');
+      if(restore&&state.restoreFocus?.isConnected)state.restoreFocus.focus({preventScroll:true});
+    }
+    function sheet(title,subtitle,symbol,body,foot='调整即时生效') {
+      return `<div class="sheet-grip" aria-hidden="true"></div><header class="sheet-header"><span class="sheet-symbol">${icon(symbol)}</span><div><h2 id="dialog-title">${title}</h2><p>${subtitle}</p></div><button class="icon-button" data-close aria-label="关闭${title}">${icon('close')}</button></header><div class="sheet-body">${body}</div><footer class="sheet-bottom"><span>${foot}</span><button class="primary-button" data-close>完成</button></footer>`;
+    }
+    function rangeRow(id,label,min,max,step,value,unit='') {
+      return `<div class="section-label"><label for="${id}">${label}</label><output id="${id}-value" for="${id}">${value}${unit}</output></div><div class="range-row"><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${value}" data-unit="${unit}"></div>`;
+    }
+    function openPanel(name) {
+      if(state.panel===name) { closePanel(); return; }
+      if(state.immersive)toggleImmersive(false);
+      if(!state.panel)state.restoreFocus=document.activeElement;
+      state.panel=name; $('#modal-layer').hidden=false; $('#dialog').className=name==='catalog'?'drawer':'sheet'; $('#app-shell').inert=true; $('#immersive-restore').inert=true;
+      $$('[data-panel]').forEach(b=>{const active=b.dataset.panel===name;b.classList.toggle('active',active);b.setAttribute('aria-expanded',active)}); sceneSync(name);
+      if(name==='style')renderStyle(); else if(name==='settings')renderSettings(); else if(name==='progress')renderProgress(); else if(name==='catalog')renderCatalog(); else if(name==='book')renderBook();
+      $$('#dialog input[type="range"]').forEach(paintRange);
+      $('#dialog').focus({preventScroll:true});
+    }
+    function renderStyle() {
+      $('#dialog').innerHTML=sheet('阅读样式','让每一页，都合你的心意','style',`
+        <section class="settings-section"><div class="section-label">阅读纸色<span class="value">${({white:'书架白',warm:'暖纸',green:'护眼',dark:'夜读'})[state.theme]}</span></div><div class="paper-options">${[['white','白纸'],['warm','暖纸'],['green','护眼'],['dark','夜读']].map(([key,label])=>`<button class="paper-option ${state.theme===key?'active':''}" data-paper="${key}" aria-pressed="${state.theme===key}" aria-label="${label}阅读背景"><span class="paper-tile">文</span><small>${label}</small></button>`).join('')}</div></section>
+        <section class="settings-section"><div class="section-label">正文字体<button id="import-font" style="background:none;color:var(--faint);font-size:9px;padding:0">导入字体 ＋</button></div><div class="segmented">${[['default','默认'],['song','宋体'],['kai','楷体'],['serif','衬线'],...(fonts.custom?[['custom','已导入']]:[])].map(([key,label])=>`<button class="font-option ${state.font===key?'active':''}" data-font="${key}" aria-pressed="${state.font===key}">${label}</button>`).join('')}</div></section>
+        <section class="settings-section"><div class="section-label"><label for="font-size">字号</label><output id="font-size-value">${state.size} px</output></div><div class="range-row"><button id="font-minus" aria-label="减小字号">${icon('minus')}</button><input id="font-size" type="range" min="14" max="30" value="${state.size}" aria-label="正文字号"><button id="font-plus" aria-label="增大字号">${icon('plus')}</button></div></section>
+        <section class="settings-section"><div class="type-row"><div class="type-options"><button id="bold-toggle" class="${state.bold?'active':''}" aria-label="正文加粗" aria-pressed="${state.bold}"><b>B</b></button><button id="italic-toggle" class="${state.italic?'active':''}" aria-label="正文斜体" aria-pressed="${state.italic}"><i>I</i></button></div><div class="text-colors" aria-label="文字颜色">${['#46424a','#6c6056','#495e50','#c2b9c9'].map(c=>`<button data-color="${c}" class="${state.color===c?'active':''}" style="background:${c}" aria-label="${({'#46424a':'墨灰','#6c6056':'茶褐','#495e50':'松绿','#c2b9c9':'浅灰紫'})[c]}文字" aria-pressed="${state.color===c}"></button>`).join('')}</div></div><button class="inline-action" id="import-background">${icon('image')}${state.image?'更换阅读背景图片':'导入阅读背景图片'}</button>${state.image?'<button class="inline-action" id="clear-background">恢复纯色纸面</button>':''}</section>`,'阅读样式独立于编辑样式');
+      $$('[data-paper]').forEach(b=>b.onclick=()=>{setTheme(b.dataset.paper);$('.settings-section .value').textContent=({white:'书架白',warm:'暖纸',green:'护眼',dark:'夜读'})[state.theme]});
+      $$('[data-font]').forEach(b=>b.onclick=()=>{state.font=b.dataset.font;applyStyle()});
+      const updateSize=value=>{state.size=Math.max(14,Math.min(30,Number(value)));$('#font-size').value=state.size;$('#font-size-value').textContent=state.size+' px';paintRange($('#font-size'));applyStyle()};
+      $('#font-size').oninput=e=>updateSize(e.target.value); $('#font-minus').onclick=()=>updateSize(state.size-1); $('#font-plus').onclick=()=>updateSize(state.size+1);
+      for(const key of ['bold','italic'])$('#'+key+'-toggle').onclick=e=>{state[key]=!state[key];const b=e.currentTarget;b.classList.toggle('active',state[key]);b.setAttribute('aria-pressed',state[key]);applyStyle()};
+      $$('[data-color]').forEach(b=>b.onclick=()=>{state.color=b.dataset.color;$$('[data-color]').forEach(n=>{const active=n===b;n.classList.toggle('active',active);n.setAttribute('aria-pressed',active)});applyStyle()});
+      $('#import-background').onclick=()=>$('#background-file').click(); $('#import-font').onclick=()=>$('#font-file').click();
+      if($('#clear-background'))$('#clear-background').onclick=()=>{state.image=null;applyStyle();renderStyle()};
+    }
+    function renderSettings() {
+      $('#dialog').innerHTML=sheet('阅读设置','按你习惯的节奏，慢慢读','settings',`
+        <section class="settings-section">${rangeRow('line-space','行间距',1.4,2.6,.05,state.line,' 倍')}</section>
+        <section class="settings-section">${rangeRow('paragraph-gap','段落间距',0,32,1,state.gap,' px')}</section>
+        <section class="settings-section">${rangeRow('page-padding','左右留白',16,48,1,state.padding,' px')}</section>
+        <section class="settings-section"><div class="section-label">翻页方式</div><div class="segmented">${[['scroll','滚动'],['slide','滑动'],['curl','仿真'],['none','无动画'],['cover','覆盖']].map(([key,label])=>`<button data-turn="${key}" class="${state.turn===key?'active':''}" aria-pressed="${state.turn===key}">${label}</button>`).join('')}</div></section>
+        <section class="settings-section"><div class="switch-row"><div class="switch-copy"><b>首行缩进</b><small>每段开头留出两个字符</small></div><button class="switch" id="indent-switch" role="switch" aria-label="首行缩进" aria-checked="${state.indent}"></button></div><div class="switch-row"><div class="switch-copy"><b>沉浸阅读</b><small>收起工具栏，点击正文中间即可唤回</small></div><button class="switch" id="focus-switch" role="switch" aria-label="沉浸阅读" aria-checked="false"></button></div></section>`, '排版即时生效 · 支持方向键翻页');
+      for(const [id,key] of [['line-space','line'],['paragraph-gap','gap'],['page-padding','padding']])$('#'+id).oninput=e=>{state[key]=Number(e.target.value);$('#'+id+'-value').textContent=(key==='line'?Number(state[key].toFixed(2)):state[key])+e.target.dataset.unit;paintRange(e.target);applyStyle()};
+      $$('[data-turn]').forEach(b=>b.onclick=()=>{state.turn=b.dataset.turn;$$('[data-turn]').forEach(n=>{const active=n===b;n.classList.toggle('active',active);n.setAttribute('aria-pressed',active)})});
+      $('#indent-switch').onclick=e=>{state.indent=!state.indent;e.currentTarget.setAttribute('aria-checked',state.indent);applyStyle()}; $('#focus-switch').onclick=()=>toggleImmersive(true);
+    }
+    function renderProgress() {
+      const c=chapters[state.chapter];
+      $('#dialog').innerHTML=sheet('阅读进度','每次回来，都能接着上一页','progress',`
+        <div class="progress-card"><div class="progress-volume">${volumes[c.volume]}</div><div class="progress-chapter"><b>第 ${c.number} 章 · ${c.name}</b><span>${c.number} / 36 章</span></div><div class="progress-count"><strong id="progress-page"></strong><span id="progress-total"></span></div><div class="progress-range"><input id="chapter-progress" type="range" min="0" max="100" value="0" aria-label="本章阅读进度"></div><div class="progress-controls"><button id="prev-page">${icon('back')}上一页</button><output id="chapter-percent"></output><button id="next-page">下一页${icon('forward')}</button></div></div>
+        <div class="whole-book-progress"><div class="section-label"><span>全书进度</span><output id="whole-percent"></output></div><div class="book-progress-track"><i id="whole-fill"></i></div></div><div class="chapter-step"><button id="progress-prev" ${state.chapter===0?'disabled':''}>${icon('back')}上一章</button><button id="progress-catalog">${icon('catalog')}章节目录</button><button id="progress-next" ${state.chapter===35?'disabled':''}>下一章${icon('forward')}</button></div>`, '拖动进度条，定位本章阅读位置');
+      $('#chapter-progress').oninput=e=>{seek(Number(e.target.value));paintRange(e.target)};
+      $('#prev-page').onclick=()=>pageTurn(-1); $('#next-page').onclick=()=>pageTurn(1);
+      $('#progress-prev').onclick=()=>{renderChapter(state.chapter-1);renderProgress()}; $('#progress-next').onclick=()=>{renderChapter(state.chapter+1);renderProgress()}; $('#progress-catalog').onclick=()=>openPanel('catalog'); syncProgress();
+    }
+    function renderCatalog() {
+      $('#dialog').innerHTML=`<header class="drawer-top"><h2 id="dialog-title">章节目录</h2><span>CONTENTS</span><button class="icon-button" data-close aria-label="关闭章节目录">${icon('close')}</button></header><div class="drawer-book"><div class="mini-cover" aria-hidden="true"><svg class="mountains" viewBox="0 0 80 55"><path d="M0 37 25 10 45 30 67 3 80 22V55H0Z" fill="#9d93bb" opacity=".28"/><path d="m0 46 19-16 22 14L68 20l12 16v19H0Z" fill="#74678e" opacity=".23"/></svg><span>雾隐山河</span></div><div class="drawer-book-info"><b>雾隐山河</b><p>3 卷 · 36 章 · 10.8 万字</p><small id="catalog-current"></small></div></div><label class="catalog-search">${icon('search')}<input id="catalog-query" type="search" autocomplete="off" placeholder="搜索章节名称或序号" aria-label="搜索章节名称或序号"></label><div class="catalog-list" id="catalog-list"></div><footer class="drawer-footer"><span>共 3 卷 · 36 章</span><button id="locate-current">${icon('locate')}定位当前章</button></footer>`;
+      $('#catalog-current').textContent=`正在读 · 第 ${state.chapter+1} 章`;
+      renderCatalogList(); $('#catalog-query').oninput=renderCatalogList;
+      $('#locate-current').onclick=()=>{$('#catalog-query').value='';state.expanded.add(chapters[state.chapter].volume);renderCatalogList();locateCurrent()};
+      requestAnimationFrame(locateCurrent);
+    }
+    function locateCurrent() { const entry=$('.catalog-entry.active');if(entry)entry.scrollIntoView({block:'center',behavior:'instant'}); }
+    function renderCatalogList() {
+      const query=$('#catalog-query').value.trim().toLowerCase();
+      const filtered=chapters.filter(c=>!query||c.name.includes(query)||String(c.number)===query||`第${c.number}章`.includes(query));
+      $('#catalog-list').innerHTML=filtered.length?volumes.map((volume,v)=>{
+        const list=filtered.filter(c=>c.volume===v);if(!list.length)return '';
+        const expanded=!!query||state.expanded.has(v);
+        return `<section><button class="volume-heading" data-volume="${v}" aria-expanded="${expanded}">${icon('down')}<b>${volume}</b><small>${list.length} 章</small></button><div ${expanded?'':'hidden'}>${list.map(c=>{const active=c.number===state.chapter+1;return `<button class="catalog-entry ${active?'active':''}" data-chapter="${c.number-1}" ${active?'aria-current="true"':''}><span class="entry-number">${String(c.number).padStart(2,'0')}</span><span class="entry-copy"><b>${c.name}</b><small>${active?'正在阅读 · ':''}${c.words.toLocaleString('zh-CN')} 字</small></span>${active?'<span class="active-wave" aria-hidden="true"><i></i><i></i><i></i></span>':''}</button>`}).join('')}</div></section>`;
+      }).join(''):'<div class="empty-catalog">没有找到相关章节<br>换个名称或章节序号试试</div>';
+      $$('[data-volume]').forEach(b=>b.onclick=()=>{const volume=Number(b.dataset.volume);state.expanded.has(volume)?state.expanded.delete(volume):state.expanded.add(volume);renderCatalogList()});
+      $$('[data-chapter]').forEach(b=>b.onclick=()=>changeChapter(Number(b.dataset.chapter)));
+    }
+    function renderBook() {
+      $('#dialog').innerHTML=sheet('雾隐山河','东方幻想 · 连载中','book',`<div class="progress-card"><div class="section-label">作品简介</div><p style="font-family:var(--reading-font);font-size:14px;line-height:2;color:var(--muted);margin:0">一封未寄出的信，一条没有灯火的船。沈知微循着父亲留下的线索，走进十年前被抹去的旧案。山河无言，故人终将重逢。</p></div><p style="font-size:10px;line-height:1.9;color:var(--faint);margin:16px 1px 0">本页为书籍预览 UI 交互提案，内容均为示例。可体验阅读排版、纸色、进度与目录；刷新即可恢复初始状态。</p>`,'3 卷 · 36 章 · 示例书籍');
+    }
+    reader.addEventListener('scroll',()=>{cancelAnimationFrame(scrollFrame);scrollFrame=requestAnimationFrame(syncProgress)},{passive:true});
+    let down=null;
+    reader.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,top:reader.scrollTop,time:performance.now()}});
+    reader.addEventListener('pointerup',e=>{
+      if(!down||state.panel)return;const start=down;down=null;const dx=e.clientX-start.x,dy=e.clientY-start.y;
+      if(Math.abs(dx)>65&&Math.abs(dx)>Math.abs(dy)*1.4){pageTurn(dx<0?1:-1);return}
+      if(Math.abs(dx)>7||Math.abs(dy)>7||Math.abs(reader.scrollTop-start.top)>3||performance.now()-start.time>400||window.getSelection()?.toString())return;
+      const rect=reader.getBoundingClientRect(),x=(e.clientX-rect.left)/rect.width;
+      if(x<.2)pageTurn(-1);else if(x>.8)pageTurn(1);else toggleImmersive();
+    });
+    reader.addEventListener('pointercancel',()=>down=null);
+    $('#prev-chapter').onclick=()=>changeChapter(state.chapter-1); $('#next-chapter').onclick=()=>changeChapter(state.chapter+1);
+    $('#theme-toggle').onclick=()=>setTheme(state.theme==='dark'?state.lastLight:'dark');
+    $('#catalog-open').onclick=()=>openPanel('catalog'); $('#back').onclick=()=>openPanel('book');
+    $('#footer-progress').onclick=()=>openPanel('progress');
+    $$('[data-panel]').forEach(b=>b.onclick=()=>openPanel(b.dataset.panel));
+    $$('[data-scene]').forEach(b=>b.onclick=()=>{if(b.dataset.scene==='reading'){closePanel();if(state.immersive)toggleImmersive(false)}else openPanel(b.dataset.scene)});
+    $('#scrim').onclick=()=>closePanel(); $('#immersive-restore').onclick=()=>toggleImmersive(false);
+    $('#dialog').addEventListener('click',e=>{if(e.target.closest('[data-close]'))closePanel()});
+    document.addEventListener('keydown',e=>{
+      if(e.key==='Escape') {if(state.panel){e.preventDefault();closePanel()}else if(state.immersive){e.preventDefault();toggleImmersive(false)}return}
+      if(state.panel&&e.key==='Tab') {
+        const candidates=$$('#dialog button:not(:disabled), #dialog input, #dialog select, #dialog [tabindex="0"]').filter(n=>n.getClientRects().length);
+        const first=candidates[0],last=candidates.at(-1);
+        if(e.shiftKey&&(document.activeElement===first||document.activeElement===$('#dialog'))){e.preventDefault();last?.focus()}else if(!e.shiftKey&&(document.activeElement===last||document.activeElement===$('#dialog'))){e.preventDefault();first?.focus()}return;
+      }
+      if(state.panel||['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName))return;
+      if(e.key==='ArrowRight'||e.key==='PageDown'){e.preventDefault();pageTurn(1)}
+      if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();pageTurn(-1)}
+    });
+    $('#background-file').onchange=e=>{
+      const file=e.target.files[0];if(!file)return;
+      if(file.size>12*1024*1024){toast('请选择 12 MB 以内的图片');e.target.value='';return}
+      const fileReader=new FileReader();fileReader.onload=()=>{const image=new Image();image.onload=()=>{state.image=fileReader.result;applyStyle();if(state.panel==='style')renderStyle();toast('已应用阅读背景')};image.onerror=()=>toast('无法读取这张图片，请换一张试试');image.src=fileReader.result};fileReader.onerror=()=>toast('图片读取失败');fileReader.readAsDataURL(file);e.target.value='';
+    };
+    $('#font-file').onchange=async e=>{
+      const file=e.target.files[0];if(!file)return;
+      if(file.size>30*1024*1024){toast('请选择 30 MB 以内的字体');e.target.value='';return}
+      try { const face=new FontFace('ImportedReader',await file.arrayBuffer());await face.load();document.fonts.add(face);fonts.custom='"ImportedReader", serif';state.font='custom';applyStyle();if(state.panel==='style')renderStyle();toast('已应用导入的字体'); }catch{toast('字体无法加载，请选择 TTF、OTF 或 WOFF 字体')}e.target.value='';
+    };
+    new ResizeObserver(()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(syncProgress)}).observe(reader);
+    renderChapter(35); applyStyle(false);
+    requestAnimationFrame(syncProgress);
+  </script>
+</body>
+</html>

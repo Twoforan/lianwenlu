@@ -37,29 +37,54 @@ object NameGenerator {
     )
 
     private val placeSub = listOf("", "之", "内", "畔", "境", "外")
+    private val placeOneCharSuffixes = listOf("内", "外", "畔", "境")
+    private val placeTwoCharSuffixes = listOf("之内", "之外", "之畔", "之境")
 
-    /** gender: 0 随机，1 男，2 女 */
-    fun personName(gender: Int = 0): String {
+    private fun requireSupportedLength(length: Int) {
+        require(length == 0 || length in 2..4) { "length must be 0, 2, 3, or 4" }
+    }
+
+    /** gender: 0 随机，1 男，2 女；length: 0 随机，2/3/4 为姓名总字数 */
+    fun personName(gender: Int = 0, length: Int = 0): String {
+        requireSupportedLength(length)
         val surname = surnames.random()
         val pool = when (gender) {
             1 -> maleChars
             2 -> femaleChars
             else -> neutralChars + if (kotlin.random.Random.nextBoolean()) maleChars else femaleChars
         }
-        val given = if (kotlin.random.Random.nextInt(10) == 0) {
-            pool.random().toString()
+        val givenLength = if (length == 0) {
+            if (kotlin.random.Random.nextInt(10) == 0) 1 else 2
         } else {
-            pool.random().toString() + pool.random()
+            length - 1
+        }
+        val given = buildString {
+            repeat(givenLength) { append(pool.random()) }
         }
         return surname + given
     }
 
-    fun placeName(): String =
-        placeHeads.random().toString() + placeTails.random() + placeSub.random()
+    /** length: 0 随机，2/3/4 为地名总字数；结构为修饰词 + 地貌/聚落 + 方位后缀 */
+    fun placeName(length: Int = 0): String {
+        requireSupportedLength(length)
+        val head = placeHeads.random()
+        val tail = placeTails.random()
+        val suffix = when (length) {
+            2 -> ""
+            3 -> placeOneCharSuffixes.random()
+            4 -> placeTwoCharSuffixes.random()
+            else -> placeSub.random()
+        }
+        return head + tail + suffix
+    }
 
-    fun personNames(count: Int, gender: Int = 0): List<String> =
-        generateSequence { personName(gender) }.distinct().take(count).toList()
+    fun personNames(count: Int, gender: Int = 0, length: Int = 0): List<String> {
+        requireSupportedLength(length)
+        return generateSequence { personName(gender, length) }.distinct().take(count).toList()
+    }
 
-    fun placeNames(count: Int): List<String> =
-        generateSequence { placeName() }.distinct().take(count).toList()
+    fun placeNames(count: Int, length: Int = 0): List<String> {
+        requireSupportedLength(length)
+        return generateSequence { placeName(length) }.distinct().take(count).toList()
+    }
 }

@@ -1,11 +1,27 @@
 package com.lianwenqi.app.data
 
+import androidx.room.withTransaction
 import com.lianwenqi.app.data.entity.ChatMessage
 import com.lianwenqi.app.data.entity.ChatRole
 import com.lianwenqi.app.data.entity.ChatSession
 import com.lianwenqi.app.data.entity.OutlineItem
 import com.lianwenqi.app.data.entity.outlineCategoryLabel
 import kotlinx.coroutines.flow.Flow
+
+/*
+ * 单行文本超过 SQLite CursorWindow（2MB）后，读取该行会抛 SQLiteBlobTooBigException，
+ * 导致「打开 AI 聊天就闪退」。以下上限保证单行体积远低于该限制（中文按 3 字节/字估算）。
+ */
+internal const val MAX_STORED_CONTENT = 250_000
+internal const val MAX_STORED_REASONING = 80_000
+internal const val MAX_STORED_PROMPT_EXTRA = 50_000
+internal const val MAX_STORED_PROMPT_LOG = 120_000
+internal const val MAX_STORED_PREFIX = 300_000
+
+/** 单条聊天消息允许提交的最大字数；超过时由界面提示「消息过长，请缩短后重试」并放弃提交，不做截断 */
+internal const val MAX_CHAT_MESSAGE_CHARS = MAX_STORED_CONTENT
+
+internal fun String.capStored(max: Int): String = if (length > max) take(max) else this
 
 /** 对话领域：会话、消息、上下文组装 */
 class ChatRepository(private val db: AppDatabase) : ChatGateway {
@@ -14,6 +30,8 @@ class ChatRepository(private val db: AppDatabase) : ChatGateway {
     private val bookDao = db.bookDao()
     private val chapterDao = db.chapterDao()
     private val outlineDao = db.outlineDao()
+    private val volumeDao = db.volumeDao()
+    private val volumeSummaryDao = db.volumeSummaryDao()
 
     // ---------------- 对话 ----------------
 
@@ -46,18 +64,26 @@ class ChatRepository(private val db: AppDatabase) : ChatGateway {
 
     suspend fun updateSessions(sessions: List<ChatSession>) = chatDao.updateSessions(sessions)
 
-    suspend fun updateSession(session: ChatSession) = chatDao.updateSession(session)
+    suspend fun updateSession(session: ChatSession) =
+        chatDao.updateSession(session.copy(prefix = session.prefix.capStored(MAX_STORED_PREFIX)))
 
     /** 修改会话标题 */
     suspend fun updateSessionTitle(id: Long, title: String) = chatDao.updateSessionTitle(id, title)
 
+    /** 刷新会话最近使用时间（打开 / 切到某个已绑定会话时调用，供侧边助手按「该书最近会话」恢复） */
+    suspend fun touchSession(id: Long) = chatDao.touchSession(id, System.currentTimeMillis())
+
     /** 更新会话级「前缀」（只增不减的前缀冻结数据） */
-    suspend fun updateSessionPrefix(id: Long, prefix: String) = chatDao.updateSessionPrefix(id, prefix)
+    suspend fun updateSessionPrefix(id: Long, prefix: String) =
+        chatDao.updateSessionPrefix(id, prefix.capStored(MAX_STORED_PREFIX))
 
     suspend fun deleteSession(id: Long) {
         chatDao.clearMessages(id)
         chatDao.deleteSession(id)
     }
+
+    /** 清空会话的全部历史消息（换绑书籍时选择「不带历史对话」用） */
+    suspend fun clearSessionMessages(sessionId: Long) = chatDao.clearMessages(sessionId)
 
     fun observeMessages(sessionId: Long): Flow<List<ChatMessage>> = chatDao.observeMessages(sessionId)
 
@@ -74,7 +100,10 @@ class ChatRepository(private val db: AppDatabase) : ChatGateway {
         promptExtra: String,
         promptTokens: Int,
         completionTokens: Int,
-        cachedTokens: Int
+        cachedTokens: Int?,
+        chapterId: Long,
+        promptLog: String,
+        attachments: String
     ): Long {
         val id = chatDao.insertMessage(
             ChatMessage(
@@ -83,12 +112,16 @@ class ChatRepository(private val db: AppDatabase) : ChatGateway {
                 content = content,
                 replyToId = replyToId,
                 variantIndex = variantIndex,
-                reasoning = reasoning,
+                reasoning = reasoning.capStored(MAX_STORED_REASONING),
                 contextSnapshot = contextSnapshot,
-                promptExtra = promptExtra,
+                promptExtra = promptExtra.capStored(MAX_STORED_PROMPT_EXTRA),
                 promptTokens = promptTokens,
                 completionTokens = completionTokens,
-                cachedTokens = cachedTokens
+                // null（服务端未提供）落库为哨兵值，UI 据此展示「未提供」而不是 0%
+                cachedTokens = cachedTokens ?: ChatMessage.CACHE_TOKENS_UNKNOWN,
+                chapterId = chapterId,
+                promptLog = promptLog.capStored(MAX_STORED_PROMPT_LOG),
+                attachments = attachments
             )
         )
         chatDao.getSession(sessionId)?.let {
@@ -97,12 +130,19 @@ class ChatRepository(private val db: AppDatabase) : ChatGateway {
         return id
     }
 
-    /** 编辑已有消息的正文 */
+    /** 编辑已有消息的正文（超长在前面的输入校验里已拦下，这里不做截断） */
     suspend fun updateMessageContent(id: Long, content: String) = chatDao.updateContent(id, content)
+
+    /** 编辑后重发：同步更新隐藏的附加提示词，避免本轮上下文（本章梗概等）丢失 */
+    suspend fun updateMessagePromptExtra(id: Long, promptExtra: String) =
+        chatDao.updatePromptExtra(id, promptExtra)
 
     /** 设置某条回答正文的折叠状态（收起后再次进入会话仍保持） */
     suspend fun setContentCollapsed(id: Long, collapsed: Boolean) =
         chatDao.updateContentCollapsed(id, collapsed)
+
+    /** 修改未绑定章节「本轮对话」的显示名（只改消息，不同步书籍章节） */
+    suspend fun updateMessageRoundName(id: Long, name: String) = chatDao.updateRoundName(id, name)
 
     suspend fun getMessage(id: Long): ChatMessage? = chatDao.getMessage(id)
 
@@ -126,9 +166,10 @@ class ChatRepository(private val db: AppDatabase) : ChatGateway {
     /**
      * 删除消息：用户消息连同其所有回答版本一起删除；
      * 删除助手版本时，若删的是当前展示版本，则回退到剩余最后一个版本。
+     * 整个操作在单个数据库事务中提交，避免观察列表收到暂时孤立的回答。
      */
-    suspend fun deleteMessage(id: Long) {
-        val msg = chatDao.getMessage(id) ?: return
+    suspend fun deleteMessage(id: Long) = db.withTransaction {
+        val msg = chatDao.getMessage(id) ?: return@withTransaction
         chatDao.deleteMessage(id)
         when {
             msg.role == ChatRole.USER -> chatDao.deleteVariants(id)
@@ -138,13 +179,14 @@ class ChatRepository(private val db: AppDatabase) : ChatGateway {
         }
     }
 
-    /** 按勾选的书籍 / 分卷 / 章节 / 人设 组装上下文 */
+    /** 按勾选的书籍 / 分卷 / 章节 / 人设 组装上下文（章节的梗概 / 正文逐章判定） */
     override suspend fun buildContext(
         bookIds: List<Long>,
         chapterIds: List<Long>,
         outlineIds: List<Long>,
-        includeContent: Boolean,
-        includeSummary: Boolean
+        contentChapterIds: Set<Long>,
+        summaryChapterIds: Set<Long>,
+        volumeSummaryIds: List<Long>
     ): String {
         val sb = StringBuilder()
         bookIds.forEach { bid ->
@@ -161,8 +203,8 @@ class ChatRepository(private val db: AppDatabase) : ChatGateway {
             outlineItems.forEach { grouped.getOrPut(it.category) { mutableListOf() }.add(it) }
             grouped.forEach { (category, items) ->
                 items.forEachIndexed { index, item ->
-                    val fields = decodeOutlineFields(item.content)
-                    // 首项即条目的「显示标签」，其值作为对外标题；旧数据回落用 item.title
+                    val fields = outlineFieldsForDisplay(item.title, item.content)
+                    // 首项即条目的「显示标签」，其值作为对外标题；旧版纯文本内容直接用条目标题
                     val head = fields.firstOrNull()?.second?.ifBlank { item.title } ?: item.title
                     if (index == 0) sb.append("【").append(outlineCategoryLabel(category)).append("】")
                     sb.append("｛").append(head).append("｝").append('\n')
@@ -172,13 +214,22 @@ class ChatRepository(private val db: AppDatabase) : ChatGateway {
                 }
             }
         }
+        // 整卷梗概：独立上下文资产，排在章节材料之前；只注入仍生效、归属一致且属于所选书的版本
+        volumeSummaryIds.forEach { sid ->
+            val summary = volumeSummaryDao.getById(sid) ?: return@forEach
+            if (!summary.isActive || summary.bookId !in bookIds) return@forEach
+            val volume = volumeDao.getById(summary.volumeId) ?: return@forEach
+            if (volume.bookId != summary.bookId) return@forEach
+            sb.append("【").append(volume.title).append("·整卷梗概】\n")
+                .append(summary.effectiveContent.trim()).append('\n')
+        }
         chapterIds.forEach { cid ->
             val ch = chapterDao.getById(cid) ?: return@forEach
             sb.append("【章节】").append(ch.title).append('\n')
-            if (includeSummary && ch.summary.isNotBlank()) {
+            if (cid in summaryChapterIds && ch.summary.isNotBlank()) {
                 sb.append("梗概：").append(ch.summary).append('\n')
             }
-            if (includeContent) sb.append("正文：").append(ch.content).append('\n')
+            if (cid in contentChapterIds) sb.append("正文：").append(ch.content).append('\n')
         }
         return sb.toString()
     }
@@ -198,13 +249,28 @@ class ChatRepository(private val db: AppDatabase) : ChatGateway {
     /** 单条大纲条目：不含分类标题（拼接时按相邻分类去重输出） */
     suspend fun renderOutlineEntry(outlineId: Long): String? {
         val item = outlineDao.getById(outlineId) ?: return null
-        val fields = decodeOutlineFields(item.content)
+        val fields = outlineFieldsForDisplay(item.title, item.content)
         val head = fields.firstOrNull()?.second?.ifBlank { item.title } ?: item.title
         return buildString {
             append("｛").append(head).append("｝").append('\n')
             fields.drop(1).forEach { f ->
                 append(f.first).append("：").append(f.second).append('\n')
             }
+        }
+    }
+
+    /**
+     * 单条整卷梗概条目（冻结进会话前缀用）：来源标记取真实分卷标题，内容取生效版本。
+     * 记录不存在 / 已不是生效版本 / 分卷归属不一致时返回 null，不冻结悬空内容。
+     */
+    suspend fun renderVolumeSummaryEntry(summaryId: Long): String? {
+        val summary = volumeSummaryDao.getById(summaryId) ?: return null
+        if (!summary.isActive) return null
+        val volume = volumeDao.getById(summary.volumeId) ?: return null
+        if (volume.bookId != summary.bookId) return null
+        return buildString {
+            append("【").append(volume.title).append("·整卷梗概】\n")
+            append(summary.effectiveContent.trim()).append('\n')
         }
     }
 

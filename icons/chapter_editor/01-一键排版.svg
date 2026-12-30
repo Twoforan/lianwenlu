@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2024 The Android Open Source Project. Apache-2.0; see LICENSE.txt.
+     Converted from Compose Material Icons 1.7.5: Icons.Filled.AutoFixHigh. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="一键排版">
+  <title>一键排版</title>
+  <path fill-rule="nonzero" d="M 7.5 5.6 L 10.0 7.0 L 8.6 4.5 L 10.0 2.0 L 7.5 3.4 L 5.0 2.0 l 1.4 2.5 L 5.0 7.0 Z M 19.5 15.4 L 17.0 14.0 l 1.4 2.5 L 17.0 19.0 l 2.5 -1.4 L 22.0 19.0 l -1.4 -2.5 L 22.0 14.0 Z M 22.0 2.0 l -2.5 1.4 L 17.0 2.0 l 1.4 2.5 L 17.0 7.0 l 2.5 -1.4 L 22.0 7.0 l -1.4 -2.5 Z M 14.37 7.29 c -0.39 -0.39 -1.02 -0.39 -1.41 0.0 L 1.29 18.96 c -0.39 0.39 -0.39 1.02 0.0 1.41 l 2.34 2.34 c 0.39 0.39 1.02 0.39 1.41 0.0 L 16.7 11.05 c 0.39 -0.39 0.39 -1.02 0.0 -1.41 l -2.33 -2.35 Z M 13.34 12.78 l -2.12 -2.12 l 2.44 -2.44 l 2.12 2.12 l -2.44 2.44 Z"/>
+</svg>

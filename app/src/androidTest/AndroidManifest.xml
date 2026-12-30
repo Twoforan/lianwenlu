@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <service
+            android:name="com.lianwenqi.app.agent.ui.AgentInsetsTestIme"
+            android:exported="true"
+            android:label="Agent 布局测试输入法"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:process=":agentInsetsIme">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/agent_insets_test_ime" />
+        </service>
+    </application>
+</manifest>

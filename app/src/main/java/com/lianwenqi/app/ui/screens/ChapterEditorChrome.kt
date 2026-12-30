@@ -1,0 +1,290 @@
+package com.lianwenqi.app.ui.screens
+
+import com.lianwenqi.app.ui.theme.uiBorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Handyman
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.lianwenqi.app.ui.theme.appColors
+
+/** 当前面板入口再次点击时收回，否则切换到新入口。 */
+internal fun nextEditorPanel(current: String?, requested: String): String? =
+    if (current == requested) null else requested
+
+/** 窄屏缩小按钮，所有编辑操作仍可在顶栏直接点击。 */
+@Composable
+internal fun ChapterEditorHeader(
+    title: String,
+    bookTitle: String,
+    wordCount: Int,
+    canUndo: Boolean,
+    canRedo: Boolean,
+    compact: Boolean = false,
+    onBack: () -> Unit,
+    onEditTitle: () -> Unit,
+    onNewChapter: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onPreview: () -> Unit,
+    onScrollToTop: () -> Unit,
+    onToggleCatalog: (() -> Unit)? = null,
+    onFocusMode: (() -> Unit)? = null,
+    onOpenAi: () -> Unit
+) {
+    val colors = bookDetailColors()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compactLayout = if (onToggleCatalog != null) maxWidth < 480.dp else compact || maxWidth < 380.dp
+        val compactWidth = when {
+            !compactLayout -> null
+            maxWidth < 360.dp -> 32.dp
+            else -> 36.dp
+        }
+        Column(
+            Modifier.fillMaxWidth().background(colors.statusBar)
+                .windowInsetsPadding(WindowInsets.statusBars)
+        ) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .height(if (compactLayout) 44.dp else 48.dp)
+                    .background(colors.page)
+                    .padding(horizontal = if (compactLayout) 4.dp else 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                onToggleCatalog?.let {
+                    EditorToolbarAction(Icons.Filled.Menu, "切换目录", compactWidth, onClick = it)
+                }
+                EditorToolbarAction(Icons.AutoMirrored.Filled.ArrowBack, "返回书籍", compactWidth, onClick = onBack)
+                EditorToolbarAction(Icons.Filled.Add, "新建章节", compactWidth, onClick = onNewChapter)
+                EditorToolbarAction(Icons.AutoMirrored.Filled.Undo, "撤回", compactWidth, enabled = canUndo, onClick = onUndo)
+                EditorToolbarAction(Icons.AutoMirrored.Filled.Redo, "还原", compactWidth, enabled = canRedo, onClick = onRedo)
+                Row(
+                    Modifier.weight(1f).height(if (compactLayout) 40.dp else 48.dp)
+                        .clip(RoundedCornerShape(if (compactLayout) 8.dp else 10.dp))
+                        .clickable(role = Role.Button, onClickLabel = "修改章节标题", onClick = onEditTitle),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        title.ifBlank { "未命名章节" }, color = colors.text,
+                        fontSize = if (compactLayout) 14.sp else 16.sp, fontWeight = FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                EditorToolbarAction(Icons.Filled.Visibility, "预览", compactWidth, onClick = onPreview)
+                EditorToolbarAction(Icons.Filled.KeyboardArrowUp, "回到顶部", compactWidth, onClick = onScrollToTop)
+                EditorToolbarAction(Icons.AutoMirrored.Filled.Chat, "AI", compactWidth, accent = true, onClick = onOpenAi)
+                onFocusMode?.let {
+                    EditorToolbarAction(Icons.Filled.Fullscreen, "专注写作", compactWidth, onClick = it)
+                }
+            }
+            HorizontalDivider(color = colors.divider)
+        }
+    }
+}
+
+@Composable
+private fun EditorToolbarAction(
+    icon: ImageVector,
+    description: String,
+    compactWidth: Dp?,
+    enabled: Boolean = true,
+    accent: Boolean = false,
+    onClick: () -> Unit
+) {
+    val colors = bookDetailColors()
+    val compact = compactWidth != null
+    Box(
+        Modifier.width(compactWidth ?: 40.dp)
+            .height(if (compact) 40.dp else 48.dp).clip(RoundedCornerShape(10.dp))
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = description,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon, description, Modifier.size(if (compact) 16.dp else 19.dp),
+            tint = when {
+                !enabled -> colors.secondary.copy(alpha = 0.35f)
+                accent -> colors.accent
+                else -> colors.text
+            }
+        )
+    }
+}
+
+@Composable
+internal fun EditorBottomBar(
+    activePanel: String?,
+    compact: Boolean = false,
+    onOneKeyFormat: () -> Unit,
+    onOpen: (String) -> Unit
+) {
+    val colors = bookDetailColors()
+    Column(Modifier.background(colors.page)) {
+        HorizontalDivider(color = colors.divider)
+        Row(
+            Modifier.fillMaxWidth().height(if (compact) 50.dp else 68.dp).padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            EditorBottomItem(
+                "一键排版", Icons.Filled.AutoFixHigh, false, compact,
+                Modifier.weight(1f), accent = true, onClick = onOneKeyFormat
+            )
+            EditorBottomItem(
+                "样式", Icons.Filled.Brush, activePanel == "style", compact,
+                Modifier.weight(1f), onClick = { onOpen("style") }
+            )
+            EditorBottomItem(
+                "排版", Icons.Filled.Settings, activePanel == "format", compact,
+                Modifier.weight(1f), onClick = { onOpen("format") }
+            )
+            EditorBottomItem(
+                "查看", Icons.Filled.Search, activePanel == "view", compact,
+                Modifier.weight(1f), onClick = { onOpen("view") }
+            )
+            EditorBottomItem(
+                "工具箱", Icons.Filled.Handyman, activePanel == "toolbox", compact,
+                Modifier.weight(1f), onClick = { onOpen("toolbox") }
+            )
+        }
+    }
+}
+
+@Composable
+internal fun EditorPanelSheet(
+    title: String,
+    icon: ImageVector,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val maxHeight = minOf(437.dp, LocalConfiguration.current.screenHeightDp.dp * 0.6f)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        color = appColors.surface,
+        border = uiBorderStroke(1.dp, appColors.divider)
+    ) {
+        Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
+            Box(
+                Modifier.align(Alignment.CenterHorizontally)
+                    .padding(top = 14.dp, bottom = 10.dp)
+                    .size(width = 34.dp, height = 5.dp)
+                    .background(appColors.divider, CircleShape)
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(37.dp).background(appColors.accentSoft, RoundedCornerShape(15.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = null, tint = appColors.accent, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    title,
+                    modifier = Modifier.weight(1f),
+                    color = appColors.text,
+                    fontSize = 16.sp,
+                    lineHeight = 24.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Filled.Close, contentDescription = "关闭$title", tint = appColors.muted, modifier = Modifier.size(16.dp))
+                }
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun EditorBottomItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+    accent: Boolean = false,
+    onClick: () -> Unit
+) {
+    val colors = bookDetailColors()
+    val tint = if (selected || accent) colors.accent else colors.secondary
+    Column(
+        modifier.height(if (compact) 48.dp else 68.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .semantics { this.selected = selected }
+            .clickable(role = Role.Tab, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            icon, contentDescription = if (compact) label else null,
+            modifier = Modifier.size(if (compact) 20.dp else 21.dp), tint = tint
+        )
+        if (!compact) {
+            Spacer(Modifier.height(3.dp))
+            Text(
+                label, modifier = Modifier.fillMaxWidth(), color = tint,
+                fontSize = 9.sp, lineHeight = 13.sp, letterSpacing = 0.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
