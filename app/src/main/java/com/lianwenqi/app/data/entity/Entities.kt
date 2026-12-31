@@ -185,7 +185,9 @@ data class OutlineItem(
      */
     @ColumnInfo(defaultValue = "0") val updatable: Boolean = false,
     /** 是否「常驻化」（界面上显示图钉标记），按条目独立设置 */
-    @ColumnInfo(defaultValue = "0") val pinned: Boolean = false
+    @ColumnInfo(defaultValue = "0") val pinned: Boolean = false,
+    /** null：有效，0：回收站，正数：合并主项的本书 ID。保留原行及同步身份。 */
+    val archivedTo: Long? = null
 )
 
 /**

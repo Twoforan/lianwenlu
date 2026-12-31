@@ -297,27 +297,37 @@ interface ChapterDao {
 
 @Dao
 interface OutlineDao {
-    @Query("SELECT * FROM outline_item WHERE bookId = :bookId ORDER BY sortOrder ASC, id ASC")
+    @Query("SELECT * FROM outline_item WHERE bookId = :bookId AND archivedTo IS NOT NULL ORDER BY id")
+    suspend fun archived(bookId: Long): List<OutlineItem>
+
+    @Query("DELETE FROM outline_item WHERE bookId = :bookId AND archivedTo IS NULL")
+    suspend fun deleteActive(bookId: Long)
+
+    @Query("UPDATE outline_item SET archivedTo = 0 WHERE bookId = :bookId AND archivedTo > 0 " +
+        "AND archivedTo NOT IN (SELECT id FROM outline_item WHERE bookId = :bookId AND archivedTo IS NULL)")
+    suspend fun detachArchived(bookId: Long)
+
+    @Query("SELECT * FROM outline_item WHERE archivedTo IS NULL AND bookId = :bookId ORDER BY sortOrder ASC, id ASC")
     fun observeByBook(bookId: Long): Flow<List<OutlineItem>>
 
-    @Query("SELECT * FROM outline_item WHERE bookId = :bookId AND category = :category ORDER BY sortOrder ASC, id ASC")
+    @Query("SELECT * FROM outline_item WHERE archivedTo IS NULL AND bookId = :bookId AND category = :category ORDER BY sortOrder ASC, id ASC")
     fun observeByCategory(bookId: Long, category: String): Flow<List<OutlineItem>>
 
-    @Query("DELETE FROM outline_item WHERE bookId = :bookId AND category = :category")
+    @Query("DELETE FROM outline_item WHERE archivedTo IS NULL AND bookId = :bookId AND category = :category")
     suspend fun deleteByCategory(bookId: Long, category: String)
 
     /** 重命名分类：把该分类下的条目迁移到新分类名 */
-    @Query("UPDATE outline_item SET category = :to WHERE bookId = :bookId AND category = :from")
+    @Query("UPDATE outline_item SET category = :to WHERE archivedTo IS NULL AND bookId = :bookId AND category = :from")
     suspend fun renameCategory(bookId: Long, from: String, to: String)
 
-    @Query("SELECT * FROM outline_item WHERE bookId = :bookId ORDER BY sortOrder ASC, id ASC")
+    @Query("SELECT * FROM outline_item WHERE archivedTo IS NULL AND bookId = :bookId ORDER BY sortOrder ASC, id ASC")
     suspend fun getByBook(bookId: Long): List<OutlineItem>
 
-    @Query("SELECT * FROM outline_item WHERE id = :id")
+    @Query("SELECT * FROM outline_item WHERE archivedTo IS NULL AND id = :id")
     suspend fun getById(id: Long): OutlineItem?
 
     /** F6：按本次范围快照读取真实条目（身份只认 id，不按标题匹配） */
-    @Query("SELECT * FROM outline_item WHERE id IN (:ids)")
+    @Query("SELECT * FROM outline_item WHERE archivedTo IS NULL AND id IN (:ids)")
     suspend fun getByIds(ids: List<Long>): List<OutlineItem>
 
     @Insert
@@ -327,22 +337,22 @@ interface OutlineDao {
     suspend fun update(item: OutlineItem)
 
     /** 只切换「可更新」标记，不改内容与排序 */
-    @Query("UPDATE outline_item SET updatable = :updatable WHERE id = :id")
+    @Query("UPDATE outline_item SET updatable = :updatable WHERE archivedTo IS NULL AND id = :id")
     suspend fun setUpdatable(id: Long, updatable: Boolean)
 
     /** 只切换「常驻化」标记，不改内容与排序 */
-    @Query("UPDATE outline_item SET pinned = :pinned WHERE id = :id")
+    @Query("UPDATE outline_item SET pinned = :pinned WHERE archivedTo IS NULL AND id = :id")
     suspend fun setPinned(id: Long, pinned: Boolean)
 
     /** 整类批量切换「可更新」 */
-    @Query("UPDATE outline_item SET updatable = :updatable WHERE bookId = :bookId AND category = :category")
+    @Query("UPDATE outline_item SET updatable = :updatable WHERE archivedTo IS NULL AND bookId = :bookId AND category = :category")
     suspend fun setUpdatableByCategory(bookId: Long, category: String, updatable: Boolean)
 
     /** 整类批量切换「常驻化」 */
-    @Query("UPDATE outline_item SET pinned = :pinned WHERE bookId = :bookId AND category = :category")
+    @Query("UPDATE outline_item SET pinned = :pinned WHERE archivedTo IS NULL AND bookId = :bookId AND category = :category")
     suspend fun setPinnedByCategory(bookId: Long, category: String, pinned: Boolean)
 
-    @Query("DELETE FROM outline_item WHERE id = :id")
+    @Query("DELETE FROM outline_item WHERE archivedTo IS NULL AND id = :id")
     suspend fun deleteById(id: Long)
 
     /** 清空某本书的全部大纲条目（数据恢复时整本覆盖用） */

@@ -7,6 +7,7 @@ import com.lianwenqi.app.agent.data.entity.AgentNodeStatus
 import com.lianwenqi.app.agent.data.entity.AgentNodeType
 import com.lianwenqi.app.agent.data.entity.AgentTaskStatus
 import com.lianwenqi.app.appContainer
+import com.lianwenqi.app.firstUseAccepted
 import java.io.File
 
 /**
@@ -33,6 +34,7 @@ object AgentProcessDeathFixture {
     }
 
     suspend fun seed(context: Context): Long {
+        check(context.firstUseAccepted) { "跨进程恢复验证需要先在专用测试设备完成首次使用确认" }
         val container = context.appContainer
         val sessionId = container.agentSessionRepository.createSession(
             bookId = null,

@@ -146,7 +146,7 @@ class BookRepository(
         db.withTransaction {
             chapterDao.getByBook(bookId).forEach { chapterDao.deleteById(it.id) }
             volumeDao.getByBook(bookId).forEach { volumeDao.deleteById(it.id) }
-            outlineDao.getByBook(bookId).forEach { outlineDao.deleteById(it.id) }
+            outlineDao.deleteByBook(bookId)
             // 长期记忆向量块按书籍清理，防止删书后仍被检索召回
             memoryChunkDao.deleteByBook(bookId)
             // 卷梗概（含候选与归档）随书删除，避免留下指向已删卷的孤儿记录
@@ -326,6 +326,12 @@ class BookRepository(
             },
             volumeIds = emptyList(), chapterIds = emptyList()
         )
+        if (copied != null && version == null) {
+            val targets = snapshot.items.zip(copied.items).associate { (old, new) -> old.id to new.id }
+            outlineDao.archived(sourceBookId).forEach { old ->
+                outlineDao.insert(old.copy(id = 0, bookId = newId, archivedTo = targets[old.archivedTo] ?: 0L))
+            }
+        }
         if (copied != null && copied.hasContent()) {
             outlineVersions.saveOriginal(newId, copied)
         } else if (!hasContent) {

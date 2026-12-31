@@ -64,7 +64,10 @@ internal class DesktopShelf(private val library: Library, private val flush: () 
         return library.shelf().map { it.id }
     }
     override fun read(id: String, peer: String, scope: Scope): LocalEntry? {
-        val book = library.shelf().find { it.id == id } ?: return null
+        val book = synchronized(library) {
+            if (scope.books) data.checkSync(id)
+            library.shelf().find { it.id == id } ?: return null
+        }
         val chats = if (!scope.ai) emptyList() else AssistantStore(library.root,id).load().sessions
             .filter { it.turns.isNotEmpty() }.map { session ->
                 Conversation(session.id,session.title,session.turns.map { Exchange(it.id,it.prompt,it.variants,it.active) })

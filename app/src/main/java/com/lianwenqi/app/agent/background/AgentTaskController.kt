@@ -107,11 +107,7 @@ class AgentTaskController(
         }.getOrDefault(false)
     }
 
-    /**
-     * 失败节点原地重试：重新打开失败节点并把任务恢复为 RUNNING，再从该节点入队执行。
-     *
-     * 新的执行轮次会重新统计同参数工具调用次数，因此重复调用上限自动重置。
-     */
+    /** 重新打开失败节点并把任务恢复为 RUNNING，再从该节点入队执行。 */
     suspend fun retryFromNode(taskId: Long, nodeId: Long): Boolean {
         val task = tasks.getTask(taskId) ?: return false
         if (task.status != AgentTaskStatus.FAILED) return false

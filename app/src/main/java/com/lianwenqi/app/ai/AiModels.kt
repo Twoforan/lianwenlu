@@ -240,29 +240,6 @@ data class AnthropicThinking(
 data class StreamOptions(@EncodeDefault @SerialName("include_usage") val includeUsage: Boolean = true)
 
 @Serializable
-data class Usage(
-    /** 字段缺失为 null，与「明确为 0」区分；命中率分母缺失时不得补 0 */
-    @SerialName("prompt_tokens") val promptTokens: Int? = null,
-    @SerialName("completion_tokens") val completionTokens: Int? = null,
-    @SerialName("total_tokens") val totalTokens: Int? = null,
-    /** 其中命中缓存的前缀 token 数（标准 OpenAI 字段） */
-    @SerialName("prompt_tokens_details") val promptTokensDetails: PromptTokensDetails? = null,
-    /** 部分中转站在 chat/completions 里复用 Responses 结构 */
-    @SerialName("input_tokens_details") val inputTokensDetails: PromptTokensDetails? = null,
-    /** DeepSeek 等供应商的顶层缓存命中字段（与 cached_tokens 同义） */
-    @SerialName("prompt_cache_hit_tokens") val promptCacheHitTokens: Int? = null,
-    /** 少量中转站直接放在 usage 下的缓存命中字段 */
-    @SerialName("cached_tokens") val cachedTokens: Int? = null
-)
-
-/**
- * 命中缓存的 token 数。
- * 字段缺失时必须是 null（而不是 0），否则无法区分「未提供」与「明确未命中」。
- */
-@Serializable
-data class PromptTokensDetails(@SerialName("cached_tokens") val cachedTokens: Int? = null)
-
-@Serializable
 data class ChatMessageDto(
     val role: String,
     /** 部分供应商在只返回 tool_calls 或仅输出思考内容时会返回 null，不能按必填字符串解析 */
@@ -318,10 +295,13 @@ data class OutboundMessageDto(
 /** 反代可能在 SSE 里返回整条 message，也可能在普通 JSON 里返回 delta。两者共用回复结构。 */
 @Serializable
 data class ChatCompletionResponse(
-    val choices: List<Choice> = emptyList(),
+    @SerialName("choices") private val rawChoices: List<Choice>? = null,
     val usage: Usage? = null,
     val error: ApiError? = null
 ) {
+    // 只上报 usage 的流式尾帧可能把 choices 写成 null。
+    val choices: List<Choice> get() = rawChoices.orEmpty()
+
     @Serializable
     data class Choice(
         val message: Message? = null,
@@ -393,7 +373,7 @@ data class ResponsesTool(
 data class ResponsesResponse(
     @SerialName("output_text") val outputText: String? = null,
     val output: List<OutputItem> = emptyList(),
-    val usage: ResponsesUsage? = null,
+    val usage: Usage? = null,
     val error: ApiError? = null,
     val status: String? = null,
     @SerialName("incomplete_details") val incompleteDetails: IncompleteDetails? = null
@@ -416,24 +396,14 @@ data class ResponsesResponse(
     data class ContentPart(val type: String = "", val text: String? = null, val refusal: String? = null)
 }
 
-@Serializable
-data class ResponsesUsage(
-    /** 字段缺失为 null，与「明确为 0」区分；命中率分母缺失时不得补 0 */
-    @SerialName("input_tokens") val inputTokens: Int? = null,
-    @SerialName("output_tokens") val outputTokens: Int? = null,
-    @SerialName("total_tokens") val totalTokens: Int? = null,
-    @SerialName("input_tokens_details") val inputTokensDetails: PromptTokensDetails? = null,
-    /** 兼容部分中转站直接复用 chat/completions usage 结构 */
-    @SerialName("prompt_tokens_details") val promptTokensDetails: PromptTokensDetails? = null,
-    @SerialName("cached_tokens") val cachedTokens: Int? = null
-)
-
 /** Responses API 流式事件（SSE data: 行） */
 @Serializable
 data class ResponsesStreamEvent(
     val type: String = "",
     val delta: String? = null,
     val response: ResponsesResponse? = null,
+    /** 部分反代把 usage 放在事件顶层，或把明细与总量拆在两处。 */
+    val usage: Usage? = null,
     val error: ApiError? = null,
     /** output_item.added 事件里新出现的项（function_call 时带 id/call_id/name/arguments） */
     val item: ResponsesResponse.OutputItem? = null,
@@ -568,21 +538,10 @@ data class AnthropicRequest(
 )
 
 @Serializable
-data class AnthropicUsage(
-    /** 未命中缓存的输入 token（字段缺失为 null，不能默认成 0） */
-    @SerialName("input_tokens") val inputTokens: Int? = null,
-    @SerialName("output_tokens") val outputTokens: Int? = null,
-    /** 本次从缓存读取（命中）的 token 数，即缓存命中率分子 */
-    @SerialName("cache_read_input_tokens") val cacheReadInputTokens: Int? = null,
-    /** 本次写入缓存的 token 数（首次会以 1.25 倍计价），绝不并入命中量 */
-    @SerialName("cache_creation_input_tokens") val cacheCreationInputTokens: Int? = null
-)
-
-@Serializable
 data class AnthropicResponse(
     val content: List<AnthropicBlock> = emptyList(),
     @SerialName("stop_reason") val stopReason: String? = null,
-    val usage: AnthropicUsage? = null,
+    val usage: Usage? = null,
     val error: ApiError? = null
 )
 
@@ -592,7 +551,7 @@ data class AnthropicStreamEvent(
     val type: String = "",
     val delta: AnthropicDelta? = null,
     val message: AnthropicResponse? = null,
-    val usage: AnthropicUsage? = null,
+    val usage: Usage? = null,
     val error: ApiError? = null,
     /** 内容块索引（tool_use 分片累积用） */
     val index: Int? = null,

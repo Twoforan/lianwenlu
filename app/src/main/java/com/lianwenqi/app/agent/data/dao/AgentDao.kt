@@ -30,6 +30,9 @@ data class AgentMaterialMessageRow(
  */
 @Dao
 interface AgentDao {
+    @Query("UPDATE agent_session SET revisionMode = :enabled WHERE id = :sessionId")
+    suspend fun setRevisionMode(sessionId: Long, enabled: Boolean)
+
 
     // ---------------- 会话 ----------------
 

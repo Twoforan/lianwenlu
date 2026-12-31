@@ -21,8 +21,7 @@ internal data class UpdatePreferences(
 
 /** All installed and portable copies share this user's preferences, independently of the library. */
 internal class DesktopUpdateSettings(
-    private val directory: Path = Path.of(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"))
-        .resolve("LianwenluSettings")
+    private val directory: Path = desktopSettingsDirectory()
 ) {
     val downloads: Path = directory.resolve("updates")
     private val file = directory.resolve("updates.json")

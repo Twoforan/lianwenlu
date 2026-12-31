@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+
 package com.lianwenqi.desktop
 
 import com.lianwenqi.sync.BookDraft
@@ -12,6 +14,7 @@ import java.nio.file.Path
 import java.text.Collator
 import java.util.Locale
 import javax.imageio.ImageIO
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.encodeToString
@@ -53,7 +56,9 @@ internal data class ShelfMeta(
     val summaryTags: Map<String, List<SummaryTagEntry>> = emptyMap(),
     val chapterTags: Map<String, List<String>> = emptyMap(),
     val outlineHistory: OutlineHistory = OutlineHistory(),
-    @Transient val pendingCompressionVolumeId: String? = null
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val revisionJournal: RevisionJournal = RevisionJournal(),
+    @Transient val pendingCompressionVolumeId: String? = null,
+    @Transient val pendingOutlineRestore: OutlineSnapshot? = null
 )
 
 /** Local book settings and writing aids. Never part of a LAN draft. */
@@ -81,7 +86,8 @@ internal data class ShelfState(
     val prefixPolicy: AssistantPromptPolicy = AssistantPromptPolicy(),
     val compression: CompressionSettings = CompressionSettings(),
     val closeToTray: Boolean = false,
-    val bodyWriteSettings: BodyWriteSettings = BodyWriteSettings()
+    val bodyWriteSettings: BodyWriteSettings = BodyWriteSettings(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val pendingRevision: PendingRevision? = null
 )
 
 internal class ShelfData(private val library: Library, initial: Map<String, ShelfMeta>) {
@@ -99,7 +105,9 @@ internal class ShelfData(private val library: Library, initial: Map<String, Shel
                 require(Files.isRegularFile(file, NOFOLLOW_LINKS))
                 Files.readString(file)
             }
-            val saved = text?.let { json.decodeFromString<ShelfState>(it) } ?: ShelfState()
+            val books = library.shelf().associateBy { it.id }
+            val disk = text?.let { json.decodeFromString<ShelfState>(it) } ?: ShelfState()
+            val saved = disk.pendingRevision?.recover(disk, books) ?: disk
             val ids = saved.groups.mapTo(hashSetOf()) { requireId(it.id) }
             require(ids.size == saved.groups.size)
             snapshot = text
@@ -110,6 +118,7 @@ internal class ShelfData(private val library: Library, initial: Map<String, Shel
                         restored.copy(style = restored.style.takeIf { it in saved.styles }.orEmpty(),
                             model = restored.model.takeIf { it in saved.models }.orEmpty())
                     } ?: return@mapValues fallback
+                    entry.revisionJournal.checkArchives(books.getValue(id))
                     entry.copy(groupId = entry.groupId?.takeIf { it in ids },
                         createdAt = entry.createdAt.takeIf { it > 0 } ?: fallback.createdAt,
                         updatedAt = maxOf(entry.updatedAt, fallback.updatedAt))
@@ -123,6 +132,13 @@ internal class ShelfData(private val library: Library, initial: Map<String, Shel
     }
 
     fun meta(id: String) = state.books[id] ?: ShelfMeta()
+
+    internal fun checkSync(id: String) {
+        check(!damaged) { "书架配置损坏，无法核对大纲归档。请修复后再同步。" }
+        check(meta(id).revisionJournal.archived.isEmpty()) {
+            "本书有计划模式归档的大纲，当前同步协议不支持回收站。请先还原归档或撤销相应更新。"
+        }
+    }
 
     fun editOutlineHistory(book: BookDraft, expected: ShelfMeta, history: OutlineHistory) = update { state ->
         val latest = meta(book.id)
@@ -163,7 +179,7 @@ internal class ShelfData(private val library: Library, initial: Map<String, Shel
         }.sortedWith(sorted)
     }
 
-    private fun persist(value: ShelfState) {
+    private fun persist(value: ShelfState, pending: PendingRevision? = null) {
         val now=System.currentTimeMillis()
         val next=if(value.styles==state.styles)value else value.copy(
             styleCreated=value.styles.keys.associateWith{value.styleCreated[it] ?: if(it in state.styles)0L else now},
@@ -176,10 +192,10 @@ internal class ShelfData(private val library: Library, initial: Map<String, Shel
             Files.isRegularFile(file, NOFOLLOW_LINKS) && Files.readString(file) == old) {
             "书架配置已在外部更改，请重新打开书库。"
         }
-        val text = json.encodeToString(next)
+        val text = json.encodeToString(if (pending == null) next else next.copy(pendingRevision = pending))
         atomicWrite(file, text.toByteArray())
         snapshot = text
-        state = next
+        if (pending == null) state = next
     }
 
     fun update(transform: (ShelfState) -> ShelfState) = synchronized(library) {
@@ -189,7 +205,8 @@ internal class ShelfData(private val library: Library, initial: Map<String, Shel
     }
 
     /** Called under the library lock. Restore the previous local settings if the draft cannot be published. */
-    internal fun recordSave(next: BookDraft, previous: BookDraft?, options: ShelfMeta?, sync: Boolean, writeDraft: () -> Unit) {
+    internal fun recordSave(next: BookDraft, previous: BookDraft?, options: ShelfMeta?, sync: Boolean,
+                            revision: Boolean = false, writeDraft: () -> Unit) {
         val before = state
         val old = meta(next.id)
         val now = System.currentTimeMillis()
@@ -211,6 +228,7 @@ internal class ShelfData(private val library: Library, initial: Map<String, Shel
         val extra = options ?: old
         // History belongs to the latest stored metadata. The editor may predate an autosave or deletion.
         val history = when {
+            revision -> extra.outlineHistory
             previous == null -> if (!sync && extra.outlineHistory == OutlineHistory() && next.chapters.all { it.content.isBlank() })
                 OutlineHistory(awaitingFirstBody = true) else extra.outlineHistory
             old.outlineHistory.awaitingFirstBody && next.chapters.any { it.content.isNotBlank() } -> {
@@ -222,8 +240,14 @@ internal class ShelfData(private val library: Library, initial: Map<String, Shel
                 previous, next, extra, extra.pendingCompressionVolumeId)
             else -> old.outlineHistory
         }
-        val entry = extra.copy(createdAt = old.createdAt.takeIf { it > 0 } ?: now,
-            outlineHistory = history, pendingCompressionVolumeId = null,
+        val journal = when {
+            revision || previous == null -> extra.revisionJournal
+            previous.outlines == next.outlines -> old.revisionJournal
+            else -> old.revisionJournal.afterEditorChange(next, old.outlineHistory, extra.pendingOutlineRestore)
+        }
+        journal.checkArchives(next)
+        val entry = extra.copy(createdAt = old.createdAt.takeIf { it > 0 } ?: now, revisionJournal = journal,
+            outlineHistory = history, pendingCompressionVolumeId = null, pendingOutlineRestore = null,
             updatedAt = now, lastChapterId = last, chapterUpdatedAt = times,
             chapterCursors = extra.chapterCursors.filterKeys { it in validChapters },
             summaryTags = extra.summaryTags.filterKeys { it in validChapters })
@@ -234,11 +258,19 @@ internal class ShelfData(private val library: Library, initial: Map<String, Shel
             state = after
             return
         }
-        persist(after)
+        // shelf.json is published first. If the process exits between the two atomic moves, the
+        // draft on disk decides which metadata to use. The next shelf write drops the marker.
+        val pending = if (previous != null && old.revisionJournal != journal)
+            PendingRevision(next.id, old, previous.outlineDigest(), next.outlineDigest()) else null
+        persist(after, pending)
         try { writeDraft() } catch (failure: Exception) {
-            try { persist(before) } catch (rollback: Exception) { failure.addSuppressed(rollback) }
+            try { persist(before) } catch (rollback: Exception) {
+                state = before
+                failure.addSuppressed(rollback)
+            }
             throw failure
         }
+        if (pending != null) state = after
     }
 
     private fun checkGroup(id: String?) = require(id == null || state.groups.any { it.id == id }) { "分组已不存在，请重新选择。" }
@@ -300,7 +332,9 @@ internal class ShelfData(private val library: Library, initial: Map<String, Shel
         check(choice == null || choice in book.outlineSources(meta)) { "大纲版本已变化，请重新选择。" }
         val source = if (summaries || content) choice?.version?.copyRange(book) ?: book else book
         val snapshot = choice?.snapshot ?: book.outlineSnapshot(meta)
-        copyDraft(source.copy(outlines = snapshot.items), snapshot.applyTo(meta), outline, summaries, content, restoring = false)
+        val current = choice == null || choice.current
+        val options = snapshot.applyTo(meta).copy(revisionJournal = if (current) meta.revisionJournal else RevisionJournal())
+        copyDraft(source.copy(outlines = snapshot.items), options, outline, summaries, content, restoring = false)
     }
 
     internal fun copyDraft(book: BookDraft, source: ShelfMeta, outline: Boolean, summaries: Boolean,
@@ -318,13 +352,15 @@ internal class ShelfData(private val library: Library, initial: Map<String, Shel
         }
         val notes = if (outline) book.outlines.map { it.copy(id = newId()) } else emptyList()
         val draft = book.copy(id = newId(), title = title, volumes = volumes.values.toList(), chapters = chapters, outlines = notes)
+        val ids = mutableMapOf<String, String>()
+        book.outlines.zip(notes).forEach { (old, new) -> ids[old.id] = new.id }
         val history = when {
             !outline -> OutlineHistory()
-            restoring -> source.outlineHistory.remap(buildMap {
-                volumes.forEach { (id, volume) -> put(id, volume.id) }
-                book.chapters.zip(chapters).forEach { (old, new) -> put(old.id, new.id) }
-                book.outlines.zip(notes).forEach { (old, new) -> put(old.id, new.id) }
-            }.toMutableMap())
+            restoring -> {
+                volumes.forEach { (id, volume) -> ids[id] = volume.id }
+                book.chapters.zip(chapters).forEach { (old, new) -> ids[old.id] = new.id }
+                source.outlineHistory.remap(ids)
+            }
             else -> OutlineHistory(original = draft.outlineSnapshot(source).takeIf { it.hasContent() })
         }
         val copiedSummaries = if (!summaries) emptyMap() else buildMap {
@@ -332,6 +368,7 @@ internal class ShelfData(private val library: Library, initial: Map<String, Shel
         }
         createOrEdit(draft, source.copy(
             outlineHistory = history,
+            revisionJournal = if (outline) source.revisionJournal.remapArchives(ids) else RevisionJournal(),
             pinned = restoring && source.pinned,
             chapterTags = book.chapters.zip(chapters).associate { (old, next) -> next.id to source.chapterTags[old.id].orEmpty() },
             coverPath = source.coverPath?.takeIf { imagePath(it) != null },

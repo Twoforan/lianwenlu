@@ -134,7 +134,7 @@ internal class Library private constructor(val root: Path, private val lock: Fil
     @Synchronized internal fun saveBook(draft: BookDraft, expected: BookDraft?, sync: Boolean, meta: ShelfMeta?) =
         store(draft, expected, sync, meta, emptySet())
 
-    /** Only explicit editor actions may remove records. Autosave and LAN imports always pass an empty set. */
+    /** Autosave and LAN imports always pass an empty removal set. */
     @Synchronized internal fun saveEditorChange(
         expected: BookDraft, next: BookDraft, removed: Set<String>, local: ShelfMeta
     ): ShelfMeta {
@@ -142,6 +142,7 @@ internal class Library private constructor(val root: Path, private val lock: Fil
         val volumes = next.volumes.mapTo(hashSetOf()) { it.id }
         val options = latest.copy(volumeSummaries = local.volumeSummaries.filterKeys { it in volumes },
             pendingCompressionVolumeId = local.pendingCompressionVolumeId,
+            pendingOutlineRestore = local.pendingOutlineRestore,
             outlineTemplates = local.outlineTemplates,
             outlineCategoryOrder = local.outlineCategoryOrder,
             summaryTags = local.summaryTags,
@@ -151,9 +152,22 @@ internal class Library private constructor(val root: Path, private val lock: Fil
         return shelfData.meta(next.id)
     }
 
-    private fun store(draft: BookDraft, expected: BookDraft?, sync: Boolean, meta: ShelfMeta?, removed: Set<String>) {
+    @Synchronized internal fun saveRevision(expected: BookDraft, draft: BookDraft, journal: RevisionJournal, title: String) {
+        require(expected.copy(outlines = draft.outlines) == draft) { "计划模式只能更新大纲。" }
+        require(expected.outlines != draft.canonical().outlines) { "没有实际变更。" }
+        journal.checkArchives(draft)
+        val old = shelfData.meta(expected.id)
+        val backup = OutlineVersion(title, expected.outlineSnapshot(old), revisionBackup = true)
+        val meta = old.copy(revisionJournal = journal,
+            outlineHistory = old.outlineHistory.copy(versions = old.outlineHistory.versions + backup))
+        store(draft, expected, false, meta, expected.removalsTo(draft), revision = true)
+    }
+
+    private fun store(draft: BookDraft, expected: BookDraft?, sync: Boolean, meta: ShelfMeta?, removed: Set<String>,
+                      revision: Boolean = false) {
         requireOpen()
         val next = draft.validated().canonical()
+        if (sync) shelfData.checkSync(next.id)
         val path = file(next.id)
         if (expected == null) {
             check(next.id !in revisions && Files.notExists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
@@ -177,7 +191,7 @@ internal class Library private constructor(val root: Path, private val lock: Fil
                 atomicWrite(backups.resolve("${next.id}.$suffix.json"), Files.readAllBytes(path))
             }
         }
-        shelfData.recordSave(next, expected, meta, sync) {
+        shelfData.recordSave(next, expected, meta, sync, revision) {
             if (expected != next) atomicWrite(path, json.encodeToString(next).toByteArray())
         }
         revisions[next.id] = next

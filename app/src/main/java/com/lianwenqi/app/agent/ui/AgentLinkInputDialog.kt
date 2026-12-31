@@ -59,7 +59,7 @@ internal fun AgentLinkInputDialog(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("添加链接", color = colors.ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                Text("将网页正文添加为参考资料", color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp)
+                Text("添加时即会访问该网站读取网页正文。", color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp)
             }
             IconButton(onClick = onDismiss) {
                 Icon(Icons.Filled.Close, "关闭添加链接", Modifier.size(20.dp), tint = colors.muted)

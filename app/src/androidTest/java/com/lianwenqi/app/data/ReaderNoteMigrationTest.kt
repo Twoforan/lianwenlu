@@ -47,7 +47,7 @@ class ReaderNoteMigrationTest {
         }
         val saved = withDb { db ->
             val repository = ReaderNoteRepository(db)
-            assertEquals(48, db.openHelper.writableDatabase.version)
+            assertEquals(49, db.openHelper.writableDatabase.version)
             assertTrue(repository.observeNotes(book.id).first().isEmpty())
             assertEquals(book, db.bookDao().getById(book.id))
             assertEquals(chapter, db.chapterDao().getById(chapter.id))
@@ -69,7 +69,7 @@ class ReaderNoteMigrationTest {
 
     private suspend fun <T> withDb(block: suspend (AppDatabase) -> T): T {
         val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_46_47, AppDatabase.MIGRATION_47_48).build()
+            .addMigrations(AppDatabase.MIGRATION_46_47, AppDatabase.MIGRATION_47_48, AppDatabase.MIGRATION_48_49).build()
         return try { block(db) } finally { db.close() }
     }
 }

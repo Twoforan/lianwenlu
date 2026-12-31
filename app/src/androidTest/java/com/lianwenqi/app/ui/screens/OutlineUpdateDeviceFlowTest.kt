@@ -29,6 +29,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lianwenqi.app.AcceptedTermsRule
 import com.lianwenqi.app.LianWenQiApplication
 import com.lianwenqi.app.MainActivity
 import com.lianwenqi.app.data.GroupFilterPage
@@ -57,6 +58,7 @@ import org.junit.runner.RunWith
 /** Run explicitly on a backed-up device; seed/verify methods intentionally span separate processes. */
 @RunWith(AndroidJUnit4::class)
 class OutlineUpdateDeviceFlowTest {
+    @get:Rule val terms = AcceptedTermsRule()
     @get:Rule val compose = createComposeRule()
     private val app get() = ApplicationProvider.getApplicationContext<LianWenQiApplication>()
     private val container get() = app.container

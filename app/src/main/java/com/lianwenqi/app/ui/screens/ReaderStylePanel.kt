@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -52,11 +54,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,6 +94,7 @@ import com.lianwenqi.app.util.ReaderBackgroundPresets
 import com.lianwenqi.app.util.ReaderBackgroundType
 import com.lianwenqi.app.util.ReaderPageStyle
 import com.lianwenqi.app.util.ReaderSettings
+import com.lianwenqi.app.util.ReadingBackground
 import com.lianwenqi.app.util.StyleSettings
 import com.lianwenqi.app.util.importedName
 import com.lianwenqi.app.util.readerBackgroundModel
@@ -99,7 +104,6 @@ private val StyleShape = RoundedCornerShape(10.dp)
 private val BuiltInReaderFonts = listOf("默认", "楷体", "衬线", "宋体")
 
 /** 阅读样式底部抽屉：固定标题，设置区内部滚动，直接复用阅读器的独立偏好。 */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ReaderStylePanel(
     style: StyleSettings,
@@ -113,8 +117,6 @@ internal fun ReaderStylePanel(
 ) {
     var turnDialog by rememberSaveable { mutableStateOf(false) }
     var textColorDialog by remember { mutableStateOf(false) }
-    var bgColorDialog by remember { mutableStateOf(false) }
-    var pendingDelete by remember { mutableStateOf<String?>(null) }
     var fontsExpanded by rememberSaveable { mutableStateOf(false) }
     val maxHeight = minOf(437.dp, LocalConfiguration.current.screenHeightDp.dp * 0.6f)
 
@@ -201,53 +203,16 @@ internal fun ReaderStylePanel(
                 }
                 StyleDivider()
 
-                StyleLabel("阅读背景")
-                Spacer(Modifier.height(12.dp))
-                StyleSegments(
-                    options = listOf(ReaderBackgroundType.COLOR to "纯色纸面", ReaderBackgroundType.IMAGE to "背景图片"),
-                    selected = reader.backgroundType,
-                    onSelect = { value -> onReader { it.copy(backgroundType = value) } }
+                ReadingBackgroundSection(
+                    style = style,
+                    background = reader.background,
+                    onStyle = onStyle,
+                    onBackground = { next ->
+                        onReader { it.copy(backgroundType = next.type, backgroundImage = next.image) }
+                    },
+                    onImportImage = onImportImage,
+                    onDeleteImage = onDeleteImage
                 )
-                Spacer(Modifier.height(12.dp))
-                if (reader.backgroundType == ReaderBackgroundType.COLOR) {
-                    StyleColorRow(BgColors, style.backgroundColor, "阅读背景", { bgColorDialog = true }) { color ->
-                        onStyle { current ->
-                            current.copy(
-                                backgroundColor = color,
-                                textColor = when {
-                                    Color(color).luminance() < 0.4f -> 0xFFD8D8D8.toInt()
-                                    Color(current.textColor).luminance() > 0.6f -> 0xFF1A1A1A.toInt()
-                                    else -> current.textColor
-                                }
-                            )
-                        }
-                    }
-                } else {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth().selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        ReaderBackgroundPresets.forEach { preset ->
-                            StyleBackgroundCard(
-                                model = preset.resId, label = preset.label,
-                                selected = reader.backgroundImage == preset.key,
-                                onClick = { onReader { it.copy(backgroundType = ReaderBackgroundType.IMAGE, backgroundImage = preset.key) } }
-                            )
-                        }
-                        reader.importedImages.sortedBy(::importedName).forEach { spec ->
-                            val name = importedName(spec)
-                            val key = IMPORTED_IMAGE_PREFIX + name
-                            StyleBackgroundCard(
-                                model = readerBackgroundModel(key, reader.importedImages), label = name,
-                                selected = reader.backgroundImage == key,
-                                onClick = { onReader { it.copy(backgroundType = ReaderBackgroundType.IMAGE, backgroundImage = key) } },
-                                onLongClick = { pendingDelete = spec }
-                            )
-                        }
-                        StyleImportImageCard(onImportImage)
-                    }
-                }
             }
         }
     }
@@ -262,12 +227,90 @@ internal fun ReaderStylePanel(
             onDismiss = { textColorDialog = false }
         )
     }
+}
+
+/** 章节编辑和阅读预览共用背景选择器，选择只写回当前页面。 */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@Composable
+internal fun ReadingBackgroundSection(
+    style: StyleSettings,
+    background: ReadingBackground,
+    onStyle: ((StyleSettings) -> StyleSettings) -> Unit,
+    onBackground: (ReadingBackground) -> Unit,
+    onImportImage: () -> Unit,
+    onDeleteImage: (String) -> Unit
+) {
+    var bgColorDialog by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<String?>(null) }
+    var revealPresets by remember { mutableStateOf(false) }
+    StyleLabel("阅读背景")
+    Spacer(Modifier.height(12.dp))
+    StyleSegments(
+        options = listOf(ReaderBackgroundType.COLOR to "纯色纸面", ReaderBackgroundType.IMAGE to "背景图片"),
+        selected = background.type,
+        onSelect = { type ->
+            revealPresets = type == ReaderBackgroundType.IMAGE && type != background.type
+            val image = if (type == ReaderBackgroundType.IMAGE && background.image.isBlank()) {
+                ReaderBackgroundPresets.first().key
+            } else background.image
+            onBackground(background.copy(type = type, image = image))
+        }
+    )
+    Spacer(Modifier.height(12.dp))
+    if (background.type == ReaderBackgroundType.COLOR) {
+        StyleColorRow(BgColors, style.backgroundColor, "阅读背景", { bgColorDialog = true }) { color ->
+            onStyle { current ->
+                current.copy(
+                    backgroundColor = color,
+                    textColor = when {
+                        Color(color).luminance() < 0.4f -> 0xFFD8D8D8.toInt()
+                        Color(current.textColor).luminance() > 0.6f -> 0xFF1A1A1A.toInt()
+                        else -> current.textColor
+                    }
+                )
+            }
+        }
+    } else {
+        // 只在主动切换到图片时露出首行，重新打开样式面板时保持原滚动位置。
+        val firstCard = remember { BringIntoViewRequester() }
+        if (revealPresets) {
+            LaunchedEffect(Unit) {
+                withFrameNanos { }
+                firstCard.bringIntoView()
+                revealPresets = false
+            }
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            ReaderBackgroundPresets.forEachIndexed { index, preset ->
+                StyleBackgroundCard(
+                    model = preset.resId, label = preset.label,
+                    selected = background.image == preset.key,
+                    modifier = if (index == 0) Modifier.bringIntoViewRequester(firstCard) else Modifier,
+                    onClick = { onBackground(background.copy(image = preset.key)) }
+                )
+            }
+            background.importedImages.sortedBy(::importedName).forEach { spec ->
+                val name = importedName(spec)
+                val key = IMPORTED_IMAGE_PREFIX + name
+                StyleBackgroundCard(
+                    model = remember(spec) { readerBackgroundModel(key, background.importedImages) },
+                    label = name, selected = background.image == key,
+                    onClick = { onBackground(background.copy(image = key)) },
+                    onLongClick = { pendingDelete = spec }
+                )
+            }
+            StyleImportImageCard(onImportImage)
+        }
+    }
     if (bgColorDialog) {
         ReaderColorPickerDialog(
             title = "自定义阅读背景", initial = style.backgroundColor,
             onConfirm = { color ->
                 onStyle { it.copy(backgroundColor = color) }
-                onReader { it.copy(backgroundType = ReaderBackgroundType.COLOR) }
                 bgColorDialog = false
             },
             onDismiss = { bgColorDialog = false }
@@ -275,7 +318,8 @@ internal fun ReaderStylePanel(
     }
     pendingDelete?.let { spec ->
         DeleteConfirmDialog(
-            type = "背景图", name = importedName(spec), note = "删除后无法恢复。",
+            type = "背景图", name = importedName(spec),
+            note = "这张图片会从章节编辑和阅读预览中移除。正在使用它的页面会恢复为纯色纸面。",
             onConfirm = { onDeleteImage(spec); pendingDelete = null },
             onDismiss = { pendingDelete = null }
         )
@@ -571,9 +615,12 @@ private fun StyleColorRow(colors: List<Int>, selected: Int, label: String, onCus
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun StyleBackgroundCard(model: Any?, label: String, selected: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
+private fun StyleBackgroundCard(
+    model: Any?, label: String, selected: Boolean, onClick: () -> Unit,
+    modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null
+) {
     Column(
-        Modifier.width(94.dp)
+        modifier.width(94.dp)
             .semantics {
                 contentDescription = if (onLongClick == null) label else "$label，长按删除背景图"
                 this.selected = selected

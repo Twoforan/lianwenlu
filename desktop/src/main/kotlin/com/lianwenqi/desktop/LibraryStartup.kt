@@ -16,6 +16,9 @@ import kotlinx.serialization.json.Json
 @Serializable
 private data class LibraryLocation(val path: String, val desktopId: String)
 
+internal fun desktopSettingsDirectory(): Path = Path.of(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"))
+    .resolve("LianwenluSettings")
+
 /** Keep each packaged copy independent, even when its program folder is read-only. */
 internal class LibraryStartup(
     private val launcher: String? = System.getProperty("jpackage.app-path"),
@@ -33,8 +36,7 @@ internal class LibraryStartup(
         }
     }
     private val locationFile by lazy {
-        val base = settingsDirectory ?: Path.of(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"))
-            .resolve("LianwenluSettings").resolve("libraries")
+        val base = settingsDirectory ?: desktopSettingsDirectory().resolve("libraries")
         val key = UUID.nameUUIDFromBytes(defaultRoot.parent.toString().lowercase().toByteArray())
         base.resolve("$key.json")
     }

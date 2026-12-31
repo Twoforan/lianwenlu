@@ -141,7 +141,6 @@ import com.lianwenqi.app.data.entity.Volume
 import com.lianwenqi.app.ui.appViewModel
 import com.lianwenqi.app.ui.components.DeleteConfirmDialog
 import com.lianwenqi.app.util.FormatSettings
-import com.lianwenqi.app.util.IMPORTED_IMAGE_PREFIX
 import com.lianwenqi.app.util.ReaderBackgroundType
 import com.lianwenqi.app.util.ReaderImport
 import com.lianwenqi.app.util.ReaderPageStyle
@@ -149,7 +148,6 @@ import com.lianwenqi.app.util.ReaderSettings
 import com.lianwenqi.app.util.StyleSettings
 import com.lianwenqi.app.util.TextTool
 import com.lianwenqi.app.util.importedName
-import com.lianwenqi.app.util.importedPath
 import com.lianwenqi.app.util.readerFontFamily
 import com.lianwenqi.app.util.volumeKeyNavDirection
 import io.legado.app.feature.reader.core.transition.ReaderTurnDirection
@@ -344,7 +342,7 @@ class ReaderViewModel(container: AppContainer, private val bookId: Long) : ViewM
 
     fun removeImportedFont(spec: String) = viewModelScope.launch { prefs.removeImportedFont(spec) }
 
-    fun addImportedImage(spec: String) = viewModelScope.launch { prefs.addImportedImage(spec) }
+    fun addImportedImage(spec: String) = viewModelScope.launch { prefs.addImportedImage(spec, forEditor = false) }
 
     fun removeImportedImage(spec: String) = viewModelScope.launch { prefs.removeImportedImage(spec) }
 
@@ -812,25 +810,7 @@ fun ReaderScreen(
             }
         }
     }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val result = withContext(Dispatchers.IO) { ReaderImport.importImage(context, uri) }
-                Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
-                if (result.ok) {
-                    val spec = result.entry!!
-                    vm.addImportedImage(spec)
-                    vm.updateSettings {
-                        it.copy(
-                            backgroundType = com.lianwenqi.app.util.ReaderBackgroundType.IMAGE,
-                            backgroundImage = com.lianwenqi.app.util.IMPORTED_IMAGE_PREFIX +
-                                importedName(spec)
-                        )
-                    }
-                }
-            }
-        }
-    }
+    val importImage = rememberBackgroundImagePicker { vm.addImportedImage(it) }
 
     var backgroundReady by remember(style.backgroundColor, settings.pageStyle, settings.backgroundType, settings.backgroundImage, settings.importedImages) {
         mutableStateOf(settings.backgroundType != ReaderBackgroundType.IMAGE)
@@ -882,7 +862,7 @@ fun ReaderScreen(
     ) {
         // 仿真和覆盖翻页由每张纸绘制整屏背景，避免在系统栏下方再叠一张图。
         if (settings.pageStyle != ReaderPageStyle.SIMULATION && settings.pageStyle != ReaderPageStyle.COVER) {
-            ReaderBackgroundLayer(style, settings, onReady = { backgroundReady = true })
+            ReaderBackgroundLayer(style, settings.background, onReady = { backgroundReady = true })
         }
 
         // 从最近任务返回时，系统可能短暂恢复导航栏。全屏书页和页脚保持原位，
@@ -1120,31 +1100,8 @@ fun ReaderScreen(
                                 Toast.makeText(context, "无法打开字体选择器", Toast.LENGTH_SHORT).show()
                             }
                         },
-                        onImportImage = {
-                            runCatching { imagePicker.launch(arrayOf("image/*")) }.onFailure {
-                                Toast.makeText(context, "无法打开图片选择器", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        onDeleteImage = { spec ->
-                            val name = importedName(spec)
-                            val path = importedPath(spec)
-                            scope.launch {
-                                withContext(Dispatchers.IO) {
-                                    path.takeIf { it.isNotBlank() }?.let { p ->
-                                        runCatching { java.io.File(p).delete() }
-                                    }
-                                }
-                                vm.removeImportedImage(spec)
-                                if (settings.backgroundImage == IMPORTED_IMAGE_PREFIX + name) {
-                                    vm.updateSettings {
-                                        it.copy(
-                                            backgroundType = ReaderBackgroundType.COLOR,
-                                            backgroundImage = ""
-                                        )
-                                    }
-                                }
-                            }
-                        },
+                        onImportImage = importImage,
+                        onDeleteImage = { vm.removeImportedImage(it) },
                         onDismiss = { panel = null }
                     )
                 }
@@ -1905,7 +1862,7 @@ internal fun PagedReader(
         fun pageSurface(index: Int) {
             Box(Modifier.fillMaxSize()) {
                 // 纸张背景随页面一起翻动，否则只有文字在动
-                ReaderBackgroundLayer(style, reader, onReady = {
+                ReaderBackgroundLayer(style, reader.background, onReady = {
                     if (index == flipIndex()) onBackgroundReady()
                 })
                 Box(safeViewport.padding(pagePadding)) {

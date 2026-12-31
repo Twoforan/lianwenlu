@@ -154,6 +154,8 @@ fun ChapterEditorScreen(
     val filterMarkdown by vm.filterAiMarkdown.collectAsState(initial = true)
     val format by vm.format.collectAsState()
     val style by vm.style.collectAsState()
+    val background by vm.background.collectAsState()
+    val importImage = rememberBackgroundImagePicker { vm.addImportedImage(it) }
     val importedFonts by vm.importedFonts.collectAsState()
     val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -601,8 +603,6 @@ fun ChapterEditorScreen(
         }
     }
 
-    // 正文和面板圆角外必须使用同一底色及遮罩，否则圆角外会露出亮色方角。
-    val editorBackground = Modifier.background(Color(style.backgroundColor))
     val panelScrim = if (panel != null) Modifier.background(Color.Black.copy(alpha = 0.14f)) else Modifier
     val assistantChapterId = currentId
     val left = widths.catalog.dp
@@ -682,11 +682,7 @@ fun ChapterEditorScreen(
             )
         },
         bottomBar = {
-            if (!focusMode) Column(
-                Modifier
-                    .background(chrome.page)
-                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-            ) {
+            if (!focusMode) Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))) {
                 if (findVisible) {
                     HorizontalDivider()
                     FindReplaceBar(
@@ -708,7 +704,7 @@ fun ChapterEditorScreen(
                 }
                 AnimatedContent(
                     targetState = if (findVisible) null else panel,
-                    modifier = editorBackground.then(panelScrim),
+                    modifier = panelScrim,
                     transitionSpec = {
                         fadeIn() togetherWith fadeOut()
                     },
@@ -723,6 +719,10 @@ fun ChapterEditorScreen(
                         StylePanel(
                             style = style,
                             importedFonts = importedFonts,
+                            background = background,
+                            onBackground = { vm.setBackground(it) },
+                            onImportImage = importImage,
+                            onDeleteImage = { vm.removeImportedImage(it) },
                             onStyle = { vm.updateStyle(it) },
                             onDeleteFont = { vm.removeImportedFont(it) },
                             onImportFont = {
@@ -852,12 +852,19 @@ fun ChapterEditorScreen(
             }
         }
     ) { padding ->
+        // 纸面固定在中央栏，延伸到面板圆角下方。滚动、打开样式面板时不重新裁切图片。
+        Box(
+            Modifier.fillMaxSize()
+                .padding(top = padding.calculateTopPadding())
+                .windowInsetsPadding(WindowInsets.navigationBars)
+        ) {
+            ReaderBackgroundLayer(style, background)
+        }
         // 与正文共用 Scaffold 的可用区域；顶栏、底栏和输入法变化时同步调整高度。
         Box(
             Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .then(editorBackground)
                 .then(if (focusMode) Modifier.imePadding() else Modifier)
                 .testTag("chapter-editor-viewport")
         ) {

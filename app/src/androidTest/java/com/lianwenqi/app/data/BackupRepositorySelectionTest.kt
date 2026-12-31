@@ -104,6 +104,37 @@ class BackupRepositorySelectionTest {
     }
 
     @Test
+    fun archivedCopiesAndZipRestoreKeepOriginalIdsLinkedToTheNewPrimary() = runBlocking {
+        val book = seed("计划归档回归")
+        val dao = db.outlineDao()
+        val main = dao.getByBook(book).single()
+        val old = dao.insert(OutlineItem(bookId = book, title = "化名", content = "来源", pinned = true))
+        val versions = OutlineVersionRepository(db, prefs)
+        versions.saveOriginal(book, versions.snapshot(book))
+        dao.update(dao.getById(old)!!.copy(archivedTo = main.id))
+        val copy = BookRepository(db).copyBook(book, true, false, false)
+        val books = setOf(BackupSections.BOOKS)
+        val zip = load(repository.createBackupZip(books, setOf(book), setOf(BackupBookContentSections.OUTLINES)))
+        repository.restore(zip.copy(books = listOf(zip.books.single().copy(title = "归档恢复"))), false, books)
+        val restored = db.bookDao().findByTitle("归档恢复")!!.id
+        for (id in listOf(copy, restored)) {
+            val active = dao.getByBook(id).single()
+            val archived = dao.archived(id).single()
+            assertNotEquals(main.id, active.id)
+            assertNotEquals(old, archived.id)
+            assertEquals(active.id, archived.archivedTo)
+            assertTrue(archived.pinned)
+            assertEquals("来源", archived.content)
+        }
+        val before = dao.archived(restored).single()
+        val original = versions.list(restored).single { it.isOriginal }
+        OutlineVersionEdits(db, prefs).restoreCurrent(restored, original.id, versions.snapshot(restored))
+        assertEquals("化名", dao.getById(before.id)!!.title)
+        assertTrue(dao.archived(restored).isEmpty())
+        assertEquals(old, dao.archived(book).single().id)
+    }
+
+    @Test
     fun outlineBackupRemapsMissingAndRenamedItemsBeforeRestore() = runBlocking {
         val id = seed("版本备份回归")
         val dao = db.outlineDao()

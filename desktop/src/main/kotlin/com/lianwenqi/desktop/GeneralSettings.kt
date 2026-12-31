@@ -152,7 +152,7 @@ private fun aboutMenu(back: () -> Unit, open: (AboutItem) -> Unit) = settingsCar
     editorShortcut("ESCAPE", back)
 }
 
-private fun aboutDocument(item: AboutItem, back: () -> Unit): JPanel {
+internal fun aboutDocument(item: AboutItem, back: () -> Unit, backLabel: String = "返回关于软件"): JPanel {
     val content = if (item == AboutItem.MANUAL) {
         requireNotNull(Library::class.java.getResourceAsStream("/desktop-guide.md")) { "未找到使用说明。" }
             .bufferedReader().use { it.readText() }.replace("**", "").replace("`", "").replace(Regex("(?m)^#+ "), "")
@@ -177,7 +177,7 @@ private fun aboutDocument(item: AboutItem, back: () -> Unit): JPanel {
     find.addActionListener { search(area.selectionEnd) }
     return settingsCard().apply {
         add(panel(12).apply {
-            add(shelfButton("返回关于软件", Mark.BACK, action = back), BorderLayout.WEST)
+            add(shelfButton(backLabel, Mark.BACK, action = back), BorderLayout.WEST)
             add(heading(item.title))
         }, BorderLayout.NORTH)
         add(panel(8).apply {

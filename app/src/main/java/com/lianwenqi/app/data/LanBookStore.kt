@@ -80,6 +80,10 @@ class LanBookStore(private val db: AppDatabase) {
     }
 
     private suspend fun readLocal(bookId: Long): LocalBook {
+        // v1 同步协议会补回缺失行，不允许把归档副本重新当作有效条目。
+        check(db.outlineDao().archived(bookId).isEmpty()) {
+            "本书有计划模式归档的大纲，当前同步协议不支持回收站。请先恢复归档或撤销相应更新。"
+        }
         val book = checkNotNull(db.bookDao().getById(bookId)) { "手机上的书籍已不存在，请重新选择" }
         require(book.title != ManualSeeder.TITLE && book.id != db.manualBookId.first()) { "内置说明书不参与同步" }
         sync.pruneDeletedItems(bookId)

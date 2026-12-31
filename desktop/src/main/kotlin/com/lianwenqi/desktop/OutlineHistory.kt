@@ -19,7 +19,8 @@ internal data class OutlineSnapshot(
         item.title.trim() !in setOf("", "显示标签", "...", "…") || EditorOutlineFields(item).fields.any { it.second.isNotBlank() }
     }
 
-    fun applyTo(meta: ShelfMeta) = meta.copy(outlineTemplates = templates, outlineCategoryOrder = categories)
+    fun applyTo(meta: ShelfMeta) = meta.copy(outlineTemplates = templates, outlineCategoryOrder = categories,
+        pendingOutlineRestore = this)
 }
 
 internal fun BookDraft.outlineSnapshot(meta: ShelfMeta) =
@@ -33,7 +34,11 @@ internal data class OutlineSource(val snapshot: OutlineSnapshot, val original: B
         else -> {
             val at = Instant.ofEpochMilli(version.savedAt).atZone(ZoneId.systemDefault())
             val time = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").format(at)
-            val type = if (version.volumeId == null) "手动保存" else "卷压缩"
+            val type = when {
+                version.revisionBackup -> "计划模式"
+                version.volumeId == null -> "手动保存"
+                else -> "卷压缩"
+            }
             "$type · ${version.title.take(30)} · $time"
         }
     }
@@ -53,7 +58,9 @@ internal data class OutlineVersion(
     val volumeIds: List<String> = emptyList(),
     val chapterIds: List<String> = emptyList(),
     val id: String = newId(),
-    val savedAt: Long = System.currentTimeMillis()
+    val savedAt: Long = System.currentTimeMillis(),
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val revisionBackup: Boolean = false
 ) {
     fun copyRange(book: BookDraft): BookDraft {
         if (volumeId == null) return book

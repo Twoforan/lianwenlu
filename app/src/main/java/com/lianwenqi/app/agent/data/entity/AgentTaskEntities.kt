@@ -72,6 +72,11 @@ object AgentToolStatus {
     fun isTerminal(status: String): Boolean = status in terminal
 }
 
+object AgentTaskKind {
+    const val GENERAL = "GENERAL"
+    const val OUTLINE_REVISION = "OUTLINE_REVISION"
+}
+
 /** Agent 任务工作模式；PLAN 仅保留给已有任务的历史兼容与展示。 */
 object AgentWorkMode {
     /** 自动模式：Agent 自行判断是否规划，并在条件允许时自动开始执行 */
@@ -253,7 +258,8 @@ data class AgentTask(
     val recoveryCount: Int = 0,
     val lastRecoveryAt: Long? = null,
     /** F7 失败分类；空表示没有记录 */
-    val lastErrorKind: String = ""
+    val lastErrorKind: String = "",
+    @androidx.room.ColumnInfo(defaultValue = "'GENERAL'") val taskKind: String = AgentTaskKind.GENERAL
 ) {
     companion object {
         const val DEFAULT_TITLE = "新任务"

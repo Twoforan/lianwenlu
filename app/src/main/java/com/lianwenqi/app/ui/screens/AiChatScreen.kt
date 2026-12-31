@@ -857,6 +857,7 @@ internal fun NormalAiChatScreen(
                     value = linkInput,
                     onValueChange = { linkInput = it },
                     placeholder = { Text("https://…") },
+                    supportingText = { Text("添加时即会访问该网站读取网页正文。") },
                     singleLine = true
                 )
             },

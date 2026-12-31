@@ -25,10 +25,16 @@ import com.lianwenqi.app.util.ReaderTapGrid
 import com.lianwenqi.app.util.CurlStyle
 import com.lianwenqi.app.util.ReaderPageStyle
 import com.lianwenqi.app.util.ReaderSettings
+import com.lianwenqi.app.util.ReadingBackground
 import com.lianwenqi.app.util.StyleSettings
 import com.lianwenqi.app.util.TextTool
 import com.lianwenqi.app.util.importedName
+import com.lianwenqi.app.util.importedPath
+import com.lianwenqi.app.util.importedSpec
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -135,6 +141,8 @@ class Prefs(private val context: Context) {
         val center = booleanPreferencesKey("style_center")
         val textColor = intPreferencesKey("style_text_color")
         val bgColor = intPreferencesKey("style_bg_color")
+        val bgType = stringPreferencesKey("style_bg_type")
+        val bgImage = stringPreferencesKey("style_bg_image")
 
         val activeModelId = longPreferencesKey("active_model_id")
         val pinnedQuickPromptId = longPreferencesKey("pinned_quick_prompt_id")
@@ -771,6 +779,19 @@ class Prefs(private val context: Context) {
         textBaseline = prefs[K.textBaseline] ?: false
     )
 
+    val editorBackground: Flow<ReadingBackground> = context.dataStore.data.map {
+        ReadingBackground(
+            type = it[K.bgType] ?: ReaderBackgroundType.COLOR,
+            image = it[K.bgImage].orEmpty(),
+            importedImages = it[K.rImportedImages].orEmpty()
+        )
+    }
+
+    suspend fun setEditorBackground(background: ReadingBackground) = writePrefs {
+        it[K.bgType] = background.type
+        it[K.bgImage] = background.image
+    }
+
     val style: Flow<com.lianwenqi.app.util.StyleSettings> = context.dataStore.data.map {
         val label = it[K.fontLabel] ?: "默认"
         com.lianwenqi.app.util.StyleSettings(
@@ -1068,22 +1089,45 @@ class Prefs(private val context: Context) {
         if (it[K.rFontLabel] == label) it[K.rFontLabel] = "默认"
     }
 
-    /** 记录导入背景图；同名旧图会被新路径覆盖 */
-    suspend fun addImportedImage(spec: String) = writePrefs {
-        val cur = it[K.rImportedImages] ?: emptySet()
-        val name = importedName(spec)
-        it[K.rImportedImages] = cur.filterNot { old -> importedName(old) == name }.toSet() + spec
+    /** 图片按显示名引用。重名时保留旧图，避免替换另一页正在使用的背景。 */
+    suspend fun addImportedImage(spec: String, forEditor: Boolean) = writePrefs {
+        val images = it[K.rImportedImages].orEmpty()
+        val names = images.mapTo(mutableSetOf(), ::importedName)
+        val base = importedName(spec)
+        var name = base
+        var suffix = 2
+        while (name in names) name = "$base (${suffix++})"
+        it[K.rImportedImages] = images + importedSpec(name, importedPath(spec))
+        it[if (forEditor) K.bgType else K.rBgType] = ReaderBackgroundType.IMAGE
+        it[if (forEditor) K.bgImage else K.rBgImage] = IMPORTED_IMAGE_PREFIX + name
     }
 
-    /** 删除导入背景图记录（同时把仍指向它的当前背景重置为纯色） */
-    suspend fun removeImportedImage(spec: String) = writePrefs {
-        val cur = it[K.rImportedImages] ?: emptySet()
-        val name = importedName(spec)
-        it[K.rImportedImages] = cur.filterNot { old -> importedName(old) == name }.toSet()
-        val current = it[K.rBgImage] ?: ""
-        if (current == IMPORTED_IMAGE_PREFIX + name) {
-            it[K.rBgImage] = ""
-            it[K.rBgType] = ReaderBackgroundType.COLOR
+    /** 只重置引用该图的页面，保留各自的纸面颜色。 */
+    suspend fun removeImportedImage(spec: String) {
+        val path = importedPath(spec)
+        var deleteFile = false
+        writePrefs {
+            val images = it[K.rImportedImages].orEmpty()
+            if (spec !in images) return@writePrefs
+            val remaining = images - spec
+            it[K.rImportedImages] = remaining
+            val key = IMPORTED_IMAGE_PREFIX + importedName(spec)
+            if (it[K.rBgImage] == key) {
+                it.remove(K.rBgImage)
+                it.remove(K.rBgType)
+            }
+            if (it[K.bgImage] == key) {
+                it.remove(K.bgImage)
+                it.remove(K.bgType)
+            }
+            deleteFile = remaining.none { entry -> importedPath(entry) == path }
+        }
+        if (deleteFile && path.isNotBlank()) withContext(Dispatchers.IO) {
+            // 从备份恢复的路径可能已失效，只清理应用导入目录内的副本。
+            runCatching {
+                val file = File(path).canonicalFile
+                if (file.parentFile == File(context.filesDir, "reader_bg").canonicalFile && file.isFile) file.delete()
+            }
         }
     }
 

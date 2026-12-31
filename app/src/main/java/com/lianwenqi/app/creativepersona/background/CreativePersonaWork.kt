@@ -25,6 +25,7 @@ import androidx.work.workDataOf
 import com.lianwenqi.app.MainActivity
 import com.lianwenqi.app.R
 import com.lianwenqi.app.appContainer
+import com.lianwenqi.app.firstUseAccepted
 import com.lianwenqi.app.creativepersona.data.CreativePersonaProfile
 import com.lianwenqi.app.creativepersona.service.PERSONA_PROMPT_VERSION
 import com.lianwenqi.app.creativepersona.service.PERSONA_RUNNING_STATES
@@ -61,6 +62,7 @@ class WorkManagerCreativePersonaScheduler(context: Context) : CreativePersonaSch
 
 class CreativePersonaWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        if (!applicationContext.firstUseAccepted) return Result.retry()
         val id = inputData.getLong("profileId", -1)
         val generation = inputData.getLong("generation", -1)
         if (id <= 0 || generation < 0) return Result.failure()

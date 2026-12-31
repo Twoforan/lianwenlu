@@ -151,7 +151,6 @@ class AgentExecutionEngineTest {
     private fun engine(
         registry: AgentToolRegistry,
         script: MutableList<AiResult>,
-        limits: AgentExecutionLimits = AgentExecutionLimits(),
         onStream: (suspend ((String, String) -> Unit) -> AiResult)? = null,
         live: AgentLiveResponseStore? = null
     ): AgentExecutionEngine {
@@ -189,7 +188,6 @@ class AgentExecutionEngineTest {
             toolExecutor = executor,
             planParser = AgentPlanParser(),
             planValidator = AgentPlanValidator(),
-            limits = limits,
             modelRequests = AgentModelRequestRepository(db),
             liveResponses = live
         )
@@ -627,27 +625,42 @@ class AgentExecutionEngineTest {
     }
 
     @Test
-    fun 工具调用次数上限会停止执行() = runBlocking {
+    fun 自动模式同参数连续调用超过30次后仍能返回最终回答() = runBlocking {
+        val (sessionId, taskId) = createConfirmedTask(legacyPlan = false)
+        val counter = AtomicInteger(0)
+        val registry = registryWithTool({ AgentToolResult.ok("{}") }, counter)
+        val script = MutableList(31) { toolCall("call_$it") }
+        script += finalText("已核对全部大纲。")
+        val result = engine(registry, script).execute(taskId, sessionId)
+
+        assertTrue(result is AgentExecutionResult.Completed)
+        assertEquals(31, counter.get())
+        assertEquals(31, tools.succeededExecutions(taskId).size)
+        val requests = AgentModelRequestRepository(db).requestsOfTask(taskId)
+        assertEquals(32, requests.size)
+        assertTrue(requests.all { it.applied })
+        val answer = sessions.getMessages(sessionId).single { it.kind == AgentMessageKind.FINAL_ANSWER }
+        assertTrue(answer.content.contains("已核对全部大纲。"))
+        assertTrue(answer.promptLog.contains("【工具执行结果 #31】"))
+    }
+
+    @Test
+    fun 计划模式单轮超过30个工具调用仍全部执行() = runBlocking {
         val (sessionId, taskId) = createConfirmedTask()
         val registry = registryWithTool({ AgentToolResult.ok("{}") })
-        val script = mutableListOf(
-            toolCall("call_1"),
-            toolCall("call_2"),
-            toolCall("call_3")
+        val batch = AiResult(
+            success = true,
+            content = "",
+            toolCalls = List(31) { AiToolCall("call_$it", "get_outline", "{}") },
+            cacheUsage = CacheUsage()
         )
-        val result = engine(
-            registry = registry,
-            script = script,
-            limits = AgentExecutionLimits(
-                maxToolCallsPerTask = 2,
-                maxModelRoundsPerTask = 10
-            )
-        ).execute(taskId, sessionId)
+        val result = engine(registry, mutableListOf(batch, finalText("大纲核对完成。")))
+            .execute(taskId, sessionId)
 
-        assertTrue(result is AgentExecutionResult.Failed)
-        assertTrue((result as AgentExecutionResult.Failed).message.contains("上限"))
-        assertEquals(AgentTaskStatus.FAILED, tasks.getTask(taskId)!!.status)
-        assertEquals(2, tools.executionsOfTask(taskId).size)
+        assertTrue(result is AgentExecutionResult.Completed)
+        assertEquals(31, tools.succeededExecutions(taskId).size)
+        val requests = AgentModelRequestRepository(db).requestsOfTask(taskId)
+        assertEquals(listOf(31, 0), requests.map { it.toolCallCount })
     }
 
     @Test

@@ -28,6 +28,41 @@ class AgentPageUiTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    fun pawSwitchClosesMenuAndChangesModeOnlyOnce() {
+        var enabled by mutableStateOf(false)
+        var toggles = 0
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.width(340.dp).height(420.dp)) {
+                    AgentTaskPanel(0, "第三卷大纲整理", {}, {}, revisionMode = enabled,
+                        onRevisionMode = { enabled = it; toggles++ })
+                }
+            }
+        }
+        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        fun snapshot(name: String) {
+            if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("pawScreenshots") != "true") return
+            // 等待点击涟漪和系统窗口绘制结束，避免截取到上一帧。
+            compose.mainClock.advanceTimeBy(600)
+            compose.waitForIdle()
+            android.os.SystemClock.sleep(500)
+            val image = instrumentation.uiAutomation.takeScreenshot()
+            instrumentation.targetContext.openFileOutput(name, 0).use {
+                image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+            image.recycle()
+        }
+        for (i in 0..1) {
+            compose.onNodeWithContentDescription("展开任务标题").performClick()
+            compose.onNodeWithText("计划模式").assertIsDisplayed()
+            snapshot(if (i == 0) "automatic.png" else "plan.png")
+            compose.onNodeWithText("计划模式").performClick()
+            compose.onNodeWithText("计划模式").assertDoesNotExist()
+            compose.runOnIdle { assertEquals(i == 0, enabled); assertEquals(i + 1, toggles) }
+        }
+    }
+
+    @Test
     fun narrowHeaderKeepsEveryActionReachable() {
         val actions = mutableListOf<String>()
         compose.setContent {

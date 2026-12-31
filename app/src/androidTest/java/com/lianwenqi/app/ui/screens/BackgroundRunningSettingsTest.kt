@@ -34,6 +34,7 @@ import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.lianwenqi.app.AcceptedTermsRule
 import com.lianwenqi.app.ai.AiClient
 import com.lianwenqi.app.ai.ChatTurn
 import com.lianwenqi.app.ai.ModelEndpoint
@@ -77,6 +78,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class BackgroundRunningSettingsTest {
+    @get:Rule val terms = AcceptedTermsRule()
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext

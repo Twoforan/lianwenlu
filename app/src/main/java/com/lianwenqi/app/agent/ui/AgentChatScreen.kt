@@ -1,5 +1,7 @@
 package com.lianwenqi.app.agent.ui
 
+import com.lianwenqi.app.agent.data.entity.AgentTaskKind
+
 import com.lianwenqi.app.ui.screens.ChatWorkspace
 
 import com.lianwenqi.app.ui.theme.frostedBackdrop
@@ -310,7 +312,18 @@ fun AgentChatScreen(
         uri?.let { vm.attachFile(it, displayNameOf(context, it)) }
     }
 
-    val session = currentSession
+    val session = currentSession?.takeIf { it.id == currentSessionId }
+    val revisionMode by vm.revisionMode.collectAsState()
+    val isRevision = currentTask?.taskKind == AgentTaskKind.OUTLINE_REVISION
+    var reviewId by remember(currentSessionId) { mutableStateOf<Long?>(null) }
+    var repeatAnalysis by remember(currentTaskId) { mutableStateOf<(() -> Unit)?>(null) }
+    fun confirmRepeat(action: () -> Unit) { if (isRevision) repeatAnalysis = action else action() }
+    repeatAnalysis?.let { action ->
+        RevisionConfirmation("重新分析大纲？", "将按原任务的范围重新读取资料并请求模型，可能产生费用。旧清单不会自动写入。", "重新分析",
+            { repeatAnalysis = null }, { repeatAnalysis = null; action() })
+    }
+    reviewId?.let { id -> RevisionReviewDialog(vm.revisions, id) { reviewId = null } }
+    RevisionRetryDialog(vm)
     val selectedBookId = session?.bookId ?: filterBookId
     val selectedBookTitle = books.firstOrNull { it.id == selectedBookId }?.title
     val modelSelected = modelId > 0 && models.any { it.id == modelId }
@@ -549,7 +562,7 @@ fun AgentChatScreen(
                         AgentMessageRow(
                             message = message,
                             editable = message.kind == AgentMessageKind.USER_INPUT &&
-                                message.content == currentTask?.userGoal &&
+                                message.taskId == currentTask?.id && message.content == currentTask?.userGoal &&
                                 !planning && !executingCurrent && !sendingTask,
                             editing = message.role != AgentMessageRole.USER &&
                                 editingReplyId == message.id,
@@ -594,11 +607,13 @@ fun AgentChatScreen(
                                     editingReplyId = null
                                 }
                             },
-                            onRegenerate = { vm.regenerateUserMessage(message.id) },
+                            onRegenerate = { confirmRepeat { vm.regenerateUserMessage(message.id) } },
                             onSubmitEdit = {
                                 if (message.role == AgentMessageRole.USER) {
-                                    vm.editUserMessageAndRegenerate(message.id, messageDraft) {
-                                        editingMessageId = null
+                                    confirmRepeat {
+                                        vm.editUserMessageAndRegenerate(message.id, messageDraft) {
+                                            editingMessageId = null
+                                        }
                                     }
                                 } else {
                                     vm.updateMessageContent(message.id, replyDraft)
@@ -608,9 +623,9 @@ fun AgentChatScreen(
                             showAssistantActions = message.id == lastAgentReplyId &&
                                 currentTask != null && !planning,
                             canRegenerateAssistant = currentPlan != null && !executingCurrent,
-                            canEditPlan = currentPlan != null &&
+                            canEditPlan = !isRevision && currentPlan != null &&
                                 !executingCurrent && !planEditing,
-                            onRegenerateAssistant = vm::regeneratePlan,
+                            onRegenerateAssistant = { confirmRepeat { vm.regeneratePlan() } },
                             onEditPlan = beginPlanEdit,
                             chatStyle = true,
                             showThinkingHeader = message.id == thinkingUnderLastReply,
@@ -663,6 +678,11 @@ fun AgentChatScreen(
                                 ""
                             }
                         )
+                        if (message.kind == AgentMessageKind.FINAL_ANSWER && tasks.any {
+                            it.id == message.taskId && it.taskKind == AgentTaskKind.OUTLINE_REVISION
+                        }) {
+                            message.taskId?.let { id -> RevisionReceipt(vm.revisions, id) { reviewId = id } }
+                        }
                         AgentContentPreviewButtons(previewsByReply[message.id].orEmpty()) { messageId ->
                             previewError = null
                             contentPreviewId = messageId
@@ -779,7 +799,8 @@ fun AgentChatScreen(
                                 canRecover = taskFailed && !executingCurrent,
                                 endedByUser = endedByUser,
                                 onRetry = {
-                                    currentTask?.currentNodeId?.let(vm::retryFailedNode)
+                                    if (isRevision) confirmRepeat { vm.regeneratePlan() }
+                                    else currentTask?.currentNodeId?.let(vm::retryFailedNode)
                                 },
                                 onEnd = vm::finishFailedTask,
                                 activity = activity,
@@ -892,18 +913,20 @@ fun AgentChatScreen(
                         }
                     }
                 }
-                AgentTaskPanel(
-                    sessionId = session.id,
-                    title = session.title,
+                }
+                }
+                if (currentSessionId == null || session != null) AgentTaskPanel(
+                    sessionId = session?.id ?: 0L,
+                    title = session?.title ?: AgentSession.DEFAULT_TITLE,
+                    revisionMode = revisionMode,
+                    onRevisionMode = vm::setRevisionMode,
                     allCollapsed = allMessagesCollapsed,
                     onToggleAllMessages = {
                         vm.setAllMessagesCollapsed(!allMessagesCollapsed)
                     },
-                    onRename = { renaming = session },
-                    onOpenReferences = { showReferences = true }
+                    onRename = { scope.launch { renaming = vm.draftForMenu() } },
+                    onOpenReferences = { scope.launch { if (vm.draftForMenu() != null) showReferences = true } }
                 )
-                }
-                }
             }
 
             // 两种聊天共用功能栏；Agent 额外提供固定在右侧的写入权限入口。
@@ -973,6 +996,13 @@ fun AgentChatScreen(
                 )
             }
 
+            currentTask?.takeIf { isRevision && it.status in listOf(AgentTaskStatus.RUNNING, AgentTaskStatus.PAUSED) }?.let {
+                RevisionProgressLine(vm.revisions, it)
+            }
+            if (revisionMode && editingMessageId == null) {
+                val displayedScope by vm.displayedRevisionScope.collectAsState(null)
+                RevisionScopeBar(vm, displayedScope?.takeIf { it.bookId == selectedBookId }, selectedBookTitle, outline, pendingAttachments, input) { showBookPicker = true }
+            }
             PendingAttachmentTray(
                 attachments = pendingAttachments,
                 onPreview = { previewAttachment = it },
@@ -1022,17 +1052,20 @@ fun AgentChatScreen(
             ChatComposer(
                 value = input,
                 onValueChange = vm::setInput,
-                placeholder = "说点什么吧……",
+                placeholder = if (revisionMode && editingMessageId == null) "填写整理要求，或直接使用默认要求" else "说点什么吧……",
                 sendEnabled = !planning && !sendingTask && !executingCurrent && modelSelected &&
-                    (input.isNotBlank() || pendingAttachments.isNotEmpty()),
+                    currentSession?.id == currentSessionId &&
+                    (input.isNotBlank() || pendingAttachments.isNotEmpty() || (revisionMode && editingMessageId == null)),
                 onSend = {
                     focusManager.clearFocus()
                     keyboard?.hide()
                     val editingId = editingMessageId
                     if (editingId != null) {
-                        vm.submitEditedMessage(editingId) {
-                            editingMessageId = null
-                            messageDraft = ""
+                        confirmRepeat {
+                            vm.submitEditedMessage(editingId) {
+                                editingMessageId = null
+                                messageDraft = ""
+                            }
                         }
                     } else {
                         vm.sendTask()

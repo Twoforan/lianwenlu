@@ -61,6 +61,13 @@ object ReaderBackgroundType {
     const val IMAGE = "image"
 }
 
+/** 两页共用图库，分别记住纸面类型和上次选中的图片。纯色仍由 StyleSettings 保存。 */
+data class ReadingBackground(
+    val type: String = ReaderBackgroundType.COLOR,
+    val image: String = "",
+    val importedImages: Set<String> = emptySet()
+)
+
 enum class CurlStyle(val label: String) {
     CLASSIC("普通"), IOS("iOS"), GOOGLE("Google");
 
@@ -102,7 +109,9 @@ data class ReaderSettings(
     val curlStyle: CurlStyle = CurlStyle.CLASSIC,
     val tapGrid: ReaderTapGrid = ReaderTapGrid.Default,
     val twoPageSpreads: Boolean = true
-)
+) {
+    val background get() = ReadingBackground(backgroundType, backgroundImage, importedImages)
+}
 
 /**
  * 音量键 → 翻页方向：+1 下一页、-1 上一页，非音量键返回 null。
@@ -372,7 +381,7 @@ object ReaderImport {
     fun importImage(context: Context, uri: Uri): ReaderImportResult {
         return runCatching {
             val display = queryDisplayName(context.contentResolver, uri).ifBlank { "图片" }
-            val base = display.substringBeforeLast('.').ifBlank { "图片" }.take(24)
+            val base = display.substringBeforeLast('.').replace('|', '｜').ifBlank { "图片" }.take(24)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             // inJustDecodeBounds 时 decodeStream 固定返回 null，这里只校验能否打开输入流
             val stream = context.contentResolver.openInputStream(uri)
@@ -395,7 +404,7 @@ object ReaderImport {
             }
             decoded.recycle()
             val dir = File(context.filesDir, "reader_bg").apply { mkdirs() }
-            val target = File(dir, "${UUID.randomUUID().toString().take(8)}_$base.jpg")
+            val target = File(dir, "${UUID.randomUUID()}.jpg")
             FileOutputStream(target).use { out ->
                 white.compress(Bitmap.CompressFormat.JPEG, 88, out)
             }

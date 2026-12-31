@@ -11,8 +11,12 @@ kotlin {
     jvmToolchain(17)
     sourceSets["main"].kotlin.srcDir("../shared-ui/src/main/kotlin")
 }
-// Compile only the platform-independent style protocol shared with the Android client.
+// Share the pure Kotlin protocols. Android persistence, UI and network code stay out of the JVM app.
 tasks.named<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>("compileKotlin") {
+    source(fileTree("../app/src/main/java/com/lianwenqi/app") {
+        include("data/OutlineFields.kt", "agent/context/ContextEstimator.kt",
+            "agent/revision/RevisionPlanner.kt", "agent/revision/RevisionProtocol.kt", "agent/revision/RevisionEdits.kt")
+    })
     source(fileTree("../app/src/main/java/com/lianwenqi/app/data/style") {
         include("StyleAnalysis.kt", "StyleAnalysisCodec.kt", "StyleAnalysisEditor.kt",
             "StyleAnalysisPrompt.kt", "StyleConstraintRenderer.kt", "StyleSample.kt", "StyleSampleSampler.kt")

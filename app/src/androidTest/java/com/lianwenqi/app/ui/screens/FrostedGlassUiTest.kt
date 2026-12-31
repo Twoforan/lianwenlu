@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -41,6 +42,7 @@ import com.lianwenqi.app.ui.theme.FrostedPage
 import com.lianwenqi.app.ui.theme.LianWenQiTheme
 import com.lianwenqi.app.ui.theme.LocalNavigationTransparency
 import com.lianwenqi.app.ui.theme.LocalShelfTransparency
+import com.lianwenqi.app.ui.theme.ThemeAccent
 import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.ui.theme.frostedBackdrop
 import java.io.File
@@ -183,6 +185,38 @@ class FrostedGlassUiTest {
             val left = image.getPixel(image.width / 2 - margin, y)
             val right = image.getPixel(image.width / 2 + margin, y)
             assertEquals("settings seam at y=$y", Color.red(left).toFloat(), Color.red(right).toFloat(), 2f)
+        }
+    }
+
+    @Test
+    fun generalSettingsUsesTheCurrentThemeFromTheFirstFrame() {
+        var dark by mutableStateOf(true)
+        var open by mutableStateOf(false)
+        compose.setContent {
+            LianWenQiTheme(darkTheme = dark) {
+                FrostedPage { if (open) SettingsScreen() }
+            }
+        }
+        // 先建立夜间主题，再打开设置。每次只推进一帧，避免等到偏好加载完才取色。
+        compose.mainClock.autoAdvance = false
+        try {
+            val margin = with(compose.density) { 4.dp.roundToPx() }
+            for (night in listOf(true, false, true)) {
+                compose.runOnIdle {
+                    dark = night
+                    open = true
+                }
+                compose.mainClock.advanceTimeByFrame()
+                val colors = ThemeAccent.WISTERIA.palette(night)
+                val page = compose.onRoot().captureToImage().asAndroidBitmap()
+                val headerY = compose.onNodeWithText("设置").fetchSemanticsNode().boundsInRoot.center.y.toInt()
+                assertEquals("header night=$night", colors.page.toArgb(), page.getPixel(margin, headerY))
+                assertEquals("page night=$night", colors.page.toArgb(), page.getPixel(margin, page.height / 2))
+                val card = compose.onNodeWithText("关于软件").captureToImage().asAndroidBitmap()
+                assertEquals("card night=$night", colors.surface.toArgb(), card.getPixel(card.width / 2, card.height / 10))
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
     }
 

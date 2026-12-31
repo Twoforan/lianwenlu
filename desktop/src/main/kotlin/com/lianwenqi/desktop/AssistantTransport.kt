@@ -1,5 +1,6 @@
 package com.lianwenqi.desktop
 
+import com.lianwenqi.app.ai.mergeUsage
 import java.io.InputStream
 import java.net.URI
 import java.net.http.HttpClient
@@ -23,12 +24,21 @@ internal class AssistantStreamParser(private val api: Api) {
     private val tools = ChatCallParser()
     var complete = false
         private set
-    private var usage = ""
+    private var usage: JsonObject? = null
+    private var usageText = ""
+    private fun acceptUsage(update: JsonElement?) {
+        if (update !is JsonObject) return
+        val merged = usage?.let { mergeUsage(it, update) } ?: update
+        usage = merged
+        usageText = merged.toString()
+    }
+
     fun event(data: String): AssistantAnswer {
         if (data == "[DONE]") { complete = true; return result() }
         val value = Json.parseToJsonElement(data).jsonObject
         tools.accept(value)
         require("error" !in value || value["error"] is JsonNull) { "生成中断，接口返回错误。" }
+        acceptUsage(value["usage"])
         if (value.str("type") in setOf("response.completed", "response.incomplete")) complete = true
         if (api == Api.Anthropic) {
             val delta = value["delta"] as? JsonObject
@@ -40,16 +50,14 @@ internal class AssistantStreamParser(private val api: Api) {
                 "message_delta" -> if (delta?.str("stop_reason") == "max_tokens") truncated = true
                 "message_stop" -> complete = true
             }
-            val update = (value["message"] as? JsonObject)?.get("usage") ?: value["usage"]
-            if (update is JsonObject) usage = JsonObject(Json.parseToJsonElement(usage.ifEmpty { "{}" }).jsonObject + update).toString()
+            acceptUsage((value["message"] as? JsonObject)?.get("usage"))
             return result()
         }
-        value["usage"]?.takeUnless { it is JsonNull }?.let { usage = it.toString() }
-        (value["response"] as? JsonObject)?.get("usage")?.let { usage = it.toString() }
+        acceptUsage((value["response"] as? JsonObject)?.get("usage"))
         if (api == Api.Chat) {
-            val choice = value["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+            val choice = (value["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
             if (!choice?.str("finish_reason").isNullOrBlank()) complete = true
-            val delta = choice?.get("delta")?.jsonObject
+            val delta = choice?.get("delta") as? JsonObject
             content.append(delta?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty())
             reasoning.append(delta?.get("reasoning_content")?.jsonPrimitive?.contentOrNull.orEmpty())
             if (choice?.get("finish_reason")?.jsonPrimitive?.contentOrNull == "length") truncated = true
@@ -64,7 +72,7 @@ internal class AssistantStreamParser(private val api: Api) {
         }
         return result()
     }
-    fun result() = AssistantAnswer(content.toString(), reasoning.toString(), truncated, usage, tools.calls())
+    fun result() = AssistantAnswer(content.toString(), reasoning.toString(), truncated, usageText, tools.calls())
 }
 
 internal class AssistantJob {
@@ -81,21 +89,38 @@ internal class AssistantJob {
 private val assistantDeadline = Executors.newSingleThreadScheduledExecutor { runnable ->
     Thread(runnable, "lianwenlu-request-timeout").apply { isDaemon = true }
 }
-private fun <T> withAssistantDeadline(job: AssistantJob, action: () -> T): T {
+internal fun <T> withAssistantDeadline(job: AssistantJob, minutes: Long = 3, action: () -> T): T {
     val finished = AtomicBoolean(false)
     val thread = Thread.currentThread()
     val deadline = assistantDeadline.schedule({
         if (finished.compareAndSet(false, true)) {
             job.timedOut = true; runCatching { job.input?.close() }; thread.interrupt()
         }
-    }, 3, TimeUnit.MINUTES)
+    }, minutes, TimeUnit.MINUTES)
     return try { action().also { job.check() } } catch (failure: Exception) {
         if (job.timedOut) throw IllegalArgumentException("请求超过三分钟，已保留收到的草稿。", failure)
         throw failure
     } finally { finished.set(true); deadline.cancel(false) }
 }
 
-internal class ChatRejected(code: Int) : IllegalArgumentException("HTTP $code，接口不接受请求参数。")
+internal class ChatRejected(code: Int, val rejectsStreamUsage: Boolean) : IllegalArgumentException("HTTP $code，接口不接受请求参数。")
+
+private val streamUsageField = Regex("""(?<![a-z0-9_])(stream_options|include_usage)(?![a-z0-9_])""", RegexOption.IGNORE_CASE)
+
+private fun InputStream.rejectsStreamUsage(): Boolean {
+    // 仅检查有界的错误说明，不记录或展示反代返回的请求内容。
+    val text = readNBytes(16 * 1024).toString(Charsets.UTF_8)
+    val body = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+        ?: return streamUsageField.containsMatchIn(text)
+    val error = body["error"] as? JsonObject ?: body
+    val field = error.str("param")
+    if (field.isNotBlank()) return streamUsageField.containsMatchIn(field)
+    if (listOf("message", "error", "detail").any { streamUsageField.containsMatchIn(error.str(it)) }) return true
+    // 验证错误有时原样附带整个 input，只匹配被拒的字段路径。
+    return (error["detail"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().any {
+        streamUsageField.containsMatchIn(it["loc"].toString())
+    }
+}
 
 internal fun runAssistantRequest(client: HttpClient, api: Api, request: HttpRequest, job: AssistantJob,
                                 streaming: Boolean, progress: (AssistantAnswer) -> Unit): AssistantAnswer = withAssistantDeadline(job) {
@@ -104,7 +129,9 @@ internal fun runAssistantRequest(client: HttpClient, api: Api, request: HttpRequ
     response.body().use { input ->
         job.input = input
         job.check()
-        if (response.statusCode() in setOf(400, 415, 422)) throw ChatRejected(response.statusCode())
+        if (response.statusCode() in setOf(400, 415, 422)) {
+            throw ChatRejected(response.statusCode(), api == Api.Chat && streaming && input.rejectsStreamUsage())
+        }
         require(response.statusCode() in 200..299) { "HTTP ${response.statusCode()}，请检查模型、接口和额度。" }
         if (!streaming) {
             val text = input.readNBytes(4 * 1024 * 1024).toString(Charsets.UTF_8)

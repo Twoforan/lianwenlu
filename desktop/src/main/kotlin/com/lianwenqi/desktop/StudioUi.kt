@@ -143,6 +143,12 @@ internal object SvgPaths {
     private val cache = ConcurrentHashMap<String, Path2D>()
 
     private val data = mapOf(
+        // The solid task paw from ic_agent_task_paw.xml, fitted to the desktop 24-unit icon grid.
+        "paw" to ("M18 5C17.7 7 16.3 8.6 14.8 8.4C13.3 8.2 12.4 6.4 12.6 4.3C12.9 2.3 14.4 .8 15.8 1C17.3 1.2 18.3 3.1 18 5Z" +
+            "M9.5 8.4C11 8.2 12 6.4 11.7 4.3C11.4 2.3 10 .8 8.5 1C7 1.2 6 3.1 6.3 5C6.6 7 8 8.6 9.5 8.4Z" +
+            "M4.5 12.8C5.8 12.2 6.2 10 5.4 8.2C4.5 6.4 2.7 5.4 1.4 6C0 6.7 -.4 8.7 .4 10.6C1.3 12.5 3.1 13.5 4.5 12.8Z" +
+            "M23.6 10.9C22.7 12.8 20.9 13.8 19.6 13.1C18.2 12.5 17.8 10.4 18.6 8.5C19.5 6.7 21.3 5.7 22.6 6.3C24 7 24.4 9 23.6 10.9Z" +
+            "M11.4 11.6C8 11.6 6.5 14.4 4.4 16.6C2 19.4 3.5 23.5 7.2 23.1C9 22.8 9.9 21.6 11.4 21.6C13 21.6 13.8 22.8 15.6 23.1C19.3 23.5 20.8 19.4 18.4 16.6C16.2 14.4 14.7 11.6 11.4 11.6Z"),
         "image" to "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM3 17l6-6 4 4 3-3 5 5M15 8h.1",
         "link" to "M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2",
         "leftbar" to "M9 4v16M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2Z",
@@ -314,7 +320,7 @@ internal object StudioIcons {
             copy.dispose(); return
         }
         val path = SvgPaths.path(name) ?: run { copy.dispose(); return }
-        if (name == "stars") {
+        if (name == "stars" || name == "paw") {
             copy.fill(path)
         } else {
             copy.stroke = BasicStroke(if (name == "more") 3.2f else 1.95f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
@@ -564,7 +570,7 @@ internal class StudioWrapPanel(
 ) : JPanel(), WidthAware {
     init { isOpaque = false; layout = null }
     override fun getPreferredSize(): Dimension {
-        val width = parent?.width?.takeIf { it > 0 } ?: 320
+        val width = parent?.run { width - insets.left - insets.right }?.takeIf { it > 0 } ?: 320
         return Dimension(width, heightFor(width))
     }
     private fun rows(width: Int): List<List<JComponent>> {
@@ -626,7 +632,7 @@ internal fun Graphics2D.drawPrimaryHoverBorder(w: Int, h: Int, arc: Int) {
     copy.dispose()
 }
 
-internal enum class StudioButtonKind { QUIET, ICON, OUTLINE, PRIMARY, TINT, ACT, SHORTCUT }
+internal enum class StudioButtonKind { QUIET, ICON, OUTLINE, PRIMARY, TINT, ACT, SHORTCUT, PLAN }
 
 internal class StudioButton(
     text: String = "",
@@ -713,6 +719,11 @@ internal class StudioButton(
                 border = if (hover) colors.light else colors.edge
                 if (hover && accentHover) { border = colors.accent; fg = colors.accent }
             }
+            StudioButtonKind.PLAN -> {
+                fill = Color.WHITE
+                fg = Color(0x6658E8)
+                border = fg
+            }
             StudioButtonKind.SHORTCUT -> {
                 fill = colors.field
                 border = if (hover) colors.accent else colors.edge
@@ -750,7 +761,7 @@ internal class StudioButton(
         }
         if (border.alpha > 0) {
             g2.color = border
-            g2.stroke = BasicStroke(1f)
+            g2.stroke = BasicStroke(if (kind == StudioButtonKind.PLAN) 1.5f else 1f)
             if (kind == StudioButtonKind.PRIMARY) g2.drawPrimaryHoverBorder(width, height, r * 2)
             else g2.drawStudioBorder(width, height, r * 2)
         }

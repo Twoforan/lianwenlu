@@ -33,6 +33,7 @@ internal fun actionButton(text: String, primary: Boolean = false, run: () -> Uni
 }
 
 fun main() {
+    if (!confirmFirstUse()) kotlin.system.exitProcess(0)
     val startup = LibraryStartup()
     val initial = runCatching { startup.open() }
     SwingUtilities.invokeLater {

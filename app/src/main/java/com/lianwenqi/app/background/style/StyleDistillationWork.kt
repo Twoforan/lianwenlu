@@ -23,6 +23,7 @@ import androidx.work.workDataOf
 import com.lianwenqi.app.MainActivity
 import com.lianwenqi.app.R
 import com.lianwenqi.app.appContainer
+import com.lianwenqi.app.firstUseAccepted
 import com.lianwenqi.app.data.style.StyleDistillationTask
 import com.lianwenqi.app.data.style.StyleDistillationTaskManager
 import com.lianwenqi.app.data.style.StyleDistillationTaskStatus
@@ -96,14 +97,16 @@ class WorkManagerStyleDistillationScheduler(private val context: Context) :
 class StyleDistillationWorker @JvmOverloads constructor(
     context: Context,
     params: WorkerParameters,
-    private val tasks: StyleDistillationTaskManager = context.applicationContext.appContainer.styleDistillationTasks
+    private val taskManager: StyleDistillationTaskManager? = null
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        if (!applicationContext.firstUseAccepted) return Result.retry()
         val taskId = inputData.getString(KEY_TASK_ID).orEmpty()
         val generation = inputData.getLong(KEY_GENERATION, Long.MIN_VALUE)
         if (taskId.isBlank() || generation == Long.MIN_VALUE) return Result.success()
 
+        val tasks = taskManager ?: applicationContext.appContainer.styleDistillationTasks
         tasks.awaitReady()
         val notifications = StyleDistillationNotifications
         val initial = tasks.state.value.task
@@ -338,6 +341,7 @@ object StyleDistillationNotifications {
 /** Notification actions are generation-fenced and wait for the application command Job. */
 class StyleDistillationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (!context.firstUseAccepted && intent.action != StyleDistillationNotifications.ACTION_PAUSE) return
         val taskId = intent.getStringExtra(StyleDistillationNotifications.EXTRA_TASK_ID).orEmpty()
         val generation = intent.getLongExtra(StyleDistillationNotifications.EXTRA_GENERATION, Long.MIN_VALUE)
         if (taskId.isBlank() || generation == Long.MIN_VALUE) return

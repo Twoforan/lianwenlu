@@ -144,9 +144,14 @@ internal fun outlineHistoryDialog(parent: Component, data: ShelfData, book: Book
                     if (source == (select ?: choices.first())) path = TreePath(item.path)
                 }
                 choices.filter { it.version == null }.forEach { child(root, it, it.toString()) }
-                val groups = choices.filter { it.version != null }.groupBy { it.version?.volumeId }
-                for ((id, group) in groups) {
-                    val name = if (id == null) "手动保存" else "卷压缩 · ${group.first().version?.title?.take(18)}"
+                val groups = choices.filter { it.version != null }.groupBy { it.version?.volumeId to it.version?.revisionBackup }
+                for ((key, group) in groups) {
+                    val (id, revision) = key
+                    val name = when {
+                        revision == true -> "计划模式"
+                        id == null -> "手动保存"
+                        else -> "卷压缩 · ${group.first().version?.title?.take(18)}"
+                    }
                     val folder = DefaultMutableTreeNode(HistoryRow("$name（${group.size}）"))
                     root.add(folder)
                     group.forEachIndexed { index, source ->
@@ -156,7 +161,7 @@ internal fun outlineHistoryDialog(parent: Component, data: ShelfData, book: Book
                 }
                 tip.text = if (meta.outlineHistory.original == null)
                     "尚未保留原始大纲。可选定一份大纲设为原始，已有书稿无法自动找回早期设定。"
-                else "写作和 AI 使用当前大纲。仅在卷压缩后采纳了实际改动时自动保存版本。"
+                else "写作和 AI 使用当前大纲。卷压缩更新后和计划模式写入前会自动保存版本。"
                 tree.model = DefaultTreeModel(root)
                 tree.selectionPath = path
                 path?.let { tree.scrollPathToVisible(it) }

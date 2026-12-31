@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import com.lianwenqi.app.MainActivity
 import com.lianwenqi.app.R
 import com.lianwenqi.app.appContainer
+import com.lianwenqi.app.firstUseAccepted
 
 /** User-enabled writing session: visible until switched off, with a wake lock only during AI work. */
 class BackgroundRunningService : Service() {
@@ -53,6 +54,10 @@ class BackgroundRunningService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!firstUseAccepted) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         // A null intent is Android's own sticky restart, not an instruction to disable protection.
         appContainer.backgroundRunningController.onServiceStart(this)
         return START_STICKY
@@ -137,7 +142,7 @@ class BackgroundRunningService : Service() {
     override fun onDestroy() {
         runCatching { unregisterReceiver(permissionChanges) }
         releaseProtection()
-        appContainer.backgroundRunningController.onServiceDestroyed(this)
+        if (firstUseAccepted) appContainer.backgroundRunningController.onServiceDestroyed(this)
         super.onDestroy()
     }
 

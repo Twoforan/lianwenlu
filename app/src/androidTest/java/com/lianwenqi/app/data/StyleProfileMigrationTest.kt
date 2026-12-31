@@ -76,7 +76,7 @@ class StyleProfileMigrationTest {
                 AppDatabase.MIGRATION_44_45,
                 AppDatabase.MIGRATION_45_46,
                 AppDatabase.MIGRATION_46_47,
-                AppDatabase.MIGRATION_47_48
+                AppDatabase.MIGRATION_47_48, AppDatabase.MIGRATION_48_49
             )
             .allowMainThreadQueries()
             .build()

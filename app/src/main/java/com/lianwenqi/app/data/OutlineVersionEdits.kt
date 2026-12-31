@@ -116,8 +116,13 @@ internal class OutlineVersionEdits(private val db: AppDatabase, private val pref
                 val now = System.currentTimeMillis()
                 // 保留原条目 id，避免已选大纲和其他版本失去关联。跨书冲突让事务回滚。
                 require(target.items.all { it.bookId == bookId && it.id > 0 }) { "版本条目归属异常" }
-                dao.deleteByBook(bookId)
-                target.items.forEach { dao.insert(it.copy(updatedAt = now)) }
+                dao.deleteActive(bookId)
+                val archived = dao.archived(bookId).associateBy { it.id }
+                target.items.forEach {
+                    val restored = it.copy(updatedAt = now, archivedTo = null)
+                    if (it.id in archived) dao.update(restored) else dao.insert(restored)
+                }
+                dao.detachArchived(bookId)
                 prefs.replaceOutlinePrefs(bookId, target)
                 prefsChanged = true
             }

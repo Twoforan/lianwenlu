@@ -400,15 +400,56 @@ class AssistantWorkspaceTest {
         assertEquals(AssistantAnswer("旧信", truncated = true), responses.result())
     }
 
+    @Test fun proxyCacheLabelsUseStoredProtocolAndDistinguishMissingFromZero() {
+        fun label(api: Api, usage: String) = cacheRateText(AssistantTurn(prompt = "测试",
+            log = "接口 https://example.org/v1/${api.route}\n用量 $usage\n推理\n"))
+        assertEquals("缓存读取 1500 / 2000 · 命中率 75%", label(Api.Anthropic,
+            """{"input_tokens":100,"cache_read_input_tokens":1500,"cache_creation_input_tokens":400}"""))
+        assertEquals("缓存读取 1500 / 2000 · 命中率 75%", label(Api.Chat,
+            """{"prompt_tokens":2000,"cache_read_input_tokens":1500,"cache_creation_input_tokens":400}"""))
+        assertEquals("缓存读取 0 / 2000 · 命中率 0%", label(Api.Responses,
+            """{"prompt_tokens":2000,"prompt_cache_hit_tokens":0}"""))
+        assertEquals("缓存读取 40 · 命中率未知", label(Api.Chat, """{"cached_tokens":40}"""))
+        assertEquals("缓存读取未知 · 命中率未知", label(Api.Chat, """{"prompt_tokens":2000}"""))
+        assertEquals("缓存读取 400 · 数据异常", label(Api.Chat, """{"prompt_tokens":20,"cached_tokens":400}"""))
+    }
+
+    @Test fun streamUsagePreservesSplitCountersAndVendorDetailsWithoutSummingSnapshots() {
+        val chat = AssistantStreamParser(Api.Chat)
+        chat.event("""{"usage":{"prompt_tokens":100,"prompt_tokens_details":{"cached_tokens":40,"extra":"keep"}}}""")
+        chat.event("""{"choices":null,"usage":{"prompt_tokens":100,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":40}}}""")
+        chat.event("""{"choices":[],"usage":{"prompt_tokens":0,"completion_tokens":7,"prompt_tokens_details":{"cached_tokens":0,"audio_tokens":2}}}""")
+        chat.event("""{"usage":{"prompt_tokens_details":null}}""")
+        chat.event("""{"usage":{}}""")
+        chat.event("""{"usage":null}""")
+        assertEquals(Json.parseToJsonElement("""{"prompt_tokens":100,"completion_tokens":7,
+            "prompt_tokens_details":{"cached_tokens":40,"extra":"keep","audio_tokens":2}}"""),
+            Json.parseToJsonElement(chat.event("[DONE]").usage))
+
+        val responses = AssistantStreamParser(Api.Responses)
+        responses.event("""{"usage":{"input_tokens":100,"input_tokens_details":{"cached_tokens":40}}}""")
+        responses.event("""{"type":"response.completed","response":{"usage":{"output_tokens":7}}}""")
+        assertEquals(Json.parseToJsonElement("""{"input_tokens":100,"input_tokens_details":{"cached_tokens":40},"output_tokens":7}"""),
+            Json.parseToJsonElement(responses.result().usage))
+
+        val anthropic = AssistantStreamParser(Api.Anthropic)
+        anthropic.event("""{"type":"message_start","message":{"usage":{"input_tokens":60,"cache_read_input_tokens":40}}}""")
+        anthropic.event("""{"type":"message_delta","usage":{"cache_read_input_tokens":0,"output_tokens":7}}""")
+        assertEquals(Json.parseToJsonElement("""{"input_tokens":60,"cache_read_input_tokens":40,"output_tokens":7}"""),
+            Json.parseToJsonElement(anthropic.result().usage))
+    }
+
     @Test fun transportRunsStreamingAndEmbeddingRequestsAgainstLocalServerOnly() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         var request: JsonObject? = null
-        server.createContext("/v1/chat/completions") { exchange ->
+        val generation = server.createContext("/v1/chat/completions") { exchange ->
             request = Json.parseToJsonElement(exchange.requestBody.readAllBytes().toString(Charsets.UTF_8)).jsonObject
             val bytes = "data: {\"choices\":[{\"delta\":{\"content\":\"渡口\"}}]}\n\ndata: [DONE]\n\n".toByteArray()
             exchange.responseHeaders.add("Content-Type", "text/event-stream")
             exchange.sendResponseHeaders(200, bytes.size.toLong()); exchange.responseBody.use { it.write(bytes) }
         }
+        server.createContext("/v1/responses", generation.handler)
+        server.createContext("/v1/messages", generation.handler)
         server.createContext("/v1/embeddings") { exchange ->
             val body = Json.parseToJsonElement(exchange.requestBody.readAllBytes().toString(Charsets.UTF_8)).jsonObject
             assertEquals("向量模型", body.getValue("model").jsonPrimitive.content)
@@ -425,6 +466,14 @@ class AssistantWorkspaceTest {
             assertEquals("渡口", received.content)
             assertEquals(messages.map { it.first }, request!!.getValue("messages").jsonArray.map { it.jsonObject.getValue("role").jsonPrimitive.content })
             assertTrue(request!!.getValue("stream").jsonPrimitive.boolean)
+            assertTrue(request!!.getValue("stream_options").jsonObject.getValue("include_usage").jsonPrimitive.boolean)
+            val client = HttpClient.newHttpClient()
+            for (api in Api.entries) {
+                val response = client.send(api.requestMessages(base, "模型", "", messages, streaming = api != Api.Chat),
+                    java.net.http.HttpResponse.BodyHandlers.discarding())
+                assertEquals(200, response.statusCode())
+                assertFalse("stream_options" in request!!)
+            }
             assertEquals(listOf(listOf(0.5, 1.0)), runEmbeddings(HttpClient.newHttpClient(), embeddingRequest(base, "向量模型", "", listOf("查询")), AssistantJob()))
         } finally { server.stop(0) }
     }

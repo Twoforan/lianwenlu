@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+
 package com.lianwenqi.desktop
 
 import com.lianwenqi.sync.BookDraft
@@ -9,6 +11,7 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import kotlin.math.sqrt
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -22,7 +25,8 @@ internal data class AssistantTurn(
     val groupName: String = "", val foldedQuestion: Boolean = false, val foldedAnswer: Boolean = false,
     val attachments: List<ChatAttachment> = emptyList(), val tools: Set<String> = emptySet(),
     val records: Map<Int, ReplyRecord> = emptyMap(), val draft: ReplyDraft? = null,
-    val interrupted: Boolean = false, val files: List<String> = emptyList()
+    val interrupted: Boolean = false, val files: List<String> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val revision: DesktopRevision? = null
 ) {
     val record get() = records[active] ?: ReplyRecord(request, log, retrieved)
     val reply get() = variants.getOrElse(active) { "" }
@@ -42,7 +46,10 @@ internal data class AssistantSession(val id: String = newId(), val title: String
                                      val prefix: AssistantPrefix = AssistantPrefix(),
                                      val referenceId: String? = null, val reference: AssistantContext = AssistantContext(),
                                      val referenceScope: Set<String>? = null, val extraction: ExtractionTask? = null,
-                                     val referenceOnly: Set<String> = emptySet(), val historyIds: Set<String> = emptySet())
+                                     val referenceOnly: Set<String> = emptySet(), val historyIds: Set<String> = emptySet(),
+                                     @EncodeDefault(EncodeDefault.Mode.NEVER) val revisionMode: Boolean = false,
+                                     @EncodeDefault(EncodeDefault.Mode.NEVER) val revisionReference: AssistantContext? = null,
+                                     @EncodeDefault(EncodeDefault.Mode.NEVER) val revisionAccess: RevisionAccess = RevisionAccess())
 
 @Serializable
 internal data class AssistantBookData(

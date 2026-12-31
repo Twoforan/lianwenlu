@@ -212,8 +212,6 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     val creativePersonaProfiles: StateFlow<List<CreativePersonaPromptProfile>> =
         configRepository.observeCreativePersonaProfiles()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val nightMode: StateFlow<Boolean> =
-        prefs.nightMode.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val activeModelId: StateFlow<Long> =
         prefs.activeModelId.stateIn(viewModelScope, SharingStarted.Eagerly, 0L)
     /** 供应商卡片展开状态（默认全部收起） */
@@ -304,7 +302,6 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun deletePrompt(id: Long) = viewModelScope.launch { configRepository.deletePrompt(id) }
 
     fun setLayout(mode: LayoutMode) = viewModelScope.launch { prefs.setLayoutMode(mode) }
-    fun setNight(v: Boolean) = viewModelScope.launch { prefs.setNightMode(v) }
 
     // ---------------- 数据备份 / 数据恢复 ----------------
 
@@ -380,7 +377,8 @@ fun SettingsScreen(
     val creativePersonaProfiles by vm.creativePersonaProfiles.collectAsState()
     val activeModelId by vm.activeModelId.collectAsState()
     val expandedProviderIds by vm.expandedProviderIds.collectAsState()
-    val nightMode by vm.nightMode.collectAsState()
+    // 首帧沿用当前主题，避免重新读取偏好时短暂显示日间配色。
+    val nightMode = appColors.night
 
     // 默认停在「通用」页：点击底部「设置」以及从 AI 工具 / 前缀词管理 / 检查更新等子页面返回时，
     // 都会回到该页（返回时本页重新组合，记住的 tab 复位为默认值 2）

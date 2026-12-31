@@ -7,6 +7,7 @@ import androidx.work.WorkerParameters
 import com.lianwenqi.app.agent.data.entity.AgentTaskStatus
 import com.lianwenqi.app.agent.execution.AgentRunOutcome
 import com.lianwenqi.app.appContainer
+import com.lianwenqi.app.firstUseAccepted
 import kotlinx.coroutines.CancellationException
 import java.util.UUID
 
@@ -24,6 +25,7 @@ class AgentTaskWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        if (!applicationContext.firstUseAccepted) return Result.retry()
         val taskId = inputData.getLong(KEY_TASK_ID, 0L)
         if (taskId <= 0L) return Result.failure()
         val container = applicationContext.appContainer

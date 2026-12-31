@@ -12,6 +12,7 @@ import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.swing.*
 import javax.swing.text.JTextComponent
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -95,8 +96,10 @@ class ChatDesktopTest {
         val turn = AssistantTurn(prompt = "提问", variants = listOf("已完成的版本"))
         val item = AssistantSession(turns = listOf(turn))
         AssistantStore(root, null).save(AssistantBookData(sessions = listOf(item), expandedGroups = setOf(turn.id)))
+        val requests = java.util.concurrent.atomic.AtomicInteger()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/v1/chat/completions") { call ->
+            requests.incrementAndGet()
             call.requestBody.use { it.readAllBytes() }
             val bytes = ("data: " + """{"choices":[{"delta":{"content":"新片段","reasoning_content":"思考中"}}]}""" + "\n\n").toByteArray()
             call.sendResponseHeaders(200, bytes.size.toLong())
@@ -121,6 +124,7 @@ class ChatDesktopTest {
                     Thread.sleep(30)
                 }
                 assertTrue(done)
+                assertEquals(1, requests.get())
                 val result = AssistantStore(root, null).load().sessions.single().turns.single()
                 assertEquals("已完成的版本", result.reply)
                 assertEquals(ReplyDraft("新片段", "思考中"), result.draft)
@@ -283,6 +287,60 @@ class ChatDesktopTest {
             }
         }
         Library.open(root).use { assertEquals(setOf(CHAPTERS), it.shelfData.state.chatTools) }
+    }
+
+    @Test fun streamingAgentRetriesWithoutUsageOptionKeepingAllToolsAfterExplicitRejection() {
+        val root = temp.newFolder().toPath()
+        val requests = CopyOnWriteArrayList<JsonObject>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/v1/chat/completions") { call ->
+            requests += Json.parseToJsonElement(call.requestBody.bufferedReader().use { it.readText() }).jsonObject
+            val reject = requests.size == 1
+            val response = if (reject) """{"error":{"param":"stream_options.include_usage","message":"Unsupported"}}"""
+            else listOf(
+                """data: {"choices":[{"delta":{"content":"完成"},"finish_reason":"stop"}]}""",
+                """data: {"choices":[],"usage":{"prompt_tokens":100,"prompt_tokens_details":{"cached_tokens":60}}}""",
+                "data: [DONE]"
+            ).joinToString("\n\n", postfix = "\n\n")
+            val bytes = response.toByteArray()
+            call.sendResponseHeaders(if (reject) 422 else 200, bytes.size.toLong())
+            call.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            Library.open(root).use { library ->
+                val book = newBook("测试")
+                library.save(book)
+                val store = AssistantStore(root, null, true)
+                store.save(AssistantBookData(sessions = listOf(AssistantSession(referenceId = book.id))))
+                val config = SessionModel(root).apply {
+                    name = "本地测试"; base = "http://127.0.0.1:${server.address.port}/v1"; streaming = true
+                }
+                lateinit var panel: AssistantPanel
+                fun button(name: String) = panel.all().filterIsInstance<JButton>().first { it.name == name }
+                SwingUtilities.invokeAndWait {
+                    setupUi()
+                    panel = AssistantPanel(null, config, library.shelfData, library = library)
+                    button("chat.mode").doClick(0)
+                    panel.presetPrompt("检查章节")
+                    button("assistant.send").doClick(0)
+                }
+                var done = false
+                for (i in 0..200) {
+                    SwingUtilities.invokeAndWait { done = button("assistant.send").text == "发送" }
+                    if (done) break
+                    Thread.sleep(30)
+                }
+                assertTrue(done)
+                assertEquals(2, requests.size)
+                assertTrue(requests.first().getValue("stream_options").jsonObject.getValue("include_usage").jsonPrimitive.boolean)
+                assertTrue(requests.first().getValue("tools").jsonArray.isNotEmpty())
+                assertEquals(requests.first() - "stream_options", requests.last())
+                val turn = store.load().sessions.single().turns.single()
+                assertEquals("完成", turn.reply)
+                assertEquals("缓存读取 60 / 100 · 命中率 60%", cacheRateText(turn))
+            }
+        } finally { server.stop(0) }
     }
 
     @Test fun automationOnlySavesFreshGeneralWritesAndRetainsPendingRows() {

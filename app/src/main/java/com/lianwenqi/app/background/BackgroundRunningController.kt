@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
 import com.lianwenqi.app.data.Prefs
+import com.lianwenqi.app.firstUseAccepted
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -95,6 +96,8 @@ class BackgroundRunningController(
 
     /** Boot/package-replaced receiver also uses the same persisted consent and permission gate. */
     suspend fun restore(): Result<Unit> = withContext(NonCancellable + Dispatchers.Main.immediate) {
+        // 升级后，旧通知的暂停或取消动作也可能初始化容器，此时不能恢复常驻服务。
+        if (!context.firstUseAccepted) return@withContext Result.success(Unit)
         mutex.withLock {
             try {
                 reconcileLocked()

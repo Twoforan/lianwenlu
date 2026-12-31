@@ -263,7 +263,7 @@ fun DataBackupScreen(onBack: () -> Unit) {
                     )
                     BackupCheckCard(
                         title = "系统设置",
-                        description = "应用偏好配置，不包含供应商密钥",
+                        description = "包含应用偏好，可能含向量接口密钥。分享前请取消勾选此项。",
                         icon = Icons.Outlined.Tune,
                         checked = BackupSections.SETTINGS in sections,
                         colors = colors,
@@ -475,7 +475,7 @@ private fun BackupInfoCard(colors: BackupPageColors) {
             Icon(Icons.Outlined.FolderZip, contentDescription = null, tint = colors.accent, modifier = Modifier.size(22.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("把重要创作带在身边", color = colors.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text("备份 ZIP 未加密，请妥善保管", color = colors.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             Text(
                 "内置封面只保存绘制参数；导入的封面图片会作为附件放入 ZIP。",
                 color = colors.muted, fontSize = 11.sp, lineHeight = 17.sp

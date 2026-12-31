@@ -5,6 +5,14 @@ import com.lianwenqi.app.ui.theme.surfaceElevation
 import com.lianwenqi.app.ui.theme.uiBorderStroke
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -54,9 +62,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.PopupPositionProvider
+import com.lianwenqi.app.ui.theme.ThemeAccent
 import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.R
 import kotlin.math.roundToInt
+
+private val PlanModePurple = ThemeAccent.WISTERIA.palette(night = false).accent
 
 /** 任务信息悬浮入口：每个会话默认收起，卡片不占用对话布局。 */
 @Composable
@@ -67,7 +78,9 @@ internal fun AgentTaskPanel(
     onOpenReferences: () -> Unit,
     modifier: Modifier = Modifier,
     allCollapsed: Boolean = false,
-    onToggleAllMessages: () -> Unit = {}
+    onToggleAllMessages: () -> Unit = {},
+    revisionMode: Boolean = false,
+    onRevisionMode: (Boolean) -> Unit = {}
 ) {
     var expanded by remember(sessionId) { mutableStateOf(false) }
     var bubbleOffset by remember(sessionId) { mutableStateOf<Offset?>(null) }
@@ -118,7 +131,9 @@ internal fun AgentTaskPanel(
                 .size(bubbleSize)
                 .shadow(6.dp, CircleShape)
                 .clip(CircleShape)
-                .background(AgentAccent)
+                .background(if (revisionMode) Color.White else AgentAccent)
+                .then(if (revisionMode) Modifier.border(1.5.dp, PlanModePurple, CircleShape) else Modifier)
+                .semantics { stateDescription = if (revisionMode) "计划模式" else "自动模式" }
                 .pointerInput(sessionId, constraints) {
                     detectDragGestures { change, drag ->
                         change.consume()
@@ -132,7 +147,7 @@ internal fun AgentTaskPanel(
                 painterResource(R.drawable.ic_agent_task_paw),
                 contentDescription = if (expanded) "收起任务标题" else "展开任务标题",
                 modifier = Modifier.size(26.dp, 24.dp),
-                tint = appColors.onAccent
+                tint = if (revisionMode) PlanModePurple else appColors.onAccent
             )
             if (expanded) {
                 // 独立弹层不受聊天区剩余高度限制，键盘打开时资料入口仍可点击。
@@ -146,7 +161,9 @@ internal fun AgentTaskPanel(
                         allCollapsed = allCollapsed,
                         onToggleAllMessages = onToggleAllMessages,
                         onRename = onRename,
-                        onOpenReferences = onOpenReferences
+                        onOpenReferences = onOpenReferences,
+                        revisionMode = revisionMode,
+                        onRevisionMode = { expanded = false; onRevisionMode(it) }
                     )
                 }
             }
@@ -160,7 +177,9 @@ private fun AgentTaskCard(
     allCollapsed: Boolean,
     onToggleAllMessages: () -> Unit,
     onRename: () -> Unit,
-    onOpenReferences: () -> Unit
+    onOpenReferences: () -> Unit,
+    revisionMode: Boolean,
+    onRevisionMode: (Boolean) -> Unit
 ) {
     val rowHeight = (40 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
     Surface(
@@ -170,7 +189,7 @@ private fun AgentTaskCard(
         border = uiBorderStroke(1.dp, appColors.divider),
         shadowElevation = surfaceElevation(4.dp)
     ) {
-        Column {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
             Row(
                 Modifier.fillMaxWidth().height(rowHeight)
                     .semantics { contentDescription = "修改任务标题" }
@@ -216,6 +235,17 @@ private fun AgentTaskCard(
             HorizontalDivider(
                 Modifier.padding(horizontal = 10.dp), color = appColors.divider
             )
+            Row(
+                Modifier.fillMaxWidth().height(rowHeight)
+                    .toggleable(revisionMode, role = Role.Switch, onValueChange = onRevisionMode)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("计划模式", Modifier.weight(1f), color = appColors.text, fontSize = 12.sp)
+                Switch(checked = revisionMode, onCheckedChange = null,
+                    colors = SwitchDefaults.colors(checkedTrackColor = PlanModePurple, checkedThumbColor = Color.White))
+            }
+            HorizontalDivider(Modifier.padding(horizontal = 10.dp), color = appColors.divider)
             Box(
                 Modifier.fillMaxWidth().height(rowHeight)
                     .clickable(role = Role.Button, onClick = onOpenReferences),

@@ -83,7 +83,7 @@ class AgentModelRequestMigrationTest {
         val migrated = openDatabase()
         val failedId: Long
         try {
-            assertEquals(48, migrated.openHelper.writableDatabase.version)
+            assertEquals(49, migrated.openHelper.writableDatabase.version)
             assertEquals(legacy, migrated.agentTaskDao().getModelRequest(legacy.id))
             val repository = AgentModelRequestRepository(migrated)
             val next = repository.begin(
@@ -129,7 +129,7 @@ class AgentModelRequestMigrationTest {
 
     private fun openDatabase(): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_39_40, AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44, AppDatabase.MIGRATION_44_45, AppDatabase.MIGRATION_45_46, AppDatabase.MIGRATION_46_47, AppDatabase.MIGRATION_47_48)
+            .addMigrations(AppDatabase.MIGRATION_39_40, AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44, AppDatabase.MIGRATION_44_45, AppDatabase.MIGRATION_45_46, AppDatabase.MIGRATION_46_47, AppDatabase.MIGRATION_47_48, AppDatabase.MIGRATION_48_49)
             .allowMainThreadQueries()
             .build()
 }

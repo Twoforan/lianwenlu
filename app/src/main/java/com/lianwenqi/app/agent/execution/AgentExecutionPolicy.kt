@@ -3,11 +3,8 @@ package com.lianwenqi.app.agent.execution
 import com.lianwenqi.app.agent.data.entity.AgentNodeType
 import com.lianwenqi.app.agent.model.AgentCapabilityCatalog
 
-/** 执行硬性上限；F4 使用默认值，测试可注入更小上限 */
+/** 执行时的文本和时长限制。工具调用次数与模型轮数仅用于记录。 */
 data class AgentExecutionLimits(
-    val maxToolCallsPerTask: Int = 30,
-    val maxModelRoundsPerTask: Int = 20,
-    val maxIdenticalCalls: Int = 2,
     val maxContextToolResultChars: Int = 32 * 1024,
     val maxStepOutputChars: Int = 8 * 1024,
     val maxModelResponseChars: Int = 64 * 1024,
@@ -22,9 +19,6 @@ data class AgentExecutionLimits(
  */
 object AgentExecutionPolicy {
 
-    const val MAX_TOOL_CALLS_PER_TASK = 30
-    const val MAX_MODEL_ROUNDS_PER_TASK = 20
-    const val MAX_IDENTICAL_CALLS = 2
     const val MAX_TOOL_ARGUMENTS_CHARS = 16 * 1024
     const val MAX_TOOL_RESULT_CHARS = 32 * 1024
     const val MAX_MODEL_RESPONSE_CHARS = 64 * 1024

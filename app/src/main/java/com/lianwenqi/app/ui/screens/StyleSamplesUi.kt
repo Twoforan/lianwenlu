@@ -279,6 +279,7 @@ internal fun ImportSampleDialog(
             }
         }
     ) {
+        SampleInfo("使用在线向量服务时，导入会将样本片段发给服务商，可能产生费用。请确认你有权发送这些内容。", palette)
         val shape = RoundedCornerShape(12.dp)
         Row(Modifier.fillMaxWidth().clip(shape).background(palette.tile)
             .clickable(enabled = !busy, role = Role.Button, onClick = onPickFile)

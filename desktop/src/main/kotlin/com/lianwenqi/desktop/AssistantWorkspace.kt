@@ -1,5 +1,9 @@
 package com.lianwenqi.desktop
 
+import com.lianwenqi.app.ai.CacheRateCalculator
+import com.lianwenqi.app.ai.CacheRateState
+import com.lianwenqi.app.ai.CacheUsageParser
+import com.lianwenqi.app.ai.Usage
 import com.lianwenqi.desktop.EditorUi.label
 import com.lianwenqi.sync.BookDraft
 import com.lianwenqi.sync.DraftChapter
@@ -50,8 +54,27 @@ import javax.swing.Timer
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
+
+/** 当前回复版本的用量按发送时的接口解释，不能用后来切换的模型配置。 */
+internal fun cacheRateText(turn: AssistantTurn): String {
+    val header = turn.record.log.lineSequence().takeWhile { it != "推理" }
+    val raw = header.firstOrNull { it.trimStart().startsWith("用量 ") }?.substringAfter("用量 ")?.trim()
+        ?: return "缓存率 —"
+    val usage = runCatching { Json.decodeFromString<Usage>(raw) }.getOrNull()
+    val endpoint = header.firstOrNull { it.startsWith("接口 ") }?.trimEnd()
+    val stats = when {
+        endpoint?.endsWith("/" + Api.Responses.route) == true -> CacheUsageParser.fromResponses(usage)
+        endpoint?.endsWith("/" + Api.Anthropic.route) == true -> CacheUsageParser.fromAnthropic(usage)
+        else -> CacheUsageParser.fromChatCompletion(usage)
+    }
+    val rate = CacheRateCalculator.of(stats.promptTokens, stats.cachedTokens)
+    return when (rate.state) {
+        CacheRateState.HIT, CacheRateState.ZERO -> "缓存读取 ${stats.cachedTokens} / ${stats.promptTokens} · 命中率 ${rate.percent}%"
+        CacheRateState.ANOMALY -> "缓存读取 ${stats.cachedTokens} · 数据异常"
+        CacheRateState.INCOMPLETE -> "缓存读取 ${stats.cachedTokens} · 命中率未知"
+        else -> "缓存读取未知 · 命中率未知"
+    }
+}
 
 /** The writing assistant in the purple desktop sidebar design. */
 internal class AssistantPanel(
@@ -110,6 +133,7 @@ internal class AssistantPanel(
         else unsent[activeSession] = ComposerDraft(prompt.text, attachments.toList(), webEnabled, editingTurn)
     }
     private var editingTurn: AssistantTurn? = null
+    private val planningOutline get() = agent && (editingTurn?.let { it.revision != null } ?: session().revisionMode)
     private var profileWeb = false
     private val root get() = editor?.libraryRoot ?: config.storageRoot
     private fun book(): BookDraft? = editor?.currentBook() ?: library?.shelf()?.find { it.id == referenceId }
@@ -152,12 +176,29 @@ internal class AssistantPanel(
             toast("写入权限已更新为「${policy.title}」")
         }
     }.apply { name = "chat.permissions" }
+    private val imageButton = StudioButton("图片", "image", iconSize = 16, height = 32, fontSizePx = 13f) { pickAttachment(true) }
+    private val fileButton = StudioButton("文件", "file", iconSize = 16, height = 32, fontSizePx = 13f) { pickAttachment(false) }
+    private val pasteSource = StudioButton("粘贴为原文", height = 32, fontSizePx = 13f) {
+        val text = EditorUi.area("小说原文", 12)
+        shelfDialog(this, "粘贴为原文", EditorUi.scroll(text).apply { preferredSize = Dimension(540, 300) }, "添加原文", text) {
+            attachOriginal(text.text)
+        }
+    }.apply { name = "agent.revision.paste" }
+    private val estimateButton = StudioButton("预估请求", height = 32, fontSizePx = 13f) {
+        startRevision(estimateOnly = true)
+    }.apply {
+        name = "agent.revision.estimate"
+        toolTipText = "在本机核对范围、分批和预计输入，不调用模型"
+    }
+    private val contextFilesButton = StudioButton("文件清单", height = 32, fontSizePx = 13f) { showContextFiles() }
     private val chatTools = StudioWrapPanel(3, 4).apply {
         add(StudioButton("快捷", "bolt", height = 32, fontSizePx = 13f) { showQuickPrompts() }.apply { name = "chat.quick" })
         add(toolsButton)
         add(permissionButton)
-        add(StudioButton("图片", "image", iconSize = 16, height = 32, fontSizePx = 13f) { pickAttachment(true) })
-        add(StudioButton("文件", "file", iconSize = 16, height = 32, fontSizePx = 13f) { pickAttachment(false) })
+        add(imageButton)
+        add(fileButton)
+        add(pasteSource)
+        add(estimateButton)
         add(StudioButton("链接", "link", iconSize = 16, height = 32, fontSizePx = 13f) {
             val url = EditorUi.input("网页地址").apply { putClientProperty("JTextField.placeholderText", "https://") }
             showStudioSheet(this@AssistantPanel, "添加链接", 480, "添加", onOk = {
@@ -171,7 +212,7 @@ internal class AssistantPanel(
                     add(label("发送时读取网页正文，读取失败时仅发送地址。", 13, colors.dim), BorderLayout.SOUTH)
                 }
             }
-        })
+        }.apply { name = "chat.link" })
         add(web)
     }
     private val extractionButton = StudioButton("继续拆书", height = 32, kind = StudioButtonKind.TINT,
@@ -311,15 +352,22 @@ internal class AssistantPanel(
             }
         }
     }
+    private val revisionSummary = JLabel().apply {
+        name = "agent.revision.summary"
+        putClientProperty("html.disable", true)
+        font = StudioFonts.sans(13f)
+        isVisible = false
+    }
     private val inputBody = StudioStack(if (standalone) 8 else 18, Insets(19, 27, 12, 27)).apply {
         if (standalone) {
             chatTools.apply {
                 add(styleButton); add(memoryButton); add(draftButton); add(extractionButton)
-                add(StudioButton("文件清单", height = 32, fontSizePx = 13f) { showContextFiles() })
+                add(contextFilesButton)
                 add(moreTools)
                 components.filterIsInstance<StudioButton>().filter { it.fixedWidth == null }.forEach { it.paddingH = 6 }
             }
             add(chatTools)
+            add(revisionSummary)
             add(chips)
             promptBox.add(JPanel(BorderLayout()).apply {
                 isOpaque = false
@@ -342,6 +390,19 @@ internal class AssistantPanel(
     private val materialButton = StudioButton("已选资料", "file", height = 32, fontSizePx = 13f) {
         showAgentMaterials()
     }.apply { name = "agent.materials" }
+    private val revisionButton = StudioButton(REVISION_MODE, "paw", iconSize = 17, height = 32, fontSizePx = 13f) {
+        if (sessionWritable && job == null && editingTurn == null) {
+            updateSession { it.copy(revisionMode = !it.revisionMode) }
+            if (sessionWritable) setStatus("准备就绪")
+            prompt.requestFocusInWindow()
+        }
+    }.apply { name = "agent.revision" }
+    private val scopeButton = StudioButton("范围", kind = StudioButtonKind.TINT, height = 32, fontSizePx = 13f) {
+        editRevisionScope()
+    }.apply { name = "agent.revision.scope" }
+    private val journalButton = StudioButton("写入记录与回收站", "history", height = 32, fontSizePx = 13f) {
+        openRevisionJournal()
+    }.apply { name = "agent.revision.journal" }
     private val collapseButton = StudioButton("全部收起对话", height = 32, fontSizePx = 13f) {
         changeGroups(session().turns.none { (it.chapterId ?: it.id) in database.expandedGroups })
     }.apply { name = "agent.collapse" }
@@ -349,6 +410,9 @@ internal class AssistantPanel(
         isVisible = false
         add(StudioButton("自动化设置", "settings", height = 32, fontSizePx = 13f) { showAgentSettings() }
             .apply { name = "agent.settings" })
+        add(revisionButton)
+        add(scopeButton)
+        add(journalButton)
         add(materialButton)
         add(collapseButton)
     }
@@ -574,6 +638,10 @@ internal class AssistantPanel(
     }
 
     private fun selectTab(index: Int) {
+        if (planningOutline && index in CONTEXT_TAB..OUTLINE_TAB) {
+            editRevisionScope(if (index == CONTEXT_TAB) 2 else 0)
+            return
+        }
         if (standalone && index in 1..2 && book() == null) {
             chooseReference()
             if (book() == null) { tabs.setActive(activeTab); return }
@@ -592,8 +660,9 @@ internal class AssistantPanel(
 
     private fun updateTabs() {
         if (standalone) {
-            val counts = mapOf(1 to (selections.summaries + selections.contents).size + selections.volumeSummaries.size,
-                2 to selections.outlines.size)
+            val selected = if (planningOutline) revisionReference().without(session().referenceOnly) else selections
+            val counts = mapOf(1 to (selected.summaries + selected.contents).size + selected.volumeSummaries.size,
+                2 to selected.outlines.size)
             tabs.setBadges(counts.filterValues { it > 0 }.mapValues { it.value.toString() })
         } else tabs.setBadges(emptyMap())
     }
@@ -661,21 +730,8 @@ internal class AssistantPanel(
         turn.record.log.lineSequence().firstOrNull { it.startsWith("模型 ") }?.removePrefix("模型 ")?.trim()?.takeIf { it.isNotEmpty() }
             ?: meta().model.ifBlank { config.name }.ifBlank { "未配置模型" }
 
-    private fun cacheRateText(turn: AssistantTurn): String {
-        val raw = turn.record.log.lineSequence().firstOrNull { it.trimStart().startsWith("用量 ") }
-            ?.substringAfter("用量 ")?.trim().orEmpty()
-        if (raw.isBlank() || raw == "null" || raw == "{}") return "缓存率 —"
-        val obj = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return "缓存率 —"
-        fun number(key: String): Int? = (obj[key] as? JsonPrimitive)?.content?.toIntOrNull()
-        val prompt = number("prompt_tokens") ?: number("input_tokens") ?: return "缓存率 —"
-        val details = obj["prompt_tokens_details"] as? JsonObject ?: obj["input_tokens_details"] as? JsonObject
-        val cached = number("prompt_cache_hit_tokens") ?: number("cache_read_input_tokens")
-            ?: (details?.get("cached_tokens") as? JsonPrimitive)?.content?.toIntOrNull()
-            ?: number("cached_tokens") ?: return "缓存率 —"
-        return if (prompt > 0) "缓存 $cached / $prompt · ${cached.toLong() * 100 / prompt}%" else "缓存率 —"
-    }
-
-    private fun infoText(turn: AssistantTurn): String = (if (turn.interrupted) "生成中断 · " else "") +
+    private fun infoText(turn: AssistantTurn): String = if (turn.revision != null) "计划模式 · ${turn.revision.input.modelName}" else
+        (if (turn.interrupted) "生成中断 · " else "") +
         "模型 ${turnModelName(turn)} · ${cacheRateText(turn)}" +
         if (turn.variants.size > 1) " · 版本 ${turn.active + 1}/${turn.variants.size}" else ""
 
@@ -703,7 +759,9 @@ internal class AssistantPanel(
         val groups = chapterGroups()
         if (standalone) syncDesktopControls()
         if (groups.isEmpty()) {
-            threadStack.add(EmptyThread(if (agent) "想让助手完成什么任务？" else "想聊些什么？",
+            if (planningOutline) threadStack.add(EmptyThread("计划模式 · 大纲更新",
+                "选择范围或添加原文，先看变更清单，确认后才会写入。"))
+            else threadStack.add(EmptyThread(if (agent) "想让助手完成什么任务？" else "想聊些什么？",
                 if (agent) "选择书籍后可查询章节、整理设定或拟写草稿。生成正文遵循 AI 工具中的写入设置。"
                 else "可选择书籍作为参考，或拖入图片和文本文件。"))
             threadStack.add(JPanel(FlowLayout(FlowLayout.CENTER, 10, 0)).apply {
@@ -788,6 +846,7 @@ internal class AssistantPanel(
         private val infoRow = JPanel(BorderLayout()).apply {
             isOpaque = false
             add(JLabel(infoText(turn)).apply {
+                toolTipText = text
                 putClientProperty("html.disable", true)
                 font = StudioFonts.sans(if (standalone) 12f else 10f)
                 foreground = colors.light
@@ -1117,6 +1176,11 @@ internal class AssistantPanel(
     }
 
     private inner class TurnActions(val turn: AssistantTurn) : JPanel(BorderLayout()) {
+        private val revisionAction = turn.revision?.let { task ->
+            StudioButton(task.actionTitle, kind = StudioButtonKind.TINT, height = 26, fontSizePx = 12f) {
+                openRevision(turn.id)
+            }.apply { name = "assistant.revision.${turn.id}" }
+        }
         private val appendButton = StudioButton("追加到正文", iconName = "plus", kind = StudioButtonKind.ACT,
             height = 26, radius = 8, paddingH = 8, gap = 5, fontSizePx = 13f, iconSize = 14) {
             writeTurn(turn, "append")
@@ -1131,6 +1195,7 @@ internal class AssistantPanel(
             else add(JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply {
                 isOpaque = false
                 add(foldButton(turn, false))
+                if (revisionAction != null) add(revisionAction)
                 if ((turn.tools.any { it in setOf(OUTLINES, CHAPTERS, BODY) } || agent && turn.record.proposalRows().isNotEmpty()) &&
                     !turn.interrupted && turn.reply.isNotBlank()) {
                     val proposals = agent && turn.record.proposalRows().isNotEmpty()
@@ -1149,7 +1214,9 @@ internal class AssistantPanel(
             val canWrite = canWriteTurn(turn)
             appendButton.isEnabled = canWrite
             copyButton.isEnabled = turn.reply.isNotBlank()
-            refreshButton.isEnabled = job == null && turn.mode != "拆书" && (!standalone || turn.mode == "聊天")
+            revisionAction?.isEnabled = job == null
+            refreshButton.isEnabled = job == null && turn.mode != "拆书" && (!standalone || turn.mode == "聊天" || turn.revision != null)
+            if (turn.revision != null) refreshButton.toolTipText = "重新分析大纲，将发起新的模型请求"
             appendButton.repaint(); copyButton.repaint(); refreshButton.repaint()
         }
     }
@@ -1157,14 +1224,16 @@ internal class AssistantPanel(
     private fun showTurnMenu(turn: AssistantTurn, anchor: Component) {
         val canWrite = canWriteTurn(turn)
         val entries = buildList {
-            add(StudioMenuEntry.Item("编辑回复", "pen", enabled = job == null) { editReply(turn) })
+            if (turn.revision == null) add(StudioMenuEntry.Item("编辑回复", "pen", enabled = job == null) { editReply(turn) })
+            else add(StudioMenuEntry.Item(turn.revision.actionTitle, "file", enabled = job == null) { openRevision(turn.id) })
             if (!standalone) {
                 add(StudioMenuEntry.Item("写入正文", "file", enabled = canWrite) { writeTurn(turn, "body") })
                 add(StudioMenuEntry.Item("写入梗概", "summary", enabled = canWrite) { writeTurn(turn, "summary") })
                 add(StudioMenuEntry.Item(if (turn.foldedAnswer) "展开回复" else "收起回复") { fold(turn, false) })
             }
             add(StudioMenuEntry.Item("复制回复", "copy") { copyReply(turn) })
-            add(StudioMenuEntry.Item("重新生成", "refresh", enabled = job == null && turn.mode != "拆书" && (!standalone || turn.mode == "聊天")) { sendPrompt(turn.mode, turn) })
+            add(StudioMenuEntry.Item(if (turn.revision == null) "重新生成" else "重新分析大纲", "refresh",
+                enabled = job == null && turn.mode != "拆书" && (!standalone || turn.mode == "聊天" || turn.revision != null)) { sendPrompt(turn.mode, turn) })
             if (turn.variants.size > 1) {
                 add(StudioMenuEntry.Item("上一回答", "left", enabled = job == null) { variant(turn, -1) })
                 add(StudioMenuEntry.Item("下一回答", "right", enabled = job == null) { variant(turn, 1) })
@@ -1563,16 +1632,208 @@ internal class AssistantPanel(
 
     private fun updateSendButton() {
         val running = job != null
-        send.text = if (running) "停止" else "发送"
+        send.text = when { running -> "停止"; planningOutline -> "分析"; else -> "发送" }
         send.iconName = if (running) "stop" else "send"
-        send.toolTipText = send.text
+        send.toolTipText = if (!running && planningOutline) "分析大纲，先预览，确认后写入" else send.text
+        send.accessibleContext.accessibleName = send.toolTipText
         send.repaint()
+    }
+
+    private fun revisionReference() = session().revisionReference ?: selections
+
+    private fun editRevisionScope(initialTab: Int = 0) {
+        if (job != null) return toast("请先停止当前请求")
+        if (editingTurn != null) return toast("编辑重发沿用原范围，如需更换请先退出编辑")
+        if (book() == null) chooseReference()
+        val target = book() ?: return
+        val current = session()
+        val result = chooseRevisionScope(this, target, meta(), revisionReference(), current.revisionAccess,
+            current.referenceOnly, initialTab) ?: return
+        if (referenceId != target.id || activeSession != current.id || !sessionWritable) return
+        updateSession { it.copy(revisionReference = result.first, revisionAccess = result.second) }
+        if (sessionWritable) setStatus("已保存本会话的大纲范围，确认清单前不会改动书稿")
+    }
+
+    private fun attachOriginal(text: String) {
+        require(attachments.size < 10) { "一次最多添加 10 个附件。" }
+        attachments.add(cacheRevisionText(requireNotNull(root), text))
+        syncDesktopControls()
+        setStatus("已添加 ${text.length} 字符原文，可点击附件预览，另行填写整理要求")
+    }
+
+    private fun openRevisionJournal() {
+        if (job != null) return
+        if (book() == null) chooseReference()
+        val target = book() ?: return
+        shelfAction(this) {
+            showRevisionJournal(this, requireNotNull(library), target.id) {
+                val updated = database.reconcileRevisions(data, target.id)
+                if (updated !== database) {
+                    database = updated
+                    persist()
+                }
+                refreshProfile(); renderThread(false); rebuildLog()
+                if (sessionWritable) setStatus("已更新《${target.title}》的大纲和写入记录")
+            }
+        }
+    }
+
+    private fun revisionSettings(): RevisionSettings {
+        val binding = taskBinding()
+        return RevisionSettings(resolveAssistantModel(root, binding, config), database, binding)
+    }
+
+    /** Save each permit before the HTTP call. A failed history write must stop the worker. */
+    private fun saveRevisionTurn(turn: AssistantTurn, previous: DesktopRevision?, next: DesktopRevision) {
+        val current = session()
+        check(agent && current.id == activeSession && referenceId == next.bookId && sessionWritable && store != null) {
+            "会话或书籍已切换，或历史文件不可写。"
+        }
+        val existing = current.turns.find { it.id == turn.id }
+        check(if (previous == null) existing == null else existing?.revision === previous) { "任务已变化，请重新打开。" }
+        val replacement = (existing ?: turn).withRevision(next)
+        val rows = if (existing == null) current.turns + replacement else current.turns.map { if (it.id == turn.id) replacement else it }
+        val title = if (current.turns.isEmpty() && current.title == "新对话") turn.prompt.take(24) else current.title
+        val old = database
+        database = old.copy(sessions = old.sessions.map { if (it.id == current.id) current.copy(title = title, turns = rows) else it },
+            expandedGroups = if (existing == null) old.expandedGroups + turn.id else old.expandedGroups)
+        persist()
+        if (!sessionWritable) {
+            database = old
+            error("计划进度保存失败，已停止请求，请重新打开书库。")
+        }
+    }
+
+    private fun openRevision(id: String) {
+        if (!agent || job != null) return
+        val turn = session().turns.find { it.id == id } ?: return
+        val task = turn.revision ?: return
+        if (book()?.id != task.bookId) return setStatus("请在任务书籍中选回《${task.input.bookTitle}》")
+        if (task.review == null) return startRevision(resume = turn)
+        shelfAction(this) {
+            val owner = activeSession
+            val review = RevisionReviewSession(requireNotNull(library), turn, settings = {
+                check(sessionWritable && activeSession == owner && book()?.id == task.bookId) { "书籍、会话或历史状态已变化。" }
+                revisionSettings()
+            }, excluded = { session().referenceOnly }) { previous, next ->
+                check(activeSession == owner) { "会话已切换。" }
+                saveRevisionTurn(turn, previous, next)
+            }
+            try { review.show(this) } finally {
+                renderThread(false); rebuildLog()
+                if (sessionWritable) setStatus(review.task.status + " · 可在写入记录与回收站核对历史")
+            }
+        }
+    }
+
+    private fun startRevision(regenerate: AssistantTurn? = null, resume: AssistantTurn? = null, estimateOnly: Boolean = false) {
+        if (job != null || !agent || !sessionWritable) return
+        val target = book() ?: return setStatus("请先选择任务书籍，再分析大纲")
+        val path = root ?: return setStatus("请先打开书库")
+        val current = session()
+        val parent = resume ?: regenerate ?: editingTurn
+        val original = parent?.revision
+        if (parent != null && (original == null || original.bookId != target.id || current.turns.none { it.id == parent.id })) {
+            return setStatus("原任务或书籍已变化，请切回原书或新建计划")
+        }
+        val fromComposer = regenerate == null && resume == null
+        val draft = prompt.text
+        if (fromComposer && draft.length > REVISION_GOAL_LIMIT) {
+            if (estimateOnly) return setStatus("请将长文本用「粘贴为原文」添加，再预估请求。")
+            shelfAction(this) { attachOriginal(draft); prompt.text = "" }
+            return
+        }
+        val goal = if (fromComposer) draft.trim().ifBlank { REVISION_DEFAULT } else requireNotNull(parent).prompt
+        val files = if (fromComposer) attachments.toList() else requireNotNull(parent).attachments
+        if (files.any { it.url.isNotEmpty() || it.mime.isNotEmpty() }) return setStatus("请移除图片或链接，计划模式只接受纯文本原文")
+        val consent = when {
+            estimateOnly -> null
+            resume != null && original!!.progress.needsConsent -> if (original.progress.inflight.isNotBlank())
+                "上次请求可能已计费。重试该批可能再次产生费用，已完成的批次不会重发。" else original.progress.label
+            parent != null && resume == null -> "将按原计划范围重新读取《${target.title}》和资料，发起新的模型请求。原清单会保留。"
+            else -> null
+        }
+        if (consent != null && JOptionPane.showOptionDialog(dialogOwner(this), consent, "计划模式 · 确认请求",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, arrayOf("继续", "取消"), "取消") != 0) return
+        val model = runtimeModel() ?: return
+        val settings = runCatching { RevisionSettings(model, database, taskBinding()) }.getOrElse {
+            return setStatus(it.message ?: "请检查任务模型")
+        }
+        val reference = revisionReference()
+        val metadata = meta()
+        val turn = resume ?: AssistantTurn(prompt = goal, mode = REVISION_MODE, attachments = files,
+            groupName = if (parent == null) "大纲计划 · ${target.title}" else "大纲计划 · 重新分析 · ${target.title}")
+        startJob(if (estimateOnly) "正在本机预估请求，不调用模型…" else "正在核对大纲范围和原文…") { token ->
+            val view = RevisionBook(target, metadata, original?.ids.orEmpty())
+            val scope = original?.input?.scope ?: view.scope(current.revisionAccess, reference, current.referenceOnly)
+            view.checkExclusions(scope, current.referenceOnly)
+            val sources = if (resume == null) view.sources(scope, path, files) else {
+                view.validate(requireNotNull(original), settings, analysis = true)
+                view.checkedSources(original, path, files)
+            }
+            var task = if (resume != null) requireNotNull(original) else view.prepare(scope, goal, sources, settings)
+            fun checkSnapshot() {
+                check(book() === target && meta() == metadata && current.referenceOnly == session().referenceOnly) {
+                    "书籍或使用范围已变化，请重新核对后继续。"
+                }
+                view.validate(task, revisionSettings(), analysis = true)
+            }
+            fun checkComposer() {
+                check(prompt.text == draft && files == attachments && editingTurn === parent) {
+                    "要求或原文已变化，本次未发送，请重新核对。"
+                }
+            }
+            if (estimateOnly) {
+                val report = task.input.estimateRequests(sources)
+                onAgentUi(token, current.id) {
+                    checkSnapshot()
+                    checkComposer()
+                    finishJob()
+                    setStatus("本地预估完成，未发送请求。")
+                    showText("预估请求 · 仅在本机计算", report)
+                }
+                return@startJob
+            }
+            // Publish only after the planner has successfully assembled all initial batches. A
+            // budget failure must leave the composer intact rather than create an unusable task.
+            var firstCheckpoint = true
+            val progress = if (resume != null && task.progress.needsConsent) task.progress.allowRetry() else task.progress
+            val result = analyzeRevision(task.input, sources, view.current + view.archived, model, token, progress) { checkpoint ->
+                onAgentUi(token, current.id) {
+                    if (firstCheckpoint || checkpoint.inflight.isNotEmpty()) checkSnapshot()
+                    if (firstCheckpoint && fromComposer) checkComposer()
+                    val next = task.copy(progress = checkpoint)
+                    saveRevisionTurn(turn, if (firstCheckpoint && resume == null) null else task, next)
+                    task = next
+                    if (firstCheckpoint) {
+                        firstCheckpoint = false
+                        selectedTurn = turn.id
+                        if (fromComposer) {
+                            prompt.text = ""
+                            attachments.removeAll(files.toSet())
+                            editingTurn = null
+                        }
+                        renderThread(); rebuildLog()
+                    } else turnViews[turn.id]?.updateAnswer(next.summary, "")
+                    setStatus(checkpoint.label)
+                }
+            }
+            onAgentUi(token, current.id) {
+                checkSnapshot()
+                saveRevisionTurn(turn, task, task.copy(review = result))
+                finishJob(); renderThread(); rebuildLog()
+                setStatus("${result.status} · 可在回复下打开大纲变更清单")
+            }
+        }
     }
 
     private fun sendPrompt(mode: String, regenerate: AssistantTurn? = null) {
         if (job != null) { setStatus("请先停止当前请求"); return }
         if (!sessionWritable) return setStatus("历史文件不可写，请重新打开书库后再试")
         if (standalone && referenceId != null && book() == null) return setStatus("参考书籍已移除，请重新选择")
+        if (agent && (regenerate?.let { it.revision != null } ?: planningOutline)) {
+            return startRevision(regenerate = regenerate)
+        }
         if (agent && regenerate == null && editingTurn == null && session().extraction == null &&
             (prompt.text.length > 100000 || attachments.any { it.url.isEmpty() && it.mime.isEmpty() } ||
                 prompt.text.startsWith("拆书"))) {
@@ -1612,7 +1873,7 @@ internal class AssistantPanel(
             val index = original.turns.indexOfFirst { it.id == edit.id }
             if (index < 0) return toast("原提问已移除")
             val branch = original.copy(extraction = null, id = com.lianwenqi.sync.newId(), title = "分支 · " + requirement.take(20),
-                turns = original.turns.take(index).map { it.copy(id = com.lianwenqi.sync.newId()) })
+                turns = original.turns.take(index).filter { it.revision == null }.map { it.copy(id = com.lianwenqi.sync.newId()) })
             database = database.copy(sessions = database.sessions + branch)
             activeSession = branch.id
             editingTurn = null
@@ -1628,7 +1889,10 @@ internal class AssistantPanel(
         val current = session()
         val selected = if (agent) selections.without(current.referenceOnly) else selections
         // A frozen prefix from an older turn must not re-attach removed or reference-only material.
-        val planning = if (agent) current.copy(prefix = current.prefix.copy(materials = emptyMap(), selected = emptySet())) else current
+        // A plan is not an instruction for the general Agent. Don't feed its request or receipt
+        // back into a later tool-enabled conversation when switching modes.
+        val planning = if (agent) current.copy(turns = current.turns.filter { it.revision == null },
+            prefix = current.prefix.copy(materials = emptyMap(), selected = emptySet())) else current
         val histories = if (agent) database.sessions.filter { it.id in current.historyIds && it.id != current.id &&
             "h/${it.id}" !in current.referenceOnly } else emptyList()
         val historyText = agentMaterials(null, meta, selected, histories).joinToString("\n\n") { it.label + "\n" + it.text }
@@ -1640,7 +1904,7 @@ internal class AssistantPanel(
             .filter(String::isNotBlank).joinToString("\n\n")
         val sampleLimit = config.styleSampleLimit
         val previous = if (mode != "聊天") plan?.history.orEmpty() else {
-            val turns = session().turns.takeWhile { it.id != regenerate?.id }
+            val turns = planning.turns.takeWhile { it.id != regenerate?.id }
             val sameChapter = chapter != null
             turns.filter { !sameChapter || it.chapterId == chapter?.id || policy.turns }.flatMap {
                 val both = !sameChapter || it.chapterId == chapter?.id
@@ -1872,12 +2136,14 @@ internal class AssistantPanel(
             var followUpFailed = false
             var continuations = 0
             var draftSavedAt = 0L
+            var includeStreamUsage = stream && api == Api.Chat
             while (true) {
                 token.check()
                 val prefix = answer.content
                 val outgoing = runtime.withPersona(messages, personaTask)
                 val request = api.requestMessages(base, model, key, outgoing, stream, temp, max, tools, images,
-                    imageIndex + outgoing.size - messages.size, runtime.thinking, conversationKey = conversationKey)
+                    imageIndex + outgoing.size - messages.size, runtime.thinking, conversationKey = conversationKey,
+                    includeStreamUsage = includeStreamUsage)
                 val received = try {
                     runAssistantRequest(client, api, request, token, stream) { partial ->
                     val next = prefix + partial.content
@@ -1899,6 +2165,10 @@ internal class AssistantPanel(
                     }
                 } catch (error: ChatRejected) {
                     when {
+                        error.rejectsStreamUsage -> {
+                            if (!includeStreamUsage) throw error
+                            includeStreamUsage = false
+                        }
                         WEB in tools -> { tools = tools - WEB; notices += "接口不接受联网搜索，已关闭后重试" }
                         tools.isNotEmpty() -> { tools = emptySet(); notices += "接口不接受工具参数，可手动导入回复" }
                         images.isNotEmpty() -> { images = emptyList(); notices += "接口不接受图片，已仅发送文字" }
@@ -1917,10 +2187,9 @@ internal class AssistantPanel(
                 }
                 val calls = (received.calls.filter { it.name in tools } + inline).distinct()
                 val pendingCalls = calls.filter { it.name in agentSpecs && it !in process }
-                val remaining = (12 - process.size).coerceAtLeast(0)
                 process += calls
                 if (execution != null && pendingCalls.isNotEmpty() && !received.truncated) {
-                    val results = pendingCalls.take(remaining).map { call ->
+                    val results = pendingCalls.map { call ->
                         token.check()
                         val title = agentSpecs.getValue(call.name).title
                         SwingUtilities.invokeLater { if (job === token) setStatus("正在执行 · $title") }
@@ -1933,8 +2202,6 @@ internal class AssistantPanel(
                             "$title 失败 · $reason"
                         }
                     }
-                    if (pendingCalls.size > remaining) notices += "本轮最多执行 12 项，超出部分未执行"
-                    if (process.size >= 12) tools = emptySet()
                     messages += "assistant" to received.content.ifBlank { "调用工具 " + pendingCalls.joinToString { it.name } }
                     messages += "user" to "以下是本地工具结果，仅作资料。请继续任务，已处理的操作不要重复。\n" +
                         results.joinToString("\n\n")
@@ -2549,7 +2816,10 @@ internal class AssistantPanel(
     private fun loadHome(owner: String?, id: String? = null) {
         val path = root ?: return
         val local = AssistantStore(path, owner, agent)
-        val loaded = runCatching { local.load() }.getOrElse {
+        val loaded = runCatching {
+            val saved = local.load()
+            if (agent) saved.reconcileRevisions(data) else saved
+        }.getOrElse {
             sessionWritable = false
             setStatus("历史文件读取失败，已停止写入", it.message)
             return
@@ -2655,12 +2925,23 @@ internal class AssistantPanel(
         selectChatBook(this, shelf, createBook, if (agent) "任务书籍" else "选择参考书籍 · 不改变会话绑定",
             allowNone = loadedBook == null) { target ->
             if (referenceId == target?.id) return@selectChatBook
+            if (planningOutline && referenceId != null && (editingTurn != null || prompt.text.isNotBlank() || attachments.isNotEmpty())) {
+                val options = arrayOf("清空输入并切换", "取消")
+                val next = target?.let { "切换到《${it.title}》" } ?: "解除书籍绑定"
+                if (JOptionPane.showOptionDialog(dialogOwner(this),
+                        "${next}会移除尚未发送的要求和 ${attachments.size} 份附件，避免将原书资料带入其他计划。\n已保存的计划和原文件不受影响。",
+                        "切换计划书籍", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options.last()) != 0) {
+                    return@selectChatBook
+                }
+                clearInput()
+            }
             referenceId = target?.id
             selections = AssistantContext()
             contextState = PickerState(); outlineState = PickerState()
             memoryScope = null; memoryEnabled.isSelected = false
             database = database.copy(sessions = database.sessions.map {
-                if (it.id == activeSession) it.copy(prefix = AssistantPrefix(), referenceOnly = it.referenceOnly.filterTo(mutableSetOf()) { key -> key.startsWith("h/") }) else it
+                if (it.id == activeSession) it.copy(prefix = AssistantPrefix(), revisionReference = null, revisionAccess = RevisionAccess(),
+                    referenceOnly = it.referenceOnly.filterTo(mutableSetOf()) { key -> key.startsWith("h/") }) else it
             })
             persist(); updateTabs(); rebuildLog()
             if (target == null) selectTab(0)
@@ -2670,6 +2951,44 @@ internal class AssistantPanel(
 
     private fun syncDesktopControls() {
         val book = book()
+        val planning = planningOutline
+        revisionButton.kind = if (planning) StudioButtonKind.PLAN else StudioButtonKind.OUTLINE
+        revisionButton.isSelected = planning
+        revisionButton.isEnabled = job == null && sessionWritable && editingTurn == null
+        revisionButton.toolTipText = when {
+            editingTurn != null -> "编辑重发沿用原任务类型"
+            planning -> "已开启计划模式，点击切回自动模式"
+            else -> "开启计划模式，预览并确认大纲更新"
+        }
+        revisionButton.accessibleContext.accessibleName = revisionButton.toolTipText
+        scopeButton.isVisible = planning
+        scopeButton.isEnabled = job == null && editingTurn == null
+        journalButton.isVisible = planning
+        journalButton.isEnabled = job == null
+        materialButton.isVisible = !planning
+        revisionSummary.isVisible = planning
+        if (planning) {
+            val original = editingTurn?.revision
+            revisionSummary.foreground = colors.accent
+            revisionSummary.text = when {
+                original != null -> "沿用《${original.input.bookTitle}》原计划范围，发送后重新分析，需再次确认写入"
+                book == null -> "请先选择任务书籍，再选择范围或添加原文。"
+                else -> book.revisionSummary(meta(), revisionReference(), session().revisionAccess, session().referenceOnly, attachments.size)
+            }
+            revisionSummary.toolTipText = revisionSummary.text + " · 先预览，确认后写入"
+        }
+        prompt.placeholderText = if (planning) "留空将$REVISION_DEFAULT" else "说点什么吧……"
+        prompt.repaint()
+        listOf(imageButton, toolsButton, styleButton, memoryButton, contextFilesButton).forEach { it.isVisible = !planning }
+        chatTools.components.first { it.name == "chat.link" }.isVisible = !planning
+        fileButton.text = if (planning) "添加原文" else "文件"
+        fileButton.toolTipText = if (planning) "完整读取纯文本，每份上限 32 MiB" else "文件"
+        pasteSource.isVisible = planning
+        estimateButton.isVisible = planning
+        estimateButton.isEnabled = job == null && sessionWritable
+        permissionButton.isEnabled = job == null
+        updateSendButton()
+        updateTabs()
         bookButton.text = book?.title ?: "选择书籍"
         bookButton.toolTipText = if (agent) "任务书籍" else "本轮参考书籍 · 会话绑定不变"
         modeButton.text = if (agent) "自动化" else "AI 聊天"
@@ -2693,7 +3012,7 @@ internal class AssistantPanel(
         historyButton.text = "会话"
         memoryButton.isEnabled = book != null
         styleButton.isEnabled = book != null
-        web.isVisible = profileWeb
+        web.isVisible = profileWeb && !planning
         if (!profileWeb) webEnabled = false
         web.kind = if (webEnabled) StudioButtonKind.TINT else StudioButtonKind.QUIET
         val countSelected = if (agent) agentSpecs.size else selectedChatTools().size
@@ -2707,16 +3026,23 @@ internal class AssistantPanel(
             clearInput(); syncDesktopControls()
         })
         attachments.forEach { file ->
+            if (planning && file.url.isEmpty() && file.mime.isEmpty()) {
+                chips.add(StudioButton(file.name.take(18), "eye", kind = StudioButtonKind.TINT, height = 28, fontSizePx = 12f) {
+                    shelfAction(this) { showRevisionText(this, file.name, file.revisionText(requireNotNull(root)), 0) }
+                }.apply { toolTipText = "查看原文 · " + file.name })
+                chips.add(studioIconButton("trash", "移除原文 · " + file.name, 28, 14) { attachments.remove(file); syncDesktopControls() })
+                return@forEach
+            }
             chips.add(StudioButton(file.name.take(18) + "  ×", kind = StudioButtonKind.TINT, height = 28, fontSizePx = 12f) {
                 attachments.remove(file); syncDesktopControls()
             }.apply { toolTipText = file.url.ifBlank { file.name } })
         }
         chips.isVisible = chips.componentCount > 0
         val task = session().extraction
-        extractionButton.isVisible = task != null && agent && job == null
+        extractionButton.isVisible = task != null && agent && job == null && !planning
         if (task != null) extractionButton.text = if (task.completed == task.total) "拆书预览" else "继续拆书 ${task.completed}/${task.total}"
         val count = session().turns.count { it.draft != null }
-        draftButton.isVisible = count > 0 && job == null
+        draftButton.isVisible = count > 0 && job == null && !planning
         draftButton.text = "未完成草稿 · $count"
         inputBody.revalidate(); inputBody.repaint()
     }
@@ -2729,6 +3055,12 @@ internal class AssistantPanel(
                 add(StudioMenuEntry.Item("任务列表", "history") { showTasks() })
                 add(StudioMenuEntry.Item("权限设置 · " + database.writePolicy.level, "shield") { permissionButton.doClick(0) })
                 add(StudioMenuEntry.Item("自动化设置", "settings") { showAgentSettings() })
+                add(StudioMenuEntry.Item("本书写入记录与回收站", "history", enabled = job == null) { openRevisionJournal() })
+                if (planningOutline) {
+                    add(StudioMenuEntry.Item("全部展开") { changeGroups(true) })
+                    add(StudioMenuEntry.Item("全部收起") { changeGroups(false) })
+                    return@buildList
+                }
                 add(StudioMenuEntry.Item("拆书与提取设定") { extractNovel() })
                 if (session().extraction != null) {
                     add(StudioMenuEntry.Item("拆书记录") {
@@ -2767,6 +3099,7 @@ internal class AssistantPanel(
         val picker = JFileChooser().apply {
             isMultiSelectionEnabled = true
             if (image) fileFilter = javax.swing.filechooser.FileNameExtensionFilter("图片", "jpg", "jpeg", "png", "gif", "webp")
+            else if (planningOutline) fileFilter = javax.swing.filechooser.FileNameExtensionFilter("纯文本原文", "txt", "md")
         }
         if (picker.showOpenDialog(dialogOwner(this)) == JFileChooser.APPROVE_OPTION) addFiles(picker.selectedFiles.toList())
     }
@@ -2775,6 +3108,9 @@ internal class AssistantPanel(
         val path = root ?: return
         shelfAction(this) {
             require(files.size + attachments.size <= 10) { "一次最多添加 10 个附件。" }
+            require(!planningOutline || files.none { it.extension.lowercase() in setOf("jpg", "jpeg", "png", "gif", "webp") }) {
+                "计划模式只接受纯文本原文。"
+            }
             attachments.addAll(files.map { cacheAttachment(path, it.toPath()) })
             syncDesktopControls()
         }
@@ -2786,6 +3122,14 @@ internal class AssistantPanel(
             override fun canImport(support: TransferSupport) =
                 support.isDataFlavorSupported(DataFlavor.javaFileListFlavor) || original.canImport(support)
             override fun importData(support: TransferSupport): Boolean {
+                if (planningOutline && !support.isDataFlavorSupported(DataFlavor.javaFileListFlavor) &&
+                    support.isDataFlavorSupported(DataFlavor.stringFlavor)) {
+                    val text = support.transferable.getTransferData(DataFlavor.stringFlavor) as String
+                    if (text.length > REVISION_GOAL_LIMIT) {
+                        shelfAction(this@AssistantPanel) { attachOriginal(text) }
+                        return true
+                    }
+                }
                 if (!support.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) return original.importData(support)
                 addFiles((support.transferable.getTransferData(DataFlavor.javaFileListFlavor) as List<*>).filterIsInstance<java.io.File>())
                 return true
@@ -2819,6 +3163,17 @@ internal class AssistantPanel(
                 }
             }
             for (turn in item.turns.asReversed()) {
+                val plan = turn.revision
+                if (plan != null) {
+                    task("计划模式 · " + turn.prompt, plan.summary + "  ·  " + timeText(turn)) {
+                        button("运行记录") { showLog(turn) }
+                        if (job == null) {
+                            button(plan.actionTitle) { openRevision(turn.id) }
+                            button("重新分析") { sendPrompt(turn.mode, turn) }
+                        }
+                    }
+                    continue
+                }
                 val record = turn.record
                 val total = record.proposalRows().size
                 val remaining = total - record.written.size
@@ -2936,14 +3291,15 @@ internal class AssistantPanel(
     }
 
     private fun editQuestion(turn: AssistantTurn) {
-        if (job != null || turn.mode != "聊天") return toast("请在普通提问上编辑重发")
+        if (job != null || turn.mode != "聊天" && turn.revision == null) return toast("请在普通提问或计划任务上编辑重发")
+        if (turn.revision != null && turn.revision.bookId != referenceId) return toast("请切回原计划书籍")
         editingTurn = turn
         prompt.text = turn.prompt
         attachments.clear(); attachments.addAll(turn.attachments)
         webEnabled = WEB in turn.tools
         if (standalone) syncDesktopControls()
         prompt.requestFocusInWindow()
-        toast("修改后发送，将在原提问处创建新分支")
+        toast(if (turn.revision != null) "发送后将重新分析，保留原清单" else "修改后发送，将在原提问处创建新分支")
     }
 
     private fun foldButton(turn: AssistantTurn, question: Boolean) =
@@ -2996,7 +3352,15 @@ internal class AssistantPanel(
             stack.add(area)
         }
         section("请求与用量", record.log.substringBefore("\n推理\n"))
-        section("预设与上下文 · 完整请求", record.request)
+        section(if (turn.revision != null) "本次资料" else "预设与上下文 · 完整请求", record.request)
+        turn.revision?.let { task ->
+            section("已保存的分析批次", task.progress.completed.mapIndexed { i, part -> "第 ${i + 1} 批 · ${part.stage}" }.joinToString("\n"))
+            task.review?.let { review ->
+                section("大纲写入记录", review.receipts.mapIndexed { i, receipt ->
+                    if (review.commits.getOrNull(i) in task.undone) "已撤销 · 原回执：$receipt" else receipt
+                }.joinToString("\n"))
+            }
+        }
         section("本轮提示词", record.round)
         section("工具日志", record.calls.joinToString("\n\n") { it.name + "\n" + it.arguments })
         if (agent) section("写入记录", record.proposalRows().mapIndexed { i, row ->

@@ -30,7 +30,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -207,6 +209,21 @@ class AgentConversationUiTest {
     }
 
     @Test
+    fun expandedReplyDistinguishesUnknownCacheFromZeroAndKeepsReadCountWithoutInput() {
+        val usage = mutableStateOf(assistant.copy(cachedTokens = AgentMessage.CACHE_TOKENS_UNKNOWN))
+        composeRule.setContent { MaterialTheme { Message(message = usage.value) } }
+        composeRule.onNodeWithText("缓存读取 Token：未知", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("缓存命中率：暂无供应商数据", substring = true).assertIsDisplayed()
+
+        composeRule.runOnIdle { usage.value = assistant.copy(cachedTokens = 0) }
+        composeRule.onNodeWithText("缓存命中率：0%", substring = true).assertIsDisplayed()
+
+        composeRule.runOnIdle { usage.value = assistant.copy(promptTokens = AgentMessage.PROMPT_TOKENS_UNKNOWN) }
+        composeRule.onNodeWithText("缓存读取 Token：690", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("缓存命中率：统计口径不完整", substring = true).assertIsDisplayed()
+    }
+
+    @Test
     fun narrowCollapsedReplyWrapsUsageAndKeepsUnknownCacheDistinctFromZero() {
         composeRule.setContent {
             MaterialTheme {
@@ -238,7 +255,9 @@ class AgentConversationUiTest {
         composeRule.onNodeWithContentDescription("下一版本").assertIsDisplayed().performClick()
         composeRule.onNodeWithContentDescription("收起").assertIsDisplayed().performClick()
         screenshot("narrow-toolbar")
-        composeRule.onNodeWithContentDescription("删除").performScrollTo().assertIsDisplayed()
+        // 只横滑左侧工具区；在部分密度下 performScrollTo 会反复尝试对齐不足一像素的边缘。
+        composeRule.onNode(hasScrollAction()).performTouchInput { swipeLeft() }
+        composeRule.onNodeWithContentDescription("删除").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("收起").assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(listOf("previous", "next", "collapse"), actions) }
     }

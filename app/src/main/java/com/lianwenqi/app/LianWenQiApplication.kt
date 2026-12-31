@@ -2,6 +2,7 @@ package com.lianwenqi.app
 
 import android.app.Application
 import android.content.Context
+import com.lianwenqi.app.about.FirstUseConsent
 import com.lianwenqi.app.agent.context.AgentContextAssembler
 import com.lianwenqi.app.agent.context.AgentContextCompressor
 import com.lianwenqi.app.agent.context.AgentReferenceResolver
@@ -569,7 +570,12 @@ class AppContainer(val app: Application) {
         }
     )
 
+    val revisionService = com.lianwenqi.app.agent.revision.RevisionService(
+        database, prefs, AttachmentStore(context), aiClient
+    ) { id -> configRepository.endpointFor(id, resolvedSystemPrompt = "") }
+
     val agentExecutionEngine: AgentExecutionEngine = AgentExecutionEngine(
+        revisions = revisionService,
         tasks = agentTaskRepository,
         nodes = agentExecutionNodeRepository,
         toolExecutions = agentToolExecutionRepository,
@@ -646,12 +652,22 @@ class AppContainer(val app: Application) {
 }
 
 class LianWenQiApplication : Application() {
-    lateinit var container: AppContainer
-        private set
+    internal val firstUseConsent by lazy { FirstUseConsent(noBackupFilesDir) }
+    val container by lazy { AppContainer(this) }
+
+    @Volatile private var acceptedTerms = false
+    val hasAcceptedTerms: Boolean get() = acceptedTerms
 
     override fun onCreate() {
         super.onCreate()
-        container = AppContainer(this)
+        startIfAccepted()
+    }
+
+    /** 进程启动和首次确认落盘后共用此入口，避免重复注册扫描或恢复任务。 */
+    @Synchronized
+    fun startIfAccepted() {
+        if (acceptedTerms || !firstUseConsent.isAccepted()) return
+        acceptedTerms = true
         container.appScope.launch {
             container.prefs.initializePersonaPreferences(
                 existingUser = container.prefs.manualVersion.first() > 0 ||
@@ -681,3 +697,7 @@ class LianWenQiApplication : Application() {
 
 val Context.appContainer: AppContainer
     get() = (applicationContext as LianWenQiApplication).container
+
+/** 已排队的后台任务可在没有 Activity 的情况下启动，检查时不应初始化容器。 */
+internal val Context.firstUseAccepted: Boolean
+    get() = (applicationContext as? LianWenQiApplication)?.hasAcceptedTerms == true

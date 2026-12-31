@@ -51,6 +51,49 @@ class AiClient(
             .build()
     }
 
+    // A plan batch consumes one durable send permit. Even a 503 Retry-After: 0 must not replay it.
+    private class SingleSend {
+        val used = java.util.concurrent.atomic.AtomicBoolean(false)
+    }
+    private val singleSendClient by lazy {
+        client.newBuilder().retryOnConnectionFailure(false)
+            .readTimeout(15, TimeUnit.MINUTES)
+            .callTimeout(client.callTimeoutMillis.takeIf { it > 0 }?.toLong() ?: TimeUnit.MINUTES.toMillis(20), TimeUnit.MILLISECONDS)
+            .followRedirects(false).followSslRedirects(false)
+            .addNetworkInterceptor { chain ->
+                val request = chain.request()
+                if (request.tag(SingleSend::class.java)?.used?.compareAndSet(false, true) != true) {
+                    throw IOException("计划请求禁止重复发送")
+                }
+                chain.proceed(request)
+            }.build()
+    }
+
+    /** Fixed, non-streaming, no tools/search, no fallback or auto-continuation. */
+    internal suspend fun revisionOnce(endpoint: ModelEndpoint, turns: List<ChatTurn>): AiResult = requestGuard.withRequest {
+        withContext(Dispatchers.IO) {
+            require(endpoint.blockedReason == null && endpoint.apiKey.isNotBlank() && endpoint.provider.baseUrl.isNotBlank())
+            // 不能让扩展思考把本批的输出上限重新抬高；仅在本请求预算不足时关闭。
+            val fitsThinking = endpoint.apiType != ApiType.ANTHROPIC_MESSAGES ||
+                reasoningFields(endpoint, endpoint.apiType).requiredMaxTokens <= endpoint.maxTokens
+            val target = endpoint.copy(systemPrompt = "", forceEnglishThinking = false, requestWebSearch = false,
+                reasoningEnabled = endpoint.reasoningEnabled && fitsThinking)
+            val template = generationTemplate(target, currentCoroutineContext()[AiConversation]).newBuilder()
+                .tag(SingleSend::class.java, SingleSend()).build()
+            try {
+                when (target.apiType) {
+                    ApiType.CHAT_COMPLETIONS -> chatCompletions(template, target, turns, emptyList(), false, true, false, null)
+                    ApiType.RESPONSES -> responses(template, target, turns, emptyList(), true)
+                    ApiType.ANTHROPIC_MESSAGES -> anthropicMessages(template, target, turns, emptyList(), true)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AiResult.fail(AiError.fromThrowable(e))
+            }
+        }
+    }
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = false
@@ -365,7 +408,8 @@ class AiClient(
     private suspend fun <T> executeWithBody(
         request: Request, waitWithoutTimeout: Boolean, read: (Response) -> T
     ): T = suspendCancellableCoroutine { cont ->
-        val transport = if (waitWithoutTimeout) nonStreamingClient else client
+        val transport = if (request.tag(SingleSend::class.java) != null) singleSendClient
+            else if (waitWithoutTimeout) nonStreamingClient else client
         val call = transport.generationCall(request)
         cont.invokeOnCancellation { call.cancel() }
         try {
@@ -676,7 +720,7 @@ class AiClient(
                 return@executeWithBody AiResult.fail(errorForStatus(resp.code, resp.body?.string().orEmpty().take(300)))
             }
             val source = resp.body?.source() ?: return@executeWithBody invalidChatReply("接口没有返回响应内容")
-            val result = readChatReply(source, context, turns, tools, waitWithoutTimeout, onDelta.takeIf { stream })
+            val result = readChatReply(source, context, turns, tools, waitWithoutTimeout, onDelta.takeIf { stream }, template.tag(SingleSend::class.java) != null)
             logCacheDiagnostics(
                 endpoint, streaming = stream, result = result, resp = resp, turns = turns,
                 fullRequestBody = bodyText, toolsText = toolsText(payload.tools),
@@ -713,7 +757,8 @@ class AiClient(
         turns: List<ChatTurn>,
         tools: List<AiToolSpec>,
         waitWithoutTimeout: Boolean,
-        onDelta: ((String, String) -> Unit)?
+        onDelta: ((String, String) -> Unit)?,
+        strictEnd: Boolean
     ): AiResult {
         val content = StringBuilder()
         val reasoning = StringBuilder()
@@ -722,6 +767,7 @@ class AiClient(
         val usageAcc = StreamUsageAccumulator()
         val idleGuard = if (waitWithoutTimeout) null else StreamIdleGuard(STREAM_IDLE_TIMEOUT_MS)
         var sawEvent = false
+        var explicitStop = false
         var terminated = false
         var truncated = false
         while (true) {
@@ -776,8 +822,9 @@ class AiClient(
                 choice?.message?.refused == true || choice?.delta?.refused == true
             }
             if (stopped != null) return stoppedResponse(stopped)
+            if (choice?.finishReason == "stop") explicitStop = true
             if (!choice?.finishReason.isNullOrBlank()) terminated = true
-            if (choice?.finishReason == "length") truncated = true
+            if (choice?.finishReason == "length" || (strictEnd && !choice?.finishReason.isNullOrBlank() && choice?.finishReason != "stop")) truncated = true
             val delta = choice?.delta
             val message = choice?.message
             val dc = content.appendReply(delta?.content, message?.content, choice?.text)
@@ -814,13 +861,13 @@ class AiClient(
                 else "会话响应中没有正文，请检查模型和接口类型"
             return invalidChatReply(hint, reasoning = reasoning.toString())
         }
-        val usage = usageAcc.chatUsage
+        val usage = CacheUsageParser.fromChatCompletion(usageAcc.chatUsage)
         return AiResult.ok(
             finalText, reasoning.toString(),
-            usage?.promptTokens ?: estimateTokens(turns.joinToString("") { it.content }),
-            usage?.completionTokens ?: estimateTokens(finalText + reasoning),
-            CacheUsageParser.fromChatCompletion(usage), finalCalls,
-            leakedToolSyntax = leaked, truncated = truncated
+            usage.promptTokens ?: estimateTokens(turns.joinToString("") { it.content }),
+            usage.completionTokens ?: estimateTokens(finalText + reasoning),
+            usage, finalCalls,
+            leakedToolSyntax = leaked, truncated = truncated || (strictEnd && !explicitStop)
         )
     }
 
@@ -856,7 +903,9 @@ class AiClient(
             )
             val stopped = responsesStopKind(parsed)
             if (stopped != null) return stoppedResponse(stopped, content, reasoning)
-            val outputLimited = parsed.status == "incomplete" && parsed.incompleteDetails?.reason == "max_output_tokens"
+            val outputLimited = (parsed.status == "incomplete" && parsed.incompleteDetails?.reason == "max_output_tokens") ||
+                (template.tag(SingleSend::class.java) != null && parsed.status != "completed")
+            val usage = CacheUsageParser.fromResponses(parsed.usage)
             val result = if (content.isBlank() && calls.isEmpty()) {
                 if (outputLimited) AiResult.failPartial(
                     AiError.OutputLimit(),
@@ -866,9 +915,9 @@ class AiClient(
             } else AiResult.ok(
                 content,
                 reasoning,
-                parsed.usage?.inputTokens ?: estimateTokens(turns.joinToString("") { it.content }),
-                parsed.usage?.outputTokens ?: estimateTokens(content + reasoning),
-                CacheUsageParser.fromResponses(parsed.usage),
+                usage.promptTokens ?: estimateTokens(turns.joinToString("") { it.content }),
+                usage.completionTokens ?: estimateTokens(content + reasoning),
+                usage,
                 calls,
                 leakedToolSyntax = leaked,
                 truncated = outputLimited
@@ -1014,13 +1063,13 @@ class AiClient(
                     AiError.OutputLimit(), reasoning = reasoning.toString(), truncated = true
                 ) else AiResult.fail("模型返回为空")
             }
-            val usage = usageAcc.responsesUsage
+            val usage = CacheUsageParser.fromResponses(usageAcc.responsesUsage)
             val result = AiResult.ok(
                 finalText,
                 reasoning.toString(),
-                usage?.inputTokens ?: estimateTokens(turns.joinToString("") { it.content }),
-                usage?.outputTokens ?: estimateTokens(finalText + reasoning),
-                CacheUsageParser.fromResponses(usage),
+                usage.promptTokens ?: estimateTokens(turns.joinToString("") { it.content }),
+                usage.completionTokens ?: estimateTokens(finalText + reasoning),
+                usage,
                 finalCalls,
                 leakedToolSyntax = leaked,
                 truncated = truncated
@@ -1162,21 +1211,17 @@ class AiClient(
                     truncated = true
                 ) else AiResult.fail("模型返回为空")
             }
-            val u = parsed.usage
-            // 分母只在供应商明确返回 input_tokens 时成立；缺失时保持未知，绝不用 0 补，
-            // 否则「纯缓存读取」会被错误算成 100%。本地估算只用于展示，不进入命中率。
-            val totalInput = u?.inputTokens?.let { input ->
-                input + (u.cacheReadInputTokens ?: 0) + (u.cacheCreationInputTokens ?: 0)
-            }
+            val usage = CacheUsageParser.fromAnthropic(parsed.usage)
             val result = AiResult.ok(
                 content,
                 reasoning,
-                totalInput ?: estimateTokens(turns.joinToString("") { it.content }),
-                u?.outputTokens ?: estimateTokens(content + reasoning),
-                CacheUsageParser.fromAnthropic(u),
+                usage.promptTokens ?: estimateTokens(turns.joinToString("") { it.content }),
+                usage.completionTokens ?: estimateTokens(content + reasoning),
+                usage,
                 finalCalls,
                 leakedToolSyntax = leaked,
-                truncated = parsed.stopReason == "max_tokens"
+                truncated = parsed.stopReason == "max_tokens" ||
+                    (template.tag(SingleSend::class.java) != null && parsed.stopReason !in listOf("end_turn", "stop_sequence"))
             )
             logCacheDiagnostics(
                 endpoint, streaming = false, result = result, resp = resp, turns = turns,
@@ -1302,17 +1347,13 @@ class AiClient(
                     truncated = true
                 ) else AiResult.fail("模型返回为空")
             }
-            val u = usageAcc.anthropicUsage
-            // 同非流式：input_tokens 缺失时分母未知，不参与命中率计算
-            val totalInput = u?.inputTokens?.let { input ->
-                input + (u.cacheReadInputTokens ?: 0) + (u.cacheCreationInputTokens ?: 0)
-            }
+            val usage = CacheUsageParser.fromAnthropic(usageAcc.anthropicUsage)
             val result = AiResult.ok(
                 finalText,
                 reasoning.toString(),
-                totalInput ?: estimateTokens(turns.joinToString("") { it.content }),
-                u?.outputTokens?.takeIf { it > 0 } ?: estimateTokens(finalText + reasoning),
-                CacheUsageParser.fromAnthropic(u),
+                usage.promptTokens ?: estimateTokens(turns.joinToString("") { it.content }),
+                usage.completionTokens?.takeIf { it > 0 } ?: estimateTokens(finalText + reasoning),
+                usage,
                 finalCalls,
                 leakedToolSyntax = leaked,
                 truncated = truncated

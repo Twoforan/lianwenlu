@@ -36,6 +36,7 @@ internal data class DesktopBackup(
                 chapters = book.chapters.map { it.copy(summary = if (summaries) it.summary else "", content = if (body) it.content else "") }
             ), meta = meta.copy(
                 outlineHistory = if (outlines) meta.outlineHistory else OutlineHistory(),
+                revisionJournal = if (outlines) meta.revisionJournal.withoutApprovals() else RevisionJournal(),
                 outlineTemplates = if (outlines) meta.outlineTemplates else emptyMap(),
                 outlineCategoryOrder = if (outlines) meta.outlineCategoryOrder else emptyList(),
                 volumeSummaries = if (summaries) meta.volumeSummaries else emptyMap(),
@@ -57,7 +58,8 @@ internal fun backupSnapshot(library: Library, ai: AiSettings?): DesktopBackup = 
     val state = data.state
     val books = library.shelf().map { book ->
         val meta = data.meta(book.id)
-        BackupBook(book, meta.copy(groupId = null, coverPath = null, model = "", chapterCursors = emptyMap()),
+        BackupBook(book, meta.copy(groupId = null, coverPath = null, model = "", chapterCursors = emptyMap(),
+            revisionJournal = meta.revisionJournal.withoutApprovals()),
             state.groups.find { it.id == meta.groupId }?.name)
     }
     DesktopBackup(1, books, state.styles, AssistantStyles(library.root).load(), ai?.catalog?.templates.orEmpty(),
@@ -115,7 +117,7 @@ internal fun readBackup(path: Path): DesktopBackup = ZipInputStream(Files.newInp
     val archive = Json.decodeFromStream<DesktopBackup>(input)
     require(input.read() == -1 && zip.nextEntry == null && archive.version == 1) { "备份版本或内容不受支持。" }
     require(archive.books.distinctBy { it.book.id }.size == archive.books.size) { "备份里有重复书稿。" }
-    archive.books.forEach { it.book.validated() }
+    archive.books.forEach { it.meta.revisionJournal.checkArchives(it.book.validated()) }
     ProfileCatalog(templates = archive.templates).normalized()
     archive
 }

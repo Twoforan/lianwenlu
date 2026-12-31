@@ -1,5 +1,8 @@
 package com.lianwenqi.app.ui.screens
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.lianwenqi.app.ui.theme.uiBorder
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -27,12 +30,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -45,9 +50,13 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.lianwenqi.app.ui.theme.appColors
 import com.lianwenqi.app.util.ReaderBackgroundType
-import com.lianwenqi.app.util.ReaderSettings
+import com.lianwenqi.app.util.ReaderImport
+import com.lianwenqi.app.util.ReadingBackground
 import com.lianwenqi.app.util.StyleSettings
 import com.lianwenqi.app.util.readerBackgroundModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 底部三个主入口（进度 / 设置 / 样式），再次点击当前入口即收起 */
 const val READER_PANEL_PROGRESS = "progress"
@@ -55,14 +64,33 @@ const val READER_PANEL_CATALOG = "catalog"
 const val READER_PANEL_SETTINGS = "settings"
 const val READER_PANEL_STYLE = "style"
 
-/** 阅读区背景：纯色或图片（图片上覆盖极淡白纱保证正文可读，不遮挡文字） */
+/** 在页面上注册选择器，样式面板收起后仍可接收系统返回的图片。 */
 @Composable
-fun ReaderBackgroundLayer(style: StyleSettings, reader: ReaderSettings, onReady: () -> Unit = {}) {
-    Box(Modifier.fillMaxSize()) {
-        val model = if (reader.backgroundType == ReaderBackgroundType.IMAGE) {
-            readerBackgroundModel(reader.backgroundImage, reader.importedImages)
-        } else {
-            null
+internal fun rememberBackgroundImagePicker(onImported: (String) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch(Dispatchers.Main.immediate) {
+            val result = withContext(Dispatchers.IO) { ReaderImport.importImage(context, uri) }
+            Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+            result.entry?.let(onImported)
+        }
+    }
+    return {
+        runCatching { picker.launch(arrayOf("image/*")) }.onFailure {
+            Toast.makeText(context, "无法打开图片选择器", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+/** 阅读和编辑共用纸面。加载中、文件丢失或解码失败时保留该页的纯色。 */
+@Composable
+internal fun ReaderBackgroundLayer(style: StyleSettings, background: ReadingBackground, onReady: () -> Unit = {}) {
+    Box(Modifier.fillMaxSize().background(Color(style.backgroundColor))) {
+        val model = remember(background) {
+            if (background.type == ReaderBackgroundType.IMAGE) {
+                readerBackgroundModel(background.image, background.importedImages)
+            } else null
         }
         if (model != null) {
             // 仿真翻页会把这一层连同正文一起渲染进软件 Bitmap，
@@ -73,26 +101,24 @@ fun ReaderBackgroundLayer(style: StyleSettings, reader: ReaderSettings, onReady:
             val request = remember(context, model) {
                 ImageRequest.Builder(context).data(model).allowHardware(false).build()
             }
+            var loaded by remember(request) { mutableStateOf(false) }
             AsyncImage(
                 model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                onSuccess = { onReady() },
-                onError = { onReady() },
+                onSuccess = { loaded = true; onReady() },
+                onError = { loaded = false; onReady() },
                 modifier = Modifier.fillMaxSize()
             )
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(appColors.surface.copy(alpha = 0.22f))
-            )
+            if (loaded) {
+                // 深色纸面切换到浅色图片时，保留已选的浅色文字和光标。
+                val tint = if (Color(style.textColor).luminance() > 0.6f) {
+                    Color.Black.copy(alpha = 0.65f)
+                } else appColors.surface.copy(alpha = 0.22f)
+                Box(Modifier.fillMaxSize().background(tint))
+            }
         } else {
             SideEffect { onReady() }
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color(style.backgroundColor))
-            )
         }
     }
 }

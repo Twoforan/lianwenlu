@@ -134,7 +134,8 @@ data class AgentSession(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     /** 最近一条消息时间；0 表示尚无消息 */
-    val lastMessageAt: Long = 0
+    val lastMessageAt: Long = 0,
+    @androidx.room.ColumnInfo(defaultValue = "0") val revisionMode: Boolean = false
 ) {
     companion object {
         const val DEFAULT_TITLE = "新任务"

@@ -7,6 +7,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
+import com.lianwenqi.app.agent.revision.*
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.lianwenqi.app.agent.data.dao.AgentDao
 import com.lianwenqi.app.agent.data.dao.AgentReadDao
@@ -120,7 +121,7 @@ import kotlinx.coroutines.flow.flowOf
         AgentSession::class,
         AgentMessage::class,
         AgentSessionReference::class,
-        AgentTask::class,
+        AgentTask::class, RevisionPart::class, RevisionJournal::class,
         AgentExecutionNode::class,
         AgentToolExecution::class,
         AgentEvent::class,
@@ -143,7 +144,7 @@ import kotlinx.coroutines.flow.flowOf
         LanIdentity::class,
         LanBaseline::class
     ],
-    version = 48,
+    version = 49,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -175,6 +176,7 @@ abstract class AppDatabase : RoomDatabase() {
     /** Agent 独立会话 / 消息 / 资料引用；与普通聊天表完全分离 */
     abstract fun agentDao(): AgentDao
     /** Agent 任务 / 执行节点 / 工具执行 / 事件 */
+    abstract fun revisionDao(): RevisionDao
     abstract fun agentTaskDao(): AgentTaskDao
     /** F4 只读工具专用查询 */
     abstract fun agentReadDao(): AgentReadDao
@@ -1436,6 +1438,7 @@ abstract class AppDatabase : RoomDatabase() {
         internal val MIGRATION_46_47: Migration = ReaderNoteMigration46To47
 
         /** 47 → 48：独立的大纲版本。只登记新建书籍，不能拿旧书现状回填原始设定。 */
+        internal val MIGRATION_48_49: Migration = RevisionMigration
         internal val MIGRATION_47_48: Migration = OutlineVersionMigration47To48
 
         /**
@@ -1465,7 +1468,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "lianwenqi.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39, MIGRATION_39_40, MIGRATION_40_41, MIGRATION_41_42, MIGRATION_42_43, MIGRATION_43_44, MIGRATION_44_45, MIGRATION_45_46, MIGRATION_46_47, MIGRATION_47_48).addCallback(REPAIR_OVERSIZED_ROWS).build().also {
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39, MIGRATION_39_40, MIGRATION_40_41, MIGRATION_41_42, MIGRATION_42_43, MIGRATION_43_44, MIGRATION_44_45, MIGRATION_45_46, MIGRATION_46_47, MIGRATION_47_48, MIGRATION_48_49).addCallback(REPAIR_OVERSIZED_ROWS).build().also {
                     val prefs = Prefs(context.applicationContext)
                     it.manualBookId = prefs.manualBookId
                     it.outlineVersionPrefs = prefs

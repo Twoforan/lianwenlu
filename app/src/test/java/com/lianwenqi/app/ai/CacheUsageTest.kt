@@ -232,6 +232,58 @@ class CacheUsageTest {
         assertTrue(!usage.usageReported)
     }
 
+    @Test
+    fun proxyChatDistinguishesTotalPromptAndRawAnthropicInput() {
+        val reported = chatUsage(
+            """{"usage":{"prompt_tokens":2000,"cache_read_input_tokens":"1500","cache_creation_input_tokens":400}}"""
+        )
+        val raw = chatUsage(
+            """{"usage":{"input_tokens":100,"cache_read_input_tokens":1500,"cache_creation_input_tokens":400}}"""
+        )
+        assertEquals(reported, raw)
+        assertEquals(2000, reported.promptTokens)
+        assertEquals(1500, reported.cachedTokens)
+        assertEquals(400, reported.cacheCreationTokens)
+        assertEquals(CacheUsageParser.FIELD_ANTHROPIC_CACHE_READ, reported.cacheField)
+        assertNull(chatUsage("""{"usage":{"cache_read_input_tokens":1500}}""").promptTokens)
+        assertNull(chatUsage("""{"usage":{"prompt_tokens":2000,"cache_creation_input_tokens":400}}""").cachedTokens)
+    }
+
+    @Test
+    fun mixedProtocolCountersKeepNativeZeroAndIgnoreInvalidAliases() {
+        val chat = chatUsage(
+            """{"usage":{"prompt_tokens":2000,"input_tokens":20,"completion_tokens":0,"output_tokens":5,
+                "prompt_tokens_details":{"cached_tokens":0},"cache_read_input_tokens":1500}}"""
+        )
+        assertEquals(2000, chat.promptTokens)
+        assertEquals(0, chat.completionTokens)
+        assertEquals(0, chat.cachedTokens)
+        assertTrue(chat.cacheConflicts.single().contains("usage.cache_read_input_tokens=1500"))
+        val responses = responsesUsage(
+            """{"usage":{"input_tokens":2000,"prompt_tokens":20,"output_tokens":0,"completion_tokens":5,
+                "input_tokens_details":{"cached_tokens":"unknown"},"cache_read_input_tokens":1500}}"""
+        )
+        assertEquals(2000, responses.promptTokens)
+        assertEquals(0, responses.completionTokens)
+        assertEquals(1500, responses.cachedTokens)
+        assertNull(chatUsage("""{"usage":{"cache_read_input_tokens":-1}}""").cachedTokens)
+    }
+
+    @Test
+    fun anthropicProxyCombinesMessageAndEventUsageAndPreservesExplicitZero() {
+        val acc = StreamUsageAccumulator()
+        acc.onAnthropicEvent(json.decodeFromString(AnthropicStreamEvent.serializer(),
+            """{"type":"message_start","message":{"usage":{"prompt_tokens":2000}},
+                "usage":{"prompt_tokens_details":{"cached_tokens":1500},"completion_tokens":10}}"""))
+        val usage = CacheUsageParser.fromAnthropic(acc.anthropicUsage)
+        assertEquals(2000, usage.promptTokens)
+        assertEquals(1500, usage.cachedTokens)
+        assertEquals(10, usage.completionTokens)
+        assertEquals(0, anthropicUsage(
+            """{"usage":{"input_tokens":100,"cache_read_input_tokens":0,"cached_tokens":80}}"""
+        ).cachedTokens)
+    }
+
     // ---------------- 流式累积 ----------------
 
     private fun chatChunk(body: String): ChatCompletionChunk =

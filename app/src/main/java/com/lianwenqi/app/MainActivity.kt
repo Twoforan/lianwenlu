@@ -17,9 +17,11 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.lianwenqi.app.background.style.StyleDistillationNotifications
 import com.lianwenqi.app.ui.navigation.RootNavHost
+import com.lianwenqi.app.ui.screens.FirstUseDialog
 import com.lianwenqi.app.ui.theme.LianWenQiTheme
 import com.lianwenqi.app.ui.theme.ThemeAccent
 import kotlinx.coroutines.CancellationException
@@ -27,6 +29,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var openDistillationRequest by mutableLongStateOf(0L)
+    private var termsAccepted by mutableStateOf(false)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -43,6 +46,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        termsAccepted = applicationContext.firstUseAccepted
+        if (!termsAccepted) return
+        refreshForegroundTasks()
+    }
+
+    private fun refreshForegroundTasks() {
         // 从系统授权页或后台返回时重新校验；撤权不能继续显示为已启用。
         val container = applicationContext.appContainer
         container.backgroundRunningController.refresh()
@@ -61,7 +70,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         consumeDistillationIntent(intent)
+        val app = application as LianWenQiApplication
+        termsAccepted = app.hasAcceptedTerms
         setContent {
+            if (!termsAccepted) {
+                LianWenQiTheme {
+                    FirstUseDialog(
+                        consent = app.firstUseConsent,
+                        onDecline = ::finish,
+                        onAccepted = {
+                            app.startIfAccepted()
+                            termsAccepted = app.hasAcceptedTerms
+                            if (termsAccepted) refreshForegroundTasks()
+                        }
+                    )
+                }
+                return@setContent
+            }
             val prefs = applicationContext.appContainer.prefs
             val night by prefs.nightMode.collectAsState(initial = false)
             val accentId by prefs.themeAccentId.collectAsState(initial = null)

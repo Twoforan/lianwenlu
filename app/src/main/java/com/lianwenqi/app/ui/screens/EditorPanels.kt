@@ -78,6 +78,7 @@ import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.data.entity.OutlineCategory
 import com.lianwenqi.app.data.entity.OutlineItem
 import com.lianwenqi.app.data.entity.Volume
+import com.lianwenqi.app.util.ReadingBackground
 import com.lianwenqi.app.util.StyleSettings
 import com.lianwenqi.app.ui.components.DeleteConfirmDialog
 import com.lianwenqi.app.util.IMPORTED_FONT_PREFIX
@@ -152,14 +153,17 @@ private fun EditorPanelSlider(
 fun StylePanel(
     style: StyleSettings,
     importedFonts: Set<String>,
+    background: ReadingBackground,
     onStyle: ((StyleSettings) -> StyleSettings) -> Unit,
+    onBackground: (ReadingBackground) -> Unit,
     onImportFont: () -> Unit,
-    onDeleteFont: (String) -> Unit
+    onDeleteFont: (String) -> Unit,
+    onImportImage: () -> Unit,
+    onDeleteImage: (String) -> Unit
 ) {
     var showAllFonts by remember { mutableStateOf(false) }
     var pendingDeleteFont by remember { mutableStateOf<String?>(null) }
     var textColorDialog by remember { mutableStateOf(false) }
-    var bgColorDialog by remember { mutableStateOf(false) }
     val primaryFonts = listOf("默认", "楷体", "衬线", "宋体")
     val extraFonts = listOf("等宽", "手写")
     val importedFontChoices = importedFonts.sortedBy(::importedName).map { spec ->
@@ -292,8 +296,12 @@ fun StylePanel(
             onStyle { it.copy(textColor = color) }
         }
         HorizontalDivider(color = appColors.divider)
-        EditorPanelColorSection("阅读背景", BgColors, style.backgroundColor, onCustom = { bgColorDialog = true }) { color ->
-            onStyle { it.copy(backgroundColor = color) }
+        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+            ReadingBackgroundSection(
+                style = style, background = background,
+                onStyle = onStyle, onBackground = onBackground,
+                onImportImage = onImportImage, onDeleteImage = onDeleteImage
+            )
         }
     }
 
@@ -305,16 +313,6 @@ fun StylePanel(
                 textColorDialog = false
             },
             onDismiss = { textColorDialog = false }
-        )
-    }
-    if (bgColorDialog) {
-        ReaderColorPickerDialog(
-            title = "自定义阅读背景", initial = style.backgroundColor,
-            onConfirm = { color ->
-                onStyle { it.copy(backgroundColor = color) }
-                bgColorDialog = false
-            },
-            onDismiss = { bgColorDialog = false }
         )
     }
     pendingDeleteFont?.let { spec ->

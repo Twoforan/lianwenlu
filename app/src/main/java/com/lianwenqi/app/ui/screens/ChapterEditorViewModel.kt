@@ -17,6 +17,7 @@ import com.lianwenqi.app.data.entity.StyleTag
 import com.lianwenqi.app.data.entity.Volume
 import com.lianwenqi.app.data.style.SummarySentence
 import com.lianwenqi.app.util.FormatSettings
+import com.lianwenqi.app.util.ReadingBackground
 import com.lianwenqi.app.util.StyleSettings
 import com.lianwenqi.app.util.TextTool
 import com.lianwenqi.app.util.readerFontFamily
@@ -74,6 +75,8 @@ class ChapterEditorViewModel(
     internal val contentWrites = GeneratedContentWrites(container)
     val format: StateFlow<FormatSettings> =
         prefs.format.stateIn(viewModelScope, SharingStarted.Eagerly, FormatSettings())
+
+    val background = prefs.editorBackground.stateIn(viewModelScope, SharingStarted.Eagerly, ReadingBackground())
 
     val importedFonts: StateFlow<Set<String>> =
         prefs.readerSettings
@@ -227,6 +230,14 @@ class ChapterEditorViewModel(
     fun updateStyle(block: (StyleSettings) -> StyleSettings) = viewModelScope.launch {
         prefs.updateStyle(block)
     }
+
+    fun setBackground(background: ReadingBackground) = viewModelScope.launch {
+        prefs.setEditorBackground(background)
+    }
+
+    fun addImportedImage(spec: String) = viewModelScope.launch { prefs.addImportedImage(spec, forEditor = true) }
+
+    fun removeImportedImage(spec: String) = viewModelScope.launch { prefs.removeImportedImage(spec) }
 
     fun addImportedFont(spec: String) = viewModelScope.launch {
         prefs.addImportedFont(spec)

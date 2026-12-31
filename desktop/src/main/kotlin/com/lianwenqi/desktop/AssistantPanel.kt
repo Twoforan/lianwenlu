@@ -1,6 +1,8 @@
 package com.lianwenqi.desktop
 
 import com.lianwenqi.app.ai.OpenCodeGo
+import com.lianwenqi.app.ai.ReasoningLevel
+import com.lianwenqi.app.ai.reasoningPlan
 import com.lianwenqi.desktop.EditorUi.accent
 import com.lianwenqi.desktop.EditorUi.area
 import com.lianwenqi.desktop.EditorUi.ink
@@ -76,15 +78,23 @@ internal enum class Api(val route: String) {
     fun requestMessages(base: String, model: String, key: String, messages: List<Pair<String, String>>,
                         streaming: Boolean = false, temperature: Double = 0.8, maxTokens: Int = 4096,
                         tools: Set<String> = emptySet(), images: List<String> = emptyList(), imageIndex: Int = messages.lastIndex,
-                        reasoning: Thinking? = null, conversationKey: String? = null): HttpRequest {
+                        reasoning: Thinking? = null, conversationKey: String? = null,
+                        includeStreamUsage: Boolean = true, strictOutputLimit: Boolean = false): HttpRequest {
         val prompt = messages.lastOrNull()?.second.orEmpty()
         require(model.isNotBlank() && prompt.isNotBlank()) { "请填写模型名称和写作要求。" }
         val payload = buildJsonObject {
             put("model", model.trim())
             put("stream", streaming)
-            val budget = reasoning?.write(this, this@Api, model) ?: 0
+            if (this@Api == Chat && streaming && includeStreamUsage) {
+                put("stream_options", buildJsonObject { put("include_usage", true) })
+            }
+            // A revision batch must stay inside its remaining window even with extended thinking.
+            val budget = reasoning?.takeUnless {
+                strictOutputLimit && this@Api == Anthropic &&
+                    ReasoningLevel.budgetTokens(reasoningPlan(model, it.level).level) + 1024 > maxTokens
+            }?.write(this, this@Api, model) ?: 0
             if (budget == 0) put("temperature", if (this@Api == Anthropic) temperature.coerceAtMost(1.0) else temperature)
-            if (this@Api == Anthropic) put("max_tokens", maxOf(maxTokens.takeIf { it > 0 } ?: 8192, budget + 1024))
+            if (this@Api == Anthropic) put("max_tokens", if (strictOutputLimit) maxTokens else maxOf(maxTokens.takeIf { it > 0 } ?: 8192, budget + 1024))
             else if (maxTokens > 0) put(if (this@Api == Responses) "max_output_tokens" else "max_tokens", maxTokens)
             if (tools.isNotEmpty()) put("tools", JsonArray(tools.map { chatTool(this@Api, it) }))
             if (this@Api == Anthropic) {
@@ -132,8 +142,9 @@ internal enum class Api(val route: String) {
             .POST(HttpRequest.BodyPublishers.ofString(payload.toString())).build()
     }
 
-    fun extract(raw: String): String {
-        val response = Json.parseToJsonElement(raw) as JsonObject
+    fun extract(raw: String): String = extract(Json.parseToJsonElement(raw) as JsonObject)
+
+    fun extract(response: JsonObject): String {
         fun JsonObject.text(name: String) = (get(name) as? JsonPrimitive)?.takeIf { it.isString }?.content
         val answer = when (this) {
             Chat -> {

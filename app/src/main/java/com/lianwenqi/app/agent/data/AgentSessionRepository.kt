@@ -57,11 +57,13 @@ class AgentSessionRepository(private val db: AppDatabase) {
     suspend fun createSession(
         bookId: Long? = null,
         modelId: Long? = null,
-        title: String = AgentSession.DEFAULT_TITLE
+        title: String = AgentSession.DEFAULT_TITLE,
+        revisionMode: Boolean = false
     ): Long {
         val now = System.currentTimeMillis()
         return dao.insertSession(
             AgentSession(
+                revisionMode = revisionMode,
                 title = title.trim().ifBlank { AgentSession.DEFAULT_TITLE },
                 bookId = bookId,
                 modelId = modelId,

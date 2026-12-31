@@ -1,5 +1,8 @@
 package com.lianwenqi.app.agent.execution
 
+import com.lianwenqi.app.agent.data.entity.AgentTaskKind
+import com.lianwenqi.app.agent.revision.*
+
 import com.lianwenqi.app.agent.context.AgentContextAssembler
 import com.lianwenqi.app.agent.context.AgentContextCompressor
 import com.lianwenqi.app.agent.context.AgentContextItemStatus
@@ -139,7 +142,8 @@ class AgentExecutionEngine(
     private val attachmentStore: AttachmentStore? = null,
     private val preferenceRulesProvider: suspend () -> List<AgentPreferenceRule> = { emptyList() },
     private val liveResponses: AgentLiveResponseStore? = null,
-    private val novelExtractionProcessor: AgentNovelExtractionProcessor? = null
+    private val novelExtractionProcessor: AgentNovelExtractionProcessor? = null,
+    private val revisions: RevisionService? = null
 ) {
 
     suspend fun execute(
@@ -210,6 +214,13 @@ class AgentExecutionEngine(
         }
         if (events.eventsOfType(taskId, AgentEventType.CONFIRMATION_RECEIVED).isEmpty()) {
             return AgentExecutionResult.Blocked(taskId, "计划尚未确认，不能开始执行")
+        }
+        // The local single step authorizes analysis only. Never route a revision through the tool loop.
+        if (task.taskKind != AgentTaskKind.GENERAL) {
+            if (task.taskKind != AgentTaskKind.OUTLINE_REVISION || revisions == null) {
+                return AgentExecutionResult.Blocked(taskId, "无法识别的大纲任务，已安全停止")
+            }
+            return executeRevision(task, options, revisions)
         }
         val plan = when (val parsed = planParser.parse(task.planJson)) {
             is AgentPlanParseResult.Failure ->
@@ -428,9 +439,8 @@ class AgentExecutionEngine(
     ) {
         private var currentNodeId: Long? = null
         private var currentIndex = startIndex
-        // 每次执行轮次重新计预算；否则失败重试会被历史调用次数直接卡死
+        // 用于给本次执行中的工具结果编号。
         private var totalToolCalls = 0
-        private var totalModelRounds = 0
         private var lastPromptTokens = -1
         // 汇总本次执行所有模型调用的 usage，写入最终回答供界面回显缓存命中率
         private var totalPromptTokens = 0
@@ -440,7 +450,6 @@ class AgentExecutionEngine(
         private var usageCacheKnown = true
         // 本轮执行提交给模型的完整输入（按步骤记录），写入最终回答供「日志」查看
         private val executionLog = StringBuilder()
-        private val signatureCounts = mutableMapOf<String, Int>()
         private var waitAccumulatedMs = 0L
         private var cachedNovelSourceIndex = -1
         private var cachedNovelText = ""
@@ -675,13 +684,6 @@ class AgentExecutionEngine(
                                 "执行超时（超过 ${limits.maxTaskDurationMs / 60_000} 分钟）"
                             )
                         }
-                        if (totalModelRounds >= limits.maxModelRoundsPerTask) {
-                            throw ExecutionFailure(
-                                AgentFailureKind.VALIDATION,
-                                "模型调用轮数超过上限（${limits.maxModelRoundsPerTask}）"
-                            )
-                        }
-                        totalModelRounds++
                         stepRounds++
 
                         val remainingTaskTimeMs =
@@ -791,23 +793,8 @@ class AgentExecutionEngine(
                             val pendingWriteIds = mutableListOf<Long>()
                             for (call in calls) {
                                 checkControl(taskId, options)
-                                if (totalToolCalls >= limits.maxToolCallsPerTask) {
-                                    throw ExecutionFailure(
-                                        AgentFailureKind.VALIDATION,
-                                        "工具调用次数超过上限（${limits.maxToolCallsPerTask}）"
-                                    )
-                                }
                                 totalToolCalls++
                                 stepToolCalls++
-                                val signature = call.name + "\u0000" + call.arguments
-                                val count = (signatureCounts[signature] ?: 0) + 1
-                                signatureCounts[signature] = count
-                                if (count > limits.maxIdenticalCalls) {
-                                    throw ExecutionFailure(
-                                        AgentFailureKind.VALIDATION,
-                                        "同一工具与参数重复调用超过上限"
-                                    )
-                                }
                                 // 工具本身不接收本轮系统词。只读资料可继续讨论，其他工具后的
                                 // 状态回报、参数修复、审批与写入确认均转为 INTERNAL。
                                 if (!registry.isRegisteredReadOnly(call.name) || call.name == "ask_user") {
@@ -1090,6 +1077,45 @@ class AgentExecutionEngine(
     }
 
     // ---------------- F7：控制与恢复 ----------------
+
+    private suspend fun executeRevision(task: AgentTask, options: AgentExecutionOptions, service: RevisionService): AgentExecutionResult {
+        val id = task.id
+        try {
+            checkControl(id, options)
+            val runId = task.executionRunId.ifBlank {
+                "revision:$id".also { tasks.beginExecutionRun(id, it, 0) }
+            }
+            val answer = service.analyze(task, runId) { checkControl(id, options) }
+            val result = withContext(NonCancellable) {
+                tasks.completeExecution(id, task.sessionId, runId, options.owner, 1, "{}", answer)
+            }
+            return when (result) {
+                AgentExecutionCompletionResult.COMPLETED -> AgentExecutionResult.Completed(id, answer.content)
+                AgentExecutionCompletionResult.PAUSE_REQUESTED -> throw AgentExecutionPausedException()
+                AgentExecutionCompletionResult.CANCEL_REQUESTED -> throw AgentExecutionCancelledException()
+                else -> throw AgentExecutionLeaseLostException()
+            }
+        } catch (e: AgentExecutionPausedException) {
+            finalizePaused(id, null, 0)
+            return AgentExecutionResult.Paused(id)
+        } catch (e: AgentExecutionCancelledException) {
+            finalizeCancelled(id, null, 0)
+            return AgentExecutionResult.Cancelled(id)
+        } catch (e: AgentExecutionLeaseLostException) {
+            throw e
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) { handleCoroutineCancellation(id, task.sessionId, options, null, 0) }
+            throw e
+        } catch (e: RevisionPending) {
+            tasks.updateStatus(id, AgentTaskStatus.PAUSED, e.message)
+            return AgentExecutionResult.Paused(id)
+        } catch (e: Exception) {
+            val message = if (e is IllegalArgumentException || e is IllegalStateException) e.message?.take(160) else null
+            val hint = message ?: "无法完成大纲分析，请核对资料与配置，未写入大纲"
+            tasks.updateStatus(id, AgentTaskStatus.FAILED, hint)
+            return AgentExecutionResult.Failed(id, hint)
+        }
+    }
 
     private suspend fun checkControl(taskId: Long, options: AgentExecutionOptions) {
         val current = tasks.getTask(taskId)

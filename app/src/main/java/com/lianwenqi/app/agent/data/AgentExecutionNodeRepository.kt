@@ -176,11 +176,7 @@ class AgentExecutionNodeRepository(private val db: AppDatabase) {
         true
     }
 
-    /**
-     * 用户手动重试失败节点：仅允许 FAILED → PENDING。
-     *
-     * 重新执行时引擎会创建新的同参数调用计数，因此重复调用上限也随之重置。
-     */
+    /** 用户手动重试时，将失败节点从 FAILED 恢复为 PENDING。 */
     suspend fun reopenFailedForRetry(nodeId: Long, reason: String): Boolean = db.withTransaction {
         val node = dao.getNode(nodeId) ?: return@withTransaction false
         // 未开始的当前节点无需重开，直接从它继续

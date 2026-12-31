@@ -8,6 +8,7 @@ import androidx.work.ListenableWorker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
+import com.lianwenqi.app.AcceptedTermsRule
 import com.lianwenqi.app.ai.ModelEndpoint
 import com.lianwenqi.app.data.entity.AiModel
 import com.lianwenqi.app.data.entity.Provider
@@ -41,6 +42,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -48,6 +50,7 @@ import java.io.File
 /** Worker-only regression with deterministic model fixtures; no real network or global WM setup. */
 @RunWith(AndroidJUnit4::class)
 class StyleDistillationWorkerTest {
+    @get:Rule val terms = AcceptedTermsRule()
     private lateinit var context: Context
     private lateinit var directory: File
     private lateinit var scope: CoroutineScope

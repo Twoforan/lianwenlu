@@ -139,6 +139,46 @@ class AgentNovelExtractionOfferTest {
     }
 
     @Test
+    fun revisionSwitchFollowsSessionWithoutCarryingOverPermissionsOrStartingTasks() = runBlocking {
+        val other = container.agentSessionRepository.createSession(null, null, title = "临时会话-${UUID.randomUUID()}")
+        try {
+            onMain {
+                viewModel.setRevisionMode(true)
+                viewModel.toggleOutline(17)
+            }
+            withTimeout(WAIT_MS) { viewModel.currentSession.first { it?.revisionMode == true } }
+            assertEquals(setOf(17L), viewModel.scopeFor(1).readIds)
+            withTimeout(WAIT_MS) { onMain { viewModel.openSession(other) }.join() }
+            assertFalse(viewModel.revisionMode.value)
+            assertNull(viewModel.scopeFor(1).readIds)
+            withTimeout(WAIT_MS) { onMain { viewModel.openSession(testSessionId) }.join() }
+            assertTrue(viewModel.revisionMode.value)
+            assertNoTaskOrMessageCreated()
+        } finally { container.agentSessionRepository.deleteSession(other) }
+    }
+
+    @Test
+    fun revisionModePreservesDraftAndDoesNotOfferLegacyExtraction() = runBlocking {
+        onMain { viewModel.setInput("保留未来规划") }
+        attachText("正文".repeat(55_000))
+        assertTrue(viewModel.novelExtractionOffer.value != null)
+        onMain { viewModel.setRevisionMode(true) }
+        assertNull(viewModel.novelExtractionOffer.value)
+        attachText("原文".repeat(55_000))
+        assertNull(viewModel.novelExtractionOffer.value)
+        sendAndWait()
+        assertEquals("保留未来规划", viewModel.input.value)
+        assertEquals(2, viewModel.pendingAttachments.value.size)
+        assertNull(viewModel.novelExtractionOffer.value)
+        withTimeout(WAIT_MS) { viewModel.currentSession.first { it?.revisionMode == true } }
+        onMain { viewModel.toggleOutline(9); viewModel.removeOutline(9) }
+        assertTrue(viewModel.scopeFor(1).readIds?.isEmpty() == true)
+        onMain { viewModel.readEntireOutline() }
+        assertNull(viewModel.scopeFor(1).readIds)
+        assertNoTaskOrMessageCreated()
+    }
+
+    @Test
     fun pastedTextAbove100kOffersOnlyAfterSendWithoutCreatingTask() = runBlocking {
         val text = "文".repeat(100_001)
         onMain { viewModel.setInput(text) }

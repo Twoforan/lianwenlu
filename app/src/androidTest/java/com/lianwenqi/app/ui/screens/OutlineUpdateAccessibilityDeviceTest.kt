@@ -8,6 +8,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.lianwenqi.app.AcceptedTermsRule
 import com.lianwenqi.app.LianWenQiApplication
 import com.lianwenqi.app.MainActivity
 import com.lianwenqi.app.data.GroupFilterPage
@@ -16,12 +17,14 @@ import com.lianwenqi.app.data.entity.OutlineItem
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /** Uses the production recomposer and Android accessibility; no Compose test clock interceptors. */
 @RunWith(AndroidJUnit4::class)
 class OutlineUpdateAccessibilityDeviceTest {
+    @get:Rule val terms = AcceptedTermsRule()
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val automation get() = instrumentation.uiAutomation
     private fun find(text: String, contains: Boolean = false): AccessibilityNodeInfo? {

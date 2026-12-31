@@ -73,7 +73,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.lianwenqi.app.ui.theme.appColors
-import com.lianwenqi.app.ui.theme.appPalette
 import androidx.navigation.NavType
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavGraphBuilder
@@ -278,7 +277,8 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
         }
     }
     CompositionLocalProvider(LocalReaderEntry provides beginReaderEntry) {
-    Box(Modifier.fillMaxSize().onGloballyPositioned { sourcePosition = it.positionInWindow() }) {
+    // 导航淡入淡出时两页可能同时半透明，用当前主题遮住窗口的白色背景。
+    Box(Modifier.fillMaxSize().background(sourceBackground).onGloballyPositioned { sourcePosition = it.positionInWindow() }) {
     NavHost(
         navController = rootNav,
         startDestination = Routes.SHELL,
@@ -610,7 +610,6 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
     val tabState = rememberMainTabState(shellNavigation)
     val context = LocalContext.current
     val prefs = context.appContainer.prefs
-    val night by prefs.nightMode.collectAsState(initial = false)
     // 订阅跟随壳层而非当前标签。换页时只选择已读出的路径，不能把重新订阅的初始 null 当作无壁纸。
     val frosted = LocalFrostedGlass.current
     val settings by prefs.settingsBackgroundImage.collectAsState(initial = null)
@@ -645,7 +644,7 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
         // 各 Tab 页自带 TopAppBar 处理状态栏 Insets，外层不再重复贡献顶部内边距
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (!rail && !imeVisible) ShelfBottomBar(tabState, night)
+            if (!rail && !imeVisible) ShelfBottomBar(tabState)
         }
     ) { padding ->
         Row(Modifier.fillMaxSize().padding(padding)) {
@@ -754,11 +753,9 @@ private fun TabIconAndLabel(tab: TabItem, rail: Boolean, color: () -> Color) {
 
 /** 底部导航保留顶部分割线，选中项通过图标和文字颜色区分。 */
 @Composable
-private fun ShelfBottomBar(state: MainTabState, night: Boolean) {
-    val background = if (night && !appColors.frosted) appColors.page else appColors.surface
-    val borderColor = appPalette(night).rim
-    val selectedColor = appPalette(night).accent
-    val normalColor = appPalette(night).muted
+private fun ShelfBottomBar(state: MainTabState) {
+    val colors = appColors
+    val background = if (colors.night && !colors.frosted) colors.page else colors.surface
     val tabWidth = 90.dp
 
     Column(
@@ -768,7 +765,7 @@ private fun ShelfBottomBar(state: MainTabState, night: Boolean) {
             .background(background)
             .windowInsetsPadding(WindowInsets.navigationBars)
     ) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(borderColor))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.rim))
         Row(
             modifier = Modifier.fillMaxWidth().height(69.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -785,7 +782,7 @@ private fun ShelfBottomBar(state: MainTabState, night: Boolean) {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     TabIconAndLabel(tab, rail = false) {
-                        lerp(normalColor, selectedColor, state.selectionFraction(index))
+                        lerp(colors.muted, colors.accent, state.selectionFraction(index))
                     }
                 }
             }

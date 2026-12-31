@@ -122,6 +122,70 @@ class AgentToolsTest {
         return null
     }
 
+    private fun sendAgentTask(library: Library, prompt: String): AssistantPanel {
+        lateinit var panel: AssistantPanel
+        SwingUtilities.invokeAndWait {
+            setupUi()
+            panel = AssistantPanel(null, SessionModel(library.root).apply { streaming = false }, library.shelfData, library = library)
+            panel.button("chat.mode")!!.doClick(0)
+            panel.presetPrompt(prompt)
+            panel.button("assistant.send")!!.doClick(0)
+        }
+        return panel
+    }
+
+    private fun awaitReply(panel: AssistantPanel) {
+        for (i in 0..200) {
+            var done = false
+            SwingUtilities.invokeAndWait { done = panel.button("assistant.send")!!.text == "发送" }
+            if (done) return
+            Thread.sleep(30)
+        }
+        fail("等待助手回复超时")
+    }
+
+    @Test fun agentExecutesMoreThanTwelveCallsAndKeepsToolsForTheNextRound() {
+        val root = temp.newFolder().toPath()
+        val chapters = (1..14).map { DraftChapter(title = "第${it}章", content = "正文片段[$it]", order = it) }
+        val book = BookDraft(title = "小说", chapters = chapters)
+        val requests = CopyOnWriteArrayList<JsonObject>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/v1/chat/completions") { call ->
+            requests += Json.parseToJsonElement(call.requestBody.bufferedReader().use { it.readText() }).jsonObject
+            val batch = when (requests.size) {
+                1 -> chapters.take(13)
+                2 -> chapters.takeLast(1)
+                else -> emptyList()
+            }
+            val calls = batch.joinToString(",") { chapter ->
+                val args = buildJsonObject { put("chapterId", chapter.id) }
+                """{"function":{"name":"get_chapter_content","arguments":${JsonPrimitive(args.toString())}}}"""
+            }
+            val message = if (batch.isEmpty()) """{"content":"全部读取完成"}""" else """{"tool_calls":[$calls]}"""
+            val bytes = """{"choices":[{"message":$message}]}""".toByteArray()
+            call.sendResponseHeaders(200, bytes.size.toLong())
+            call.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            Library.open(root).use { library ->
+                library.save(book)
+                val task = AssistantModelProfile(label = "规划", model = "planner", base = "http://127.0.0.1:${server.address.port}/v1")
+                AssistantModelProfiles(root).save(task)
+                val store = AssistantStore(root, null, true)
+                store.save(AssistantBookData(sessions = listOf(AssistantSession(referenceId = book.id)), taskModelId = task.id))
+                awaitReply(sendAgentTask(library, "逐章检查正文"))
+                assertEquals(3, requests.size)
+                assertTrue("get_chapter_content" in requests[1].getValue("tools").toString())
+                val results = requests.last().getValue("messages").toString()
+                chapters.forEach { assertTrue(it.title, it.content in results) }
+                val turn = store.load().sessions.single().turns.single()
+                assertEquals(14, turn.record.calls.size)
+                assertEquals("全部读取完成", turn.reply)
+            }
+        } finally { server.stop(0) }
+    }
+
     @Test fun distinctModelsRespectAgentSelectionsAndPreserveDrafts() = generateBody(false)
 
     @Test fun autoWriteSavesOnlyTheGeneratedBodyAndRecordsItInTaskHistory() = generateBody(true)
@@ -174,25 +238,13 @@ class AgentToolsTest {
                 val store = AssistantStore(root, null, true)
                 store.save(AssistantBookData(sessions = listOf(session, history), taskModelId = task.id, contentModelId = body.id,
                     rules = mapOf("a" to "第一人称", "b" to "无效规则"), disabledRules = setOf("b")))
-                lateinit var panel: AssistantPanel
-                SwingUtilities.invokeAndWait {
-                    setupUi()
-                    panel = AssistantPanel(null, SessionModel(root).apply { streaming = false }, library.shelfData, library = library)
-                    panel.button("chat.mode")!!.doClick(0)
-                    panel.presetPrompt("写第一章")
-                    panel.button("assistant.send")!!.doClick(0)
-                }
+                val panel = sendAgentTask(library, "写第一章")
                 if (editDuringGeneration) {
                     assertTrue(started.await(10, TimeUnit.SECONDS))
                     library.save(book.copy(chapters = listOf(latest)), book)
                     resume.countDown()
                 }
-                for (i in 0..200) {
-                    var done = false
-                    SwingUtilities.invokeAndWait { done = panel.button("assistant.send")!!.text == "发送" }
-                    if (done) break
-                    Thread.sleep(30)
-                }
+                awaitReply(panel)
                 assertEquals(listOf("planner", "writer", "planner"), requests.map { it.str("model") })
                 assertEquals(30, requests.first().getValue("tools").jsonArray.size)
                 requests.forEach {

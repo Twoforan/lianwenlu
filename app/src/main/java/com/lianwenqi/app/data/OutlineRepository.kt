@@ -25,7 +25,7 @@ class OutlineRepository(private val db: AppDatabase) {
         if (item.id == 0L) {
             outlineDao.insert(item)
         } else {
-            outlineDao.update(item.copy(updatedAt = System.currentTimeMillis()))
+            updateOutline(item)
         }
     }
 
@@ -67,8 +67,12 @@ class OutlineRepository(private val db: AppDatabase) {
     /** 走现有创建流程：数据库自增 id，绝不预先伪造 [OutlineItem.id] */
     suspend fun insertOutline(item: OutlineItem): Long = outlineDao.insert(item)
 
-    suspend fun updateOutline(item: OutlineItem) =
-        outlineDao.update(item.copy(updatedAt = System.currentTimeMillis()))
+    suspend fun updateOutline(item: OutlineItem) = db.withTransaction {
+        // An editor may still hold an old active row after a merge. Only the recovery path may unarchive it.
+        if (item.archivedTo == null && outlineDao.getById(item.id)?.bookId == item.bookId) {
+            outlineDao.update(item.copy(updatedAt = System.currentTimeMillis()))
+        }
+    }
 
     /** 设置条目是否参与卷梗概后的大纲更新 */
     suspend fun setOutlineUpdatable(id: Long, updatable: Boolean) =

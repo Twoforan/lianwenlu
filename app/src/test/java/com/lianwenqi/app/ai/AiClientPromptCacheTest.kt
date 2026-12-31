@@ -1,5 +1,11 @@
 package com.lianwenqi.app.ai
 
+import com.lianwenqi.app.agent.data.entity.AgentMessage
+import com.lianwenqi.app.agent.data.entity.AgentMessageKind
+import com.lianwenqi.app.agent.data.entity.AgentMessageRole
+import com.lianwenqi.app.agent.planning.AgentModelClient
+import com.lianwenqi.app.agent.planning.AgentModelUsage
+import com.lianwenqi.app.agent.ui.collapsedUsageLabels
 import com.lianwenqi.app.data.entity.ApiType
 import com.lianwenqi.app.data.entity.ChatRole
 import com.lianwenqi.app.data.entity.Provider
@@ -118,6 +124,105 @@ class AiClientPromptCacheTest {
 
     private fun messagesOf(body: String) =
         json.parseToJsonElement(body).jsonObject["messages"]!!.jsonArray
+
+    private suspend fun agentUsage(apiType: ApiType, nonStreaming: Boolean = false): AgentModelUsage {
+        val agent = AgentModelClient(
+            endpointFor = { endpoint(apiType) },
+            invoke = { _, _ -> error("应使用带工具的请求") },
+            invokeWithToolsStreaming = { endpoint, turns, tools, onDelta ->
+                client.chat(endpoint, turns, tools, onDelta, nonStreamingOverride = nonStreaming)
+            }
+        )
+        val streamed = StringBuilder()
+        val result = agent.completeWithTools(
+            modelId = 1L,
+            turns = listOf(turn(ChatRole.USER, "写")),
+            tools = listOf(AiToolSpec("read_chapter", "读取章节", """{"type":"object","properties":{}}""")),
+            onDelta = { text, _ -> streamed.append(text) }
+        )
+        assertTrue(result.errorMessage, result.success)
+        assertEquals("ok", result.content)
+        assertEquals(if (nonStreaming) "" else "ok", streamed.toString())
+        return result.usage
+    }
+
+    @Test
+    fun `Agent 流式 Chat 在正文结束后接收反代拆分的缓存明细且只统计一次`() = runBlocking {
+        server.on("/v1/chat/completions") { body ->
+            chatBodies += body
+            TinyHttpServer.Response("""
+                data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}
+
+                data: {"choices":null,"usage":{"prompt_tokens":2000,"completion_tokens":10}}
+
+                data: {"choices":null,"usage":{"cache_read_input_tokens":1500,"cache_creation_input_tokens":300}}
+
+                data: {"choices":[],"usage":{"cache_read_input_tokens":1500}}
+
+                data: [DONE]
+
+            """.trimIndent(), "text/event-stream")
+        }
+
+        val usage = agentUsage(ApiType.CHAT_COMPLETIONS)
+        assertTrue(chatBodies.single().contains("\"include_usage\":true"))
+        assertEquals(AgentModelUsage(2000, 10, 1500), usage)
+        val answer = AgentMessage(
+            sessionId = 1, sequence = 1, role = AgentMessageRole.ASSISTANT,
+            kind = AgentMessageKind.FINAL_ANSWER, content = "ok",
+            promptTokens = usage.promptTokens, completionTokens = usage.completionTokens,
+            cachedTokens = usage.cachedTokens
+        )
+        assertEquals(listOf("输入 2000", "输出 10", "缓存读取 1500", "命中率 75%"), answer.collapsedUsageLabels())
+    }
+
+    @Test
+    fun `Agent 流式 Responses 合并反代在同一事件顶层和 response 内的用量`() = runBlocking {
+        server.on("/v1/responses") { body ->
+            responsesBodies += body
+            TinyHttpServer.Response("""
+                data: {"type":"response.output_text.delta","delta":"ok"}
+
+                data: {"type":"response.completed","response":{"usage":{"completion_tokens":12}},"usage":{"prompt_tokens":500,"prompt_cache_hit_tokens":300}}
+
+            """.trimIndent(), "text/event-stream")
+        }
+
+        assertEquals(AgentModelUsage(500, 12, 300), agentUsage(ApiType.RESPONSES))
+        assertTrue(responsesBodies.single().contains("\"stream\":true"))
+    }
+
+    @Test
+    fun `Agent 忽略反代的占位用量且保留 Responses 结束事件和早期明细`() = runBlocking {
+        server.on("/v1/responses") { body ->
+            responsesBodies += body
+            TinyHttpServer.Response("""
+                data: {"type":"response.output_text.delta","delta":"ok","usage":""}
+
+                data: {"type":"response.in_progress","usage":{"input_tokens_details":{"cached_tokens":1500}}}
+
+                data: {"type":"response.completed","usage":[],"response":{"usage":{"input_tokens":2000,"output_tokens":10,"input_tokens_details":[]}}}
+
+            """.trimIndent(), "text/event-stream")
+        }
+
+        assertEquals(AgentModelUsage(2000, 10, 1500), agentUsage(ApiType.RESPONSES))
+        assertEquals(1, responsesBodies.size)
+    }
+
+    @Test
+    fun `Agent 非流式 Chat 接收反代返回的 Responses 输入总量与缓存明细`() = runBlocking {
+        server.on("/v1/chat/completions") { body ->
+            chatBodies += body
+            TinyHttpServer.Response("""
+                {"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}],
+                 "usage":{"input_tokens":1000,"output_tokens":20,"input_tokens_details":{"cached_tokens":800}}}
+            """.trimIndent(), "application/json")
+        }
+
+        assertEquals(AgentModelUsage(1000, 20, 800), agentUsage(ApiType.CHAT_COMPLETIONS, nonStreaming = true))
+        assertTrue(!chatBodies.single().contains("\"stream\":true"))
+    }
 
     @Test
     fun `chat 相同前缀只改最后用户消息时前缀逐字节一致且 system 已合并`() = runBlocking {
@@ -325,8 +430,8 @@ class AiClientPromptCacheTest {
  * 每个连接只处理一个请求（响应头 Connection: close）。
  * 不依赖 com.sun.net.httpserver（Android 单元测试的 Kotlin 编译类路径不包含该模块）。
  */
-private class TinyHttpServer {
-    data class Response(val body: String, val contentType: String)
+internal class TinyHttpServer {
+    data class Response(val body: String, val contentType: String, val status: Int = 200, val headers: String = "")
 
     private val serverSocket = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
     private val handlers = ConcurrentHashMap<String, (String) -> Response>()
@@ -353,7 +458,9 @@ private class TinyHttpServer {
     private fun acceptLoop() {
         while (true) {
             val socket = runCatching { serverSocket.accept() }.getOrNull() ?: break
-            socket.use { handle(it) }
+            try { socket.use { handle(it) } } catch (_: java.net.SocketException) {
+                // 超时用例中客户端会在响应返回前关闭连接。
+            }
         }
     }
 
@@ -382,8 +489,8 @@ private class TinyHttpServer {
         captured[path]?.add(body)
         val response = handlers[path]?.invoke(body) ?: Response("", "text/plain")
         val bytes = response.body.toByteArray(Charsets.UTF_8)
-        val head = "HTTP/1.1 200 OK\r\n" +
-            "Content-Type: ${response.contentType}\r\n" +
+        val head = "HTTP/1.1 ${response.status} OK\r\n" +
+            response.headers + "Content-Type: ${response.contentType}\r\n" +
             "Content-Length: ${bytes.size}\r\n" +
             "Connection: close\r\n" +
             "x-request-id: local-test\r\n\r\n"

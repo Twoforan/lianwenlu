@@ -25,13 +25,13 @@ internal object StorageFilePolicy {
     }
 
     fun tableCategory(table: String): StorageCategory = when (table.lowercase(Locale.ROOT)) {
-        "book", "book_group", "volume", "chapter", "outline_item", "prompt",
+        "book", "book_group", "volume", "chapter", "outline_item", "outline_revision_journal", "prompt",
         "volume_summary", "volume_compression_session", "volume_compression_batch",
         "volume_outline_update", "volume_outline_suggestion" -> StorageCategory.CREATION_DATA
         "chat_session", "chat_message", "agent_session", "agent_message",
         "agent_session_reference", "agent_task", "agent_execution_node", "agent_tool_execution",
         "agent_event", "agent_task_reference", "agent_write_operation", "agent_model_request",
-        "agent_recovery_log", "agent_clarification" -> StorageCategory.CHAT_AND_EXECUTION_HISTORY
+        "agent_revision_part", "agent_recovery_log", "agent_clarification" -> StorageCategory.CHAT_AND_EXECUTION_HISTORY
         "memory_chunk" -> StorageCategory.LOCAL_MODELS_AND_RETRIEVAL_INDEXES
         "style_profile", "style_tag_category", "style_tag", "style_sample", "style_sample_chunk",
         "style_sample_tag", "chapter_summary_tag" -> StorageCategory.ATTACHMENTS_AND_PERSONAL_RESOURCES

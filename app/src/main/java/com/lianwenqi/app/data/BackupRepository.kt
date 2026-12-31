@@ -72,7 +72,8 @@ data class BackupBook(
      * 旧备份没有该字段，按空列表处理。
      */
     val volumeSummaries: List<BackupVolumeSummary> = emptyList(),
-    val outlineVersions: List<BackupOutlineVersion> = emptyList()
+    val outlineVersions: List<BackupOutlineVersion> = emptyList(),
+    val archivedOutlines: List<OutlineItem> = emptyList()
 )
 
 /** 仅携带大纲。卷、章与条目的来源 ID 只用于在这本书内重新建立关联。 */
@@ -538,7 +539,11 @@ class BackupRepository(
             val volumes = volumeDao.getByBook(book.id).sortedBy { it.sortOrder }
             val volumeIndex = volumes.mapIndexed { index, volume -> volume.id to index }.toMap()
             val includeOutlines = BackupBookContentSections.OUTLINES in contentSections
-            val outlines = if (includeOutlines) outlineDao.getByBook(book.id) else emptyList()
+            // A plan can archive multiple rows at once. Never mix pre- and post-commit identities in one export.
+            val (outlines, archived, history) = if (includeOutlines) db.withTransaction {
+                Triple(outlineDao.getByBook(book.id), outlineDao.archived(book.id),
+                    versions.list(book.id).map { BackupOutlineVersion(it, versions.load(book.id, it.id)) })
+            } else Triple(emptyList(), emptyList(), emptyList())
             // 分类标签 / 字段模板 / 常驻化标记按书籍 id 存在 DataStore，不随数据库行迁移，需一并导出
             val categories = if (includeOutlines) {
                 (prefs.outlineCategories(book.id) ?: defaultOutlineKeys) + outlines.map { it.category }
@@ -597,6 +602,7 @@ class BackupRepository(
                         sourceId = chapter.id
                     )
                 },
+                archivedOutlines = archived,
                 outlines = outlines.map { item ->
                     BackupOutline(
                         category = item.category,
@@ -612,9 +618,7 @@ class BackupRepository(
                 outlineCategories = distinctCategories,
                 pinnedOutlineCategories = pinnedCategories.toList(),
                 outlineFields = fields,
-                outlineVersions = if (includeOutlines) db.withTransaction {
-                    versions.list(book.id).map { BackupOutlineVersion(it, versions.load(book.id, it.id)) }
-                } else emptyList(),
+                outlineVersions = history,
                 styleId = book.styleId,
                 volumeSummaries = if (BackupBookContentSections.VOLUME_SUMMARIES in contentSections) {
                     exportVolumeSummaries(volumes, volumeIndex, validChapters, chapterIndex)
@@ -831,6 +835,12 @@ class BackupRepository(
                 )
             )
             if (item.sourceId > 0) require(outlineIds.put(item.sourceId, newId) == null) { "备份中存在重复的大纲标识" }
+        }
+        val activeIds = outlineIds.toMap()
+        book.archivedOutlines.forEach { item ->
+            val main = requireNotNull(item.archivedTo) { "归档状态缺失" }
+            val newId = outlineDao.insert(item.copy(id = 0, bookId = bookId, archivedTo = activeIds[main] ?: 0L))
+            require(item.id > 0 && outlineIds.put(item.id, newId) == null) { "备份中存在重复的归档标识" }
         }
         if (book.outlineVersions.isNotEmpty()) {
             restoreOutlineVersions(

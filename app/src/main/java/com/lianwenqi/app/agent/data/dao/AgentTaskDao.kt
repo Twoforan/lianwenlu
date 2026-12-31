@@ -59,7 +59,7 @@ interface AgentTaskDao {
     /** 当前书籍下所有保存过计划书的任务（跨会话），用于计划书库 */
     @Query(
         "SELECT t.* FROM agent_task t INNER JOIN agent_session s ON t.sessionId = s.id " +
-            "WHERE s.bookId = :bookId " +
+            "WHERE s.bookId = :bookId AND t.taskKind = 'GENERAL' " +
             "AND t.planJson != '' AND t.planJson != '{}' " +
             "ORDER BY t.createdAt DESC, t.id DESC"
     )

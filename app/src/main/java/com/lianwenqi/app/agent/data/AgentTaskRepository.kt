@@ -1,6 +1,7 @@
 package com.lianwenqi.app.agent.data
 
 import androidx.room.withTransaction
+import com.lianwenqi.app.agent.data.entity.AgentTaskKind
 import com.lianwenqi.app.agent.data.entity.AgentClarification
 import com.lianwenqi.app.agent.data.entity.AgentClarificationStatus
 import com.lianwenqi.app.agent.data.entity.AgentEventType
@@ -128,7 +129,8 @@ class AgentTaskRepository(private val db: AppDatabase) {
         title: String = AgentTask.DEFAULT_TITLE,
         modelId: Long? = null,
         contextSnapshot: String = "",
-        attachmentsJson: String = ""
+        attachmentsJson: String = "",
+        outlineRevision: Boolean = false
     ): Pair<Long, Long> {
         require(userGoal.isNotBlank()) { "userGoal 不能为空" }
         return db.withTransaction {
@@ -138,6 +140,7 @@ class AgentTaskRepository(private val db: AppDatabase) {
             val taskId = taskDao.insertTask(
                 AgentTask(
                     sessionId = sessionId,
+                    taskKind = if (outlineRevision) AgentTaskKind.OUTLINE_REVISION else AgentTaskKind.GENERAL,
                     title = taskTitle,
                     userGoal = userGoal,
                     status = AgentTaskStatus.CREATED,
@@ -237,6 +240,7 @@ class AgentTaskRepository(private val db: AppDatabase) {
                     planJson = planJson,
                     modelId = modelId ?: parent.modelId,
                     workMode = AgentWorkMode.AUTO,
+                    taskKind = parent.taskKind,
                     parentTaskId = parent.id,
                     rootTaskId = rootId,
                     branchSource = branchSource,

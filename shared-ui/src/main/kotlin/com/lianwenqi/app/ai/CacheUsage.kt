@@ -100,7 +100,7 @@ object CacheRateCalculator {
  */
 fun CacheRate.describe(promptTokens: Int, cachedTokens: Int): String = when (state) {
     CacheRateState.NO_REQUEST,
-    CacheRateState.UNKNOWN -> "缓存命中率：暂无供应商数据"
+    CacheRateState.UNKNOWN -> "缓存读取 Token：未知 · 缓存命中率：暂无供应商数据"
 
     CacheRateState.INCOMPLETE ->
         "缓存读取 Token：$cachedTokens / 总输入 Token：未知 · 缓存命中率：统计口径不完整"
@@ -120,65 +120,49 @@ fun CacheRate.describe(promptTokens: Int, cachedTokens: Int): String = when (sta
  */
 object CacheUsageParser {
 
-    /** chat/completions：标准字段 + DeepSeek 扩展 + 部分中转站的兼容字段 */
-    fun fromChatCompletion(usage: Usage?): CacheUsage {
-        if (usage == null) return CacheUsage()
-        val (tokens, field, conflicts) = firstReported(
-            usage.promptTokensDetails?.cachedTokens to FIELD_CHAT_PROMPT_DETAILS,
-            usage.promptCacheHitTokens to FIELD_CHAT_CACHE_HIT,
-            usage.inputTokensDetails?.cachedTokens to FIELD_CHAT_INPUT_DETAILS,
-            usage.cachedTokens to FIELD_CHAT_CACHED
-        )
-        return CacheUsage(
-            cachedTokens = tokens,
-            usageReported = true,
-            cacheField = field,
-            promptTokens = usage.promptTokens,
-            completionTokens = usage.completionTokens,
-            cacheConflicts = conflicts
-        )
-    }
+    fun fromChatCompletion(usage: Usage?): CacheUsage = parse(usage, Protocol.CHAT)
+    fun fromResponses(usage: Usage?): CacheUsage = parse(usage, Protocol.RESPONSES)
+    fun fromAnthropic(usage: Usage?): CacheUsage = parse(usage, Protocol.ANTHROPIC)
 
-    /** responses：标准 input_tokens_details + 兼容 chat 结构的中转站字段 */
-    fun fromResponses(usage: ResponsesUsage?): CacheUsage {
-        if (usage == null) return CacheUsage()
-        val (tokens, field, conflicts) = firstReported(
-            usage.inputTokensDetails?.cachedTokens to FIELD_RESPONSES_INPUT_DETAILS,
-            usage.promptTokensDetails?.cachedTokens to FIELD_RESPONSES_PROMPT_DETAILS,
-            usage.cachedTokens to FIELD_RESPONSES_CACHED
-        )
-        return CacheUsage(
-            cachedTokens = tokens,
-            usageReported = true,
-            cacheField = field,
-            promptTokens = usage.inputTokens,
-            completionTokens = usage.outputTokens,
-            cacheConflicts = conflicts
-        )
-    }
+    private enum class Protocol { CHAT, RESPONSES, ANTHROPIC }
 
-    /**
-     * anthropic messages：只有 cache_read_input_tokens 是缓存「命中量」。
-     * cache_creation_input_tokens 单独保留；二者字段缺失时保持 null。
-     *
-     * 分母 = input_tokens + cache_read + cache_creation。
-     * input_tokens 缺失时整个分母为 null（未知），绝不用 0 补，
-     * 否则「纯缓存读取」会被错误算成 100%。
-     */
-    fun fromAnthropic(usage: AnthropicUsage?): CacheUsage {
-        if (usage == null) return CacheUsage()
-        val read = usage.cacheReadInputTokens
-        val totalInput = usage.inputTokens?.let { input ->
-            input + (usage.cacheReadInputTokens ?: 0) + (usage.cacheCreationInputTokens ?: 0)
+    private fun parse(usage: Usage?, protocol: Protocol): CacheUsage {
+        if (usage?.fields == null) return CacheUsage()
+        val promptDetails = usage.promptTokensDetails?.cachedTokens to FIELD_CHAT_PROMPT_DETAILS
+        val inputDetails = usage.inputTokensDetails?.cachedTokens to FIELD_RESPONSES_INPUT_DETAILS
+        val hit = usage.promptCacheHitTokens to FIELD_CHAT_CACHE_HIT
+        val cached = usage.cachedTokens to FIELD_CHAT_CACHED
+        val read = usage.cacheReadInputTokens to FIELD_ANTHROPIC_CACHE_READ
+        // 协议原有字段优先，包括明确的 0。反代透传的异构字段只用于补缺。
+        val (tokens, field, conflicts) = when (protocol) {
+            Protocol.CHAT -> firstReported(promptDetails, hit, inputDetails, cached, read)
+            Protocol.RESPONSES -> firstReported(inputDetails, promptDetails, cached, hit, read)
+            Protocol.ANTHROPIC -> firstReported(read, inputDetails, promptDetails, hit, cached)
         }
         return CacheUsage(
-            cachedTokens = read,
+            cachedTokens = tokens,
             usageReported = true,
-            cacheField = if (read != null) FIELD_ANTHROPIC_CACHE_READ else null,
+            cacheField = field,
             cacheCreationTokens = usage.cacheCreationInputTokens,
-            promptTokens = totalInput,
-            completionTokens = usage.outputTokens
+            promptTokens = totalInput(usage, protocol),
+            completionTokens = if (protocol == Protocol.CHAT) usage.completionTokens ?: usage.outputTokens
+                else usage.outputTokens ?: usage.completionTokens,
+            cacheConflicts = conflicts
         )
+    }
+
+    private fun totalInput(usage: Usage, protocol: Protocol): Int? {
+        // Chat 的 prompt_tokens 和 Responses 的 input_tokens 已是总量，不重复加读写。
+        if (protocol == Protocol.RESPONSES) return usage.inputTokens ?: usage.promptTokens
+        if (protocol == Protocol.CHAT) {
+            usage.promptTokens?.let { return it }
+            // 有的反代原样透传 Claude 的三段式用量，另一些则透传 Responses 的总输入。
+            if (usage.inputTokensDetails != null || usage.totalTokens != null) return usage.inputTokens
+        }
+        // Claude 原生 input_tokens 只含未缓存部分，读和写都计入分母。缺输入时不能推算。
+        val input = usage.inputTokens ?: return usage.promptTokens
+        val total = input.toLong() + (usage.cacheReadInputTokens ?: 0) + (usage.cacheCreationInputTokens ?: 0)
+        return total.takeIf { it <= Int.MAX_VALUE }?.toInt()
     }
 
     private fun firstReported(
@@ -207,93 +191,4 @@ object CacheUsageParser {
     const val FIELD_RESPONSES_PROMPT_DETAILS = "usage.prompt_tokens_details.cached_tokens"
     const val FIELD_RESPONSES_CACHED = "usage.cached_tokens"
     const val FIELD_ANTHROPIC_CACHE_READ = "usage.cache_read_input_tokens"
-}
-
-/**
- * 流式响应的 usage 累积器。
- *
- * 三类协议的 usage 都是「累计快照」而不是增量：同一字段后到的值只会更大或相同。
- * 因此这里按字段做非空合并，并取较大值：
- * - 最终事件缺少字段时，保留之前已收到的有效值；
- * - 不把多个事件相加，避免重复累计；
- * - 不把增量语义的异常事件当成完整快照覆盖已有数据。
- *
- * 没有收到 usage 时保持 null，绝不根据正文或 prompt 长度推算缓存命中量。
- */
-class StreamUsageAccumulator {
-    var chatUsage: Usage? = null
-        private set
-    var responsesUsage: ResponsesUsage? = null
-        private set
-    var anthropicUsage: AnthropicUsage? = null
-        private set
-
-    fun onChatChunk(chunk: ChatCompletionChunk) {
-        chunk.usage?.let { chatUsage = mergeChat(chatUsage, it) }
-    }
-
-    fun onResponsesEvent(event: ResponsesStreamEvent) {
-        event.response?.usage?.let { responsesUsage = mergeResponses(responsesUsage, it) }
-    }
-
-    fun onAnthropicEvent(event: AnthropicStreamEvent) {
-        val usage = event.message?.usage ?: event.usage ?: return
-        anthropicUsage = mergeAnthropic(anthropicUsage, usage)
-    }
-
-    private fun mergeChat(old: Usage?, new: Usage): Usage {
-        if (old == null) return new
-        return Usage(
-            promptTokens = maxCounter(old.promptTokens, new.promptTokens),
-            completionTokens = maxCounter(old.completionTokens, new.completionTokens),
-            totalTokens = maxCounter(old.totalTokens, new.totalTokens),
-            promptTokensDetails = mergeDetails(old.promptTokensDetails, new.promptTokensDetails),
-            inputTokensDetails = mergeDetails(old.inputTokensDetails, new.inputTokensDetails),
-            promptCacheHitTokens = maxCounter(old.promptCacheHitTokens, new.promptCacheHitTokens),
-            cachedTokens = maxCounter(old.cachedTokens, new.cachedTokens)
-        )
-    }
-
-    private fun mergeResponses(old: ResponsesUsage?, new: ResponsesUsage): ResponsesUsage {
-        if (old == null) return new
-        return ResponsesUsage(
-            inputTokens = maxCounter(old.inputTokens, new.inputTokens),
-            outputTokens = maxCounter(old.outputTokens, new.outputTokens),
-            totalTokens = maxCounter(old.totalTokens, new.totalTokens),
-            inputTokensDetails = mergeDetails(old.inputTokensDetails, new.inputTokensDetails),
-            promptTokensDetails = mergeDetails(old.promptTokensDetails, new.promptTokensDetails),
-            cachedTokens = maxCounter(old.cachedTokens, new.cachedTokens)
-        )
-    }
-
-    private fun mergeAnthropic(old: AnthropicUsage?, new: AnthropicUsage): AnthropicUsage {
-        if (old == null) return new
-        return AnthropicUsage(
-            inputTokens = maxCounter(old.inputTokens, new.inputTokens),
-            outputTokens = maxCounter(old.outputTokens, new.outputTokens),
-            cacheReadInputTokens = maxCounter(old.cacheReadInputTokens, new.cacheReadInputTokens),
-            cacheCreationInputTokens = maxCounter(old.cacheCreationInputTokens, new.cacheCreationInputTokens)
-        )
-    }
-
-    /** 累计快照只会增长；取较大值可避免「最后的占位 0」覆盖前面的有效值 */
-    private fun maxCounter(old: Int?, new: Int?): Int? = when {
-        old == null -> new
-        new == null -> old
-        else -> maxOf(old, new)
-    }
-
-    private fun mergeDetails(
-        old: PromptTokensDetails?,
-        new: PromptTokensDetails?
-    ): PromptTokensDetails? {
-        val oldCached = old?.cachedTokens
-        val newCached = new?.cachedTokens
-        return when {
-            oldCached == null && newCached == null -> new ?: old
-            oldCached == null -> new
-            newCached == null -> old
-            else -> PromptTokensDetails(maxOf(oldCached, newCached))
-        }
-    }
 }

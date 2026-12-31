@@ -51,7 +51,7 @@ class AgentTaskMigrationTest {
     fun v27升级到v29后新表存在且F1数据完整() = runBlocking {
         val db = openV29()
         try {
-            assertEquals(48, db.openHelper.writableDatabase.version)
+            assertEquals(49, db.openHelper.writableDatabase.version)
 
             assertTrue(tableExists(db, "agent_task"))
             assertTrue(tableExists(db, "agent_execution_node"))
@@ -77,6 +77,10 @@ class AgentTaskMigrationTest {
             // F1 数据完整
             val session = db.agentDao().getSession(1)!!
             assertEquals("旧 Agent 会话", session.title)
+            assertEquals(false, session.revisionMode)
+            assertTrue(tableExists(db, "agent_revision_part"))
+            assertTrue(tableExists(db, "outline_revision_journal"))
+            assertNull(db.outlineDao().getById(1)!!.archivedTo)
             assertEquals("旧 Agent 消息", db.agentDao().getMessages(1).single().content)
             assertEquals(1, db.agentDao().references(1).size)
 
@@ -109,6 +113,7 @@ class AgentTaskMigrationTest {
             var task = tasks.getTask(taskId)!!
             assertEquals("检查第三卷大纲并找出剧情冲突", task.userGoal)
             assertEquals(AgentTaskStatus.CREATED, task.status)
+            assertEquals("GENERAL", task.taskKind)
             assertEquals(0L, events.latestSequence(taskId))
             assertEquals(1L, db.agentDao().getSession(1)!!.lastTaskId)
 
@@ -208,7 +213,7 @@ class AgentTaskMigrationTest {
                 AppDatabase.MIGRATION_44_45,
                 AppDatabase.MIGRATION_45_46,
                 AppDatabase.MIGRATION_46_47,
-                AppDatabase.MIGRATION_47_48
+                AppDatabase.MIGRATION_47_48, AppDatabase.MIGRATION_48_49
             )
             .allowMainThreadQueries()
             .build()

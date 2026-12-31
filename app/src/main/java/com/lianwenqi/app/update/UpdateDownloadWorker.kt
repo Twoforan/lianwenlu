@@ -5,6 +5,7 @@ import android.os.SystemClock
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.lianwenqi.app.firstUseAccepted
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -14,6 +15,7 @@ import java.io.IOException
 /** The only download executor. It never starts an Activity from the background. */
 class UpdateDownloadWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
+        if (!applicationContext.firstUseAccepted) return Result.retry()
         val version = inputData.getString(UpdateManager.KEY_VERSION).orEmpty()
         val info = UpdateInfo(
             versionName = version,
