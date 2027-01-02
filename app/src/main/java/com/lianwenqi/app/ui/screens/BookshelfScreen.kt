@@ -170,7 +170,8 @@ fun BookshelfScreen(
     onOpenBook: (Long) -> Unit,
     onPreviewBook: (Long, Long) -> Unit,
     onOpenAi: () -> Unit,
-    active: Boolean = true
+    active: Boolean = true,
+    onImportTxt: () -> Unit = {}
 ) {
     val vm = appViewModel { BookshelfViewModel(it) }
     val context = LocalContext.current
@@ -382,6 +383,12 @@ fun BookshelfScreen(
                                         selected.value = emptySet()
                                         showMoreMenu = false
                                     }
+                                )
+                                HorizontalDivider(color = palette.chipBorder, thickness = 1.dp)
+                                ShelfMoreMenuItem(
+                                    text = "导入 TXT",
+                                    palette = palette,
+                                    onClick = { showMoreMenu = false; onImportTxt() }
                                 )
                                 HorizontalDivider(color = palette.chipBorder, thickness = 1.dp)
                                 ShelfMoreMenuItem(

@@ -5,6 +5,7 @@ import com.lianwenqi.app.data.entity.Book
 import com.lianwenqi.app.data.entity.BookGroup
 import com.lianwenqi.app.data.entity.Chapter
 import com.lianwenqi.app.data.entity.Volume
+import com.lianwenqi.app.util.ParsedTxt
 import com.lianwenqi.app.util.TextTool
 import com.lianwenqi.app.util.buildTitle
 import com.lianwenqi.app.util.nextTitleIndex
@@ -137,6 +138,42 @@ class BookRepository(
             )
         )
         bookDao.touch(bookId, System.currentTimeMillis(), chapterId, buildTitle(chapterPrefix, 1))
+        db.outlineVersionDao().registerBook(OutlineVersionStart(bookId))
+        bookId
+    }
+
+    /** 导入已预览的卷章，和普通新书一样登记大纲版本，不额外创建空白首章。 */
+    suspend fun importTxtBook(
+        parsed: ParsedTxt,
+        intro: String,
+        coverColor: Int,
+        groupId: Long?
+    ): Long = db.withTransaction {
+        require(parsed.chapterCount > 0) { "没有可导入的章节" }
+        val bookId = bookDao.insert(
+            Book(title = parsed.suggestedTitle, intro = intro, coverColor = coverColor, groupId = groupId)
+        )
+        var chapterOrder = 0
+        parsed.volumes.forEachIndexed { volumeIndex, volume ->
+            val volumeId = volumeDao.insert(
+                Volume(bookId = bookId, title = volume.title, sortOrder = volumeIndex)
+            )
+            volume.chapters.forEach { chapter ->
+                require(chapter.content.length <= MAX_CHAPTER_CONTENT_CHARS) {
+                    "「${chapter.title}」超过单章 ${MAX_CHAPTER_CONTENT_CHARS} 字符上限，请调整分章后重试"
+                }
+                val chapterId = chapterDao.insert(
+                    Chapter(
+                        bookId = bookId, volumeId = volumeId, title = chapter.title,
+                        content = chapter.content, sortOrder = chapterOrder
+                    )
+                )
+                if (chapterOrder == 0) {
+                    bookDao.touch(bookId, System.currentTimeMillis(), chapterId, chapter.title)
+                }
+                chapterOrder++
+            }
+        }
         db.outlineVersionDao().registerBook(OutlineVersionStart(bookId))
         bookId
     }

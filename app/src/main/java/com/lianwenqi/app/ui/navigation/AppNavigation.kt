@@ -96,6 +96,7 @@ import com.lianwenqi.app.ui.screens.AiToolsScreen
 import com.lianwenqi.app.ui.screens.BookDetailScreen
 import com.lianwenqi.app.ui.screens.BookSearchScreen
 import com.lianwenqi.app.ui.screens.BookshelfScreen
+import com.lianwenqi.app.ui.screens.TxtImportScreen
 import com.lianwenqi.app.ui.screens.ChapterEditorScreen
 import com.lianwenqi.app.ui.screens.CheckUpdateScreen
 import com.lianwenqi.app.ui.screens.DataBackupScreen
@@ -122,6 +123,7 @@ import com.lianwenqi.app.ui.screens.UpdateInstallationEffect
 
 object Routes {
     const val SHELL = "shell"
+    const val TXT_IMPORT = "txt_import"
     const val BOOK = "book/{bookId}"
     const val EDITOR = "editor/{bookId}/{chapterId}"
     const val READER = "reader/{bookId}/{chapterId}?resume={resume}&agentSessionId={agentSessionId}&agentPreviewMessageId={agentPreviewMessageId}"
@@ -288,6 +290,19 @@ fun RootNavHost(openDistillationRequest: Long = 0L) {
             .then(if (entryImage != null) Modifier.clearAndSetSemantics { } else Modifier)
     ) {
         guardedComposable(rootNav, Routes.SHELL) { _, navigation -> MainShell(navigation) }
+
+        guardedComposable(rootNav, Routes.TXT_IMPORT) { _, navigation ->
+            TxtImportScreen(
+                onBack = { navigation.popBackStack() },
+                onOpenBook = { bookId ->
+                    if (navigation.isCurrent) {
+                        rootNav.navigate(Routes.book(bookId)) {
+                            popUpTo(Routes.TXT_IMPORT) { inclusive = true }
+                        }
+                    }
+                }
+            )
+        }
 
         settingsComposable(rootNav, Routes.AI_TOOLS) { _, navigation ->
             AiToolsScreen(onBack = { navigation.popBackStack() })
@@ -656,6 +671,7 @@ private fun MainShell(shellNavigation: ScreenNavigation) {
                 "bookshelf" -> BookshelfScreen(
                     active = navigation.isSettled,
                     onOpenBook = { navigation.navigateInParent(Routes.book(it)) },
+                    onImportTxt = { navigation.navigateInParent(Routes.TXT_IMPORT) },
                     onPreviewBook = { bId, cId ->
                         // 全书预览：恢复上次阅读进度；迟到的查询回调也要检查来源 Tab。
                         navigation.navigateInParent(Routes.reader(bId, cId, resume = true))
